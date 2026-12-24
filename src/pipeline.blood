@@ -101,7 +101,7 @@ pub struct HotkeyEditorState {
     pub target_format: OutputFormat = .Png
     pub recording: bool = false
     pub record_hold_ms: u64 = 0u64
-    pub record_live_label: str = ""
+    pub record_live: Option<(u8, u16, u8)> = .None
 }
 
 pub struct WorkerJob {
@@ -943,7 +943,7 @@ pub fn open_hotkey_editor_new(mut state: AppState) {
         target_format: .Png
         recording: false
         record_hold_ms: 0u64
-        record_live_label: ""
+        record_live: .None
     }
 }
 
@@ -969,7 +969,7 @@ pub fn open_hotkey_editor_edit(mut state: AppState, binding_id: u64) {
                 target_format: fmt
                 recording: false
                 record_hold_ms: 0u64
-                record_live_label: ""
+                record_live: .None
             }
             return
         }

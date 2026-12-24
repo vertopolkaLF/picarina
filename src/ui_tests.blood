@@ -490,3 +490,40 @@ test "switch and duration buttons animate independently and act once per click" 
     }
     assert st.config.launch_with_windows != initial
 }
+
+test "live shortcut keycaps fit the recorder and center their labels" {
+    let st = AppState.new(default_config())
+    open_hotkey_editor_new(mut st)
+    st.hk_editor.recording = true
+    st.hk_editor.record_live = .Some((MOD_CTRL | MOD_ALT | MOD_SHIFT | MOD_WIN, VK_V, MOUSE_X1 | MOUSE_X2))
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    let bay = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal").child("hkm_rec_row").child("hkm_bay_wrap").child("hkm_bay")
+    let .Some(bounds) = scene.rect_of(bay) else {
+        assert false
+        return
+    }
+    let i = 0u64
+    let right = bounds.x
+    while i < 7u64 {
+        let id = bay.child("hkm_kc").child("kc_$i")
+        let .Some(cap) = scene.rect_of(id) else {
+            assert false
+            return
+        }
+        let .Some(label) = scene.rect_of(id.child("face").child("label")) else {
+            assert false
+            return
+        }
+        assert cap.x >= right && cap.x + cap.w <= bounds.x + bounds.w
+        assert cap.y >= bounds.y && cap.y + cap.h <= bounds.y + bounds.h
+        let dx = label.x + label.w * 0.5 - cap.x - cap.w * 0.5
+        let dy = label.y + label.h * 0.5 - cap.y - cap.h * 0.5
+        assert dx >= -0.5 && dx <= 0.5 && dy >= -0.5 && dy <= 0.5
+        right = cap.x + cap.w
+        i += 1u64
+    }
+}

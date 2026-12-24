@@ -727,17 +727,16 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                         border: .Some(mix_rgb(COL_BORDER, COL_PRIMARY_BG, rec))
                         border_w: 1.0
                         radius: 9.0
-                        pad: ui.Insets.xy(12.0, 10.0)
+                        pad: ui.Insets.xy(8.0, 7.0)
                     })
                     v.row("hkm_bay", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bay_st }) { mut v =>
                         if ed.recording {
-                            let live_txt = if ed.record_live_label.is_empty() {
-                                "Press keys, mouse button(s), or hold modifiers 1s"
-                            } else {
-                                ed.record_live_label.clone()
+                            match ed.record_live {
+                                .Some((mods, vk, mouse)) => draw_binding_keycaps(mut v, "hkm_kc", mods, vk, mouse, vk == 0u16 && mouse == 0u8, true)
+                                .None => {
+                                    v.text("hkm_live", "Press keys, mouse buttons, or hold modifiers for 1s", sub_st)
+                                }
                             }
-                            let live_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_mono(11.5) })
-                            v.text("hkm_live", live_txt, live_st)
                         } else {
                             draw_binding_keycaps(mut v, "hkm_kc", ed.mods, ed.vk, ed.mouse_mask, ed.modifiers_only)
                         }

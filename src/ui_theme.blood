@@ -97,18 +97,41 @@ pub fn draw_status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
     v.rect(key, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: st })
 }
 
-/// Emits a recessed tactile keycap chip (e.g. `Ctrl`, `Alt`, `V`).
-pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str) {
+/// Short, rounded key faces with a soft pool of light along the lower edge.
+pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str, accent: bool = false, light: f32 = 0.0, compact: bool = false) {
+    let font = ui.Font.sized(if compact { 10.5 } else { 11.5 }, FACE_SANS_SEMIBOLD)
+    let pad = if compact { 10.0 } else { 15.0 }
+    let w = std.num.max<f32>(26.0, std.f32.ceil(v.measure_text(label, font)) + pad)
+    let top = if accent { mix_rgb(0x2C477Du32, 0x365BA0u32, light) } else { mix_rgb(0x30323Bu32, 0x393B46u32, light) }
+    let bottom = if accent { 0x192E58u32 } else { 0x1C1D24u32 }
+    let rim = if accent { mix_rgb(0x4769A4u32, 0x729EE1u32, light) } else { mix_rgb(0x41434Du32, 0x605D60u32, light) }
     let st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CONTROL))
-        border: .Some(c_glass(COL_BORDER_STRONG))
+        gradient: .Some(ui.Gradient { from: top, to: c_rgb(bottom), vertical: true })
+        border: .Some(rim)
         border_w: 1.0
-        radius: 5.5
-        color: .Some(c_rgb(COL_TEXT))
-        font: font_mono(11.0)
-        pad: ui.Insets.xy(7.0, 3.0)
+        radius: 6.0
+        clip_children: true
+        shadow_blur: 3.0
+        shadow_dy: 1.5
+        shadow_alpha: 0.42
     })
-    v.text(key, label, st)
+    let txt = v.style(ui.Style {
+        color: .Some(if accent { c_rgb(0xF4F8FFu32) } else { mix_rgb(0xDFE1EAu32, 0xFFFFFFu32, light) })
+        font
+        text_trim: ui.TextTrim.Cap
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 24.0 }, style: st }) { mut v =>
+        if accent || light > 0.002 {
+            let tint = if accent { 0x76B4FFu32 } else { 0xFFD8B4u32 }
+            let strength = if accent { 0.24 + 0.20 * light } else { 0.18 * light }
+            v.canvas_static("light", ui.Size { w, h: 24.0 }) { mut c =>
+                paint_double_radial_glow(mut c, w * 0.5, 25.0, w * 0.68, 13.0 + 8.0 * light, tint, strength * 0.46, strength)
+            }
+        }
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text("label", label, txt)
+        }
+    }
 }
 
 /// Emits a tiny keycap hint chip for compact footers.
@@ -126,12 +149,17 @@ pub fn draw_micro_keycap(mut v: ui.View<Msg>, key: str, label: str) {
 }
 
 /// Renders a shortcut binding as a horizontal row of individual keycap chips.
-pub fn draw_binding_keycaps(mut v: ui.View<Msg>, key: str, mods: u8, vk: u16, mouse_mask: u8, modifiers_only: bool) {
+pub fn draw_binding_keycaps(mut v: ui.View<Msg>, key: str, mods: u8, vk: u16, mouse_mask: u8, modifiers_only: bool, live: bool = false) {
     let parts = binding_keycap_parts(mods, vk, mouse_mask, modifiers_only)
-    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+    let compact = parts.len() >= 5u64
+    let gap = if compact { 3.0 } else { 5.0 }
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap, align: .Center }) { mut v =>
+        let lit = live || v.hover_within(v.scope_id())
+        let light = ui.clamp01(v.spring("lit", if lit { 1.0 } else { 0.0 }, TOKEN_UI))
         let i: u64 = 0u64
         while i < parts.len() {
-            draw_keycap(mut v, "kc_$i", parts[i])
+            let accent = parts[i] != "None" && (i + 1u64 == parts.len() || parts[i].starts_with("Mouse "))
+            draw_keycap(mut v, "kc_$i", parts[i], accent, light, compact)
             i += 1u64
         }
     }

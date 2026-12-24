@@ -465,7 +465,7 @@ fn flush_side_effects(
             .IpcCommand { payload } => handle_ipc_command(mut state, payload)
             .RecordLive { mods, vk, mouse_mask, hold_ms } => {
                 state.hk_editor.record_hold_ms = hold_ms
-                state.hk_editor.record_live_label = format_combo_parts(mods, vk, mouse_mask, vk == 0u16 && mouse_mask == 0u8)
+                state.hk_editor.record_live = if mods == 0u8 && vk == 0u16 && mouse_mask == 0u8 { .None } else { .Some((mods, vk, mouse_mask)) }
             }
             .RecordCaptured { mods, vk, mouse_mask, modifiers_only } => {
                 state.hk_editor.mods = mods
@@ -474,12 +474,12 @@ fn flush_side_effects(
                 state.hk_editor.modifiers_only = modifiers_only
                 state.hk_editor.recording = false
                 state.hk_editor.record_hold_ms = 0u64
-                state.hk_editor.record_live_label = ""
+                state.hk_editor.record_live = .None
             }
             .RecordCancelled => {
                 state.hk_editor.recording = false
                 state.hk_editor.record_hold_ms = 0u64
-                state.hk_editor.record_live_label = ""
+                state.hk_editor.record_live = .None
             }
         }
     }

@@ -193,7 +193,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let next = !state.hk_editor.recording
             state.hk_editor.recording = next
             state.hk_editor.record_hold_ms = 0u64
-            state.hk_editor.record_live_label = ""
+            state.hk_editor.record_live = .None
             state.pending_recording = .Some(next)
         }
         .SetEditorActionKind { kind } => {
