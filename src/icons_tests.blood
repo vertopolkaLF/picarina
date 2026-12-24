@@ -5,7 +5,7 @@ priv fn alpha_at(img: view RgbaImage, x: u64, y: u64) -> u8 {
     img.pixels[idx]
 }
 
-test "all 25 MingCute Solid icons rasterize at 48x48 with transparent corners and valid coverage" {
+test "all 26 MingCute Solid icons rasterize at 48x48 with transparent corners and valid coverage" {
     let icons = all_ui_icons()
     assert icons.len() == UI_ICON_COUNT
     let expected_len = ICON_RASTER_PX * ICON_RASTER_PX * 4u64

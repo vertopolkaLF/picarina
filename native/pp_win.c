@@ -1391,61 +1391,26 @@ uint32_t pp_win_get_win_build(void) {
     return build;
 }
 
-typedef enum {
-    PP_ACCENT_DISABLED = 0,
-    PP_ACCENT_ENABLE_BLURBEHIND = 3,
-    PP_ACCENT_ENABLE_ACRYLICBLURBEHIND = 4,
-} pp_accent_state_t;
+#define PP_DWMWA_BORDER_COLOR        34u
+#define PP_DWMWA_CAPTION_COLOR       35u
+#define PP_DWMWA_SYSTEMBACKDROP_TYPE 38u
+#define PP_DWMSBT_NONE               1
 
-typedef struct {
-    DWORD accent_state;
-    DWORD accent_flags;
-    DWORD gradient_color;
-    DWORD animation_id;
-} pp_accent_policy_t;
-
-typedef struct {
-    DWORD attribute;
-    PVOID data;
-    SIZE_T size_of_data;
-} pp_window_composition_attrib_data_t;
-
-typedef BOOL (WINAPI *pp_set_window_composition_attribute_fn)(HWND, pp_window_composition_attrib_data_t *);
-
-// Blur the windows behind this HWND. System Mica/Acrylic only samples the wallpaper.
-static void apply_acrylic_blur_behind(HWND hwnd) {
+// Keep the window strictly opaque with dark chrome and no DWM backdrop material.
+// Re-applied on WM_ACTIVATE / WM_SETTINGCHANGE because the UI shell resets
+// DWMWA_SYSTEMBACKDROP_TYPE to DWMSBT_MAINWINDOW on theme changes.
+static void apply_solid_dark_chrome(HWND hwnd) {
     if (!hwnd) {
         return;
     }
-    HMODULE user32 = GetModuleHandleW(L"user32.dll");
-    if (!user32) {
-        return;
-    }
-    pp_set_window_composition_attribute_fn set_attr =
-        (pp_set_window_composition_attribute_fn)GetProcAddress(user32, "SetWindowCompositionAttribute");
-    if (!set_attr) {
-        return;
-    }
+    int backdrop = PP_DWMSBT_NONE;
+    (void)DwmSetWindowAttribute(hwnd, PP_DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, (DWORD)sizeof(backdrop));
 
-    int backdrop = 1; // DWMSBT_NONE: do not paint wallpaper material over the blur.
-    (void)DwmSetWindowAttribute(hwnd, 38u /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdrop, (DWORD)sizeof(backdrop));
+    COLORREF border = RGB(0x24, 0x24, 0x29);
+    (void)DwmSetWindowAttribute(hwnd, PP_DWMWA_BORDER_COLOR, &border, (DWORD)sizeof(border));
 
-    DWM_BLURBEHIND bb;
-    memset(&bb, 0, sizeof(bb));
-    bb.dwFlags = DWM_BB_ENABLE;
-    bb.fEnable = TRUE;
-    (void)DwmEnableBlurBehindWindow(hwnd, &bb);
-
-    pp_accent_policy_t policy;
-    memset(&policy, 0, sizeof(policy));
-    policy.accent_state = PP_ACCENT_ENABLE_ACRYLICBLURBEHIND;
-    policy.accent_flags = 2u;
-    policy.gradient_color = 0x4C0B0909u; // ABGR, light dark tint so the window behind can tint the chrome
-    pp_window_composition_attrib_data_t data;
-    data.attribute = 19u; // WCA_ACCENT_POLICY
-    data.data = &policy;
-    data.size_of_data = sizeof(policy);
-    (void)set_attr(hwnd, &data);
+    COLORREF caption = RGB(0x09, 0x09, 0x0B);
+    (void)DwmSetWindowAttribute(hwnd, PP_DWMWA_CAPTION_COLOR, &caption, (DWORD)sizeof(caption));
 }
 
 typedef struct {
@@ -1521,8 +1486,8 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             return 0;
 
         case WM_NCACTIVATE:
-            apply_acrylic_blur_behind(hwnd);
-            return TRUE;
+            // lParam = -1 lets DWM track activation without repainting the (removed) native frame.
+            return orig ? CallWindowProcW(orig, hwnd, msg, wp, -1) : DefWindowProcW(hwnd, msg, wp, -1);
 
         case WM_NCHITTEST: {
             int x = (int)(short)LOWORD(lp);
@@ -1582,7 +1547,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
     }
     LRESULT result = orig ? CallWindowProcW(orig, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
     if (msg == WM_ACTIVATE || msg == WM_SETTINGCHANGE) {
-        apply_acrylic_blur_behind(hwnd);
+        apply_solid_dark_chrome(hwnd);
     }
     return result;
 }
@@ -1617,8 +1582,8 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
 
     BOOL dark = TRUE;
     (void)DwmSetWindowAttribute(hwnd, 20u /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, (DWORD)sizeof(dark));
-    apply_acrylic_blur_behind(hwnd);
-    MARGINS m = { 0, 0, 0, 0 };
+    apply_solid_dark_chrome(hwnd);
+    MARGINS m = { 0, 0, 1, 0 };
     (void)DwmExtendFrameIntoClientArea(hwnd, &m);
 
     SetWindowPos(

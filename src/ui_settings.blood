@@ -44,15 +44,14 @@ priv fn matches_search(query: str, haystack: str) -> bool {
 
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     let shell_st = v.style(ui.Style {
-        // Translucent veil over acrylic blur of the windows behind this one.
-        bg: .Some(c_rgb(COL_SHELL, 0.10))
-        border: .Some(c_rgb(0x1F1F24u32, 0.55))
+        bg: .Some(c_rgb(COL_SHELL))
+        border: .Some(c_rgb(0x1F1F24u32))
         border_w: 1.0
-        pad: ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 10.0, specified: true }
+        pad: ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 14.0, specified: true }
     })
     // Main sheet corner radius.
     let sheet_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_SHEET, 0.46))
+        bg: .Some(c_rgb(COL_SHEET))
         border: .Some(c_glass(COL_SHEET_BORDER))
         border_w: 1.0
         radius: 6.0
@@ -97,63 +96,79 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_mono(11.0)
     })
-    let quit_st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_glass(COL_NAV_HOVER))
-        radius: 6.0
-        color: .Some(c_rgb(COL_TEXT_SECONDARY))
-        hover_color: .Some(c_rgb(COL_TEXT))
-        font: ui.Font.sized(11.5, FACE_SANS_MEDIUM)
-        pad: ui.Insets.xy(6.0, 4.0)
-    })
 
-    v.col("sidebar", ui.Box { w: .Fixed { pt: 208.0 }, h: .Fill, gap: 4.0, pad: ui.Insets.xy(10.0, 4.0) }) { mut v =>
+    // Sidebar x-pad == shell bottom inset (14) so footer left/right/bottom gaps match.
+    v.col(
+        "sidebar",
+        ui.Box {
+            w: .Fixed { pt: 216.0 }
+            h: .Fill
+            gap: 0.0
+            pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 0.0, specified: true }
+        },
+    ) { mut v =>
         // Draggable brand strip using the real PicPaster icon
         let brand_lbl_st = v.style(ui.Style {
             color: .Some(c_rgb(COL_TEXT))
             font: ui.Font.sized(13.5, FACE_SANS_SEMIBOLD)
         })
-        v.row("sb_brand", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center, pad: ui.Insets.xy(6.0, 6.0) }) { mut v =>
+        v.row(
+            "sb_brand",
+            ui.Box {
+                w: .Fill
+                h: .Hug
+                gap: 10.0
+                align: .Center
+                pad: ui.Insets { left: 10.0, top: 6.0, right: 10.0, bottom: 18.0, specified: true }
+            },
+        ) { mut v =>
             draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 20.0)
             v.text("sb_name", "PicPaster", brand_lbl_st)
         }
 
-        v.spacer("nav_top_sp", .Fill, .Fixed { pt: 6.0 })
-
-        // Navigation items
-        let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
-        let ti: u64 = 0u64
-        while ti < tabs.len() {
-            let t = tabs[ti]
-            let active = state.active_tab == t
-            let nav_st = v.style(ui.Style {
-                bg: .Some(if active { c_glass(COL_NAV_ACTIVE) } else { ui.Color.clear() })
-                hover_bg: .Some(c_glass(if active { COL_NAV_ACTIVE } else { COL_NAV_HOVER }))
-                radius: 7.0
-                pad: ui.Insets.xy(10.0, 8.0)
-            })
-            let nav_txt_st = v.style(ui.Style {
-                color: .Some(c_rgb(if active { COL_TEXT } else { COL_TEXT_SECONDARY }))
-                font: ui.Font.sized(13.0, if active { FACE_SANS_MEDIUM } else { FACE_SANS_REGULAR })
-            })
-            v.row("nav_$ti", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center, style: nav_st }) { mut v =>
-                v.on_click(.SelectTab { tab: t })
-                let tone: IconTone = if active { .Primary } else { .Muted }
-                draw_icon_tex(mut v, "nav_ic", IconAtlas.get(state.icons, tab_icon(t), tone), 16.0, 15.0)
-                v.text("nav_lbl", tab_label(t), nav_txt_st)
+        // Navigation items share one column so vertical rhythm stays uniform.
+        v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
+            let ti: u64 = 0u64
+            while ti < tabs.len() {
+                let t = tabs[ti]
+                let active = state.active_tab == t
+                let nav_st = v.style(ui.Style {
+                    bg: .Some(if active { c_glass(COL_NAV_ACTIVE) } else { ui.Color.clear() })
+                    hover_bg: .Some(c_glass(if active { COL_NAV_ACTIVE } else { COL_NAV_HOVER }))
+                    radius: 7.0
+                    pad: ui.Insets.xy(10.0, 8.0)
+                })
+                let nav_txt_st = v.style(ui.Style {
+                    color: .Some(c_rgb(if active { COL_TEXT } else { COL_TEXT_SECONDARY }))
+                    font: ui.Font.sized(13.0, if active { FACE_SANS_MEDIUM } else { FACE_SANS_REGULAR })
+                })
+                v.row("nav_$ti", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: nav_st }) { mut v =>
+                    v.on_click(.SelectTab { tab: t })
+                    let tone: IconTone = if active { .Primary } else { .Muted }
+                    draw_icon_tex(mut v, "nav_ic", IconAtlas.get(state.icons, tab_icon(t), tone), 16.0, 15.0)
+                    v.text("nav_lbl", tab_label(t), nav_txt_st)
+                }
+                ti += 1u64
             }
-            ti += 1u64
         }
 
         v.spacer("nav_push", .Fill, .Fill)
 
-        // Bottom sidebar footer
-        v.col("sidebar_footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
-            v.row("foot_top", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                v.text("foot_ver", "v$APP_VERSION", ver_st)
-                v.spacer("foot_sp", .Fill, .Fixed { pt: 1.0 })
-                v.button_styled("foot_quit", "Quit", quit_st, .QuitApp)
-            }
+        // Footer: version left-edge matches nav icons (sidebar 14 + 10).
+        v.row(
+            "sidebar_footer",
+            ui.Box {
+                w: .Fill
+                h: .Hug
+                gap: 8.0
+                align: .Center
+                pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true }
+            },
+        ) { mut v =>
+            v.text("foot_ver", "v$APP_VERSION", ver_st)
+            v.spacer("foot_sp", .Fill, .Fixed { pt: 1.0 })
+            draw_icon_btn(mut v, "foot_quit", IconAtlas.get(state.icons, .Power, .Muted), true, .QuitApp)
         }
     }
 }
@@ -201,7 +216,6 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
             v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
                 draw_win_ctrl_btn(mut v, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), false, .WindowMinimize)
-                draw_maximize_btn(mut v, "wc_max", state.window_maximized, .WindowToggleMaximize)
                 draw_win_ctrl_btn(mut v, "wc_cls", IconAtlas.get(state.icons, .Close, .Secondary), true, .HideSettings)
             }
         }
