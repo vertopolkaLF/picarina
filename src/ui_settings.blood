@@ -232,10 +232,6 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_caption()
     })
-    let num_st = v.style(ui.Style {
-        color: .Some(c_rgb(COL_TEXT))
-        font: font_mono(12.5)
-    })
 
     // Status section (always visible)
     v.col("sec_status", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
@@ -258,7 +254,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                draw_btn_secondary(mut v, "st_paste_png", "Paste PNG", .QuickPastePng)
+                draw_btn_primary(mut v, "st_paste_png", "Paste PNG", .QuickPastePng)
             }
         }
     }
@@ -292,22 +288,13 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         "Conversion card time",
                         "Duration completed cards remain visible (1–15 s)",
                     ) { mut v =>
-                        let step_btn_st = v.style(ui.Style {
-                            bg: .Some(c_glass(COL_CONTROL))
-                            hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
-                            pressed_bg: .Some(c_glass(COL_CONTROL_PRESS))
-                            border: .Some(c_glass(COL_BORDER_STRONG))
-                            border_w: 1.0
-                            radius: 6.0
-                            color: .Some(c_rgb(COL_TEXT))
-                            font: font_mono(12.5)
-                            pad: ui.Insets.xy(9.0, 3.5)
-                        })
-                        v.row("dur_step", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                            v.button_styled("dur_m", "-", step_btn_st, .AdjustCardDuration { delta: -1i32 })
-                            v.text("dur_v", "${state.config.card_duration_secs} s", num_st)
-                            v.button_styled("dur_p", "+", step_btn_st, .AdjustCardDuration { delta: 1i32 })
-                        }
+                        draw_stepper(
+                            mut v,
+                            "dur_step",
+                            "${state.config.card_duration_secs} s",
+                            .AdjustCardDuration { delta: -1i32 },
+                            .AdjustCardDuration { delta: 1i32 },
+                        )
                     }
                 }
             }
@@ -492,18 +479,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                         while fi < fmts.len() {
                             let f = fmts[fi]
                             let sel = conv.output_format == f
-                            let pill_st = v.style(ui.Style {
-                                bg: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
-                                hover_bg: .Some(c_glass(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
-                                pressed_bg: .Some(c_glass(if sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
-                                border: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
-                                border_w: 1.0
-                                radius: 6.0
-                                color: .Some(c_rgb(if sel { COL_PRIMARY_FG } else { COL_TEXT }))
-                                font: ui.Font.sized(11.5, if sel { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
-                                pad: ui.Insets.xy(10.0, 5.0)
-                            })
-                            v.button_styled("cfmt_$fi", OutputFormat.label(f), pill_st, .ConverterSetFormat { format: f })
+                            draw_btn_pill_choice(mut v, "cfmt_$fi", OutputFormat.label(f), sel, .Regular, .ConverterSetFormat { format: f })
                             fi += 1u64
                         }
                     }
@@ -795,17 +771,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                         while fi < fmts.len() {
                             let f = fmts[fi]
                             let sel = ed.target_format == f
-                            let f_st = v.style(ui.Style {
-                                bg: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
-                                hover_bg: .Some(c_glass(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
-                                border: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
-                                border_w: 1.0
-                                radius: 6.0
-                                color: .Some(c_rgb(if sel { COL_PRIMARY_FG } else { COL_TEXT }))
-                                font: ui.Font.sized(11.5, if sel { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
-                                pad: ui.Insets.xy(10.0, 5.0)
-                            })
-                            v.button_styled("hkm_f_$fi", OutputFormat.label(f), f_st, .SetEditorTargetFormat { format: f })
+                            draw_btn_pill_choice(mut v, "hkm_f_$fi", OutputFormat.label(f), sel, .Regular, .SetEditorTargetFormat { format: f })
                             fi += 1u64
                         }
                     }

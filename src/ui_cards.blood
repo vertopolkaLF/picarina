@@ -157,19 +157,8 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                     let idx: u64 = 0u64
                     while idx < total {
                         let is_sel = idx == selected_idx
-                        let pill_st = v.style(ui.Style {
-                            bg: .Some(c_glass(if is_sel { COL_PRIMARY_BG } else { COL_CONTROL }))
-                            hover_bg: .Some(c_glass(if is_sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
-                            pressed_bg: .Some(c_glass(if is_sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
-                            border: .Some(c_glass(if is_sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
-                            border_w: 1.0
-                            radius: 6.0
-                            color: .Some(c_rgb(if is_sel { COL_PRIMARY_FG } else { COL_TEXT }))
-                            font: ui.Font.sized(11.0, if is_sel { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
-                            pad: ui.Insets.xy(8.5, 4.5)
-                        })
                         let lbl = chooser_option_label(allow_file_option, idx)
-                        v.button_styled("opt_$idx", lbl, pill_st, .CardSelectOption { card_id, idx })
+                        draw_btn_pill_choice(mut v, "opt_$idx", lbl, is_sel, .Compact, .CardSelectOption { card_id, idx })
                         idx += 1u64
                     }
                 }
@@ -181,12 +170,12 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                     }
                     let cancel_st = v.style(ui.Style {
                         bg: .Some(ui.Color.clear())
-                        hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
-                        radius: 6.0
+                        hover_bg: .Some(c_rgb(0x262830u32))
+                        corners: .Capsule
                         color: .Some(c_rgb(COL_TEXT_MUTED))
                         hover_color: .Some(c_rgb(COL_TEXT))
                         font: ui.Font.sized(11.0, FACE_SANS_MEDIUM)
-                        pad: ui.Insets.xy(8.0, 3.0)
+                        pad: ui.Insets.xy(10.0, 3.5)
                     })
                     v.button_styled("cancel_btn", "Cancel", cancel_st, .CardCancel { card_id })
                 }

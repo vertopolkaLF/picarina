@@ -168,66 +168,572 @@ pub fn draw_pill_switch(mut v: ui.View<Msg>, key: str, checked: bool, move msg: 
     }
 }
 
-/// Crisp white monochrome primary button.
+// Google-neon pill button palette (opaque sRGB tones + linear-calibrated radial glows).
+pub const COL_BTN_PRI_BG: u32 = 0x1B1F2Bu32
+pub const COL_BTN_PRI_BG_HOVER: u32 = 0x1F2536u32
+pub const COL_BTN_PRI_BG_PRESS: u32 = 0x181D2Bu32
+pub const COL_BTN_PRI_RIM: u32 = 0x4E6E9Fu32
+pub const COL_BTN_PRI_RIM_HOVER: u32 = 0x82B2ECu32
+pub const COL_BTN_PRI_RIM_PRESS: u32 = 0xA8CEFAu32
+pub const COL_BTN_PRI_DOME: u32 = 0x3B82F6u32
+pub const COL_BTN_PRI_LIP: u32 = 0xD8F2FFu32
+pub const COL_BTN_PRI_HALO: u32 = 0x4285F4u32
+
+pub const COL_BTN_SEC_BG: u32 = 0x1E1F25u32
+pub const COL_BTN_SEC_BG_HOVER: u32 = 0x24252Cu32
+pub const COL_BTN_SEC_BG_PRESS: u32 = 0x2A2B33u32
+pub const COL_BTN_SEC_RIM: u32 = 0x33353Du32
+pub const COL_BTN_SEC_RIM_HOVER: u32 = 0x76675Cu32
+pub const COL_BTN_SEC_RIM_PRESS: u32 = 0x928072u32
+pub const COL_BTN_WARM_GLOW: u32 = 0xFFD6B2u32
+pub const COL_BTN_WARM_LIP: u32 = 0xFFE8D0u32
+pub const COL_BTN_WARM_HALO: u32 = 0xFFC89Bu32
+
+pub const COL_BTN_ERR_BG: u32 = 0x221618u32
+pub const COL_BTN_ERR_BG_HOVER: u32 = 0x2C191Cu32
+pub const COL_BTN_ERR_BG_PRESS: u32 = 0x341D20u32
+pub const COL_BTN_ERR_RIM: u32 = 0x4E2E30u32
+pub const COL_BTN_ERR_RIM_HOVER: u32 = 0x8E4B48u32
+pub const COL_BTN_ERR_RIM_PRESS: u32 = 0xB05E5Au32
+pub const COL_BTN_ERR_TEXT: u32 = 0xF28B82u32
+pub const COL_BTN_ERR_GLOW: u32 = 0xFF6B60u32
+pub const COL_BTN_ERR_LIP: u32 = 0xFFB4AEu32
+pub const COL_BTN_ERR_HALO: u32 = 0xEA4335u32
+
+pub const COL_BTN_ERR_SOLID_BG: u32 = 0x381518u32
+pub const COL_BTN_ERR_SOLID_BG_HOVER: u32 = 0x46191Du32
+pub const COL_BTN_ERR_SOLID_RIM: u32 = 0xA84844u32
+pub const COL_BTN_ERR_SOLID_RIM_HOVER: u32 = 0xDF6A64u32
+
+// Sharp-edge bitmask for seamless adjacent Gouraud triangles (matches shaders.hlsl tri_fs).
+priv const TRI_SHARP_ALL: u32 = 8u32 | 16u32 | 32u32
+
+// 16-segment unit circle cos/sin lookup for allocation-free radial elliptical glows.
+priv const GLOW_COS: [f32; 16] = [
+    1.0, 0.9238795, 0.7071068, 0.3826834,
+    0.0, -0.3826834, -0.7071068, -0.9238795,
+    -1.0, -0.9238795, -0.7071068, -0.3826834,
+    0.0, 0.3826834, 0.7071068, 0.9238795,
+]
+priv const GLOW_SIN: [f32; 16] = [
+    0.0, 0.3826834, 0.7071068, 0.9238795,
+    1.0, 0.9238795, 0.7071068, 0.3826834,
+    0.0, -0.3826834, -0.7071068, -0.9238795,
+    -1.0, -0.9238795, -0.7071068, -0.3826834,
+]
+
+@derive(Copy)
+priv struct GlowSpec {
+    cx: f32
+    cy: f32
+    rx: f32
+    ry: f32
+    rgb: u32
+    a_core: f32
+    a_mid: f32
+}
+
+/// Paints a smooth 2-ring elliptical radial glow (48 Gouraud triangles, seamless shared edges).
+priv fn paint_radial_glow(mut c: ui.canvas.Ctx, g: GlowSpec) {
+    let center = ui.canvas.Pt.new(g.cx, g.cy)
+    let core_ink = c_rgb(g.rgb, g.a_core)
+    let mid_ink = c_rgb(g.rgb, g.a_mid)
+    let edge_ink = c_rgb(g.rgb, 0.0)
+    let mid_scale: f32 = 0.44
+    for i in 0u64..16u64 {
+        let j: u64 = (i + 1u64) & 15u64
+        let c0 = GLOW_COS[i]
+        let s0 = GLOW_SIN[i]
+        let c1 = GLOW_COS[j]
+        let s1 = GLOW_SIN[j]
+        let m0 = ui.canvas.Pt.new(g.cx + c0 * g.rx * mid_scale, g.cy + s0 * g.ry * mid_scale)
+        let m1 = ui.canvas.Pt.new(g.cx + c1 * g.rx * mid_scale, g.cy + s1 * g.ry * mid_scale)
+        let o0 = ui.canvas.Pt.new(g.cx + c0 * g.rx, g.cy + s0 * g.ry)
+        let o1 = ui.canvas.Pt.new(g.cx + c1 * g.rx, g.cy + s1 * g.ry)
+        c.tri(center, m0, m1, core_ink, mid_ink, mid_ink, TRI_SHARP_ALL)
+        c.tri(m0, o0, o1, mid_ink, edge_ink, edge_ink, TRI_SHARP_ALL)
+        c.tri(m0, o1, m1, mid_ink, edge_ink, mid_ink, TRI_SHARP_ALL)
+    }
+}
+
+priv fn est_btn_width(label: str, pad_x: f32, char_w: f32) -> f32 {
+    let w = pad_x * 2.0 + label.len().to_f32() * char_w
+    if w < 48.0 { 48.0 } else { w }
+}
+
+/// Luminous cobalt capsule primary button with radial icy-blue bottom glow and soft outer halo.
 pub fn draw_btn_primary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(c_glass_hi(COL_PRIMARY_BG))
-        hover_bg: .Some(c_glass_hi(COL_PRIMARY_HOVER))
-        pressed_bg: .Some(c_glass_hi(COL_PRIMARY_PRESS))
-        radius: 7.0
-        color: .Some(c_rgb(COL_PRIMARY_FG))
-        font: ui.Font.sized(12.0, FACE_SANS_SEMIBOLD)
-        pad: ui.Insets.xy(13.0, 6.5)
+    let btn_id = v.scope_id().child(key)
+    let hov = v.hover_within(btn_id)
+    let est_w = est_btn_width(label, 16.0, 6.8)
+    let pill_st = v.style(ui.Style {
+        bg: .Some(c_rgb(if hov { COL_BTN_PRI_BG_HOVER } else { COL_BTN_PRI_BG }))
+        pressed_bg: .Some(c_rgb(COL_BTN_PRI_BG_PRESS))
+        border: .Some(c_rgb(if hov { COL_BTN_PRI_RIM_HOVER } else { COL_BTN_PRI_RIM }))
+        pressed_border: .Some(c_rgb(COL_BTN_PRI_RIM_PRESS))
+        border_w: 1.0
+        corners: .Capsule
+        clip_children: true
+        animate: true
     })
-    v.button_styled(key, label, st, move msg)
+    let halo_st = v.style(ui.Style {
+        opacity: if hov { 1.0 } else { 0.72 }
+        animate: true
+    })
+    let inner_st = v.style(ui.Style {
+        opacity: if hov { 1.0 } else { 0.86 }
+        animate: true
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(c_rgb(0xF4F7FFu32))
+        font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD)
+    })
+    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 34.0 }) { mut v =>
+        v.on_click(move msg)
+        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, halo_st) { mut c =>
+                paint_radial_glow(
+                    mut c,
+                    GlowSpec {
+                        cx: 1.0
+                        cy: 2.0
+                        rx: est_w * 0.62
+                        ry: 15.0
+                        rgb: COL_BTN_PRI_HALO
+                        a_core: 0.11
+                        a_mid: 0.032
+                    },
+                )
+            }
+        }
+        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 34.0, style: pill_st }) { mut v =>
+            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, inner_st) { mut c =>
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 5.0
+                            rx: est_w * 0.62
+                            ry: 29.0
+                            rgb: COL_BTN_PRI_DOME
+                            a_core: 0.56
+                            a_mid: 0.19
+                        },
+                    )
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 2.5
+                            rx: est_w * 0.44
+                            ry: 9.5
+                            rgb: COL_BTN_PRI_LIP
+                            a_core: 0.42
+                            a_mid: 0.09
+                        },
+                    )
+                }
+            }
+            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 6.0) }) { mut v =>
+                v.text("lbl", label, lbl_st)
+            }
+        }
+    }
 }
 
-/// Dark bordered secondary button matching Hex controls.
+/// Dark matte capsule secondary button with smooth radial warm glow on hover.
 pub fn draw_btn_secondary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CONTROL))
-        hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
-        pressed_bg: .Some(c_glass(COL_CONTROL_PRESS))
-        border: .Some(c_glass(COL_BORDER_STRONG))
+    let btn_id = v.scope_id().child(key)
+    let hov = v.hover_within(btn_id)
+    let est_w = est_btn_width(label, 14.0, 6.6)
+    let pill_st = v.style(ui.Style {
+        bg: .Some(c_rgb(if hov { COL_BTN_SEC_BG_HOVER } else { COL_BTN_SEC_BG }))
+        pressed_bg: .Some(c_rgb(COL_BTN_SEC_BG_PRESS))
+        border: .Some(c_rgb(if hov { COL_BTN_SEC_RIM_HOVER } else { COL_BTN_SEC_RIM }))
+        pressed_border: .Some(c_rgb(COL_BTN_SEC_RIM_PRESS))
         border_w: 1.0
-        radius: 7.0
-        color: .Some(c_rgb(COL_TEXT))
-        font: font_button()
-        pad: ui.Insets.xy(12.0, 6.0)
+        corners: .Capsule
+        clip_children: true
+        animate: true
     })
-    v.button_styled(key, label, st, move msg)
+    let glow_st = v.style(ui.Style {
+        opacity: if hov { 1.0 } else { 0.0 }
+        animate: true
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(c_rgb(0xECEEF2u32))
+        font: font_button()
+    })
+    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 32.0 }) { mut v =>
+        v.on_click(move msg)
+        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
+                paint_radial_glow(
+                    mut c,
+                    GlowSpec {
+                        cx: 1.0
+                        cy: 2.0
+                        rx: est_w * 0.58
+                        ry: 13.0
+                        rgb: COL_BTN_WARM_HALO
+                        a_core: 0.036
+                        a_mid: 0.011
+                    },
+                )
+            }
+        }
+        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 32.0, style: pill_st }) { mut v =>
+            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 5.0
+                            rx: est_w * 0.56
+                            ry: 24.0
+                            rgb: COL_BTN_WARM_GLOW
+                            a_core: 0.075
+                            a_mid: 0.024
+                        },
+                    )
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 2.5
+                            rx: est_w * 0.42
+                            ry: 6.5
+                            rgb: COL_BTN_WARM_LIP
+                            a_core: 0.14
+                            a_mid: 0.035
+                        },
+                    )
+                }
+            }
+            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 5.5) }) { mut v =>
+                v.text("lbl", label, lbl_st)
+            }
+        }
+    }
 }
 
-/// Muted danger button (dark border with crimson text, fills red on hover).
+/// Deep crimson-tinted capsule danger button with radial red glow on hover.
 pub fn draw_btn_danger(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CONTROL))
-        hover_bg: .Some(c_glass_hi(COL_ERR))
-        pressed_bg: .Some(c_glass_hi(COL_ERR_HOVER))
-        border: .Some(c_glass(COL_BORDER_STRONG))
-        hover_border: .Some(c_glass_hi(COL_ERR))
+    let btn_id = v.scope_id().child(key)
+    let hov = v.hover_within(btn_id)
+    let est_w = est_btn_width(label, 14.0, 6.6)
+    let pill_st = v.style(ui.Style {
+        bg: .Some(c_rgb(if hov { COL_BTN_ERR_BG_HOVER } else { COL_BTN_ERR_BG }))
+        pressed_bg: .Some(c_rgb(COL_BTN_ERR_BG_PRESS))
+        border: .Some(c_rgb(if hov { COL_BTN_ERR_RIM_HOVER } else { COL_BTN_ERR_RIM }))
+        pressed_border: .Some(c_rgb(COL_BTN_ERR_RIM_PRESS))
         border_w: 1.0
-        radius: 7.0
-        color: .Some(c_rgb(COL_ERR_TEXT))
-        hover_color: .Some(c_rgb(COL_TEXT))
-        font: font_button()
-        pad: ui.Insets.xy(12.0, 6.0)
+        corners: .Capsule
+        clip_children: true
+        animate: true
     })
-    v.button_styled(key, label, st, move msg)
+    let glow_st = v.style(ui.Style {
+        opacity: if hov { 1.0 } else { 0.0 }
+        animate: true
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(c_rgb(if hov { 0xFFDAD6u32 } else { COL_BTN_ERR_TEXT }))
+        font: font_button()
+    })
+    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 32.0 }) { mut v =>
+        v.on_click(move msg)
+        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
+                paint_radial_glow(
+                    mut c,
+                    GlowSpec {
+                        cx: 1.0
+                        cy: 2.0
+                        rx: est_w * 0.58
+                        ry: 13.0
+                        rgb: COL_BTN_ERR_HALO
+                        a_core: 0.048
+                        a_mid: 0.015
+                    },
+                )
+            }
+        }
+        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 32.0, style: pill_st }) { mut v =>
+            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 5.0
+                            rx: est_w * 0.56
+                            ry: 24.0
+                            rgb: COL_BTN_ERR_GLOW
+                            a_core: 0.095
+                            a_mid: 0.030
+                        },
+                    )
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 2.5
+                            rx: est_w * 0.42
+                            ry: 6.5
+                            rgb: COL_BTN_ERR_LIP
+                            a_core: 0.14
+                            a_mid: 0.035
+                        },
+                    )
+                }
+            }
+            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 5.5) }) { mut v =>
+                v.text("lbl", label, lbl_st)
+            }
+        }
+    }
 }
 
-/// Solid crimson confirmation button for destructive modals.
+/// Luminous crimson capsule confirmation button for destructive modals.
 pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(c_glass_hi(COL_ERR))
-        hover_bg: .Some(c_glass_hi(COL_ERR_HOVER))
-        pressed_bg: .Some(c_glass_hi(0xB91C1Cu32))
-        radius: 7.0
-        color: .Some(c_rgb(COL_TEXT))
-        font: ui.Font.sized(12.0, FACE_SANS_SEMIBOLD)
-        pad: ui.Insets.xy(13.0, 6.5)
+    let btn_id = v.scope_id().child(key)
+    let hov = v.hover_within(btn_id)
+    let est_w = est_btn_width(label, 16.0, 6.8)
+    let pill_st = v.style(ui.Style {
+        bg: .Some(c_rgb(if hov { COL_BTN_ERR_SOLID_BG_HOVER } else { COL_BTN_ERR_SOLID_BG }))
+        pressed_bg: .Some(c_rgb(COL_BTN_ERR_BG_PRESS))
+        border: .Some(c_rgb(if hov { COL_BTN_ERR_SOLID_RIM_HOVER } else { COL_BTN_ERR_SOLID_RIM }))
+        border_w: 1.0
+        corners: .Capsule
+        clip_children: true
+        animate: true
     })
-    v.button_styled(key, label, st, move msg)
+    let halo_st = v.style(ui.Style {
+        opacity: if hov { 1.0 } else { 0.70 }
+        animate: true
+    })
+    let inner_st = v.style(ui.Style {
+        opacity: if hov { 1.0 } else { 0.85 }
+        animate: true
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(c_rgb(0xFFF5F5u32))
+        font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD)
+    })
+    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 34.0 }) { mut v =>
+        v.on_click(move msg)
+        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, halo_st) { mut c =>
+                paint_radial_glow(
+                    mut c,
+                    GlowSpec {
+                        cx: 1.0
+                        cy: 2.0
+                        rx: est_w * 0.62
+                        ry: 14.0
+                        rgb: COL_BTN_ERR_HALO
+                        a_core: 0.11
+                        a_mid: 0.032
+                    },
+                )
+            }
+        }
+        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 34.0, style: pill_st }) { mut v =>
+            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, inner_st) { mut c =>
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 5.0
+                            rx: est_w * 0.62
+                            ry: 28.0
+                            rgb: COL_BTN_ERR_HALO
+                            a_core: 0.52
+                            a_mid: 0.18
+                        },
+                    )
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 2.5
+                            rx: est_w * 0.44
+                            ry: 8.5
+                            rgb: COL_BTN_ERR_LIP
+                            a_core: 0.36
+                            a_mid: 0.08
+                        },
+                    )
+                }
+            }
+            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 6.0) }) { mut v =>
+                v.text("lbl", label, lbl_st)
+            }
+        }
+    }
+}
+
+/// Compact vs regular pill sizing for selectable choice buttons.
+@derive(Copy, Eq)
+pub enum PillSize {
+    Regular
+    Compact
+}
+
+/// Selectable capsule pill button used for output format selectors.
+pub fn draw_btn_pill_choice(mut v: ui.View<Msg>, key: str, label: str, selected: bool, size: PillSize, move msg: Msg) {
+    let btn_id = v.scope_id().child(key)
+    let hov = v.hover_within(btn_id)
+    let is_compact = size == .Compact
+    let min_h: f32 = if is_compact { 25.0 } else { 28.0 }
+    let pad_x: f32 = if is_compact { 10.0 } else { 12.0 }
+    let font_pt: f32 = if is_compact { 11.0 } else { 11.5 }
+    let est_w = est_btn_width(label, pad_x, 6.4)
+    if selected {
+        let pill_st = v.style(ui.Style {
+            bg: .Some(c_rgb(if hov { COL_BTN_PRI_BG_HOVER } else { COL_BTN_PRI_BG }))
+            pressed_bg: .Some(c_rgb(COL_BTN_PRI_BG_PRESS))
+            border: .Some(c_rgb(if hov { COL_BTN_PRI_RIM_HOVER } else { COL_BTN_PRI_RIM }))
+            border_w: 1.0
+            corners: .Capsule
+            clip_children: true
+            animate: true
+        })
+        let inner_st = v.style(ui.Style {
+            opacity: if hov { 1.0 } else { 0.88 }
+            animate: true
+        })
+        let lbl_st = v.style(ui.Style {
+            color: .Some(c_rgb(0xF4F7FFu32))
+            font: ui.Font.sized(font_pt, FACE_SANS_SEMIBOLD)
+        })
+        v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h, style: pill_st }) { mut v =>
+            v.on_click(move msg)
+            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, inner_st) { mut c =>
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 4.0
+                            rx: est_w * 0.62
+                            ry: 22.0
+                            rgb: COL_BTN_PRI_DOME
+                            a_core: 0.52
+                            a_mid: 0.18
+                        },
+                    )
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 2.0
+                            rx: est_w * 0.44
+                            ry: 7.5
+                            rgb: COL_BTN_PRI_LIP
+                            a_core: 0.36
+                            a_mid: 0.08
+                        },
+                    )
+                }
+            }
+            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(pad_x, 4.0) }) { mut v =>
+                v.text("lbl", label, lbl_st)
+            }
+        }
+    } else {
+        let pill_st = v.style(ui.Style {
+            bg: .Some(c_rgb(if hov { COL_BTN_SEC_BG_HOVER } else { COL_BTN_SEC_BG }))
+            pressed_bg: .Some(c_rgb(COL_BTN_SEC_BG_PRESS))
+            border: .Some(c_rgb(if hov { COL_BTN_SEC_RIM_HOVER } else { COL_BTN_SEC_RIM }))
+            border_w: 1.0
+            corners: .Capsule
+            clip_children: true
+            animate: true
+        })
+        let glow_st = v.style(ui.Style {
+            opacity: if hov { 1.0 } else { 0.0 }
+            animate: true
+        })
+        let lbl_st = v.style(ui.Style {
+            color: .Some(c_rgb(0xECEEF2u32))
+            font: ui.Font.sized(font_pt, FACE_SANS_MEDIUM)
+        })
+        v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h, style: pill_st }) { mut v =>
+            v.on_click(move msg)
+            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 4.0
+                            rx: est_w * 0.56
+                            ry: 20.0
+                            rgb: COL_BTN_WARM_GLOW
+                            a_core: 0.070
+                            a_mid: 0.022
+                        },
+                    )
+                    paint_radial_glow(
+                        mut c,
+                        GlowSpec {
+                            cx: 1.0
+                            cy: 2.0
+                            rx: est_w * 0.42
+                            ry: 5.5
+                            rgb: COL_BTN_WARM_LIP
+                            a_core: 0.12
+                            a_mid: 0.03
+                        },
+                    )
+                }
+            }
+            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(pad_x, 4.0) }) { mut v =>
+                v.text("lbl", label, lbl_st)
+            }
+        }
+    }
+}
+
+/// Unified capsule numeric stepper (`-  value  +`).
+pub fn draw_stepper(
+    mut v: ui.View<Msg>,
+    key: str,
+    value_label: str,
+    move dec_msg: Msg,
+    move inc_msg: Msg,
+) {
+    let wrap_st = v.style(ui.Style {
+        bg: .Some(c_rgb(0x1C1D22u32))
+        border: .Some(c_rgb(COL_BTN_SEC_RIM))
+        border_w: 1.0
+        corners: .Capsule
+        pad: ui.Insets.xy(3.0, 2.0)
+    })
+    let step_btn_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(c_rgb(0x2B2D35u32))
+        pressed_bg: .Some(c_rgb(0x353842u32))
+        corners: .Capsule
+        color: .Some(c_rgb(COL_TEXT_SECONDARY))
+        hover_color: .Some(c_rgb(COL_TEXT))
+        font: font_mono(13.0)
+    })
+    let val_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_mono(12.2)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 2.0, align: .Center, style: wrap_st }) { mut v =>
+        v.button_box("dec", "-", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, step_btn_st, move dec_msg)
+        v.row("val_box", ui.Box { w: .Hug, h: .Fill, min_w: 38.0, align: .Center, justify: .Center }) { mut v =>
+            v.text("val", value_label, val_st)
+        }
+        v.button_box("inc", "+", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, step_btn_st, move inc_msg)
+    }
 }
 
 /// Compact square icon-only button for table rows and sidebar footer.

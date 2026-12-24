@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicPaster — Google Neon UI</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..500,0..1,0&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --shell: #0d0e11;
+  --sheet: #131418;
+  --card: #1b1d23;
+  --card-hi: #21242c;
+  --line: rgba(255, 255, 255, .07);
+  --line-hi: rgba(255, 255, 255, .13);
+  --t1: #eceef2;
+  --t2: #a9afb9;
+  --t3: #767c87;
+  --sans: "Google Sans Flex", "Google Sans", "Inter", "Segoe UI Variable", system-ui, sans-serif;
+  --mono: "Google Sans Code", "JetBrains Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body {
+  background: transparent;
+  font-family: var(--sans);
+  color: var(--t1);
+  -webkit-font-smoothing: antialiased;
+}
+
+.ms {
+  font-family: "Material Symbols Rounded";
+  font-size: 18px;
+  line-height: 1;
+  font-variation-settings: 'FILL' 0, 'wght' 380, 'GRAD' 0, 'opsz' 20;
+  display: inline-block;
+  width: 1em;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.stage { width: 100%; display: flex; justify-content: center; }
+
+/* ---------- Window ---------- */
+.window {
+  width: 100%;
+  max-width: 980px;
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  padding: 10px 10px 10px 0;
+  border-radius: 16px;
+  background: var(--shell);
+  border: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
+  overflow: hidden;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 4px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+
+.brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(145deg, #5394ff, #2f6ce5);
+  box-shadow: 0 2px 10px rgba(66, 133, 244, .35), inset 0 1px 0 rgba(255, 255, 255, .28);
+}
+.brand-mark .ms { font-size: 15px; font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 20; }
+
+.nav { display: flex; flex-direction: column; gap: 3px; }
+
+.nav a {
+  position: relative;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--t3);
+  font-size: 13.5px;
+  text-decoration: none;
+  transition: background .18s, color .18s;
+}
+.nav a:hover { background: rgba(255, 255, 255, .04); color: var(--t2); }
+
+/* Active nav item — subtle luminous bottom edge (Ref 1) */
+.nav a.active {
+  color: var(--t1);
+  font-weight: 500;
+  background:
+    radial-gradient(85% 110% at 50% 115%, rgba(124, 174, 255, .24), rgba(255, 255, 255, .055) 70%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .08),
+    inset 0 -1px 0 rgba(168, 206, 255, .42);
+}
+.nav a.active .ms {
+  color: #a8c7fa;
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+.sb-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 2px 8px 10px;
+}
+.ver { font: 11px var(--mono); color: var(--t3); }
+
+/* ---------- Sheet ---------- */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 14px 13px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.hdr h1 { font-size: 18.5px; font-weight: 500; letter-spacing: -.015em; }
+
+.hdr-r { display: flex; align-items: center; gap: 10px; }
+.meta { font-size: 12px; color: var(--t3); }
+.vsep { width: 1px; height: 14px; background: var(--line-hi); }
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 0;
+  background: none;
+  color: var(--t3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.icon-btn:hover { background: rgba(255, 255, 255, .07); color: var(--t1); }
+.icon-btn.close:hover { background: rgba(234, 67, 53, .16); color: #f28b82; }
+.icon-btn .ms { font-size: 17px; }
+
+.content {
+  padding: 18px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sec h2 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--t3);
+  margin: 0 0 8px 4px;
+}
+
+/* ---------- Cards ---------- */
+.card {
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  transition: background .18s;
+}
+.row + .row { border-top: 1px solid var(--line); }
+.card:not(.status-card) .row:hover {
+  background: rgba(255, 255, 255, .025);
+}
+
+.row-ic { color: var(--t3); display: grid; place-items: center; }
+.ttl { font-size: 13.8px; font-weight: 500; color: var(--t1); line-height: 1.25; }
+.sub { font-size: 12.2px; color: var(--t3); margin-top: 2px; line-height: 1.35; }
+
+/* ---------- Status Card — Ref 4 diffused Google edge glow ---------- */
+.status-wrap {
+  position: relative;
+  border-radius: 16px;
+}
+
+/* Soft velvety Google 4-color aura hugging the right & bottom edge (Ref 4) */
+.status-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 17px;
+  pointer-events: none;
+  background:
+    radial-gradient(120px 64px at 56% 0%,   rgba(234, 67, 53, .42), transparent 72%),
+    radial-gradient(110px 70px at 94% 8%,   rgba(251, 188, 4, .52), transparent 72%),
+    radial-gradient(80px  90px at 100% 58%, rgba(52, 168, 83, .55), transparent 72%),
+    radial-gradient(160px 70px at 84% 100%, rgba(66, 133, 244, .65), transparent 74%);
+  filter: blur(11px);
+  opacity: .88;
+}
+
+/* Crisp subtle colored rim right on the right edge (Ref 4) */
+.status-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  padding: 1px;
+  pointer-events: none;
+  background:
+    radial-gradient(110px 44px at 56% 0%,   rgba(234, 67, 53, .45), transparent 75%),
+    radial-gradient(100px 54px at 96% 6%,   rgba(251, 188, 4, .65), transparent 75%),
+    radial-gradient(64px  72px at 100% 56%, rgba(52, 168, 83, .65), transparent 75%),
+    radial-gradient(140px 54px at 84% 100%, rgba(66, 133, 244, .75), transparent 75%),
+    linear-gradient(rgba(255, 255, 255, .075), rgba(255, 255, 255, .075));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.status-card {
+  position: relative;
+  z-index: 1;
+  border-radius: 16px;
+  border: 0;
+  background: #22252d;
+}
+
+.status-card .row {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  padding: 15px 16px 15px 18px;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, .65);
+  justify-self: center;
+}
+
+/* ---------- Buttons ---------- */
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-hi);
+  background: rgba(255, 255, 255, .045);
+  color: var(--t1);
+  font: 500 12.5px var(--sans);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .18s, border-color .18s, box-shadow .18s;
+}
+
+/* Soft warm bottom-edge glow on hover (Ref 1) */
+.btn:hover {
+  background: radial-gradient(85% 130% at 50% 118%, rgba(255, 214, 178, .22), rgba(255, 255, 255, .07) 68%);
+  border-color: rgba(255, 224, 196, .34);
+  box-shadow: inset 0 -1px 0 rgba(255, 232, 208, .55), 0 4px 16px -6px rgba(255, 200, 155, .32);
+}
+
+/* Paste PNG button — Gemini-Live icy-blue bottom glow (Ref 3) */
+.btn.primary {
+  height: 35px;
+  padding: 0 16px;
+  border-color: rgba(154, 202, 255, .32);
+  background:
+    radial-gradient(96% 120% at 50% 118%,
+      rgba(225, 244, 255, .95) 0%,
+      rgba(74, 144, 255, .86) 30%,
+      rgba(27, 41, 78, .92) 64%,
+      #1b1f2b 92%);
+  box-shadow:
+    inset 0 -1px 0 rgba(220, 242, 255, .8),
+    0 6px 22px -6px rgba(66, 133, 244, .75);
+}
+.btn.primary:hover {
+  border-color: rgba(182, 220, 255, .52);
+  box-shadow:
+    inset 0 -1px 0 #eff8ff,
+    0 6px 26px -4px rgba(82, 152, 255, .95);
+}
+
+.btn.danger {
+  color: #f28b82;
+  background: rgba(234, 67, 53, .08);
+  border-color: rgba(242, 139, 130, .24);
+}
+.btn.danger:hover {
+  background: radial-gradient(85% 130% at 50% 118%, rgba(234, 67, 53, .28), rgba(234, 67, 53, .10) 70%);
+  border-color: rgba(242, 139, 130, .48);
+  box-shadow: inset 0 -1px 0 rgba(255, 180, 174, .5), 0 4px 16px -6px rgba(234, 67, 53, .4);
+}
+
+/* ---------- Toggle ---------- */
+.toggle {
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--line-hi);
+  background: rgba(255, 255, 255, .08);
+  cursor: pointer;
+  position: relative;
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #9aa0a6;
+  transition: transform .22s cubic-bezier(.3, 1.35, .5, 1), background .2s;
+}
+.toggle.on {
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+  border-color: rgba(147, 197, 253, .35);
+  box-shadow: 0 0 14px -2px rgba(66, 133, 244, .65);
+}
+.toggle.on::after {
+  transform: translateX(20px);
+  background: #fff;
+}
+
+/* ---------- Stepper ---------- */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--line-hi);
+  padding: 0 3px;
+}
+.stepper button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: none;
+  color: var(--t2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.stepper button:hover { background: rgba(255, 255, 255, .08); color: var(--t1); }
+.stepper button .ms { font-size: 16px; }
+.stepper output { min-width: 38px; text-align: center; font: 500 12.2px var(--mono); color: var(--t1); }
+
+/* ---------- Shortcut keys ---------- */
+.shortcut-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 4px 3px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: background .18s, border-color .18s, box-shadow .18s;
+}
+.shortcut-ctl:hover {
+  background: radial-gradient(85% 130% at 50% 118%, rgba(255, 214, 178, .18), rgba(255, 255, 255, .03) 72%);
+  border-color: rgba(255, 224, 194, .28);
+  box-shadow: inset 0 -1px 0 rgba(255, 232, 208, .48);
+}
+.kbd {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  font: 500 11.5px var(--mono);
+  color: var(--t1);
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid var(--line-hi);
+}
+
+@media (max-width: 780px) {
+  .window { grid-template-columns: 168px minmax(0, 1fr); }
+  .sidebar { padding: 10px 8px 4px; }
+  .hdr { padding: 12px 12px 12px 18px; }
+  .content { padding: 16px 18px 18px; gap: 15px; }
+  .row { padding: 12px 14px; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="window">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark"><span class="ms">content_paste</span></span>
+        PicPaster
+      </div>
+      <nav class="nav">
+        <a href="#" class="active" onclick="return false"><span class="ms">settings</span>General</a>
+        <a href="#" onclick="return false"><span class="ms">bolt</span>Hotkeys</a>
+        <a href="#" onclick="return false"><span class="ms">swap_horiz</span>Convert</a>
+        <a href="#" onclick="return false"><span class="ms">info</span>About</a>
+      </nav>
+      <div class="sb-foot">
+        <span class="ver">v0.1.0</span>
+        <button class="icon-btn" title="Quit"><span class="ms">power_settings_new</span></button>
+      </div>
+    </aside>
+
+    <main class="sheet">
+      <header class="hdr">
+        <h1>General</h1>
+        <div class="hdr-r">
+          <span class="meta">Local · Zero cloud</span>
+          <span class="vsep"></span>
+          <button class="icon-btn" title="Minimize"><span class="ms">remove</span></button>
+          <button class="icon-btn close" title="Close"><span class="ms">close</span></button>
+        </div>
+      </header>
+
+      <div class="content">
+        <section class="sec">
+          <h2>Status</h2>
+          <div class="status-wrap">
+            <div class="card status-card">
+              <div class="row">
+                <span class="dot"></span>
+                <div>
+                  <div class="ttl">Active</div>
+                  <div class="sub">Ready anywhere · Press Ctrl + Alt + V to paste as file</div>
+                </div>
+                <button class="btn primary">Paste PNG</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <h2>Behavior</h2>
+          <div class="card">
+            <div class="row">
+              <span class="row-ic"><span class="ms">power_settings_new</span></span>
+              <div>
+                <div class="ttl">Launch with Windows</div>
+                <div class="sub">Start hidden in the system tray (--background)</div>
+              </div>
+              <button class="toggle on" aria-label="Launch with Windows" onclick="this.classList.toggle('on')"></button>
+            </div>
+            <div class="row">
+              <span class="row-ic"><span class="ms">schedule</span></span>
+              <div>
+                <div class="ttl">Conversion card time</div>
+                <div class="sub">Duration completed cards remain visible (1–15 s)</div>
+              </div>
+              <div class="stepper">
+                <button onclick="step(-1)" aria-label="Decrease"><span class="ms">remove</span></button>
+                <output id="dur">3 s</output>
+                <button onclick="step(1)" aria-label="Increase"><span class="ms">add</span></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <h2>Shortcut</h2>
+          <div class="card">
+            <div class="row">
+              <span class="row-ic"><span class="ms">terminal</span></span>
+              <div>
+                <div class="ttl">Primary shortcut</div>
+                <div class="sub">Manage all global keyboard and mouse bindings</div>
+              </div>
+              <div class="shortcut-ctl">
+                <span class="kbd">Ctrl</span>
+                <span class="kbd">Alt</span>
+                <span class="kbd">V</span>
+                <button class="icon-btn" aria-label="Edit hotkeys"><span class="ms">chevron_right</span></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <h2>Configuration</h2>
+          <div class="card">
+            <div class="row">
+              <span class="row-ic"><span class="ms">upload</span></span>
+              <div>
+                <div class="ttl">Export settings</div>
+                <div class="sub">Save current configuration to a JSON file</div>
+              </div>
+              <button class="btn">Export JSON</button>
+            </div>
+            <div class="row">
+              <span class="row-ic"><span class="ms">download</span></span>
+              <div>
+                <div class="ttl">Import settings</div>
+                <div class="sub">Load and apply settings from a JSON file</div>
+              </div>
+              <button class="btn">Import JSON</button>
+            </div>
+            <div class="row">
+              <span class="row-ic"><span class="ms">restart_alt</span></span>
+              <div>
+                <div class="ttl">Reset settings</div>
+                <div class="sub">Restore defaults and Ctrl + Alt + V binding</div>
+              </div>
+              <button class="btn danger">Reset...</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+let secs = 3;
+function step(d) {
+  secs = Math.min(15, Math.max(1, secs + d));
+  document.getElementById('dur').textContent = secs + ' s';
+}
+</script>
+</body>
+</html>
