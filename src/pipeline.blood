@@ -70,6 +70,7 @@ pub struct ProgressCard {
     pub hovered: bool = false
     pub remaining_ms: u64 = 0u64
     pub shake_remaining_ms: u64 = 0u64
+    pub stack_y_anim: ui.motion.Value = ui.motion.Value { x: -1.0, v: 0.0, to: -1.0 }
     pub should_paste: bool = true
     pub side_by_side_src_path: Option<str> = .None
 }
@@ -144,6 +145,9 @@ pub struct AppState {
     pub icons: IconAtlas
     pub active_tab: SettingsTab = .General
     pub search_query: str = ""
+    pub content_scroll_target: f32 = 0.0
+    pub content_viewport_h: f32 = 0.0
+    pub content_body_h: f32 = 0.0
     pub confirm_reset_open: bool = false
     pub status_toast: str = ""
     pub status_toast_error: bool = false
@@ -152,6 +156,7 @@ pub struct AppState {
     pub origin_cache: OriginCache
     pub converter: ManualConverterState
     pub hk_editor: HotkeyEditorState
+    pub btn_fx: BtnFxState
     pub quit_requested: bool = false
     pub last_tick_ns: u64 = 0u64
     pub last_tick_unix: u64 = 0u64
@@ -188,6 +193,7 @@ pub fn AppState.new(move config: AppConfig) -> AppState {
         origin_cache: OriginCache.new()
         converter: ManualConverterState {}
         hk_editor: HotkeyEditorState {}
+        btn_fx: BtnFxState {}
     }
 }
 
@@ -654,9 +660,17 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
     }
 }
 
-/// Advances card shake animations and auto-dismiss countdowns (paused while hovered or renaming).
+/// Maximum vertical scroll offset for the Settings content viewport.
+pub fn content_max_scroll(state: view AppState) -> f32 {
+    let diff = state.content_body_h - state.content_viewport_h
+    if diff > 0.0 { diff } else { 0.0 }
+}
+
+/// Advances card shake animations, stack Y springs, and auto-dismiss countdowns
+/// (paused while hovered or renaming).
 pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
     let any_active = false
+    let dt_s = dt_ms.to_f32() / 1000.0
     let to_remove: Vec<u64> = []
     let i: u64 = 0u64
     while i < state.cards.len() {
@@ -691,6 +705,20 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
         dismiss_card(mut state, to_remove[j])
         j += 1u64
     }
+    let target_stack_pt: f32 = 16.0
+    let k: u64 = 0u64
+    while k < state.cards.len() {
+        if state.cards[k].stack_y_anim.x < 0.0 {
+            state.cards[k].stack_y_anim = ui.motion.rest(target_stack_pt)
+        } else {
+            ui.motion.retarget(mut state.cards[k].stack_y_anim, target_stack_pt)
+            if ui.motion.advance(mut state.cards[k].stack_y_anim, SPRING_UI, dt_s, 0.05) {
+                any_active = true
+            }
+        }
+        target_stack_pt += card_window_height(state.cards[k]) + 10.0
+        k += 1u64
+    }
     any_active
 }
 
@@ -699,6 +727,7 @@ pub fn has_any_animation(state: view AppState) -> bool {
     let i: u64 = 0u64
     while i < state.cards.len() {
         if state.cards[i].shake_remaining_ms > 0u64 { return true }
+        if state.cards[i].stack_y_anim.x >= 0.0 && ui.motion.moving(state.cards[i].stack_y_anim) { return true }
         if state.cards[i].status is .Running { .. } { return true }
         i += 1u64
     }

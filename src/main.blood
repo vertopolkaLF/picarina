@@ -292,17 +292,15 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
     // dpi-normalized points. Anchor math must therefore use the ui-scaled extent, otherwise cards
     // grow past the right/bottom edge when a custom UI scale is set.
     let ui_sc = ui_scale_factor(state.config.ui_scale_milli)
-    let edge_margin: f32 = 16.0 * ui_sc
-    let card_gap: f32 = 10.0 * ui_sc
-    let stack_y: f32 = edge_margin
+    let target_stack_pt: f32 = 16.0
     let i: u64 = 0u64
     while i < state.cards.len() {
         let card = state.cards[i]
         let h = card_window_height(card)
-        let h_eff = h * ui_sc
+        let cur_stack_pt = if card.stack_y_anim.x >= 0.0 { card.stack_y_anim.x } else { target_stack_pt }
         let dx = shake_offset_x(card.shake_remaining_ms) * ui_sc
-        let ox = work_right - CARD_WIDTH_PT * ui_sc - edge_margin + dx
-        let oy = work_bottom - stack_y - h_eff
+        let ox = work_right - CARD_WIDTH_PT * ui_sc - 16.0 * ui_sc + dx
+        let oy = work_bottom - (cur_stack_pt + h) * ui_sc
         let focus: ui.PanelFocus = if card_needs_focus(card) { .Activating } else { .NonActivating }
         sh.window_with(
             .Card { id: card.id },
@@ -318,13 +316,42 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                 theme: .Dark
             },
         )
-        stack_y += h_eff + card_gap
+        target_stack_pt += h + 10.0
         i += 1u64
     }
 
     if has_any_animation(state) {
         sh.frame()
     }
+}
+
+fn sync_settings_scroll_metrics(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost } {
+    let .Some(ix) = r.find_slot(.Settings) else { return false }
+    let .Some(lw) = r.take_slot(ix) else { return false }
+    let vp_rect = lw.session.scene.rect_of(settings_content_vp_id())
+    let body_rect = lw.session.scene.rect_of(settings_content_body_id())
+    r.restore_slot(ix, move lw)
+    let changed = false
+    if vp_rect is .Some(vr) {
+        let d = if vr.h > state.content_viewport_h { vr.h - state.content_viewport_h } else { state.content_viewport_h - vr.h }
+        if d > 0.5 {
+            state.content_viewport_h = vr.h
+            changed = true
+        }
+    }
+    if body_rect is .Some(br) {
+        let d = if br.h > state.content_body_h { br.h - state.content_body_h } else { state.content_body_h - br.h }
+        if d > 0.5 {
+            state.content_body_h = br.h
+            changed = true
+        }
+    }
+    let max_y = content_max_scroll(state)
+    if state.content_scroll_target > max_y + 0.5 {
+        let _ = r.send(mut state, .Settings, .SettingsScrollTo { y: max_y }, update_app)
+        return true
+    }
+    changed
 }
 
 fn ui_scale_factor(milli: u32) -> f32 {
@@ -961,7 +988,8 @@ pub fn main() -> u8 {
                 }
 
                 let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
-                if got_res || eff_dirty {
+                let scroll_dirty = sync_settings_scroll_metrics(mut state, mut runner)
+                if got_res || eff_dirty || scroll_dirty {
                     runner.invalidate_all()
                 }
                 if state.quit_requested {

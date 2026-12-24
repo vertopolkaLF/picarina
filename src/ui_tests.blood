@@ -153,3 +153,340 @@ test "binding_keycap_parts splits modifiers, key, mouse, and hold" {
     assert p2[0] == "Shift"
     assert p2[1] == "Hold"
 }
+
+test "settings smooth scroll updates target, clamps bounds, and resets on tab switch" {
+    let st = AppState.new(default_config())
+    st.content_viewport_h = 400.0
+    st.content_body_h = 900.0
+
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SettingsScrollBy { dy: 120.0 }, mut cmds)
+    assert st.content_scroll_target == 120.0
+    assert cmds.len() == 1u64
+    let eff1 = cmds.pop()
+    assert eff1 is .Some(ui.Effect.Animate { .. })
+
+    update_app(mut st, .SettingsScrollBy { dy: 5000.0 }, mut cmds)
+    assert st.content_scroll_target == 500.0
+    let _ = cmds.pop()
+
+    update_app(mut st, .SettingsScrollTo { y: -80.0 }, mut cmds)
+    assert st.content_scroll_target == 0.0
+    let _ = cmds.pop()
+
+    update_app(mut st, .SelectTab { tab: .About }, mut cmds)
+    assert st.active_tab == .About
+    assert st.content_scroll_target == 0.0
+    let eff_reset = cmds.pop()
+    assert eff_reset is .Some(ui.Effect.Animate { .. })
+}
+
+test "settings hover and modal transitions advance smoothly across frames" {
+    let st = AppState.new(default_config())
+    st.content_viewport_h = 560.0
+    st.content_body_h = 840.0
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    scene.input_with(
+        mut st,
+        .Move { x: 100.0, y: 120.0 },
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    scene.input_with(
+        mut st,
+        .Tick { now_ns: 100_000_000u64 },
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    st.confirm_reset_open = true
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    scene.input_with(
+        mut st,
+        .Tick { now_ns: 200_000_000u64 },
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    st.confirm_reset_open = false
+    open_hotkey_editor_new(mut st)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    st.hk_editor.action_kind = .PasteAsFormat
+    st.hk_editor.recording = true
+    st.hk_editor.record_hold_ms = 450u64
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    scene.input_with(
+        mut st,
+        .Tick { now_ns: 400_000_000u64 },
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert st.hk_editor.open == true
+}
+
+test "card stack_y_anim glides smoothly over 0.2s" {
+    let st = AppState.new(default_config())
+    let px1: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
+    let px2: Vec<u8> = [0u8, 255u8, 0u8, 255u8]
+    let src1 = ImageSource {
+        raw_bytes: move px1
+        input_format: .Png
+        stem: "one"
+        came_from_file: false
+        original_ext: "png"
+        source_size: 4u64
+    }
+    let src2 = ImageSource {
+        raw_bytes: move px2
+        input_format: .Png
+        stem: "two"
+        came_from_file: false
+        original_ext: "png"
+        source_size: 4u64
+    }
+    start_paste_job(mut st, move src1, .Some(.Png), (1u32, 1u32), .None, 1u64)
+    start_paste_job(mut st, move src2, .Some(.Jpeg), (1u32, 1u32), .None, 2u64)
+    let first_id = st.cards[0].id
+    let _ = tick_cards(mut st, 100u64)
+    assert st.cards[0].stack_y_anim.x == 16.0
+    assert st.cards[1].stack_y_anim.x == 142.0
+
+    dismiss_card(mut st, first_id)
+    assert st.cards.len() == 1u64
+    let _ = tick_cards(mut st, 100u64)
+    assert st.cards[0].stack_y_anim.x > 16.0
+    assert st.cards[0].stack_y_anim.x < 142.0
+    let _ = tick_cards(mut st, 600u64)
+    assert st.cards[0].stack_y_anim.x == 16.0
+}
+
+test "smooth slider renders and updates quality on Convert tab" {
+    let st = AppState.new(default_config())
+    let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
+    st.converter.source = .Some(ImageSource {
+        raw_bytes: move px
+        input_format: .Png
+        stem: "slide"
+        came_from_file: true
+        original_ext: "png"
+        source_size: 4u64
+    })
+    st.active_tab = .Convert
+    st.converter.output_format = .Jpeg
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    st.converter.output_format = .Png
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .ConverterSetQuality { value: 42u8 }, mut cmds)
+    assert st.converter.quality == 42u8
+    update_app(mut st, .ConverterSetPngCompression { value: 8u8 }, mut cmds)
+    assert st.converter.png_compression == 8u8
+}
+
+test "btn_fx bottom glow peaks on release and fades back to idle" {
+    assert btn_glow_fill(0.0, 0.0) == 0.0
+    assert btn_glow_fill(0.0, 1.0) == 0.0
+    assert btn_glow_fill(0.0, 0.5) == 1.0
+    let held = btn_glow_fill(1.0, 0.0)
+    assert held > 0.0 && held < 1.0
+    assert btn_glow_fill(1.0, 1.0) == held
+    assert btn_glow_fill(1.0, 0.5) == 1.0
+}
+
+test "btn_fx press, drag-out cancel, click release, and keyboard activate" {
+    // 1. Direct state helper checks
+    let fx = BtnFxState {}
+    btn_fx_press_start(mut fx, 42u64)
+    assert btn_fx_is_pressed(fx, 42u64)
+    btn_fx_press_move(mut fx, 42u64, false)
+    assert !btn_fx_is_pressed(fx, 42u64)
+    btn_fx_press_move(mut fx, 42u64, true)
+    assert btn_fx_is_pressed(fx, 42u64)
+    btn_fx_press_cancel(mut fx, 42u64)
+    assert !btn_fx_is_pressed(fx, 42u64)
+    btn_fx_click(mut fx, 42u64)
+    let c1 = btn_fx_get_click(fx, 42u64)
+    assert c1.seq == 1u64
+    btn_fx_click(mut fx, 42u64)
+    assert btn_fx_get_click(fx, 42u64).seq == 2u64
+
+    // 2. End-to-end Scene test on Export JSON ("btn_exp") and Paste PNG ("st_paste_png")
+    let st = AppState.new(default_config())
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+
+    let exp_id = settings_content_body_id().child("sec_cfg").child("cfg_card").child("row_exp").child("btn_exp")
+    let paste_id = settings_content_body_id().child("sec_status").child("status_card").child("st_row").child("st_paste_png")
+    let .Some(exp_r) = scene.rect_of(exp_id) else {
+        assert false
+        return
+    }
+    let cx = exp_r.x + exp_r.w * 0.35
+    let cy = exp_r.y + exp_r.h * 0.50
+
+    // Drag out and release outside -> cancels press without triggering Export JSON
+    let _ = scene.input_serial_with(
+        mut st,
+        .Down { x: cx, y: cy },
+        1u64,
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert btn_fx_is_pressed(st.btn_fx, exp_id.bits)
+    let _ = scene.input_serial_with(
+        mut st,
+        .Move { x: exp_r.x - 40.0, y: exp_r.y - 40.0 },
+        1u64,
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert !btn_fx_is_pressed(st.btn_fx, exp_id.bits)
+    let _ = scene.input_serial_with(
+        mut st,
+        .Up { x: exp_r.x - 40.0, y: exp_r.y - 40.0 },
+        1u64,
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert st.btn_fx.pressed_id == 0u64
+    assert st.pending_file_dialog is .None
+    assert btn_fx_get_click(st.btn_fx, exp_id.bits).seq == 0u64
+
+    // Press -> mid-press tick -> release inside -> triggers bottom glow + ExportJson
+    let _ = scene.input_serial_with(
+        mut st,
+        .Down { x: cx, y: cy },
+        2u64,
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert btn_fx_is_pressed(st.btn_fx, exp_id.bits)
+    scene.input_with(
+        mut st,
+        .Tick { now_ns: 60_000_000u64 },
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    let _ = scene.input_serial_with(
+        mut st,
+        .Up { x: cx, y: cy },
+        2u64,
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert st.btn_fx.pressed_id == 0u64
+    assert st.pending_file_dialog is .Some(.ExportJson)
+    let exp_clk = btn_fx_get_click(st.btn_fx, exp_id.bits)
+    assert exp_clk.seq == 1u64
+
+    // Advance glow decay frames
+    let ticks: Vec<u64> = [120_000_000u64, 240_000_000u64, 520_000_000u64]
+    for ts in ticks {
+        scene.input_with(
+            mut st,
+            .Tick { now_ns: ts },
+            |s, mut v| draw_settings_window(s, mut v),
+        ) { mut s, move m, move c =>
+            update_app(mut s, move m, mut c)
+            c
+        }
+    }
+
+    // Keyboard/a11y Activate triggers bottom glow
+    scene.input_with(
+        mut st,
+        .Activate { id: paste_id },
+        |s, mut v| draw_settings_window(s, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    let p_clk = btn_fx_get_click(st.btn_fx, paste_id.bits)
+    assert p_clk.seq == 1u64
+    assert st.pending_hotkey_action is .Some(.PasteAsFormat { format: .Png })
+}
+
+test "switch and duration buttons animate independently and act once per click" {
+    let st = AppState.new(default_config())
+    st.config.card_duration_secs = 5u32
+    let initial = st.config.launch_with_windows
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let step = card.child("row_dur").child("dur_step").child("body")
+    let ids: Vec<ui.Id> = [step.child("inc"), step.child("dec"), card.child("row_auto").child("sw_auto")]
+    let serial = 1u64
+    for id in ids {
+        let .Some(r) = scene.rect_of(id) else {
+            assert false
+            return
+        }
+        let x = r.x + r.w * 0.5
+        let y = r.y + r.h * 0.5
+        if serial <= 2u64 {
+            let .Some(icon) = scene.rect_of(id.child("center").child("icon")) else {
+                assert false
+                return
+            }
+            assert icon.x + icon.w * 0.5 == x
+            assert icon.y + icon.h * 0.5 == y
+            assert r.w == 32.0 && r.h == 32.0
+        }
+        assert btn_fx_get_click(st.btn_fx, id.bits).seq == 0u64
+        let _ = scene.input_serial_with(mut st, .Down { x, y }, serial, |s, mut v| draw_settings_window(s, mut v)) { mut s, move m, move c =>
+            update_app(mut s, move m, mut c)
+            c
+        }
+        assert btn_fx_is_pressed(st.btn_fx, id.bits)
+        let _ = scene.input_serial_with(mut st, .Up { x, y }, serial, |s, mut v| draw_settings_window(s, mut v)) { mut s, move m, move c =>
+            update_app(mut s, move m, mut c)
+            c
+        }
+        assert btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
+        assert st.btn_fx.pressed_id == 0u64
+        let expected = if serial == 1u64 { 6u32 } else { 5u32 }
+        assert st.config.card_duration_secs == expected
+        serial += 1u64
+    }
+    assert st.config.launch_with_windows != initial
+}

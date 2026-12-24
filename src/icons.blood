@@ -6,7 +6,7 @@ namespace picpaster
 // dark fringes under GPU bilinear filtering.
 
 pub const ICON_RASTER_PX: u64 = 48u64
-pub const UI_ICON_COUNT: u64 = 26u64
+pub const UI_ICON_COUNT: u64 = 27u64
 pub const ICON_TONE_COUNT: u64 = 3u64
 
 @derive(Copy, Eq, Show)
@@ -60,6 +60,7 @@ pub enum UiIcon {
     Close
     Minus
     Power
+    Plus
 }
 
 pub fn all_ui_icons() -> Vec<UiIcon> {
@@ -90,6 +91,7 @@ pub fn all_ui_icons() -> Vec<UiIcon> {
         .Close,
         .Minus,
         .Power,
+        .Plus,
     ]
 }
 
@@ -121,6 +123,7 @@ pub fn UiIcon.index(icon: UiIcon) -> u64 {
         .Close => 23u64
         .Minus => 24u64
         .Power => 25u64
+        .Plus => 26u64
     }
 }
 
@@ -151,6 +154,7 @@ priv fn mingcute_body(icon: UiIcon, hex_fill: str) -> str {
         .Terminal => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M5.5 4h13a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm1.3 4.8a1 1 0 0 0 0 1.4L8.6 12l-1.8 1.8a1 1 0 1 0 1.4 1.4l2.5-2.5a1 1 0 0 0 0-1.4L8.2 8.8a1 1 0 0 0-1.4 0zM12.5 14a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2h-4z\"/>"
         .Close => "<path fill=\"$hex_fill\" d=\"M6.3 6.3a1.2 1.2 0 0 1 1.7 0L12 10.3l4-4a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4 4a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4 4a1.2 1.2 0 1 1-1.7-1.7l4-4-4-4a1.2 1.2 0 0 1 0-1.7z\"/>"
         .Minus => "<rect x=\"4.5\" y=\"10.5\" width=\"15\" height=\"3\" rx=\"1.5\" fill=\"$hex_fill\"/>"
+        .Plus => "<rect x=\"4.5\" y=\"10.5\" width=\"15\" height=\"3\" rx=\"1.5\" fill=\"$hex_fill\"/><rect x=\"10.5\" y=\"4.5\" width=\"3\" height=\"15\" rx=\"1.5\" fill=\"$hex_fill\"/>"
         .Power => "<path fill=\"$hex_fill\" d=\"M12 2.5a1.2 1.2 0 0 1 1.2 1.2v7.6a1.2 1.2 0 1 1-2.4 0V3.7A1.2 1.2 0 0 1 12 2.5zm5.8 3.2a1.2 1.2 0 0 1 1.7.1 9 9 0 1 1-15 0 1.2 1.2 0 1 1 1.9 1.5 6.6 6.6 0 1 0 11.2 0 1.2 1.2 0 0 1 .2-1.6z\"/>"
     }
 }

@@ -1,0 +1,158 @@
+namespace picpaster
+
+// Centralized 0.2s (200 ms) critically-damped spring constants and interpolation helpers.
+// Animates only existing UI properties (no bounce, slide-in, or synthetic hover states).
+
+pub const MOTION_DURATION_S: f32 = 0.2
+pub const SPRING_UI: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
+pub const TOKEN_UI: ui.motion.Token = ui.motion.Token { enter: SPRING_UI, exit: SPRING_UI }
+pub const TRANS_UI: ui.Transition = ui.Transition.Curve(SPRING_UI)
+
+pub const SPRING_BTN_PRESS_DOWN: ui.motion.Spring = ui.motion.Spring { duration: 0.085, bounce: 0.0 }
+pub const SPRING_BTN_PRESS_UP: ui.motion.Spring = ui.motion.Spring { duration: 0.24, bounce: 0.0 }
+pub const TOKEN_BTN_PRESS: ui.motion.Token = ui.motion.Token { enter: SPRING_BTN_PRESS_DOWN, exit: SPRING_BTN_PRESS_UP }
+pub const SPRING_BTN_GLOW: ui.motion.Spring = ui.motion.Spring { duration: 0.38, bounce: 0.0 }
+pub const TOKEN_BTN_CLICK: ui.motion.Token = ui.motion.Token { enter: SPRING_BTN_GLOW, exit: SPRING_BTN_GLOW }
+
+/// Hold a partial fill, then peak on release, including keyboard activation.
+pub fn btn_glow_fill(press: f32, remaining: f32) -> f32 {
+    let held = 0.72 * press
+    let pulse = 4.0 * remaining * (1.0 - remaining)
+    held + (1.0 - held) * pulse
+}
+
+@derive(Copy)
+pub struct BtnClickFx {
+    pub btn_id: u64
+    pub seq: u64
+}
+
+pub struct BtnFxState {
+    pub pressed_id: u64 = 0u64
+    pub pressed_inside: bool = false
+    pub clicks: Vec<BtnClickFx> = []
+}
+
+/// Records the start of a pointer press on a neon capsule button.
+pub fn btn_fx_press_start(mut fx: BtnFxState, btn_id: u64) {
+    fx.pressed_id = btn_id
+    fx.pressed_inside = true
+}
+
+/// Tracks whether an active pointer press remains inside the button.
+pub fn btn_fx_press_move(mut fx: BtnFxState, btn_id: u64, inside: bool) {
+    if fx.pressed_id == btn_id {
+        fx.pressed_inside = inside
+    }
+}
+
+/// Cancels an active button press (`btn_id == 0` clears any pressed button).
+pub fn btn_fx_press_cancel(mut fx: BtnFxState, btn_id: u64) {
+    if btn_id == 0u64 || fx.pressed_id == btn_id {
+        fx.pressed_id = 0u64
+        fx.pressed_inside = false
+    }
+}
+
+/// Clears any matching press state and triggers the bottom glow.
+pub fn btn_fx_click(mut fx: BtnFxState, btn_id: u64) {
+    if fx.pressed_id == btn_id {
+        fx.pressed_id = 0u64
+        fx.pressed_inside = false
+    }
+    let i: u64 = 0u64
+    while i < fx.clicks.len() {
+        if fx.clicks[i].btn_id == btn_id {
+            let next_seq = fx.clicks[i].seq + 1u64
+            fx.clicks[i] = BtnClickFx { btn_id, seq: next_seq }
+            return
+        }
+        i += 1u64
+    }
+    fx.clicks.push(BtnClickFx { btn_id, seq: 1u64 })
+}
+
+/// Returns true while `btn_id` is actively pressed with the pointer inside its bounds.
+pub fn btn_fx_is_pressed(fx: view BtnFxState, btn_id: u64) -> bool {
+    btn_id != 0u64 && fx.pressed_id == btn_id && fx.pressed_inside
+}
+
+/// Returns the last recorded click state for `btn_id` (or `seq: 0` when never clicked).
+pub fn btn_fx_get_click(fx: view BtnFxState, btn_id: u64) -> BtnClickFx {
+    let i: u64 = 0u64
+    while i < fx.clicks.len() {
+        if fx.clicks[i].btn_id == btn_id {
+            return fx.clicks[i]
+        }
+        i += 1u64
+    }
+    BtnClickFx { btn_id, seq: 0u64 }
+}
+
+/// Linear interpolation with `t` clamped to `[0, 1]`.
+pub fn lerpf(a: f32, b: f32, t: f32) -> f32 {
+    let u = ui.clamp01(t)
+    a + (b - a) * u
+}
+
+/// Blends two packed `0xRRGGBB` sRGB colors in encoded sRGB space.
+pub fn mix_rgb(a: u32, b: u32, t: f32) -> ui.Color {
+    ui.Color.mix_srgb(c_rgb(a), c_rgb(b), t)
+}
+
+/// Blends two linear `ui.Color` values in encoded sRGB space.
+pub fn mix_rgba(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    ui.Color.mix_srgb(a, b, t)
+}
+
+/// Drives a 4-channel `ui.Color` spring under the current `View` scope for multi-state transitions.
+pub fn spring_color(mut v: ui.View<Msg>, prefix: str, target: ui.Color) -> ui.Color {
+    let r = ui.clamp01(v.spring("${prefix}_r", target.r, TOKEN_UI))
+    let g = ui.clamp01(v.spring("${prefix}_g", target.g, TOKEN_UI))
+    let b = ui.clamp01(v.spring("${prefix}_b", target.b, TOKEN_UI))
+    let a = ui.clamp01(v.spring("${prefix}_a", target.a, TOKEN_UI))
+    ui.Color { r, g, b, a }
+}
+
+/// Smoothly crossfades between two pre-tinted icon textures (`tex_a` at `t=0`, `tex_b` at `t=1`).
+/// Emits an empty fixed box in headless tests where GPU textures have `raw == 0`.
+pub fn draw_icon_crossfade(
+    mut v: ui.View<Msg>,
+    key: str,
+    tex_a: ui.ImageId,
+    tex_b: ui.ImageId,
+    t: f32,
+    box_pt: f32,
+    img_pt: f32,
+) {
+    let u = ui.clamp01(t)
+    v.stack(key, ui.Box { w: .Fixed { pt: box_pt }, h: .Fixed { pt: box_pt }, align: .Center, justify: .Center }) { mut v =>
+        let sz = ui.Size { w: img_pt, h: img_pt }
+        if u <= 0.002 {
+            if tex_a.raw != 0u32 {
+                v.image("ic_a", sz, tex_a)
+            }
+        } else if u >= 0.998 {
+            if tex_b.raw != 0u32 {
+                v.image("ic_b", sz, tex_b)
+            }
+        } else {
+            if tex_a.raw != 0u32 {
+                v.image_styled("ic_a", sz, tex_a, v.style(ui.Style { opacity: ui.clamp01(1.0 - u * u) }))
+            }
+            if tex_b.raw != 0u32 {
+                v.image_styled("ic_b", sz, tex_b, v.style(ui.Style { opacity: u }))
+            }
+        }
+    }
+}
+
+/// Stable node id for the clipped Settings content viewport.
+pub fn settings_content_vp_id() -> ui.Id {
+    ui.Id.root().child("settings_root").child("layout").child("sheet").child("content_vp")
+}
+
+/// Stable node id for the scrollable Settings content body (animated via `ui.Prop.Y`).
+pub fn settings_content_body_id() -> ui.Id {
+    settings_content_vp_id().child("content_body")
+}

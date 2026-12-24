@@ -92,6 +92,7 @@ pub fn draw_status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
     let st = v.style(ui.Style {
         bg: .Some(color)
         corners: .Capsule
+        transition: TRANS_UI
     })
     v.rect(key, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: st })
 }
@@ -136,444 +137,569 @@ pub fn draw_binding_keycaps(mut v: ui.View<Msg>, key: str, mods: u8, vk: u16, mo
     }
 }
 
-/// Renders a crisp 36x20 capsule toggle switch.
-pub fn draw_pill_switch(mut v: ui.View<Msg>, key: str, checked: bool, move msg: Msg) {
-    let track_st = v.style(ui.Style {
-        bg: .Some(c_glass_hi(if checked { COL_OK } else { COL_SWITCH_OFF }))
-        border: .Some(c_glass(if checked { COL_OK } else { COL_BORDER_STRONG }))
-        border_w: 1.0
-        corners: .Capsule
-        pad: ui.Insets.all(2.0)
-        animate: true
-    })
-    let thumb_st = v.style(ui.Style {
-        bg: .Some(c_glass_hi(COL_PRIMARY_BG))
-        corners: .Capsule
-        shadow_blur: 2.0
-        shadow_dy: 0.5
-        shadow_alpha: 0.30
-    })
-    v.row(
-        key,
-        ui.Box {
-            w: .Fixed { pt: 36.0 }
-            h: .Fixed { pt: 20.0 }
-            align: .Center
-            justify: if checked { .End } else { .Start }
-            style: track_st
-        },
-    ) { mut v =>
-        v.on_click(move msg)
-        v.rect("thumb", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: thumb_st })
+/// Shared hover, press and release intensity for controls with bottom lighting.
+priv fn neon_interaction(mut v: ui.View<Msg>, fx: view BtnFxState, move msg: Msg) -> (f32, f32, f32) {
+    let btn_id = v.scope_id().bits
+    let click_msg = msg.clone()
+    v.on_click(.BtnClick { btn_id, action: Box.new(move click_msg) })
+    let cur_pressed_inside = btn_fx_is_pressed(fx, btn_id)
+    v.on_drag { ev: ui.DragEvent =>
+        let inside = ev.x >= ev.rect.x && ev.x <= ev.rect.x + ev.rect.w
+            && ev.y >= ev.rect.y && ev.y <= ev.rect.y + ev.rect.h
+        match ev.kind {
+            .Start => .Some(.BtnPressStart { btn_id })
+            .Move => if inside != cur_pressed_inside {
+                .Some(.BtnPressMove { btn_id, inside })
+            } else {
+                .None
+            }
+            .End => if inside {
+                let end_msg = msg.clone()
+                .Some(.BtnClick { btn_id, action: Box.new(move end_msg) })
+            } else {
+                .Some(.BtnPressCancel { btn_id })
+            }
+            .Cancel => .Some(.BtnPressCancel { btn_id })
+        }
+    }
+
+    let hov = v.hover_within(v.scope_id())
+    let h = ui.clamp01(v.spring("hov", if hov { 1.0 } else { 0.0 }, TOKEN_UI))
+    let p = ui.clamp01(v.spring("prs", if cur_pressed_inside { 1.0 } else { 0.0 }, TOKEN_BTN_PRESS))
+    let seq = btn_fx_get_click(fx, btn_id).seq.to_f32()
+    let remaining = ui.clamp01(seq - v.spring("clk", seq, TOKEN_BTN_CLICK))
+    let fill = btn_glow_fill(p, remaining)
+
+    (h, p, fill)
+}
+
+/// Keep the track green while enabled, even after the release glow fades.
+pub fn draw_pill_switch(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, checked: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, fx, move msg)
+        let u = ui.clamp01(v.spring("on", if checked { 1.0 } else { 0.0 }, TOKEN_UI))
+        let top = mix_rgba(mix_rgb(COL_SWITCH_OFF, 0x393B46u32, h), mix_rgb(0x17954Cu32, 0x1FA95Bu32, h), u)
+        let bottom = mix_rgb(0x191A20u32, 0x095D38u32, u)
+        let track_st = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: top, to: bottom, vertical: true })
+            border: .Some(mix_rgba(mix_rgb(COL_BORDER_STRONG, 0x615B59u32, h), mix_rgb(COL_OK, 0x72F4ACu32, h), u))
+            border_w: 1.0
+            corners: .Capsule
+            clip_children: true
+        })
+        let slide_st = v.style(ui.Style {
+            pad: ui.Insets { left: lerpf(3.0, 19.0, u), specified: true }
+        })
+        let thumb_st = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: c_rgb(0xFFFFFFu32), to: mix_rgb(0xD4D7E0u32, 0xDCFFECu32, u), vertical: true })
+            corners: .Capsule
+            shadow_blur: 2.0
+            shadow_dy: 0.5
+            shadow_alpha: 0.30
+        })
+        v.stack("track", ui.Box { w: .Fill, h: .Fill, style: track_st }) { mut v =>
+            v.canvas_static("glow", ui.Size { w: 36.0, h: 20.0 }) { mut c =>
+                let rx = lerpf(20.0, 30.0, fill)
+                let ry = lerpf(17.6, 31.0, fill)
+                let light = 0.13 * h + 0.06 * p + 0.24 * fill
+                if u < 0.999 && light > 0.002 {
+                    let warm = light * (1.0 - u)
+                    paint_double_radial_glow(mut c, 18.0, 21.0, rx, ry, 0xFFD8B4u32, warm * 0.42, warm)
+                }
+                if u > 0.001 {
+                    let mint = (0.40 + light) * u
+                    paint_double_radial_glow(mut c, 18.0, 21.0, rx, ry, 0x66FFAAu32, mint * 0.48, mint)
+                }
+                paint_feathered_lip(mut c, 18.0, 18.5, 12.0, 1.1, 0xF2FFF4u32, ui.clamp01(0.50 * u + 0.46 * h + 0.38 * fill), 1.45)
+            }
+            v.row("slide", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Start, style: slide_st }) { mut v =>
+                v.rect("thumb", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: thumb_st })
+            }
+        }
     }
 }
 
-// Google-neon pill button palette (opaque sRGB tones + linear-calibrated radial glows).
-pub const COL_BTN_PRI_BG: u32 = 0x1B1F2Bu32
-pub const COL_BTN_PRI_BG_HOVER: u32 = 0x1F2536u32
-pub const COL_BTN_PRI_BG_PRESS: u32 = 0x181D2Bu32
-pub const COL_BTN_PRI_RIM: u32 = 0x4E6E9Fu32
-pub const COL_BTN_PRI_RIM_HOVER: u32 = 0x82B2ECu32
-pub const COL_BTN_PRI_RIM_PRESS: u32 = 0xA8CEFAu32
-pub const COL_BTN_PRI_DOME: u32 = 0x3B82F6u32
-pub const COL_BTN_PRI_LIP: u32 = 0xD8F2FFu32
-pub const COL_BTN_PRI_HALO: u32 = 0x4285F4u32
+// Shared border token also referenced by `draw_stepper`.
+pub const COL_BTN_SEC_RIM: u32 = 0x343640u32
 
-pub const COL_BTN_SEC_BG: u32 = 0x1E1F25u32
-pub const COL_BTN_SEC_BG_HOVER: u32 = 0x24252Cu32
-pub const COL_BTN_SEC_BG_PRESS: u32 = 0x2A2B33u32
-pub const COL_BTN_SEC_RIM: u32 = 0x33353Du32
-pub const COL_BTN_SEC_RIM_HOVER: u32 = 0x76675Cu32
-pub const COL_BTN_SEC_RIM_PRESS: u32 = 0x928072u32
-pub const COL_BTN_WARM_GLOW: u32 = 0xFFD6B2u32
-pub const COL_BTN_WARM_LIP: u32 = 0xFFE8D0u32
-pub const COL_BTN_WARM_HALO: u32 = 0xFFC89Bu32
+// Sharp radial spoke edges (edge 0: a->b, edge 2: c->a); outer arc edge 1 (b->c) stays AA-smooth.
+priv const TRI_SHARP_SPOKES: u32 = 8u32 | 32u32
 
-pub const COL_BTN_ERR_BG: u32 = 0x221618u32
-pub const COL_BTN_ERR_BG_HOVER: u32 = 0x2C191Cu32
-pub const COL_BTN_ERR_BG_PRESS: u32 = 0x341D20u32
-pub const COL_BTN_ERR_RIM: u32 = 0x4E2E30u32
-pub const COL_BTN_ERR_RIM_HOVER: u32 = 0x8E4B48u32
-pub const COL_BTN_ERR_RIM_PRESS: u32 = 0xB05E5Au32
-pub const COL_BTN_ERR_TEXT: u32 = 0xF28B82u32
-pub const COL_BTN_ERR_GLOW: u32 = 0xFF6B60u32
-pub const COL_BTN_ERR_LIP: u32 = 0xFFB4AEu32
-pub const COL_BTN_ERR_HALO: u32 = 0xEA4335u32
-
-pub const COL_BTN_ERR_SOLID_BG: u32 = 0x381518u32
-pub const COL_BTN_ERR_SOLID_BG_HOVER: u32 = 0x46191Du32
-pub const COL_BTN_ERR_SOLID_RIM: u32 = 0xA84844u32
-pub const COL_BTN_ERR_SOLID_RIM_HOVER: u32 = 0xDF6A64u32
-
-// Sharp-edge bitmask for seamless adjacent Gouraud triangles (matches shaders.hlsl tri_fs).
-priv const TRI_SHARP_ALL: u32 = 8u32 | 16u32 | 32u32
-
-// 16-segment unit circle cos/sin lookup for allocation-free radial elliptical glows.
-priv const GLOW_COS: [f32; 16] = [
-    1.0, 0.9238795, 0.7071068, 0.3826834,
-    0.0, -0.3826834, -0.7071068, -0.9238795,
-    -1.0, -0.9238795, -0.7071068, -0.3826834,
-    0.0, 0.3826834, 0.7071068, 0.9238795,
+// 24-segment unit circle cos/sin lookup (even count enables alternating winding for zero seams).
+priv const GLOW24_COS: [f32; 24] = [
+    1.0, 0.9659258, 0.8660254, 0.7071068,
+    0.5, 0.2588190, 0.0, -0.2588190,
+    -0.5, -0.7071068, -0.8660254, -0.9659258,
+    -1.0, -0.9659258, -0.8660254, -0.7071068,
+    -0.5, -0.2588190, 0.0, 0.2588190,
+    0.5, 0.7071068, 0.8660254, 0.9659258,
 ]
-priv const GLOW_SIN: [f32; 16] = [
-    0.0, 0.3826834, 0.7071068, 0.9238795,
-    1.0, 0.9238795, 0.7071068, 0.3826834,
-    0.0, -0.3826834, -0.7071068, -0.9238795,
-    -1.0, -0.9238795, -0.7071068, -0.3826834,
+priv const GLOW24_SIN: [f32; 24] = [
+    0.0, 0.2588190, 0.5, 0.7071068,
+    0.8660254, 0.9659258, 1.0, 0.9659258,
+    0.8660254, 0.7071068, 0.5, 0.2588190,
+    0.0, -0.2588190, -0.5, -0.7071068,
+    -0.8660254, -0.9659258, -1.0, -0.9659258,
+    -0.8660254, -0.7071068, -0.5, -0.2588190,
 ]
 
 @derive(Copy)
-priv struct GlowSpec {
-    cx: f32
-    cy: f32
-    rx: f32
-    ry: f32
-    rgb: u32
-    a_core: f32
-    a_mid: f32
+priv struct NeonBtnPalette {
+    bg_top_idle: u32
+    bg_bot_idle: u32
+    bg_top_hov: u32
+    bg_bot_hov: u32
+    bg_top_prs: u32
+    bg_bot_prs: u32
+    rim_idle: u32
+    rim_hov: u32
+    rim_prs: u32
+    txt_idle: u32
+    txt_hov: u32
+    txt_prs: u32
+    top_rgb: u32
+    top_a_idle: f32
+    top_a_hov: f32
+    top_a_prs: f32
+    dome_rgb: u32
+    core_rgb: u32
+    dome_a_idle: f32
+    dome_a_hov: f32
+    dome_a_prs: f32
+    core_a_idle: f32
+    core_a_hov: f32
+    core_a_prs: f32
+    bloom_rgb: u32
+    lip_rgb: u32
+    bloom_a_idle: f32
+    bloom_a_hov: f32
+    bloom_a_prs: f32
+    lip_a_idle: f32
+    lip_a_hov: f32
+    lip_a_prs: f32
+    halo_rgb: u32
+    halo_a_idle: f32
+    halo_a_hov: f32
+    halo_a_prs: f32
 }
 
-/// Paints a smooth 2-ring elliptical radial glow (48 Gouraud triangles, seamless shared edges).
-priv fn paint_radial_glow(mut c: ui.canvas.Ctx, g: GlowSpec) {
-    let center = ui.canvas.Pt.new(g.cx, g.cy)
-    let core_ink = c_rgb(g.rgb, g.a_core)
-    let mid_ink = c_rgb(g.rgb, g.a_mid)
-    let edge_ink = c_rgb(g.rgb, 0.0)
-    let mid_scale: f32 = 0.44
-    for i in 0u64..16u64 {
-        let j: u64 = (i + 1u64) & 15u64
-        let c0 = GLOW_COS[i]
-        let s0 = GLOW_SIN[i]
-        let c1 = GLOW_COS[j]
-        let s1 = GLOW_SIN[j]
-        let m0 = ui.canvas.Pt.new(g.cx + c0 * g.rx * mid_scale, g.cy + s0 * g.ry * mid_scale)
-        let m1 = ui.canvas.Pt.new(g.cx + c1 * g.rx * mid_scale, g.cy + s1 * g.ry * mid_scale)
-        let o0 = ui.canvas.Pt.new(g.cx + c0 * g.rx, g.cy + s0 * g.ry)
-        let o1 = ui.canvas.Pt.new(g.cx + c1 * g.rx, g.cy + s1 * g.ry)
-        c.tri(center, m0, m1, core_ink, mid_ink, mid_ink, TRI_SHARP_ALL)
-        c.tri(m0, o0, o1, mid_ink, edge_ink, edge_ink, TRI_SHARP_ALL)
-        c.tri(m0, o1, m1, mid_ink, edge_ink, mid_ink, TRI_SHARP_ALL)
+@derive(Copy)
+priv struct NeonBtnMetrics {
+    h: f32
+    pad_x: f32
+    min_w: f32
+    font: ui.Font
+    show_halo: bool
+}
+
+priv fn pal_btn_secondary() -> NeonBtnPalette {
+    NeonBtnPalette {
+        bg_top_idle: 0x262830u32
+        bg_bot_idle: 0x1B1C22u32
+        bg_top_hov: 0x2D2F39u32
+        bg_bot_hov: 0x21222Au32
+        bg_top_prs: 0x1B1C22u32
+        bg_bot_prs: 0x25242Bu32
+        rim_idle: COL_BTN_SEC_RIM
+        rim_hov: 0x525055u32
+        rim_prs: 0x6B625Cu32
+        txt_idle: 0xE6E8EEu32
+        txt_hov: 0xFFFFFFu32
+        txt_prs: 0xFFF8F0u32
+        top_rgb: 0xFFFFFFu32
+        top_a_idle: 0.0
+        top_a_hov: 0.13
+        top_a_prs: 0.03
+        dome_rgb: 0xFFD8B4u32
+        core_rgb: 0xFFF0DEu32
+        dome_a_idle: 0.0
+        dome_a_hov: 0.11
+        dome_a_prs: 0.17
+        core_a_idle: 0.0
+        core_a_hov: 0.15
+        core_a_prs: 0.24
+        bloom_rgb: 0xFFD2A8u32
+        lip_rgb: 0xFFF3E6u32
+        bloom_a_idle: 0.0
+        bloom_a_hov: 0.18
+        bloom_a_prs: 0.30
+        lip_a_idle: 0.0
+        lip_a_hov: 0.62
+        lip_a_prs: 0.85
+        halo_rgb: 0xFFC89Bu32
+        halo_a_idle: 0.0
+        halo_a_hov: 0.048
+        halo_a_prs: 0.072
     }
 }
 
-priv fn est_btn_width(label: str, pad_x: f32, char_w: f32) -> f32 {
-    let w = pad_x * 2.0 + label.len().to_f32() * char_w
-    if w < 48.0 { 48.0 } else { w }
+priv fn pal_btn_primary() -> NeonBtnPalette {
+    NeonBtnPalette {
+        bg_top_idle: 0x28447Du32
+        bg_bot_idle: 0x182F62u32
+        bg_top_hov: 0x30539Bu32
+        bg_bot_hov: 0x1D3D7Du32
+        bg_top_prs: 0x193263u32
+        bg_bot_prs: 0x214B95u32
+        rim_idle: 0x395993u32
+        rim_hov: 0x527CC0u32
+        rim_prs: 0x79ACF3u32
+        txt_idle: 0xF4F7FFu32
+        txt_hov: 0xFFFFFFu32
+        txt_prs: 0xFFFFFFu32
+        top_rgb: 0xDCEBFFu32
+        top_a_idle: 0.0
+        top_a_hov: 0.06
+        top_a_prs: 0.05
+        dome_rgb: 0x418CFFu32
+        core_rgb: 0x87CBFFu32
+        dome_a_idle: 0.16
+        dome_a_hov: 0.36
+        dome_a_prs: 0.52
+        core_a_idle: 0.0
+        core_a_hov: 0.15
+        core_a_prs: 0.26
+        bloom_rgb: 0x60A5FAu32
+        lip_rgb: 0xECF8FFu32
+        bloom_a_idle: 0.14
+        bloom_a_hov: 0.42
+        bloom_a_prs: 0.56
+        lip_a_idle: 0.38
+        lip_a_hov: 0.90
+        lip_a_prs: 1.00
+        halo_rgb: 0x4285F4u32
+        halo_a_idle: 0.045
+        halo_a_hov: 0.14
+        halo_a_prs: 0.17
+    }
 }
 
-/// Luminous cobalt capsule primary button with radial icy-blue bottom glow and soft outer halo.
-pub fn draw_btn_primary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let btn_id = v.scope_id().child(key)
-    let hov = v.hover_within(btn_id)
-    let est_w = est_btn_width(label, 16.0, 6.8)
-    let pill_st = v.style(ui.Style {
-        bg: .Some(c_rgb(if hov { COL_BTN_PRI_BG_HOVER } else { COL_BTN_PRI_BG }))
-        pressed_bg: .Some(c_rgb(COL_BTN_PRI_BG_PRESS))
-        border: .Some(c_rgb(if hov { COL_BTN_PRI_RIM_HOVER } else { COL_BTN_PRI_RIM }))
-        pressed_border: .Some(c_rgb(COL_BTN_PRI_RIM_PRESS))
-        border_w: 1.0
-        corners: .Capsule
-        clip_children: true
-        animate: true
-    })
-    let halo_st = v.style(ui.Style {
-        opacity: if hov { 1.0 } else { 0.72 }
-        animate: true
-    })
-    let inner_st = v.style(ui.Style {
-        opacity: if hov { 1.0 } else { 0.86 }
-        animate: true
-    })
-    let lbl_st = v.style(ui.Style {
-        color: .Some(c_rgb(0xF4F7FFu32))
-        font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD)
-    })
-    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 34.0 }) { mut v =>
-        v.on_click(move msg)
-        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, halo_st) { mut c =>
-                paint_radial_glow(
-                    mut c,
-                    GlowSpec {
-                        cx: 1.0
-                        cy: 2.0
-                        rx: est_w * 0.62
-                        ry: 15.0
-                        rgb: COL_BTN_PRI_HALO
-                        a_core: 0.11
-                        a_mid: 0.032
-                    },
-                )
+priv fn pal_btn_danger() -> NeonBtnPalette {
+    NeonBtnPalette {
+        bg_top_idle: 0x2A1A1Du32
+        bg_bot_idle: 0x1E1315u32
+        bg_top_hov: 0x361F23u32
+        bg_bot_hov: 0x261619u32
+        bg_top_prs: 0x221417u32
+        bg_bot_prs: 0x301A1Eu32
+        rim_idle: 0x502E31u32
+        rim_hov: 0x854547u32
+        rim_prs: 0xAE595Bu32
+        txt_idle: 0xF28B82u32
+        txt_hov: 0xFFE0DDu32
+        txt_prs: 0xFFF0EEu32
+        top_rgb: 0xFFE2E0u32
+        top_a_idle: 0.0
+        top_a_hov: 0.11
+        top_a_prs: 0.03
+        dome_rgb: 0xFF5C54u32
+        core_rgb: 0xFFC2BCu32
+        dome_a_idle: 0.0
+        dome_a_hov: 0.13
+        dome_a_prs: 0.22
+        core_a_idle: 0.0
+        core_a_hov: 0.16
+        core_a_prs: 0.26
+        bloom_rgb: 0xFF6B60u32
+        lip_rgb: 0xFFD2CEu32
+        bloom_a_idle: 0.0
+        bloom_a_hov: 0.22
+        bloom_a_prs: 0.34
+        lip_a_idle: 0.0
+        lip_a_hov: 0.60
+        lip_a_prs: 0.86
+        halo_rgb: 0xEA4335u32
+        halo_a_idle: 0.0
+        halo_a_hov: 0.055
+        halo_a_prs: 0.085
+    }
+}
+
+priv fn pal_btn_danger_solid() -> NeonBtnPalette {
+    NeonBtnPalette {
+        bg_top_idle: 0x4B1C20u32
+        bg_bot_idle: 0x331215u32
+        bg_top_hov: 0x5C2227u32
+        bg_bot_hov: 0x3E161Au32
+        bg_top_prs: 0x381418u32
+        bg_bot_prs: 0x4C1B20u32
+        rim_idle: 0x9C413Eu32
+        rim_hov: 0xD45F5Au32
+        rim_prs: 0xF07C76u32
+        txt_idle: 0xFFF5F5u32
+        txt_hov: 0xFFFFFFu32
+        txt_prs: 0xFFFFFFu32
+        top_rgb: 0xFFE5E2u32
+        top_a_idle: 0.0
+        top_a_hov: 0.16
+        top_a_prs: 0.04
+        dome_rgb: 0xEA4335u32
+        core_rgb: 0xFFB8B2u32
+        dome_a_idle: 0.38
+        dome_a_hov: 0.52
+        dome_a_prs: 0.64
+        core_a_idle: 0.26
+        core_a_hov: 0.38
+        core_a_prs: 0.50
+        bloom_rgb: 0xFF6B60u32
+        lip_rgb: 0xFFD8D4u32
+        bloom_a_idle: 0.24
+        bloom_a_hov: 0.38
+        bloom_a_prs: 0.52
+        lip_a_idle: 0.58
+        lip_a_hov: 0.84
+        lip_a_prs: 0.96
+        halo_rgb: 0xEA4335u32
+        halo_a_idle: 0.08
+        halo_a_hov: 0.13
+        halo_a_prs: 0.16
+    }
+}
+
+priv fn eval_palette_color(idle: u32, hov: u32, prs: u32, h: f32, p: f32) -> ui.Color {
+    mix_rgba(mix_rgb(idle, hov, h), c_rgb(prs), p)
+}
+
+priv fn eval_palette_f32(idle: f32, hov: f32, prs: f32, h: f32, p: f32) -> f32 {
+    lerpf(lerpf(idle, hov, h), prs, p)
+}
+
+/// Paints a crack-free alternating-winding elliptical triangle fan (`segs_step` 1 = 24 tris, 2 = 12 tris).
+priv fn paint_radial_fan(
+    mut c: ui.canvas.Ctx,
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    rgb: u32,
+    a_core: f32,
+    segs_step: u64,
+) {
+    if a_core <= 0.002 || rx <= 0.5 || ry <= 0.5 { return }
+    let center = ui.canvas.Pt.new(cx, cy)
+    let core_ink = c_rgb(rgb, a_core)
+    let edge_ink = c_rgb(rgb, 0.0)
+    let i: u64 = 0u64
+    let slice: u64 = 0u64
+    while i < 24u64 {
+        let j: u64 = (i + segs_step) % 24u64
+        let p0 = ui.canvas.Pt.new(cx + GLOW24_COS[i] * rx, cy + GLOW24_SIN[i] * ry)
+        let p1 = ui.canvas.Pt.new(cx + GLOW24_COS[j] * rx, cy + GLOW24_SIN[j] * ry)
+        // Alternate winding per slice so shared radial spokes match top-left rules identically.
+        if (slice & 1u64) == 0u64 {
+            c.tri(center, p0, p1, core_ink, edge_ink, edge_ink, TRI_SHARP_SPOKES)
+        } else {
+            c.tri(center, p1, p0, core_ink, edge_ink, edge_ink, TRI_SHARP_SPOKES)
+        }
+        i += segs_step
+        slice += 1u64
+    }
+}
+
+/// Paints a smooth two-layer elliptical radial glow without any internal ring seam (48 tris).
+priv fn paint_double_radial_glow(
+    mut c: ui.canvas.Ctx,
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    rgb: u32,
+    a_wide: f32,
+    a_core: f32,
+) {
+    paint_radial_fan(mut c, cx, cy, rx, ry, rgb, a_wide, 1u64)
+    paint_radial_fan(mut c, cx, cy, rx * 0.54, ry * 0.54, rgb, a_core, 1u64)
+}
+
+/// Paints two symmetric feathered butt-capped horizontal highlight strokes meeting cleanly at `cx`.
+priv fn paint_feathered_lip(
+    mut c: ui.canvas.Ctx,
+    cx: f32,
+    y: f32,
+    half_span: f32,
+    width: f32,
+    rgb: u32,
+    alpha: f32,
+    feather_mul: f32,
+) {
+    if alpha <= 0.002 || half_span <= 1.0 { return }
+    let st = ui.canvas.StrokeStyle {
+        width
+        ink: c_rgb(rgb, alpha)
+        tail_feather_px: half_span * feather_mul
+        caps: 0u32
+    }
+    let mid = ui.canvas.Pt.new(cx, y)
+    c.line(ui.canvas.Pt.new(cx - half_span, y), mid, st)
+    c.line(ui.canvas.Pt.new(cx + half_span, y), mid, st)
+}
+
+priv fn draw_neon_pill_core(
+    mut v: ui.View<Msg>,
+    fx: view BtnFxState,
+    key: str,
+    label: str,
+    metrics: NeonBtnMetrics,
+    base_pal: NeonBtnPalette,
+    has_sel: bool,
+    selected: bool,
+    sel_pal: NeonBtnPalette,
+    move msg: Msg,
+) {
+    let text_w = v.measure_text(label, metrics.font)
+    let pill_w = std.num.max<f32>(std.f32.ceil(text_w) + metrics.pad_x * 2.0 + 2.0, metrics.min_w)
+    let outer_w = pill_w + 2.0
+    let outer_h = metrics.h + 2.0
+    v.stack(key, ui.Box { w: .Fixed { pt: outer_w }, h: .Fixed { pt: outer_h } }) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, fx, move msg)
+        let sel = if has_sel { ui.clamp01(v.spring("sel", if selected { 1.0 } else { 0.0 }, TOKEN_UI)) } else { 0.0 }
+        let top_col = eval_palette_color(base_pal.bg_top_idle, base_pal.bg_top_hov, base_pal.bg_top_prs, h, p)
+        let bot_col = eval_palette_color(base_pal.bg_bot_idle, base_pal.bg_bot_hov, base_pal.bg_bot_prs, h, p)
+        let rim_col = eval_palette_color(base_pal.rim_idle, base_pal.rim_hov, base_pal.rim_prs, h, p)
+        let txt_col = eval_palette_color(base_pal.txt_idle, base_pal.txt_hov, base_pal.txt_prs, h, p)
+        let top_rgb = base_pal.top_rgb
+        let dome_rgb = base_pal.dome_rgb
+        let core_rgb = base_pal.core_rgb
+        let bloom_rgb = base_pal.bloom_rgb
+        let lip_rgb = base_pal.lip_rgb
+        let halo_rgb = base_pal.halo_rgb
+        let top_a = eval_palette_f32(base_pal.top_a_idle, base_pal.top_a_hov, base_pal.top_a_prs, h, p)
+        let dome_a = eval_palette_f32(base_pal.dome_a_idle, base_pal.dome_a_hov, base_pal.dome_a_prs, h, p)
+        let core_a = eval_palette_f32(base_pal.core_a_idle, base_pal.core_a_hov, base_pal.core_a_prs, h, p)
+        let bloom_a = eval_palette_f32(base_pal.bloom_a_idle, base_pal.bloom_a_hov, base_pal.bloom_a_prs, h, p)
+        let lip_a = eval_palette_f32(base_pal.lip_a_idle, base_pal.lip_a_hov, base_pal.lip_a_prs, h, p)
+        let halo_a = eval_palette_f32(base_pal.halo_a_idle, base_pal.halo_a_hov, base_pal.halo_a_prs, h, p)
+
+        if has_sel && sel > 0.001 {
+            let s_top_col = eval_palette_color(sel_pal.bg_top_idle, sel_pal.bg_top_hov, sel_pal.bg_top_prs, h, p)
+            let s_bot_col = eval_palette_color(sel_pal.bg_bot_idle, sel_pal.bg_bot_hov, sel_pal.bg_bot_prs, h, p)
+            let s_rim_col = eval_palette_color(sel_pal.rim_idle, sel_pal.rim_hov, sel_pal.rim_prs, h, p)
+            let s_txt_col = eval_palette_color(sel_pal.txt_idle, sel_pal.txt_hov, sel_pal.txt_prs, h, p)
+            top_col = mix_rgba(top_col, s_top_col, sel)
+            bot_col = mix_rgba(bot_col, s_bot_col, sel)
+            rim_col = mix_rgba(rim_col, s_rim_col, sel)
+            txt_col = mix_rgba(txt_col, s_txt_col, sel)
+            top_a = lerpf(top_a, eval_palette_f32(sel_pal.top_a_idle, sel_pal.top_a_hov, sel_pal.top_a_prs, h, p), sel)
+            dome_a = lerpf(dome_a, eval_palette_f32(sel_pal.dome_a_idle, sel_pal.dome_a_hov, sel_pal.dome_a_prs, h, p), sel)
+            core_a = lerpf(core_a, eval_palette_f32(sel_pal.core_a_idle, sel_pal.core_a_hov, sel_pal.core_a_prs, h, p), sel)
+            bloom_a = lerpf(bloom_a, eval_palette_f32(sel_pal.bloom_a_idle, sel_pal.bloom_a_hov, sel_pal.bloom_a_prs, h, p), sel)
+            lip_a = lerpf(lip_a, eval_palette_f32(sel_pal.lip_a_idle, sel_pal.lip_a_hov, sel_pal.lip_a_prs, h, p), sel)
+            halo_a = lerpf(halo_a, eval_palette_f32(sel_pal.halo_a_idle, sel_pal.halo_a_hov, sel_pal.halo_a_prs, h, p), sel)
+            if sel >= 0.5 {
+                top_rgb = sel_pal.top_rgb
+                dome_rgb = sel_pal.dome_rgb
+                core_rgb = sel_pal.core_rgb
+                bloom_rgb = sel_pal.bloom_rgb
+                lip_rgb = sel_pal.lip_rgb
+                halo_rgb = sel_pal.halo_rgb
             }
         }
-        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 34.0, style: pill_st }) { mut v =>
-            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, inner_st) { mut c =>
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 5.0
-                            rx: est_w * 0.62
-                            ry: 29.0
-                            rgb: COL_BTN_PRI_DOME
-                            a_core: 0.56
-                            a_mid: 0.19
-                        },
-                    )
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 2.5
-                            rx: est_w * 0.44
-                            ry: 9.5
-                            rgb: COL_BTN_PRI_LIP
-                            a_core: 0.42
-                            a_mid: 0.09
-                        },
-                    )
+
+        let cur_w = pill_w
+        let cur_h = metrics.h
+        let dome_w = cur_w * lerpf(0.56, 0.84, fill)
+        let dome_h = cur_h * lerpf(0.88, 1.55, fill)
+        let boost = 0.19 * fill
+        dome_a += boost
+        core_a += 0.10 * fill
+
+        let pill_st = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: top_col, to: bot_col, vertical: true })
+            border: .Some(rim_col)
+            border_w: 1.0
+            corners: .Capsule
+            clip_children: true
+            shadow_blur: lerpf(lerpf(5.0, 8.0, h), 2.0, p)
+            shadow_dy: lerpf(lerpf(1.5, 2.5, h), 0.5, p)
+            shadow_alpha: lerpf(lerpf(0.36, 0.44, h), 0.24, p)
+        })
+        let stage_st = v.style(ui.Style {
+            pad: ui.Insets { left: 1.0, right: 1.0, top: 1.0, bottom: 1.0, specified: true }
+        })
+        let lbl_st = v.style(ui.Style {
+            color: .Some(txt_col)
+            font: metrics.font
+            text_trim: ui.TextTrim.Cap
+        })
+
+        if metrics.show_halo && halo_a > 0.002 {
+            v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                v.canvas_static("halo_c", ui.Size { w: 2.0, h: 2.0 }) { mut c =>
+                    paint_double_radial_glow(mut c, 1.0, 1.0, pill_w * 0.58, 13.0, halo_rgb, halo_a * 0.42, halo_a)
                 }
             }
-            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 6.0) }) { mut v =>
-                v.text("lbl", label, lbl_st)
+        }
+
+        v.stack("pill_stage", ui.Box { w: .Fill, h: .Fill, style: stage_st }) { mut v =>
+            v.stack("pill", ui.Box { w: .Fill, h: .Fill, style: pill_st }) { mut v =>
+                v.canvas_static("fx_c", ui.Size { w: cur_w, h: cur_h }) { mut c =>
+                    // Cross-fade dual domes smoothly on selectable pills during morph.
+                    if has_sel && sel > 0.001 && sel < 0.999 {
+                        let b_dome = (eval_palette_f32(base_pal.dome_a_idle, base_pal.dome_a_hov, base_pal.dome_a_prs, h, p) + boost) * (1.0 - sel)
+                        let s_dome = (eval_palette_f32(sel_pal.dome_a_idle, sel_pal.dome_a_hov, sel_pal.dome_a_prs, h, p) + boost) * sel
+                        if b_dome > 0.002 {
+                            paint_radial_fan(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, base_pal.dome_rgb, b_dome, 1u64)
+                        }
+                        if s_dome > 0.002 {
+                            paint_radial_fan(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, sel_pal.dome_rgb, s_dome, 1u64)
+                        }
+                    } else {
+                        if dome_a > 0.002 {
+                            paint_double_radial_glow(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, dome_rgb, dome_a * 0.36, dome_a)
+                        }
+                        if core_a > 0.002 {
+                            paint_radial_fan(mut c, cur_w * 0.5, cur_h + 0.5, cur_w * lerpf(0.42, 0.60, fill), cur_h * lerpf(0.34, 0.74, fill), core_rgb, core_a, 1u64)
+                        }
+                    }
+                    let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
+                    paint_feathered_lip(mut c, cur_w * 0.5, 1.45, top_span, 1.0, top_rgb, top_a, 1.45)
+                }
+                v.row("lbl_row", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.text("lbl", label, lbl_st)
+                }
+            }
+            // The clipped canvas ends inside the border. Light the rim itself
+            // from the stage so the border cannot cut across the highlight.
+            let span = (cur_w - cur_h) * 0.5
+            let bloom = ui.clamp01(bloom_a + fill * 0.14)
+            let lip = ui.clamp01(lip_a + fill * 0.18)
+            if span > 1.0 && (bloom > 0.002 || lip > 0.002) {
+                v.canvas_static("rim_light", ui.Size { w: cur_w, h: cur_h }) { mut c =>
+                    let edge = cur_h - 0.5
+                    paint_radial_fan(mut c, cur_w * 0.5, edge, span, 3.5, bloom_rgb, bloom * 0.85, 1u64)
+                    paint_radial_fan(mut c, cur_w * 0.5, edge, span, 1.05, lip_rgb, lip, 1u64)
+                }
             }
         }
     }
 }
 
-/// Dark matte capsule secondary button with smooth radial warm glow on hover.
-pub fn draw_btn_secondary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let btn_id = v.scope_id().child(key)
-    let hov = v.hover_within(btn_id)
-    let est_w = est_btn_width(label, 14.0, 6.6)
-    let pill_st = v.style(ui.Style {
-        bg: .Some(c_rgb(if hov { COL_BTN_SEC_BG_HOVER } else { COL_BTN_SEC_BG }))
-        pressed_bg: .Some(c_rgb(COL_BTN_SEC_BG_PRESS))
-        border: .Some(c_rgb(if hov { COL_BTN_SEC_RIM_HOVER } else { COL_BTN_SEC_RIM }))
-        pressed_border: .Some(c_rgb(COL_BTN_SEC_RIM_PRESS))
-        border_w: 1.0
-        corners: .Capsule
-        clip_children: true
-        animate: true
-    })
-    let glow_st = v.style(ui.Style {
-        opacity: if hov { 1.0 } else { 0.0 }
-        animate: true
-    })
-    let lbl_st = v.style(ui.Style {
-        color: .Some(c_rgb(0xECEEF2u32))
-        font: font_button()
-    })
-    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 32.0 }) { mut v =>
-        v.on_click(move msg)
-        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
-                paint_radial_glow(
-                    mut c,
-                    GlowSpec {
-                        cx: 1.0
-                        cy: 2.0
-                        rx: est_w * 0.58
-                        ry: 13.0
-                        rgb: COL_BTN_WARM_HALO
-                        a_core: 0.036
-                        a_mid: 0.011
-                    },
-                )
-            }
-        }
-        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 32.0, style: pill_st }) { mut v =>
-            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 5.0
-                            rx: est_w * 0.56
-                            ry: 24.0
-                            rgb: COL_BTN_WARM_GLOW
-                            a_core: 0.075
-                            a_mid: 0.024
-                        },
-                    )
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 2.5
-                            rx: est_w * 0.42
-                            ry: 6.5
-                            rgb: COL_BTN_WARM_LIP
-                            a_core: 0.14
-                            a_mid: 0.035
-                        },
-                    )
-                }
-            }
-            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 5.5) }) { mut v =>
-                v.text("lbl", label, lbl_st)
-            }
-        }
-    }
+/// Luminous cobalt capsule primary button with crisp icy-blue bottom filament and bottom glow.
+pub fn draw_btn_primary(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
+    let pal = pal_btn_primary()
+    let metrics = NeonBtnMetrics { h: 34.0, pad_x: 16.0, min_w: 56.0, font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD), show_halo: true }
+    draw_neon_pill_core(mut v, fx, key, label, metrics, pal, false, false, pal, move msg)
 }
 
-/// Deep crimson-tinted capsule danger button with radial red glow on hover.
-pub fn draw_btn_danger(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let btn_id = v.scope_id().child(key)
-    let hov = v.hover_within(btn_id)
-    let est_w = est_btn_width(label, 14.0, 6.6)
-    let pill_st = v.style(ui.Style {
-        bg: .Some(c_rgb(if hov { COL_BTN_ERR_BG_HOVER } else { COL_BTN_ERR_BG }))
-        pressed_bg: .Some(c_rgb(COL_BTN_ERR_BG_PRESS))
-        border: .Some(c_rgb(if hov { COL_BTN_ERR_RIM_HOVER } else { COL_BTN_ERR_RIM }))
-        pressed_border: .Some(c_rgb(COL_BTN_ERR_RIM_PRESS))
-        border_w: 1.0
-        corners: .Capsule
-        clip_children: true
-        animate: true
-    })
-    let glow_st = v.style(ui.Style {
-        opacity: if hov { 1.0 } else { 0.0 }
-        animate: true
-    })
-    let lbl_st = v.style(ui.Style {
-        color: .Some(c_rgb(if hov { 0xFFDAD6u32 } else { COL_BTN_ERR_TEXT }))
-        font: font_button()
-    })
-    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 32.0 }) { mut v =>
-        v.on_click(move msg)
-        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
-                paint_radial_glow(
-                    mut c,
-                    GlowSpec {
-                        cx: 1.0
-                        cy: 2.0
-                        rx: est_w * 0.58
-                        ry: 13.0
-                        rgb: COL_BTN_ERR_HALO
-                        a_core: 0.048
-                        a_mid: 0.015
-                    },
-                )
-            }
-        }
-        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 32.0, style: pill_st }) { mut v =>
-            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 5.0
-                            rx: est_w * 0.56
-                            ry: 24.0
-                            rgb: COL_BTN_ERR_GLOW
-                            a_core: 0.095
-                            a_mid: 0.030
-                        },
-                    )
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 2.5
-                            rx: est_w * 0.42
-                            ry: 6.5
-                            rgb: COL_BTN_ERR_LIP
-                            a_core: 0.14
-                            a_mid: 0.035
-                        },
-                    )
-                }
-            }
-            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 5.5) }) { mut v =>
-                v.text("lbl", label, lbl_st)
-            }
-        }
-    }
+/// Dark matte capsule secondary button with cool hairline rim, warm bottom filament, and bottom glow.
+pub fn draw_btn_secondary(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
+    let pal = pal_btn_secondary()
+    let metrics = NeonBtnMetrics { h: 32.0, pad_x: 15.0, min_w: 52.0, font: font_button(), show_halo: true }
+    draw_neon_pill_core(mut v, fx, key, label, metrics, pal, false, false, pal, move msg)
 }
 
-/// Luminous crimson capsule confirmation button for destructive modals.
-pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let btn_id = v.scope_id().child(key)
-    let hov = v.hover_within(btn_id)
-    let est_w = est_btn_width(label, 16.0, 6.8)
-    let pill_st = v.style(ui.Style {
-        bg: .Some(c_rgb(if hov { COL_BTN_ERR_SOLID_BG_HOVER } else { COL_BTN_ERR_SOLID_BG }))
-        pressed_bg: .Some(c_rgb(COL_BTN_ERR_BG_PRESS))
-        border: .Some(c_rgb(if hov { COL_BTN_ERR_SOLID_RIM_HOVER } else { COL_BTN_ERR_SOLID_RIM }))
-        border_w: 1.0
-        corners: .Capsule
-        clip_children: true
-        animate: true
-    })
-    let halo_st = v.style(ui.Style {
-        opacity: if hov { 1.0 } else { 0.70 }
-        animate: true
-    })
-    let inner_st = v.style(ui.Style {
-        opacity: if hov { 1.0 } else { 0.85 }
-        animate: true
-    })
-    let lbl_st = v.style(ui.Style {
-        color: .Some(c_rgb(0xFFF5F5u32))
-        font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD)
-    })
-    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: 34.0 }) { mut v =>
-        v.on_click(move msg)
-        v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-            v.canvas_static_styled("halo_c", ui.Size { w: 2.0, h: 2.0 }, halo_st) { mut c =>
-                paint_radial_glow(
-                    mut c,
-                    GlowSpec {
-                        cx: 1.0
-                        cy: 2.0
-                        rx: est_w * 0.62
-                        ry: 14.0
-                        rgb: COL_BTN_ERR_HALO
-                        a_core: 0.11
-                        a_mid: 0.032
-                    },
-                )
-            }
-        }
-        v.stack("pill", ui.Box { w: .Hug, h: .Fill, min_h: 34.0, style: pill_st }) { mut v =>
-            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, inner_st) { mut c =>
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 5.0
-                            rx: est_w * 0.62
-                            ry: 28.0
-                            rgb: COL_BTN_ERR_HALO
-                            a_core: 0.52
-                            a_mid: 0.18
-                        },
-                    )
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 2.5
-                            rx: est_w * 0.44
-                            ry: 8.5
-                            rgb: COL_BTN_ERR_LIP
-                            a_core: 0.36
-                            a_mid: 0.08
-                        },
-                    )
-                }
-            }
-            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 6.0) }) { mut v =>
-                v.text("lbl", label, lbl_st)
-            }
-        }
-    }
+/// Deep crimson-tinted capsule danger button with red bottom filament and bottom glow.
+pub fn draw_btn_danger(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
+    let pal = pal_btn_danger()
+    let metrics = NeonBtnMetrics { h: 32.0, pad_x: 15.0, min_w: 52.0, font: font_button(), show_halo: true }
+    draw_neon_pill_core(mut v, fx, key, label, metrics, pal, false, false, pal, move msg)
+}
+
+/// Luminous crimson capsule confirmation button for destructive modals with bottom glow.
+pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
+    let pal = pal_btn_danger_solid()
+    let metrics = NeonBtnMetrics { h: 34.0, pad_x: 16.0, min_w: 56.0, font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD), show_halo: true }
+    draw_neon_pill_core(mut v, fx, key, label, metrics, pal, false, false, pal, move msg)
 }
 
 /// Compact vs regular pill sizing for selectable choice buttons.
@@ -583,171 +709,199 @@ pub enum PillSize {
     Compact
 }
 
-/// Selectable capsule pill button used for output format selectors.
-pub fn draw_btn_pill_choice(mut v: ui.View<Msg>, key: str, label: str, selected: bool, size: PillSize, move msg: Msg) {
-    let btn_id = v.scope_id().child(key)
-    let hov = v.hover_within(btn_id)
+/// Selectable capsule pill button with smooth 0.2s morph between warm hover and cobalt active glow.
+pub fn draw_btn_pill_choice(
+    mut v: ui.View<Msg>,
+    fx: view BtnFxState,
+    key: str,
+    label: str,
+    selected: bool,
+    size: PillSize,
+    move msg: Msg,
+) {
     let is_compact = size == .Compact
-    let min_h: f32 = if is_compact { 25.0 } else { 28.0 }
-    let pad_x: f32 = if is_compact { 10.0 } else { 12.0 }
     let font_pt: f32 = if is_compact { 11.0 } else { 11.5 }
-    let est_w = est_btn_width(label, pad_x, 6.4)
-    if selected {
-        let pill_st = v.style(ui.Style {
-            bg: .Some(c_rgb(if hov { COL_BTN_PRI_BG_HOVER } else { COL_BTN_PRI_BG }))
-            pressed_bg: .Some(c_rgb(COL_BTN_PRI_BG_PRESS))
-            border: .Some(c_rgb(if hov { COL_BTN_PRI_RIM_HOVER } else { COL_BTN_PRI_RIM }))
-            border_w: 1.0
-            corners: .Capsule
-            clip_children: true
-            animate: true
-        })
-        let inner_st = v.style(ui.Style {
-            opacity: if hov { 1.0 } else { 0.88 }
-            animate: true
-        })
-        let lbl_st = v.style(ui.Style {
-            color: .Some(c_rgb(0xF4F7FFu32))
-            font: ui.Font.sized(font_pt, FACE_SANS_SEMIBOLD)
-        })
-        v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h, style: pill_st }) { mut v =>
-            v.on_click(move msg)
-            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, inner_st) { mut c =>
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 4.0
-                            rx: est_w * 0.62
-                            ry: 22.0
-                            rgb: COL_BTN_PRI_DOME
-                            a_core: 0.52
-                            a_mid: 0.18
-                        },
-                    )
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 2.0
-                            rx: est_w * 0.44
-                            ry: 7.5
-                            rgb: COL_BTN_PRI_LIP
-                            a_core: 0.36
-                            a_mid: 0.08
-                        },
-                    )
+    let metrics = NeonBtnMetrics {
+        h: if is_compact { 25.0 } else { 28.0 }
+        pad_x: if is_compact { 10.0 } else { 12.0 }
+        min_w: if is_compact { 38.0 } else { 44.0 }
+        font: ui.Font.sized(font_pt, if selected { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
+        show_halo: false
+    }
+    draw_neon_pill_core(mut v, fx, key, label, metrics, pal_btn_secondary(), true, selected, pal_btn_primary(), move msg)
+}
+
+/// Transparent hit area. Light follows the SVG strokes and spreads inward from the active end.
+priv fn draw_stepper_end(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, key: str, increment: bool, move msg: Msg) {
+    let glyph = if increment { UiIcon.Plus } else { UiIcon.Minus }
+    let pal = pal_btn_secondary()
+    v.stack(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, fx, move msg)
+        let intensity = 0.13 * h + 0.05 * p + 0.20 * fill
+        if intensity > 0.002 {
+            v.canvas_static("light", ui.Size { w: 32.0, h: 32.0 }) { mut c =>
+                let edge = if increment { 32.0 } else { 0.0 }
+                paint_double_radial_glow(mut c, edge, 16.0, lerpf(29.0, 58.0, fill), 21.0, pal.dome_rgb, intensity * 0.56, intensity)
+                let glow = 0.22 * h + 0.24 * fill
+                paint_radial_fan(mut c, 16.0, 16.0, 10.0, 4.5, pal.core_rgb, glow, 1u64)
+                if increment {
+                    paint_radial_fan(mut c, 16.0, 16.0, 4.5, 10.0, pal.core_rgb, glow, 1u64)
                 }
-            }
-            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(pad_x, 4.0) }) { mut v =>
-                v.text("lbl", label, lbl_st)
             }
         }
-    } else {
-        let pill_st = v.style(ui.Style {
-            bg: .Some(c_rgb(if hov { COL_BTN_SEC_BG_HOVER } else { COL_BTN_SEC_BG }))
-            pressed_bg: .Some(c_rgb(COL_BTN_SEC_BG_PRESS))
-            border: .Some(c_rgb(if hov { COL_BTN_SEC_RIM_HOVER } else { COL_BTN_SEC_RIM }))
-            border_w: 1.0
-            corners: .Capsule
-            clip_children: true
-            animate: true
-        })
-        let glow_st = v.style(ui.Style {
-            opacity: if hov { 1.0 } else { 0.0 }
-            animate: true
-        })
-        let lbl_st = v.style(ui.Style {
-            color: .Some(c_rgb(0xECEEF2u32))
-            font: ui.Font.sized(font_pt, FACE_SANS_MEDIUM)
-        })
-        v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h, style: pill_st }) { mut v =>
-            v.on_click(move msg)
-            v.row("glow_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                v.canvas_static_styled("glow_c", ui.Size { w: 2.0, h: 2.0 }, glow_st) { mut c =>
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 4.0
-                            rx: est_w * 0.56
-                            ry: 20.0
-                            rgb: COL_BTN_WARM_GLOW
-                            a_core: 0.070
-                            a_mid: 0.022
-                        },
-                    )
-                    paint_radial_glow(
-                        mut c,
-                        GlowSpec {
-                            cx: 1.0
-                            cy: 2.0
-                            rx: est_w * 0.42
-                            ry: 5.5
-                            rgb: COL_BTN_WARM_LIP
-                            a_core: 0.12
-                            a_mid: 0.03
-                        },
-                    )
-                }
-            }
-            v.row("lbl_row", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(pad_x, 4.0) }) { mut v =>
-                v.text("lbl", label, lbl_st)
-            }
+        v.row("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            draw_icon_tex(mut v, "icon", IconAtlas.get(icons, glyph, .Primary), 16.0, 16.0)
         }
     }
 }
 
-/// Unified capsule numeric stepper (`-  value  +`).
+/// One continuous capsule with independent decrement and increment targets.
 pub fn draw_stepper(
     mut v: ui.View<Msg>,
+    fx: view BtnFxState,
+    icons: view IconAtlas,
     key: str,
     value_label: str,
     move dec_msg: Msg,
     move inc_msg: Msg,
 ) {
-    let wrap_st = v.style(ui.Style {
-        bg: .Some(c_rgb(0x1C1D22u32))
-        border: .Some(c_rgb(COL_BTN_SEC_RIM))
-        border_w: 1.0
-        corners: .Capsule
-        pad: ui.Insets.xy(3.0, 2.0)
-    })
-    let step_btn_st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_rgb(0x2B2D35u32))
-        pressed_bg: .Some(c_rgb(0x353842u32))
-        corners: .Capsule
-        color: .Some(c_rgb(COL_TEXT_SECONDARY))
-        hover_color: .Some(c_rgb(COL_TEXT))
-        font: font_mono(13.0)
-    })
+    let pal = pal_btn_secondary()
     let val_st = v.style(ui.Style {
-        color: .Some(c_rgb(COL_TEXT))
+        color: .Some(c_rgb(pal.txt_idle))
         font: font_mono(12.2)
     })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 2.0, align: .Center, style: wrap_st }) { mut v =>
-        v.button_box("dec", "-", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, step_btn_st, move dec_msg)
-        v.row("val_box", ui.Box { w: .Hug, h: .Fill, min_w: 38.0, align: .Center, justify: .Center }) { mut v =>
-            v.text("val", value_label, val_st)
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 } }) { mut v =>
+        let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
+        let wrap_st = v.style(ui.Style {
+            gradient: .Some(ui.Gradient {
+                from: mix_rgb(pal.bg_top_idle, pal.bg_top_hov, h)
+                to: mix_rgb(pal.bg_bot_idle, pal.bg_bot_hov, h)
+                vertical: true
+            })
+            border: .Some(mix_rgb(pal.rim_idle, pal.rim_hov, h))
+            border_w: 1.0
+            corners: .Capsule
+            clip_children: true
+            shadow_blur: lerpf(5.0, 8.0, h)
+            shadow_dy: lerpf(1.5, 2.5, h)
+            shadow_alpha: lerpf(0.36, 0.44, h)
+        })
+        v.row("body", ui.Box { w: .Hug, h: .Fill, align: .Center, style: wrap_st }) { mut v =>
+            draw_stepper_end(mut v, fx, icons, "dec", false, move dec_msg)
+            v.row("val_box", ui.Box { w: .Hug, h: .Fill, min_w: 36.0, align: .Center, justify: .Center }) { mut v =>
+                v.text("val", value_label, val_st)
+            }
+            draw_stepper_end(mut v, fx, icons, "inc", true, move inc_msg)
         }
-        v.button_box("inc", "+", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, step_btn_st, move inc_msg)
     }
 }
 
-/// Compact square icon-only button for table rows and sidebar footer.
+/// Compact square icon-only button for table rows and sidebar footer with 0.2s hover background fade.
 pub fn draw_icon_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_glass(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
-        pressed_bg: .Some(c_glass(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
-        radius: 6.0
-        pad: ui.Insets.all(6.0)
-    })
-    v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 } }) { mut v =>
         v.on_click(move msg)
-        draw_icon_tex(mut v, "ic", tex, 16.0, 14.0)
+        let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
+        let st = v.style(ui.Style {
+            bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }, h))
+            pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
+            radius: 6.0
+        })
+        v.row("btn", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: st }) { mut v =>
+            draw_icon_tex(mut v, "ic", tex, 16.0, 14.0)
+        }
+    }
+}
+
+/// Smooth 0.2s spring-animated horizontal slider matching `ui.kit.slider(.Dark)` visuals.
+pub fn draw_smooth_slider(
+    mut v: ui.View<Msg>,
+    key: str,
+    value: f32,
+    spec: ui.kit.SliderSpec,
+    on_change: |f32| -> Msg,
+) {
+    let t = ui.Theme.dark()
+    let thumb_sz: f32 = 16.0
+    let height: f32 = 24.0
+    let track_h: f32 = 4.0
+    let width = if !std.f32.is_finite(spec.width) || spec.width <= 0.0 {
+        180.0
+    } else {
+        std.num.max<f32>(ui.nonneg_f32(spec.width), thumb_sz)
+    }
+    let target_ratio = ui.kit.slider_ratio(value, spec)
+    let pct = std.f32.round(target_ratio * 100.0).to_u64()
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
+        let owner = v.scope_id().child("action")
+        let ratio = ui.clamp01(v.spring("ratio", target_ratio, TOKEN_UI))
+        let travel = width - thumb_sz
+        let thumb_x = travel * ratio
+        let fill_w = if ratio > 0.0 { thumb_x + thumb_sz * 0.5 } else { 0.0 }
+        let inc_msg = on_change(ui.kit.slider_step_by(value, 1i64, spec))
+        let dec_msg = on_change(ui.kit.slider_step_by(value, -1i64, spec))
+        let page_inc = on_change(ui.kit.slider_step_by(value, 10i64, spec))
+        let page_dec = on_change(ui.kit.slider_step_by(value, -10i64, spec))
+        let min_msg = on_change(ui.kit.slider_from_ratio(0.0, spec))
+        let max_msg = on_change(ui.kit.slider_from_ratio(1.0, spec))
+        let action_st = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8)
+            bg: .Some(ui.Color.clear())
+            pad: ui.Insets.zero()
+        })
+        v.button_box("action", "", .Fill, .Fill, action_st, inc_msg)
+        v.describe_u64(0u8, pct)
+        v.on_drag { ev: ui.DragEvent =>
+            if ev.kind is .Cancel { return .None }
+            let span = ev.rect.w - thumb_sz
+            let r = if span > 0.0 {
+                (ev.x - ev.rect.x - thumb_sz * 0.5) / span
+            } else {
+                0.0
+            }
+            let next = ui.kit.slider_from_ratio(r, spec)
+            if next == value { .None } else { .Some(on_change(next)) }
+        }
+        v.on_key(.Left, ui.Mods {}, dec_msg)
+        v.on_key(.Down, ui.Mods {}, on_change(ui.kit.slider_step_by(value, -1i64, spec)))
+        v.on_key(.Right, ui.Mods {}, on_change(ui.kit.slider_step_by(value, 1i64, spec)))
+        v.on_key(.Up, ui.Mods {}, on_change(ui.kit.slider_step_by(value, 1i64, spec)))
+        v.on_key(.PageDown, ui.Mods {}, move page_dec)
+        v.on_key(.PageUp, ui.Mods {}, move page_inc)
+        v.on_key(.Home, ui.Mods {}, move min_msg)
+        v.on_key(.End, ui.Mods {}, move max_msg)
+        v.stack("visual", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+            v.row("track_row", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                let track_st = v.style(ui.Style {
+                    corners: .Capsule
+                    bg: .Some(t.subtle.with_alpha(0.32))
+                    clip_children: true
+                })
+                v.row("track", ui.Box { w: .Fill, h: .Fixed { pt: track_h }, style: track_st }) { mut v =>
+                    let fill_st = v.style(ui.Style {
+                        corners: .Capsule
+                        bg: .Some(t.accent)
+                        opacity: if ratio > 0.0 { 1.0 } else { 0.0 }
+                    })
+                    v.rect("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st })
+                }
+            }
+            v.row("thumb_row", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style {
+                pad: ui.Insets { left: thumb_x, top: 0.0, right: travel - thumb_x, bottom: 0.0, specified: true }
+            }) }) { mut v =>
+                let thumb_st = v.style(ui.Style {
+                    corners: .Circle
+                    bg: .Some(t.text)
+                    border_w: 1.0
+                    border: .Some(t.subtle.with_alpha(0.40))
+                    shadow_blur: 2.0
+                    shadow_dy: 0.5
+                    shadow_alpha: 0.24
+                    focus_for: owner
+                })
+                v.rect("thumb", ui.Box { w: .Fixed { pt: thumb_sz }, h: .Fixed { pt: thumb_sz }, style: thumb_st })
+            }
+        }
     }
 }
 
@@ -770,13 +924,14 @@ pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>|
         border_w: 1.0
         radius: 10.0
         clip_children: true
+        transition: TRANS_UI
     })
     let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, style: st })
     defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
 }
 
-/// Single hairline-compatible row inside a grouped settings card.
+/// Single hairline-compatible row inside a grouped settings card with 0.2s position reflow.
 @inline
 pub fn draw_setting_row(
     mut v: ui.View<Msg>,
@@ -802,6 +957,7 @@ pub fn draw_setting_row(
             gap: 12.0
             align: .Center
             pad: ui.Insets.xy(14.0, 12.0)
+            style: v.style(ui.Style { transition: TRANS_UI })
         },
     )
     defer v.end(move g)
@@ -847,17 +1003,19 @@ pub fn draw_brand_mark(mut v: ui.View<Msg>, key: str, icon_tex: ui.ImageId, size
     }
 }
 
-/// Crisp frameless window caption button (minimize / close).
+/// Crisp frameless window caption button (minimize / close) with 0.2s hover background fade.
 pub fn draw_win_ctrl_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_glass(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
-        pressed_bg: .Some(c_glass(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
-        radius: 6.0
-    })
-    v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
         v.on_click(move msg)
-        draw_icon_tex(mut v, "wc_ic", tex, 14.0, 12.0)
+        let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
+        let st = v.style(ui.Style {
+            bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }, h))
+            pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
+            radius: 6.0
+        })
+        v.row("btn", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: st }) { mut v =>
+            draw_icon_tex(mut v, "wc_ic", tex, 14.0, 12.0)
+        }
     }
 }
 
