@@ -32,6 +32,8 @@ pub shareable extern service Win32Sys {
     fn rename_file(old_utf8: [u8], new_utf8: [u8]) -> i32 = "pp_win_rename_file"
     fn unix_secs() -> u64 = "pp_win_unix_secs"
     fn sleep_ms(ms: u32) = "pp_win_sleep_ms"
+    fn get_exe_dir(mut buf: [u8]) -> i64 = "pp_win_get_exe_dir"
+    fn get_cwd(mut buf: [u8]) -> i64 = "pp_win_get_cwd"
 }
 
 pub const DIR_APPDATA: i32 = 0i32
@@ -54,7 +56,6 @@ pub enum NativeEvent {
     None
     TrayOpenSettings
     TrayPastePng
-    TrayCheckUpdates
     TrayExit
     HotkeyFired { pub binding_id: u64 }
     IpcCommand { pub payload: str }
@@ -141,7 +142,6 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
     if kind == 0u64 { return .None }
     if kind == 1u64 { return .TrayOpenSettings }
     if kind == 2u64 { return .TrayPastePng }
-    if kind == 3u64 { return .TrayCheckUpdates }
     if kind == 4u64 { return .TrayExit }
     if kind == 5u64 { return .HotkeyFired { binding_id: meta[1] } }
     if kind == 6u64 {
@@ -333,4 +333,31 @@ pub fn win32_unix_secs() -> u64 needs { Win32Sys } {
 
 pub fn win32_sleep_ms(ms: u32) needs { Win32Sys } {
     Win32Sys.sleep_ms(ms)
+}
+
+priv fn win32_read_path(rc_fn: i64, buf: view Vec<u8>) -> str {
+    if rc_fn <= 0i64 { return "" }
+    bytes_to_str_lossy(buf.view_of()[0u64..rc_fn.to_u64()])
+}
+
+pub fn win32_get_exe_dir() -> str needs { Win32Sys } {
+    let buf = alloc_zero_bytes(1024u64)
+    let rc = Win32Sys.get_exe_dir(mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.get_exe_dir(mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    win32_read_path(rc, buf)
+}
+
+pub fn win32_get_cwd() -> str needs { Win32Sys } {
+    let buf = alloc_zero_bytes(1024u64)
+    let rc = Win32Sys.get_cwd(mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.get_cwd(mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    win32_read_path(rc, buf)
 }

@@ -2,7 +2,6 @@ namespace picpaster
 
 test "settings window renders all four tabs without errors" {
     let st = AppState.new(default_config())
-    st.win_build = 26100u32
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
     let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
@@ -15,12 +14,10 @@ test "settings window renders all four tabs without errors" {
         rendered_tabs += 1u64
     }
     assert rendered_tabs == 4u64
-    assert st.win_build == 26100u32
 }
 
 test "settings search filtering and modals render cleanly" {
     let st = AppState.new(default_config())
-    st.win_build = 26100u32
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
 

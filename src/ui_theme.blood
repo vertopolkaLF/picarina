@@ -40,14 +40,24 @@ pub fn c_rgb(rgb: u32, a: f32 = 1.0) -> ui.Color {
     ui.Color.from_rgb(rgb, a)
 }
 
-pub fn font_page_title() -> ui.Font { ui.Font.sized(19.0, ui.FACE_SEMIBOLD) }
-pub fn font_section() -> ui.Font { ui.Font.sized(12.0, ui.FACE_MEDIUM) }
-pub fn font_row_title() -> ui.Font { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
-pub fn font_body() -> ui.Font { ui.Font.sized(12.5, ui.FACE_REGULAR) }
-pub fn font_caption() -> ui.Font { ui.Font.sized(11.5, ui.FACE_REGULAR) }
-pub fn font_micro() -> ui.Font { ui.Font.sized(10.5, ui.FACE_MEDIUM) }
-pub fn font_mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_TABULAR_MONO) }
-pub fn font_button() -> ui.Font { ui.Font.sized(12.0, ui.FACE_MEDIUM) }
+/// Semi-transparent fill for chrome, cards, controls, and borders.
+pub fn c_glass(rgb: u32) -> ui.Color {
+    c_rgb(rgb, 0.58)
+}
+
+/// Slightly stronger glass for primary actions and status fills.
+pub fn c_glass_hi(rgb: u32) -> ui.Color {
+    c_rgb(rgb, 0.78)
+}
+
+pub fn font_page_title() -> ui.Font { ui.Font.sized(19.0, FACE_SANS_SEMIBOLD) }
+pub fn font_section() -> ui.Font { ui.Font.sized(12.0, FACE_SANS_MEDIUM) }
+pub fn font_row_title() -> ui.Font { ui.Font.sized(13.0, FACE_SANS_SEMIBOLD) }
+pub fn font_body() -> ui.Font { ui.Font.sized(12.5, FACE_SANS_REGULAR) }
+pub fn font_caption() -> ui.Font { ui.Font.sized(11.5, FACE_SANS_REGULAR) }
+pub fn font_micro() -> ui.Font { ui.Font.sized(10.5, FACE_SANS_MEDIUM) }
+pub fn font_mono(pt: f32) -> ui.Font { ui.Font.sized(pt, FACE_SANS_MONO) }
+pub fn font_button() -> ui.Font { ui.Font.sized(12.0, FACE_SANS_MEDIUM) }
 
 /// Emits a MingCute Solid icon texture inside a centered fixed box.
 /// Renders an empty box in headless tests where GPU textures are not uploaded.
@@ -61,7 +71,7 @@ pub fn draw_icon_tex(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, box_pt: f32
 
 /// Emits a full-width 1pt hairline divider for grouped cards and headers.
 pub fn draw_hairline(mut v: ui.View<Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(c_rgb(COL_DIVIDER)) })
+    let st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })
     v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
 }
 
@@ -77,8 +87,8 @@ pub fn draw_status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
 /// Emits a recessed tactile keycap chip (e.g. `Ctrl`, `Alt`, `V`).
 pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        border: .Some(c_rgb(COL_BORDER_STRONG))
+        bg: .Some(c_glass(COL_CONTROL))
+        border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 5.5
         color: .Some(c_rgb(COL_TEXT))
@@ -91,8 +101,8 @@ pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str) {
 /// Emits a tiny keycap hint chip for compact footers.
 pub fn draw_micro_keycap(mut v: ui.View<Msg>, key: str, label: str) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        border: .Some(c_rgb(COL_BORDER))
+        bg: .Some(c_glass(COL_CONTROL))
+        border: .Some(c_glass(COL_BORDER))
         border_w: 1.0
         radius: 4.5
         color: .Some(c_rgb(COL_TEXT_SECONDARY))
@@ -117,15 +127,15 @@ pub fn draw_binding_keycaps(mut v: ui.View<Msg>, key: str, mods: u8, vk: u16, mo
 /// Renders a crisp 36x20 capsule toggle switch.
 pub fn draw_pill_switch(mut v: ui.View<Msg>, key: str, checked: bool, move msg: Msg) {
     let track_st = v.style(ui.Style {
-        bg: .Some(c_rgb(if checked { COL_OK } else { COL_SWITCH_OFF }))
-        border: .Some(c_rgb(if checked { COL_OK } else { COL_BORDER_STRONG }))
+        bg: .Some(c_glass_hi(if checked { COL_OK } else { COL_SWITCH_OFF }))
+        border: .Some(c_glass(if checked { COL_OK } else { COL_BORDER_STRONG }))
         border_w: 1.0
         corners: .Capsule
         pad: ui.Insets.all(2.0)
         animate: true
     })
     let thumb_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_PRIMARY_BG))
+        bg: .Some(c_glass_hi(COL_PRIMARY_BG))
         corners: .Capsule
         shadow_blur: 2.0
         shadow_dy: 0.5
@@ -149,12 +159,12 @@ pub fn draw_pill_switch(mut v: ui.View<Msg>, key: str, checked: bool, move msg: 
 /// Crisp white monochrome primary button.
 pub fn draw_btn_primary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_PRIMARY_BG))
-        hover_bg: .Some(c_rgb(COL_PRIMARY_HOVER))
-        pressed_bg: .Some(c_rgb(COL_PRIMARY_PRESS))
+        bg: .Some(c_glass_hi(COL_PRIMARY_BG))
+        hover_bg: .Some(c_glass_hi(COL_PRIMARY_HOVER))
+        pressed_bg: .Some(c_glass_hi(COL_PRIMARY_PRESS))
         radius: 7.0
         color: .Some(c_rgb(COL_PRIMARY_FG))
-        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+        font: ui.Font.sized(12.0, FACE_SANS_SEMIBOLD)
         pad: ui.Insets.xy(13.0, 6.5)
     })
     v.button_styled(key, label, st, move msg)
@@ -163,10 +173,10 @@ pub fn draw_btn_primary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg
 /// Dark bordered secondary button matching Hex controls.
 pub fn draw_btn_secondary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
-        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
-        border: .Some(c_rgb(COL_BORDER_STRONG))
+        bg: .Some(c_glass(COL_CONTROL))
+        hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
+        pressed_bg: .Some(c_glass(COL_CONTROL_PRESS))
+        border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 7.0
         color: .Some(c_rgb(COL_TEXT))
@@ -179,11 +189,11 @@ pub fn draw_btn_secondary(mut v: ui.View<Msg>, key: str, label: str, move msg: M
 /// Muted danger button (dark border with crimson text, fills red on hover).
 pub fn draw_btn_danger(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        hover_bg: .Some(c_rgb(COL_ERR))
-        pressed_bg: .Some(c_rgb(COL_ERR_HOVER))
-        border: .Some(c_rgb(COL_BORDER_STRONG))
-        hover_border: .Some(c_rgb(COL_ERR))
+        bg: .Some(c_glass(COL_CONTROL))
+        hover_bg: .Some(c_glass_hi(COL_ERR))
+        pressed_bg: .Some(c_glass_hi(COL_ERR_HOVER))
+        border: .Some(c_glass(COL_BORDER_STRONG))
+        hover_border: .Some(c_glass_hi(COL_ERR))
         border_w: 1.0
         radius: 7.0
         color: .Some(c_rgb(COL_ERR_TEXT))
@@ -197,12 +207,12 @@ pub fn draw_btn_danger(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg)
 /// Solid crimson confirmation button for destructive modals.
 pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_ERR))
-        hover_bg: .Some(c_rgb(COL_ERR_HOVER))
-        pressed_bg: .Some(c_rgb(0xB91C1Cu32))
+        bg: .Some(c_glass_hi(COL_ERR))
+        hover_bg: .Some(c_glass_hi(COL_ERR_HOVER))
+        pressed_bg: .Some(c_glass_hi(0xB91C1Cu32))
         radius: 7.0
         color: .Some(c_rgb(COL_TEXT))
-        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+        font: ui.Font.sized(12.0, FACE_SANS_SEMIBOLD)
         pad: ui.Insets.xy(13.0, 6.5)
     })
     v.button_styled(key, label, st, move msg)
@@ -212,8 +222,8 @@ pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, key: str, label: str, move msg
 pub fn draw_icon_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
-        pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
+        hover_bg: .Some(c_glass(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
+        pressed_bg: .Some(c_glass(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
         radius: 6.0
         pad: ui.Insets.all(6.0)
     })
@@ -237,8 +247,8 @@ pub fn draw_section_heading(mut v: ui.View<Msg>, key: str, title: str) {
 @inline
 pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD))
-        border: .Some(c_rgb(COL_BORDER))
+        bg: .Some(c_glass(COL_CARD))
+        border: .Some(c_glass(COL_BORDER))
         border_w: 1.0
         radius: 10.0
         clip_children: true
@@ -302,7 +312,7 @@ pub fn draw_brand_mark(mut v: ui.View<Msg>, key: str, icon_tex: ui.ImageId, size
         return
     }
     let frame_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_PRIMARY_BG))
+        bg: .Some(c_glass_hi(COL_PRIMARY_BG))
         radius: size_pt * 0.22
     })
     v.row(key, ui.Box { w: .Fixed { pt: size_pt }, h: .Fixed { pt: size_pt }, align: .Center, justify: .Center, style: frame_st }) { mut v =>
@@ -323,8 +333,8 @@ pub fn draw_brand_mark(mut v: ui.View<Msg>, key: str, icon_tex: ui.ImageId, size
 pub fn draw_win_ctrl_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
-        pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
+        hover_bg: .Some(c_glass(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
+        pressed_bg: .Some(c_glass(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
         radius: 6.0
     })
     v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
@@ -337,8 +347,8 @@ pub fn draw_win_ctrl_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_
 pub fn draw_maximize_btn(mut v: ui.View<Msg>, key: str, maximized: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
-        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
+        hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
+        pressed_bg: .Some(c_glass(COL_CONTROL_PRESS))
         radius: 6.0
     })
     v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>

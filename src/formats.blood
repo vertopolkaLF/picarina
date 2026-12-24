@@ -1,6 +1,6 @@
 namespace picpaster
 
-/// Supported output formats across Phase 1 and Phase 2.
+/// Supported output formats.
 @derive(Copy, Eq, Hash, Show, std.Json)
 pub enum OutputFormat {
     Png
@@ -14,7 +14,7 @@ pub enum OutputFormat {
     Jxl
 }
 
-/// Supported input formats across Phase 1 and Phase 2.
+/// Supported input formats.
 @derive(Copy, Eq, Show)
 pub enum InputFormat {
     Png

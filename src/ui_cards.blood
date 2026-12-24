@@ -34,7 +34,7 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
     let card = state.cards[ix]
 
     let root_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD_FLOAT))
+        bg: .Some(c_glass(COL_CARD_FLOAT))
         border: .Some(card_border_color(card.status))
         border_w: 1.0
         radius: 14.0
@@ -57,15 +57,15 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
         font: font_caption()
     })
     let well_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD_DEEP))
-        border: .Some(c_rgb(COL_BORDER))
+        bg: .Some(c_glass(COL_CARD_DEEP))
+        border: .Some(c_glass(COL_BORDER))
         border_w: 1.0
         radius: 9.0
         clip_children: true
     })
     let route_pill_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        border: .Some(c_rgb(COL_BORDER))
+        bg: .Some(c_glass(COL_CONTROL))
+        border: .Some(c_glass(COL_BORDER))
         border_w: 1.0
         radius: 4.5
         color: .Some(c_rgb(COL_TEXT_SECONDARY))
@@ -73,8 +73,8 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
         pad: ui.Insets.xy(5.0, 1.5)
     })
     let rename_field_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD_DEEP))
-        border: .Some(c_rgb(COL_PRIMARY_BG))
+        bg: .Some(c_glass(COL_CARD_DEEP))
+        border: .Some(c_glass(COL_PRIMARY_BG))
         border_w: 1.0
         radius: 6.0
         color: .Some(c_rgb(COL_TEXT))
@@ -157,14 +157,14 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                     while idx < total {
                         let is_sel = idx == selected_idx
                         let pill_st = v.style(ui.Style {
-                            bg: .Some(c_rgb(if is_sel { COL_PRIMARY_BG } else { COL_CONTROL }))
-                            hover_bg: .Some(c_rgb(if is_sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
-                            pressed_bg: .Some(c_rgb(if is_sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
-                            border: .Some(c_rgb(if is_sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                            bg: .Some(c_glass(if is_sel { COL_PRIMARY_BG } else { COL_CONTROL }))
+                            hover_bg: .Some(c_glass(if is_sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
+                            pressed_bg: .Some(c_glass(if is_sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
+                            border: .Some(c_glass(if is_sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
                             border_w: 1.0
                             radius: 6.0
                             color: .Some(c_rgb(if is_sel { COL_PRIMARY_FG } else { COL_TEXT }))
-                            font: ui.Font.sized(11.0, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                            font: ui.Font.sized(11.0, if is_sel { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
                             pad: ui.Insets.xy(8.5, 4.5)
                         })
                         let lbl = chooser_option_label(allow_file_option, idx)
@@ -180,11 +180,11 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                     }
                     let cancel_st = v.style(ui.Style {
                         bg: .Some(ui.Color.clear())
-                        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
+                        hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
                         radius: 6.0
                         color: .Some(c_rgb(COL_TEXT_MUTED))
                         hover_color: .Some(c_rgb(COL_TEXT))
-                        font: ui.Font.sized(11.0, ui.FACE_MEDIUM)
+                        font: ui.Font.sized(11.0, FACE_SANS_MEDIUM)
                         pad: ui.Insets.xy(8.0, 3.0)
                     })
                     v.button_styled("cancel_btn", "Cancel", cancel_st, .CardCancel { card_id })
@@ -195,12 +195,12 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                 let rail_w: f32 = 258.0
                 let fill_w = rail_w * pct
                 let rail_st = v.style(ui.Style {
-                    bg: .Some(c_rgb(COL_CONTROL))
+                    bg: .Some(c_glass(COL_CONTROL))
                     corners: .Capsule
                     clip_children: true
                 })
                 let fill_st = v.style(ui.Style {
-                    bg: .Some(c_rgb(COL_PRIMARY_BG))
+                    bg: .Some(c_glass(COL_PRIMARY_BG))
                     corners: .Capsule
                 })
                 v.row("run_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
@@ -213,7 +213,7 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
             .Done { output_size, .. } => {
                 let ok_st = v.style(ui.Style {
                     color: .Some(c_rgb(COL_OK_TEXT))
-                    font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+                    font: ui.Font.sized(12.0, FACE_SANS_MEDIUM)
                 })
                 let verb = if card.should_paste { "Pasted as file" } else { "Saved next to source" }
                 v.row("done_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
@@ -229,7 +229,7 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
             .Error { message, .. } => {
                 let err_st = v.style(ui.Style {
                     color: .Some(c_rgb(COL_ERR_TEXT))
-                    font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+                    font: ui.Font.sized(12.0, FACE_SANS_MEDIUM)
                 })
                 v.row("err_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
                     v.row("err_l", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
@@ -243,7 +243,7 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
             .Cancelled => {
                 let warn_st = v.style(ui.Style {
                     color: .Some(c_rgb(COL_WARN_TEXT))
-                    font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+                    font: ui.Font.sized(12.0, FACE_SANS_MEDIUM)
                 })
                 v.row("cancel_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
                     v.row("can_l", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>

@@ -1,0 +1,78 @@
+namespace picpaster
+
+// Bundled Medeo faces live in app-registered slots. The UI host refuses to
+// rebind built-in slots 0..=6, which otherwise stay on Segoe UI / Cascadia Mono.
+
+pub const FACE_SANS_REGULAR: u8 = ui.FACE_USER
+pub const FACE_SANS_MEDIUM: u8 = 17u8
+pub const FACE_SANS_SEMIBOLD: u8 = 18u8
+pub const FACE_SANS_BOLD: u8 = 19u8
+pub const FACE_SANS_LIGHT: u8 = 20u8
+pub const FACE_SANS_MONO: u8 = 21u8
+
+priv fn win_parent_dir(path: str) -> str {
+    let n = path.len()
+    if n == 0u64 { return "" }
+    let i = n
+    while i > 0u64 {
+        i -= 1u64
+        let b = path.byte(i)
+        if b == 92u8 || b == 47u8 {
+            if i == 0u64 { return "" }
+            return slice_str(path, 0u64, i)
+        }
+    }
+    ""
+}
+
+priv fn push_font_candidates(mut out: Vec<str>, dir: str, file_name: str) {
+    if dir.is_empty() { return }
+    out.push(join_win_path(join_win_path(dir, "assets\\fonts"), file_name))
+    out.push(join_win_path(join_win_path(dir, "fonts"), file_name))
+}
+
+priv fn find_bundled_font(file_name: str) -> Option<str> needs { Win32Sys, std.sys.Fs } {
+    let candidates: Vec<str> = []
+    let exe_dir = win32_get_exe_dir()
+    let dir = exe_dir.clone()
+    let depth: u64 = 0u64
+    while depth < 8u64 && !dir.is_empty() {
+        push_font_candidates(mut candidates, dir, file_name)
+        dir = win_parent_dir(dir)
+        depth += 1u64
+    }
+    let cwd = win32_get_cwd()
+    push_font_candidates(mut candidates, cwd, file_name)
+    candidates.push(join_win_path("assets\\fonts", file_name))
+
+    let i: u64 = 0u64
+    while i < candidates.len() {
+        let path = candidates[i].clone()
+        let exists = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+        if exists { return .Some(move path) }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn register_face_from_bundle(
+    mut runner: ui.app.Runner<WinId, Msg>,
+    face: u8,
+    file_name: str,
+    family_fallback: str,
+) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
+    match find_bundled_font(file_name) {
+        .Some(path) => runner.font(face, path, 0u8)
+        .None => runner.font(face, family_fallback, 0u8)
+    }
+}
+
+/// Registers bundled Medeo Sans / Medeo Mono files so the UI does not depend on OS font installs.
+pub fn register_app_fonts(mut runner: ui.app.Runner<WinId, Msg>) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
+    register_face_from_bundle(mut runner, FACE_SANS_REGULAR, "MedeoSans-Regular.ttf", "Medeo Sans")
+    register_face_from_bundle(mut runner, FACE_SANS_MEDIUM, "MedeoSans-Medium.ttf", "Medeo Sans Medium")
+    register_face_from_bundle(mut runner, FACE_SANS_SEMIBOLD, "MedeoSans-SemiBold.ttf", "Medeo Sans SemiBold")
+    register_face_from_bundle(mut runner, FACE_SANS_BOLD, "MedeoSans-Bold.ttf", "Medeo Sans Bold")
+    register_face_from_bundle(mut runner, FACE_SANS_LIGHT, "MedeoSans-Light.ttf", "Medeo Sans Light")
+    register_face_from_bundle(mut runner, FACE_SANS_MONO, "MedeoMono-Regular.ttf", "Medeo Mono")
+}

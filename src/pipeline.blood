@@ -135,7 +135,6 @@ pub struct AppState {
     pub config_path: str = ""
     pub temp_dir: str = ""
     pub downloads_dir: str = ""
-    pub win_build: u32 = 0u32
     pub work_area: WorkArea
     pub settings_visible: bool = true
     pub settings_frameless_applied: bool = false

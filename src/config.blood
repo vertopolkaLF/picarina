@@ -37,8 +37,6 @@ pub struct HotkeyBinding {
 pub struct AppConfig {
     pub schema_version: u32 = 1u32
     pub launch_with_windows: bool = true
-    pub enable_mica: bool = true
-    pub show_explorer_menu: bool = true
     pub card_duration_secs: u32 = 3u32
     pub hotkeys: Vec<HotkeyBinding> = []
 }
@@ -67,8 +65,6 @@ pub fn default_config() -> AppConfig {
     AppConfig {
         schema_version: 1u32
         launch_with_windows: true
-        enable_mica: true
-        show_explorer_menu: true
         card_duration_secs: 3u32
         hotkeys: move hotkeys
     }
@@ -84,8 +80,6 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
     AppConfig {
         schema_version: cfg.schema_version
         launch_with_windows: cfg.launch_with_windows
-        enable_mica: cfg.enable_mica
-        show_explorer_menu: cfg.show_explorer_menu
         card_duration_secs: cfg.card_duration_secs
         hotkeys: move hks
     }
@@ -154,8 +148,6 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
     AppConfig {
         schema_version: 1u32
         launch_with_windows: cfg.launch_with_windows
-        enable_mica: cfg.enable_mica
-        show_explorer_menu: cfg.show_explorer_menu
         card_duration_secs: dur
         hotkeys: move out_hks
     }

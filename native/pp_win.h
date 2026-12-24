@@ -77,6 +77,8 @@ int32_t pp_win_rename_file(
 );
 uint64_t pp_win_unix_secs(void);
 void pp_win_sleep_ms(uint32_t ms);
+int64_t pp_win_get_exe_dir(uint8_t *buf, size_t buf_cap);
+int64_t pp_win_get_cwd(uint8_t *buf, size_t buf_cap);
 
 #ifdef __cplusplus
 }

@@ -569,7 +569,6 @@ static void show_tray_menu(HWND hwnd) {
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_PASTE_PNG, L"Paste as PNG");
     AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
-    AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, L"Check for updates");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_EXIT, L"Exit");
 
@@ -594,9 +593,6 @@ static void show_tray_menu(HWND hwnd) {
             break;
         case PP_MENU_OPEN_SETTINGS:
             push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
-            break;
-        case PP_MENU_CHECK_UPDATES:
-            push_event(PP_EV_TRAY_CHECK_UPDATES, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
             break;
         case PP_MENU_EXIT:
             push_event(PP_EV_TRAY_EXIT, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
@@ -1395,6 +1391,63 @@ uint32_t pp_win_get_win_build(void) {
     return build;
 }
 
+typedef enum {
+    PP_ACCENT_DISABLED = 0,
+    PP_ACCENT_ENABLE_BLURBEHIND = 3,
+    PP_ACCENT_ENABLE_ACRYLICBLURBEHIND = 4,
+} pp_accent_state_t;
+
+typedef struct {
+    DWORD accent_state;
+    DWORD accent_flags;
+    DWORD gradient_color;
+    DWORD animation_id;
+} pp_accent_policy_t;
+
+typedef struct {
+    DWORD attribute;
+    PVOID data;
+    SIZE_T size_of_data;
+} pp_window_composition_attrib_data_t;
+
+typedef BOOL (WINAPI *pp_set_window_composition_attribute_fn)(HWND, pp_window_composition_attrib_data_t *);
+
+// Blur the windows behind this HWND. System Mica/Acrylic only samples the wallpaper.
+static void apply_acrylic_blur_behind(HWND hwnd) {
+    if (!hwnd) {
+        return;
+    }
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) {
+        return;
+    }
+    pp_set_window_composition_attribute_fn set_attr =
+        (pp_set_window_composition_attribute_fn)GetProcAddress(user32, "SetWindowCompositionAttribute");
+    if (!set_attr) {
+        return;
+    }
+
+    int backdrop = 1; // DWMSBT_NONE: do not paint wallpaper material over the blur.
+    (void)DwmSetWindowAttribute(hwnd, 38u /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdrop, (DWORD)sizeof(backdrop));
+
+    DWM_BLURBEHIND bb;
+    memset(&bb, 0, sizeof(bb));
+    bb.dwFlags = DWM_BB_ENABLE;
+    bb.fEnable = TRUE;
+    (void)DwmEnableBlurBehindWindow(hwnd, &bb);
+
+    pp_accent_policy_t policy;
+    memset(&policy, 0, sizeof(policy));
+    policy.accent_state = PP_ACCENT_ENABLE_ACRYLICBLURBEHIND;
+    policy.accent_flags = 2u;
+    policy.gradient_color = 0x4C0B0909u; // ABGR, light dark tint so the window behind can tint the chrome
+    pp_window_composition_attrib_data_t data;
+    data.attribute = 19u; // WCA_ACCENT_POLICY
+    data.data = &policy;
+    data.size_of_data = sizeof(policy);
+    (void)set_attr(hwnd, &data);
+}
+
 typedef struct {
     DWORD pid;
     const wchar_t *title;
@@ -1464,6 +1517,13 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             }
             break;
 
+        case WM_NCPAINT:
+            return 0;
+
+        case WM_NCACTIVATE:
+            apply_acrylic_blur_behind(hwnd);
+            return TRUE;
+
         case WM_NCHITTEST: {
             int x = (int)(short)LOWORD(lp);
             int y = (int)(short)HIWORD(lp);
@@ -1520,10 +1580,11 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
         default:
             break;
     }
-    if (orig) {
-        return CallWindowProcW(orig, hwnd, msg, wp, lp);
+    LRESULT result = orig ? CallWindowProcW(orig, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_ACTIVATE || msg == WM_SETTINGCHANGE) {
+        apply_acrylic_blur_behind(hwnd);
     }
-    return DefWindowProcW(hwnd, msg, wp, lp);
+    return result;
 }
 
 int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
@@ -1544,10 +1605,20 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
     g_settings_hwnd = hwnd;
 
+    // Drop the native caption so DWM cannot paint an accent title strip over the client area.
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    style &= ~(LONG_PTR)WS_CAPTION;
+    style |= (LONG_PTR)(WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+
     // Request Windows 11 rounded corners and keep subtle DWM drop shadow.
     int corner = 2; // DWMWCP_ROUND
     (void)DwmSetWindowAttribute(hwnd, 33u /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner, (DWORD)sizeof(corner));
-    MARGINS m = { 0, 0, 1, 0 };
+
+    BOOL dark = TRUE;
+    (void)DwmSetWindowAttribute(hwnd, 20u /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, (DWORD)sizeof(dark));
+    apply_acrylic_blur_behind(hwnd);
+    MARGINS m = { 0, 0, 0, 0 };
     (void)DwmExtendFrameIntoClientArea(hwnd, &m);
 
     SetWindowPos(
@@ -1717,4 +1788,31 @@ uint64_t pp_win_unix_secs(void) {
 
 void pp_win_sleep_ms(uint32_t ms) {
     Sleep(ms);
+}
+
+int64_t pp_win_get_exe_dir(uint8_t *buf, size_t buf_cap) {
+    wchar_t path[MAX_PATH * 4];
+    DWORD n = GetModuleFileNameW(NULL, path, (DWORD)(sizeof(path) / sizeof(path[0])));
+    if (n == 0u || n >= (DWORD)(sizeof(path) / sizeof(path[0]))) {
+        return 0;
+    }
+    while (n > 0u && path[n - 1u] != L'\\' && path[n - 1u] != L'/') {
+        path[--n] = L'\0';
+    }
+    while (n > 0u && (path[n - 1u] == L'\\' || path[n - 1u] == L'/')) {
+        path[--n] = L'\0';
+    }
+    return copy_wide_to_utf8_buf(path, buf, buf_cap);
+}
+
+int64_t pp_win_get_cwd(uint8_t *buf, size_t buf_cap) {
+    wchar_t path[MAX_PATH * 4];
+    DWORD n = GetCurrentDirectoryW((DWORD)(sizeof(path) / sizeof(path[0])), path);
+    if (n == 0u || n >= (DWORD)(sizeof(path) / sizeof(path[0]))) {
+        return 0;
+    }
+    while (n > 0u && (path[n - 1u] == L'\\' || path[n - 1u] == L'/')) {
+        path[--n] = L'\0';
+    }
+    return copy_wide_to_utf8_buf(path, buf, buf_cap);
 }

@@ -18,10 +18,7 @@ pub enum Msg {
     ClearSearch
     QuitApp
     QuickPastePng
-    CheckUpdates
     ToggleAutostart
-    ToggleMica
-    ToggleExplorerMenu
     AdjustCardDuration { pub delta: i32 }
     RequestExportConfig
     RequestImportConfig
@@ -105,23 +102,11 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .QuickPastePng => {
             state.pending_hotkey_action = .Some(.PasteAsFormat { format: .Png })
         }
-        .CheckUpdates => {
-            push_toast(mut state, "Up to date (no update repository configured)", false)
-        }
         .ToggleAutostart => {
             let next = !state.config.launch_with_windows
             state.config.launch_with_windows = next
             state.pending_autostart_sync = .Some(next)
             state.pending_config_save = true
-        }
-        .ToggleMica => {
-            state.config.enable_mica = !state.config.enable_mica
-            state.pending_config_save = true
-        }
-        .ToggleExplorerMenu => {
-            state.config.show_explorer_menu = !state.config.show_explorer_menu
-            state.pending_config_save = true
-            push_toast(mut state, "Saved (Explorer shell menu sync completes in Phase 2)", false)
         }
         .AdjustCardDuration { delta } => {
             let cur = state.config.card_duration_secs.to_i32()

@@ -103,7 +103,7 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
         return
     }
     if !OutputFormat.is_phase1_supported(target_fmt) {
-        show_error_card(mut state, "Convert file", "${OutputFormat.label(target_fmt)} arrives in Phase 2")
+        show_error_card(mut state, "Convert file", "Unsupported format: ${OutputFormat.label(target_fmt)}")
         return
     }
     let bytes_opt: Option<Vec<u8>> = try {
@@ -349,11 +349,6 @@ fn flush_side_effects(
                 state.pending_focus_settings = true
             }
             .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
-            .TrayCheckUpdates => {
-                state.settings_visible = true
-                state.pending_focus_settings = true
-                push_toast(mut state, "Check for updates: no update repository configured", false)
-            }
             .TrayExit => state.quit_requested = true
             .HotkeyFired { binding_id } => {
                 let i: u64 = 0u64
@@ -784,7 +779,6 @@ pub fn main() -> u8 {
         state.config_path = move config_path
         state.temp_dir = win32_get_known_dir(DIR_TEMP)
         state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
-        state.win_build = win32_get_win_build()
         state.work_area = win32_get_work_area()
         state.last_tick_ns = std.sys.Clock.now()
         state.last_tick_unix = win32_unix_secs()
@@ -856,13 +850,7 @@ pub fn main() -> u8 {
             }
 
             let runner = ui.app.Runner.open<WinId, Msg>()
-            runner.font(ui.FACE_REGULAR, "Medeo Sans", 0u8)
-            runner.font(ui.FACE_MEDIUM, "Medeo Sans", 1u8)
-            runner.font(ui.FACE_SEMIBOLD, "Medeo Sans", 2u8)
-            runner.font(ui.FACE_BOLD, "Medeo Sans", 3u8)
-            runner.font(ui.FACE_LIGHT, "Medeo Sans", 5u8)
-            runner.font(ui.FACE_MONO, "Medeo Mono", 0u8)
-            runner.font(ui.FACE_TABULAR_MONO, "Medeo Mono", 0u8)
+            register_app_fonts(mut runner)
             runner.set_quit_policy(.Explicit)
             runner.set_idle_wait_ms(20u64)
             defer runner.close()

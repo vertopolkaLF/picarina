@@ -44,16 +44,18 @@ priv fn matches_search(query: str, haystack: str) -> bool {
 
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     let shell_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_SHELL))
-        border: .Some(c_rgb(0x1F1F24u32))
+        // Translucent veil over acrylic blur of the windows behind this one.
+        bg: .Some(c_rgb(COL_SHELL, 0.10))
+        border: .Some(c_rgb(0x1F1F24u32, 0.55))
         border_w: 1.0
-        pad: ui.Insets { left: 0.0, top: 6.0, right: 6.0, bottom: 6.0, specified: true }
+        pad: ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 10.0, specified: true }
     })
+    // Main sheet corner radius.
     let sheet_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_SHEET))
-        border: .Some(c_rgb(COL_SHEET_BORDER))
+        bg: .Some(c_rgb(COL_SHEET, 0.46))
+        border: .Some(c_glass(COL_SHEET_BORDER))
         border_w: 1.0
-        radius: 12.0
+        radius: 6.0
         clip_children: true
     })
 
@@ -90,33 +92,17 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
-    let search_st = v.style(ui.Style {
-        bg: .Some(c_rgb(0x141417u32))
-        border: .Some(c_rgb(COL_BORDER))
-        border_w: 1.0
-        radius: 8.0
-        pad: ui.Insets.xy(8.0, 2.0)
-    })
-    let search_field_st = v.style(ui.Style {
-        bg: .Some(ui.Color.clear())
-        color: .Some(c_rgb(COL_TEXT))
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR)
-    })
     let ver_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_mono(11.0)
     })
-    let foot_cap_st = v.style(ui.Style {
-        color: .Some(c_rgb(COL_TEXT_DIM))
-        font: font_caption()
-    })
     let quit_st = v.style(ui.Style {
         bg: .Some(ui.Color.clear())
-        hover_bg: .Some(c_rgb(COL_NAV_HOVER))
+        hover_bg: .Some(c_glass(COL_NAV_HOVER))
         radius: 6.0
         color: .Some(c_rgb(COL_TEXT_SECONDARY))
         hover_color: .Some(c_rgb(COL_TEXT))
-        font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+        font: ui.Font.sized(11.5, FACE_SANS_MEDIUM)
         pad: ui.Insets.xy(6.0, 4.0)
     })
 
@@ -124,27 +110,11 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         // Draggable brand strip using the real PicPaster icon
         let brand_lbl_st = v.style(ui.Style {
             color: .Some(c_rgb(COL_TEXT))
-            font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD)
+            font: ui.Font.sized(13.5, FACE_SANS_SEMIBOLD)
         })
         v.row("sb_brand", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center, pad: ui.Insets.xy(6.0, 6.0) }) { mut v =>
             draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 20.0)
             v.text("sb_name", "PicPaster", brand_lbl_st)
-        }
-
-        // Search bar
-        v.row("search_box", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, style: search_st }) { mut v =>
-            draw_icon_tex(mut v, "s_ic", IconAtlas.get(state.icons, .Search, .Muted), 14.0, 13.0)
-            v.field(
-                "search_input",
-                "Search settings",
-                state.search_query,
-                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 26.0 }, style: search_field_st },
-            ) { move q => .SetSearchQuery { query: move q } }
-            if state.search_query.is_empty() {
-                draw_micro_keycap(mut v, "s_hint", "Ctrl+K")
-            } else {
-                draw_icon_btn(mut v, "s_clear", IconAtlas.get(state.icons, .Close, .Secondary), false, .ClearSearch)
-            }
         }
 
         v.spacer("nav_top_sp", .Fill, .Fixed { pt: 6.0 })
@@ -156,14 +126,14 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
             let t = tabs[ti]
             let active = state.active_tab == t
             let nav_st = v.style(ui.Style {
-                bg: .Some(c_rgb(if active { COL_NAV_ACTIVE } else { COL_SHELL }))
-                hover_bg: .Some(c_rgb(if active { COL_NAV_ACTIVE } else { COL_NAV_HOVER }))
+                bg: .Some(if active { c_glass(COL_NAV_ACTIVE) } else { ui.Color.clear() })
+                hover_bg: .Some(c_glass(if active { COL_NAV_ACTIVE } else { COL_NAV_HOVER }))
                 radius: 7.0
                 pad: ui.Insets.xy(10.0, 8.0)
             })
             let nav_txt_st = v.style(ui.Style {
                 color: .Some(c_rgb(if active { COL_TEXT } else { COL_TEXT_SECONDARY }))
-                font: ui.Font.sized(13.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+                font: ui.Font.sized(13.0, if active { FACE_SANS_MEDIUM } else { FACE_SANS_REGULAR })
             })
             v.row("nav_$ti", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center, style: nav_st }) { mut v =>
                 v.on_click(.SelectTab { tab: t })
@@ -181,10 +151,8 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
             v.row("foot_top", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.text("foot_ver", "v$APP_VERSION", ver_st)
                 v.spacer("foot_sp", .Fill, .Fixed { pt: 1.0 })
-                draw_icon_btn(mut v, "foot_upd", IconAtlas.get(state.icons, .Refresh, .Secondary), false, .CheckUpdates)
                 v.button_styled("foot_quit", "Quit", quit_st, .QuitApp)
             }
-            v.text("foot_built", "Built with Blood", foot_cap_st)
         }
     }
 }
@@ -228,7 +196,7 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                     v.text("hdr_ver", "v$APP_VERSION", hint_st)
                 }
             }
-            let vsep_st = v.style(ui.Style { bg: .Some(c_rgb(COL_DIVIDER)) })
+            let vsep_st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })
             v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
                 draw_win_ctrl_btn(mut v, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), false, .WindowMinimize)
@@ -282,10 +250,8 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
 
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
-    let show_mica = state.win_build >= 22000u32 && matches_search(q, "mica background windows 11 material")
-    let show_expl = matches_search(q, "explorer context file menu shell")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
-    if show_auto || show_mica || show_expl || show_dur {
+    if show_auto || show_dur {
         v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
             draw_section_heading(mut v, "sh_behavior", "Behavior")
             draw_grouped_card(mut v, "behavior_card") { mut v =>
@@ -302,32 +268,6 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     }
                     need_sep = true
                 }
-                if show_mica {
-                    if need_sep { draw_hairline(mut v, "sep_mica") }
-                    draw_setting_row(
-                        mut v,
-                        "row_mica",
-                        IconAtlas.get(state.icons, .Mica, .Secondary),
-                        "Mica background",
-                        "Windows 11 translucent window backdrop (Phase 2 live toggle)",
-                    ) { mut v =>
-                        draw_pill_switch(mut v, "sw_mica", state.config.enable_mica, .ToggleMica)
-                    }
-                    need_sep = true
-                }
-                if show_expl {
-                    if need_sep { draw_hairline(mut v, "sep_expl") }
-                    draw_setting_row(
-                        mut v,
-                        "row_expl",
-                        IconAtlas.get(state.icons, .Explorer, .Secondary),
-                        "Explorer file menu",
-                        "Show Convert with PicPaster on images (Phase 2 registration)",
-                    ) { mut v =>
-                        draw_pill_switch(mut v, "sw_expl", state.config.show_explorer_menu, .ToggleExplorerMenu)
-                    }
-                    need_sep = true
-                }
                 if show_dur {
                     if need_sep { draw_hairline(mut v, "sep_dur") }
                     draw_setting_row(
@@ -338,10 +278,10 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         "Duration completed cards remain visible (1–15 s)",
                     ) { mut v =>
                         let step_btn_st = v.style(ui.Style {
-                            bg: .Some(c_rgb(COL_CONTROL))
-                            hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
-                            pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
-                            border: .Some(c_rgb(COL_BORDER_STRONG))
+                            bg: .Some(c_glass(COL_CONTROL))
+                            hover_bg: .Some(c_glass(COL_CONTROL_HOVER))
+                            pressed_bg: .Some(c_glass(COL_CONTROL_PRESS))
+                            border: .Some(c_glass(COL_BORDER_STRONG))
                             border_w: 1.0
                             radius: 6.0
                             color: .Some(c_rgb(COL_TEXT))
@@ -474,8 +414,8 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
     let mono_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_mono(12.0) })
     let badge_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        border: .Some(c_rgb(COL_BORDER))
+        bg: .Some(c_glass(COL_CONTROL))
+        border: .Some(c_glass(COL_BORDER))
         border_w: 1.0
         radius: 5.5
         color: .Some(c_rgb(COL_TEXT_SECONDARY))
@@ -483,8 +423,8 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(8.0, 3.0)
     })
     let field_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD_DEEP))
-        border: .Some(c_rgb(COL_BORDER_STRONG))
+        bg: .Some(c_glass(COL_CARD_DEEP))
+        border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 6.0
         color: .Some(c_rgb(COL_TEXT))
@@ -497,8 +437,8 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         draw_grouped_card(mut v, "conv_preview_card") { mut v =>
             v.row("conv_prev_row", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center, pad: ui.Insets.all(14.0) }) { mut v =>
                 let well_st = v.style(ui.Style {
-                    bg: .Some(c_rgb(COL_CARD_DEEP))
-                    border: .Some(c_rgb(COL_BORDER))
+                    bg: .Some(c_glass(COL_CARD_DEEP))
+                    border: .Some(c_glass(COL_BORDER))
                     border_w: 1.0
                     radius: 9.0
                     clip_children: true
@@ -511,7 +451,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                     }
                 }
                 v.col("prev_meta", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-                    let name_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+                    let name_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, FACE_SANS_SEMIBOLD) })
                     v.text("src_name", src.stem, name_st)
                     v.row("meta_badges", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                         v.text("mb_fmt", InputFormat.label(src.input_format), badge_st)
@@ -538,14 +478,14 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                             let f = fmts[fi]
                             let sel = conv.output_format == f
                             let pill_st = v.style(ui.Style {
-                                bg: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
-                                hover_bg: .Some(c_rgb(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
-                                pressed_bg: .Some(c_rgb(if sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
-                                border: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                                bg: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
+                                hover_bg: .Some(c_glass(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
+                                pressed_bg: .Some(c_glass(if sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
+                                border: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
                                 border_w: 1.0
                                 radius: 6.0
                                 color: .Some(c_rgb(if sel { COL_PRIMARY_FG } else { COL_TEXT }))
-                                font: ui.Font.sized(11.5, if sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                                font: ui.Font.sized(11.5, if sel { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
                                 pad: ui.Insets.xy(10.0, 5.0)
                             })
                             v.button_styled("cfmt_$fi", OutputFormat.label(f), pill_st, .ConverterSetFormat { format: f })
@@ -598,8 +538,8 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                                 let sw = swatches[si]
                                 let active = conv.bg_rgb == sw
                                 let sw_st = v.style(ui.Style {
-                                    bg: .Some(c_rgb(sw))
-                                    border: .Some(c_rgb(if active { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                                    bg: .Some(c_rgb(sw, 0.88))
+                                    border: .Some(c_glass(if active { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
                                     border_w: if active { 2.0 } else { 1.0 }
                                     corners: .Capsule
                                 })
@@ -645,15 +585,15 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
     } else {
         // Clean empty dropzone card
         let dz_st = v.style(ui.Style {
-            bg: .Some(c_rgb(COL_CARD))
-            border: .Some(c_rgb(COL_BORDER_STRONG))
+            bg: .Some(c_glass(COL_CARD))
+            border: .Some(c_glass(COL_BORDER_STRONG))
             border_w: 1.0
             radius: 12.0
             pad: ui.Insets.all(36.0)
         })
         let icon_well_st = v.style(ui.Style {
-            bg: .Some(c_rgb(COL_CONTROL))
-            border: .Some(c_rgb(COL_BORDER_STRONG))
+            bg: .Some(c_glass(COL_CONTROL))
+            border: .Some(c_glass(COL_BORDER_STRONG))
             border_w: 1.0
             radius: 12.0
         })
@@ -663,7 +603,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
             }
             v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.text("dz_title", "Open an image or paste from clipboard", title_st)
-                v.text("dz_sub", "Supports PNG, JPEG, WebP, BMP, GIF, ICO, and SVG (Phase 2 adds AVIF, JXL, TIFF)", sub_st)
+                v.text("dz_sub", "Supports PNG, JPEG, WebP, BMP, GIF, ICO, and SVG", sub_st)
             }
             v.row("dz_actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 draw_btn_primary(mut v, "dz_open", "Open image...", .ConverterOpenFile)
@@ -678,11 +618,11 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
-    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(16.0, FACE_SANS_SEMIBOLD) })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
     let ver_pill_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        border: .Some(c_rgb(COL_BORDER_STRONG))
+        bg: .Some(c_glass(COL_CONTROL))
+        border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 5.5
         color: .Some(c_rgb(COL_TEXT_SECONDARY))
@@ -702,35 +642,7 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
             }
         }
         draw_hairline(mut v, "ab_s1")
-        draw_setting_row(mut v, "ab_rt", IconAtlas.get(state.icons, .Terminal, .Secondary), "Runtime", "Medeo Sans + MingCute Solid · Blood 0.0.22 · Direct3D 12") { mut _v => () }
-        draw_hairline(mut v, "ab_s2")
         draw_setting_row(mut v, "ab_priv", IconAtlas.get(state.icons, .CheckmarkCircle, .Secondary), "Privacy", "100% local processing · Zero cloud uploads or telemetry") { mut _v => () }
-        draw_hairline(mut v, "ab_s3")
-        draw_setting_row(mut v, "ab_p2", IconAtlas.get(state.icons, .Mica, .Secondary), "Phase 2 roadmap", "AVIF, JXL, lossy WebP, TIFF, live Mica toggle, Explorer menu, OLE drag-out") { mut _v => () }
-    }
-
-    v.col("sec_links", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        draw_section_heading(mut v, "sh_links", "Links")
-        draw_grouped_card(mut v, "ab_links_card") { mut v =>
-            draw_link_row(mut v, state.icons, "lnk_gh", .Globe, "GitHub", "Source repository and releases", "https://github.com/anomalyco/blood")
-            draw_hairline(mut v, "lnk_s1")
-            draw_link_row(mut v, state.icons, "lnk_iss", .Warning, "Issues", "Bug reports and feature requests", "https://github.com/anomalyco/blood/issues")
-            draw_hairline(mut v, "lnk_s2")
-            draw_link_row(mut v, state.icons, "lnk_auth", .Person, "Author", "Project maintainer profile", "https://github.com/anomalyco")
-        }
-    }
-}
-
-priv fn draw_link_row(mut v: ui.View<Msg>, icons: view IconAtlas, key: str, icon: UiIcon, title: str, subtitle: str, url: str) {
-    let row_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD))
-        hover_bg: .Some(c_rgb(COL_NAV_HOVER))
-    })
-    v.col(key, ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
-        v.on_click(.OpenUrl { url: url.clone() })
-        draw_setting_row(mut v, "inner", IconAtlas.get(icons, icon, .Secondary), title, subtitle) { mut v =>
-            draw_icon_tex(mut v, "chev", IconAtlas.get(icons, .ChevronRight, .Muted), 14.0, 12.0)
-        }
     }
 }
 
@@ -741,8 +653,8 @@ priv fn draw_reset_modal(mut v: ui.View<Msg>) {
         blocks_input: true
     })
     let modal_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD))
-        border: .Some(c_rgb(0x2E2E36u32))
+        bg: .Some(c_glass(COL_CARD))
+        border: .Some(c_glass(0x2E2E36u32))
         border_w: 1.0
         radius: 14.0
         shadow_blur: 32.0
@@ -750,7 +662,7 @@ priv fn draw_reset_modal(mut v: ui.View<Msg>) {
         shadow_alpha: 0.60
         pad: ui.Insets.all(20.0)
     })
-    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, FACE_SANS_SEMIBOLD) })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_body() })
 
     v.col("reset_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
@@ -773,8 +685,8 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
         blocks_input: true
     })
     let modal_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD))
-        border: .Some(c_rgb(0x2E2E36u32))
+        bg: .Some(c_glass(COL_CARD))
+        border: .Some(c_glass(0x2E2E36u32))
         border_w: 1.0
         radius: 14.0
         shadow_blur: 32.0
@@ -783,13 +695,13 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
         pad: ui.Insets.all(20.0)
     })
     let bay_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD_DEEP))
-        border: .Some(c_rgb(if ed.recording { COL_PRIMARY_BG } else { COL_BORDER }))
+        bg: .Some(c_glass(COL_CARD_DEEP))
+        border: .Some(c_glass(if ed.recording { COL_PRIMARY_BG } else { COL_BORDER }))
         border_w: 1.0
         radius: 9.0
         pad: ui.Insets.xy(12.0, 10.0)
     })
-    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, FACE_SANS_SEMIBOLD) })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
 
     v.col("hk_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
@@ -821,8 +733,8 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
 
             if ed.recording && ed.record_hold_ms > 0u64 {
                 let ratio = std.num.clamp(ed.record_hold_ms.to_f32() / 1000.0, 0.05, 1.0)
-                let rail_st = v.style(ui.Style { bg: .Some(c_rgb(COL_CONTROL)), corners: .Capsule, clip_children: true })
-                let fill_st = v.style(ui.Style { bg: .Some(c_rgb(COL_PRIMARY_BG)), corners: .Capsule })
+                let rail_st = v.style(ui.Style { bg: .Some(c_glass(COL_CONTROL)), corners: .Capsule, clip_children: true })
+                let fill_st = v.style(ui.Style { bg: .Some(c_glass(COL_PRIMARY_BG)), corners: .Capsule })
                 v.row("hkm_hold_rail", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: rail_st }) { mut v =>
                     v.rect("hkm_hold_fill", ui.Box { w: .Fixed { pt: 428.0 * ratio }, h: .Fill, style: fill_st })
                 }
@@ -839,13 +751,13 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                         let sel = ed.action_kind == k
                         if ki > 0u64 { draw_hairline(mut v, "hkm_ks_$ki") }
                         let kr_st = v.style(ui.Style {
-                            bg: .Some(c_rgb(if sel { COL_NAV_ACTIVE } else { COL_CARD }))
-                            hover_bg: .Some(c_rgb(COL_NAV_HOVER))
+                            bg: .Some(c_glass(if sel { COL_NAV_ACTIVE } else { COL_CARD }))
+                            hover_bg: .Some(c_glass(COL_NAV_HOVER))
                             pad: ui.Insets.xy(12.0, 9.0)
                         })
                         let kt_st = v.style(ui.Style {
                             color: .Some(c_rgb(if sel { COL_TEXT } else { COL_TEXT_SECONDARY }))
-                            font: ui.Font.sized(12.5, if sel { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+                            font: ui.Font.sized(12.5, if sel { FACE_SANS_MEDIUM } else { FACE_SANS_REGULAR })
                         })
                         v.row("hkm_k_$ki", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: kr_st }) { mut v =>
                             v.on_click(.SetEditorActionKind { kind: k })
@@ -869,13 +781,13 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                             let f = fmts[fi]
                             let sel = ed.target_format == f
                             let f_st = v.style(ui.Style {
-                                bg: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
-                                hover_bg: .Some(c_rgb(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
-                                border: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                                bg: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
+                                hover_bg: .Some(c_glass(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
+                                border: .Some(c_glass(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
                                 border_w: 1.0
                                 radius: 6.0
                                 color: .Some(c_rgb(if sel { COL_PRIMARY_FG } else { COL_TEXT }))
-                                font: ui.Font.sized(11.5, if sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                                font: ui.Font.sized(11.5, if sel { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
                                 pad: ui.Insets.xy(10.0, 5.0)
                             })
                             v.button_styled("hkm_f_$fi", OutputFormat.label(f), f_st, .SetEditorTargetFormat { format: f })
