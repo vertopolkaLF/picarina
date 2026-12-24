@@ -6,7 +6,7 @@ namespace picpaster
 // dark fringes under GPU bilinear filtering.
 
 pub const ICON_RASTER_PX: u64 = 48u64
-pub const UI_ICON_COUNT: u64 = 27u64
+pub const UI_ICON_COUNT: u64 = 28u64
 pub const ICON_TONE_COUNT: u64 = 3u64
 
 @derive(Copy, Eq, Show)
@@ -61,6 +61,7 @@ pub enum UiIcon {
     Minus
     Power
     Plus
+    ChevronLeft
 }
 
 pub fn all_ui_icons() -> Vec<UiIcon> {
@@ -92,6 +93,7 @@ pub fn all_ui_icons() -> Vec<UiIcon> {
         .Minus,
         .Power,
         .Plus,
+        .ChevronLeft,
     ]
 }
 
@@ -124,11 +126,13 @@ pub fn UiIcon.index(icon: UiIcon) -> u64 {
         .Minus => 24u64
         .Power => 25u64
         .Plus => 26u64
+        .ChevronLeft => 27u64
     }
 }
 
 priv fn mingcute_body(icon: UiIcon, hex_fill: str) -> str {
     match icon {
+        .ChevronLeft => "<path fill=\"$hex_fill\" d=\"M14.7 5.3a1.2 1.2 0 0 0-1.7 0L7.3 11.1a1.2 1.2 0 0 0 0 1.8L13 18.7a1.2 1.2 0 1 0 1.7-1.7l-4.9-5 4.9-5a1.2 1.2 0 0 0 0-1.7z\"/>"
         .General => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M13 1.9a2 2 0 0 1 2 1.7l.2 1a7 7 0 0 1 1.7 1l1-.4a2 2 0 0 1 2.4.9l1 1.7a2 2 0 0 1-.5 2.5l-.8.7a7 7 0 0 1 0 2l.8.7a2 2 0 0 1 .5 2.5l-1 1.7a2 2 0 0 1-2.4.9l-1-.4a7 7 0 0 1-1.7 1l-.2 1a2 2 0 0 1-2 1.7h-2a2 2 0 0 1-2-1.7l-.2-1a7 7 0 0 1-1.7-1l-1 .4a2 2 0 0 1-2.4-.9l-1-1.7a2 2 0 0 1 .5-2.5l.8-.7a7 7 0 0 1 0-2l-.8-.7a2 2 0 0 1-.5-2.5l1-1.7a2 2 0 0 1 2.4-.9l1 .4a7 7 0 0 1 1.7-1l.2-1a2 2 0 0 1 2-1.7h2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z\"/>"
         .Sliders => "<rect x=\"3\" y=\"4.8\" width=\"18\" height=\"2.4\" rx=\"1.2\" fill=\"$hex_fill\"/><rect x=\"3\" y=\"10.8\" width=\"18\" height=\"2.4\" rx=\"1.2\" fill=\"$hex_fill\"/><rect x=\"3\" y=\"16.8\" width=\"18\" height=\"2.4\" rx=\"1.2\" fill=\"$hex_fill\"/><circle cx=\"15\" cy=\"6\" r=\"3\" fill=\"$hex_fill\"/><circle cx=\"9\" cy=\"12\" r=\"3\" fill=\"$hex_fill\"/><circle cx=\"15\" cy=\"18\" r=\"3\" fill=\"$hex_fill\"/>"
         .Hotkeys => "<path fill=\"$hex_fill\" d=\"M13.6 2.2a1 1 0 0 1 .7.9L13.5 10H19a1 1 0 0 1 .8 1.6l-8.4 10.2a1 1 0 0 1-1.8-.8l.8-6.9H5a1 1 0 0 1-.8-1.6l8.4-10.2a1 1 0 0 1 1-.1z\"/>"

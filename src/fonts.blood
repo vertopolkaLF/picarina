@@ -8,7 +8,7 @@ pub const FACE_SANS_MEDIUM: u8 = 17u8
 pub const FACE_SANS_SEMIBOLD: u8 = 18u8
 pub const FACE_SANS_BOLD: u8 = 19u8
 pub const FACE_SANS_LIGHT: u8 = 20u8
-pub const FACE_SANS_MONO: u8 = 21u8
+pub const FACE_MEDEO_MONO: u8 = 21u8
 
 priv fn win_parent_dir(path: str) -> str {
     let n = path.len()
@@ -74,5 +74,5 @@ pub fn register_app_fonts(mut runner: ui.app.Runner<WinId, Msg>) needs { Win32Sy
     register_face_from_bundle(mut runner, FACE_SANS_SEMIBOLD, "MedeoSans-SemiBold.ttf", "Medeo Sans SemiBold")
     register_face_from_bundle(mut runner, FACE_SANS_BOLD, "MedeoSans-Bold.ttf", "Medeo Sans Bold")
     register_face_from_bundle(mut runner, FACE_SANS_LIGHT, "MedeoSans-Light.ttf", "Medeo Sans Light")
-    register_face_from_bundle(mut runner, FACE_SANS_MONO, "MedeoMono-Regular.ttf", "Medeo Mono")
+    register_face_from_bundle(mut runner, FACE_MEDEO_MONO, "MedeoMono-Regular.ttf", "Medeo Mono")
 }

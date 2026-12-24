@@ -83,6 +83,35 @@ test "tab switching preserves manual converter state and loaded options render" 
     assert st.converter.bg_rgb == 0x112233u32
 }
 
+test "portrait converter preview and landscape card preserve aspect ratio and center inside wells" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.source = .Some(make_sample_png_src(false))
+    st.converter.decoded_dims = (122u32, 385u32)
+    st.converter.preview_tex = ui.ImageId { raw: 1u32 }
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let well = settings_content_body_id().child("conv_preview_card").child("conv_prev_row").child("prev_well")
+    let .Some(bounds) = scene.rect_of(well) else { assert false; return }
+    let .Some(img) = scene.rect_of(well.child("conv_img")) else { assert false; return }
+    assert img.h == 130.0 && img.w > 41.0 && img.w < 42.0
+    assert std.f32.abs(img.x + img.w * 0.5 - bounds.x - bounds.w * 0.5) < 0.5
+    open_format_chooser_card(mut st, make_sample_png_src(false), (239u32, 76u32), .None)
+    st.cards[0].preview_tex = ui.ImageId { raw: 1u32 }
+    let panel = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = panel.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let surface = ui.key("card_1").child("surface")
+    let .Some(rect) = panel.rect_of(surface) else { assert false; return }
+    assert rect.x == CARD_INSET_PT && rect.y == CARD_INSET_PT
+    assert rect.w == 384.0 && rect.h == 158.0
+    let thumb = surface.child("top").child("thumb_wrap")
+    let .Some(box) = panel.rect_of(thumb) else { assert false; return }
+    let .Some(image_rect) = panel.rect_of(thumb.child("thumb_img")) else { assert false; return }
+    assert image_rect.w == 44.0 && image_rect.h > 13.0 && image_rect.h < 15.0
+    assert std.f32.abs(image_rect.y + image_rect.h * 0.5 - box.y - box.h * 0.5) < 0.5
+}
+
 test "progress card renders all five states and handles arrow navigation" {
     let st = AppState.new(default_config())
     let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
@@ -97,7 +126,7 @@ test "progress card renders all five states and handles arrow navigation" {
     open_format_chooser_card(mut st, move src, (1u32, 1u32), .None)
     let card_id = st.cards[0].id
     let sh = ui.FakeShell {}
-    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, 168.0)
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, card_id, mut v)
     }
@@ -136,10 +165,125 @@ test "progress card renders all five states and handles arrow navigation" {
     let st_err = AppState.new(default_config())
     show_no_image_error(mut st_err)
     let err_id = st_err.cards[0].id
-    let scene2 = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, 108.0)
+    let scene2 = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st_err.cards[0]))
     let _ = scene2.step_with(st_err, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, err_id, mut v)
     }
+}
+
+priv fn card_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.Input) {
+    let id = st.cards[0].id
+    scene.input_with(mut st, input, |s, mut v| draw_card_window(s, id, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, id, mut v) }
+}
+
+test "card keyboard edits the selected name, returns to formats and pastes once" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(true), (2u32, 2u32), .None, 123u64)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    card_input(mut scene, mut st, .Key { key: .F { n: 2u8 } })
+    assert st.cards[0].renaming
+    assert scene.focused() == card_rename_id(1u64)
+    card_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 } })
+    assert st.cards[0].rename_draft.value == "a"
+    card_input(mut scene, mut st, .Key { key: .Left })
+    card_input(mut scene, mut st, .Key { key: .Char { ch: 98u32 } })
+    assert st.cards[0].rename_draft.value == "ba"
+    card_input(mut scene, mut st, .Key { key: .Escape })
+    assert !st.cards[0].renaming && st.cards[0].stem == "sample"
+    assert st.cards[0].status is .ChoosingFormat { selected_idx: 0u64, .. }
+    card_input(mut scene, mut st, .Key { key: .Char { ch: 114u32 }, mods: ui.Mods { cmd: true } })
+    assert st.cards[0].renaming && scene.focused() == card_rename_id(1u64)
+    card_input(mut scene, mut st, .Key { key: .Char { ch: 120u32 } })
+    card_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.cards[0].stem == "x" && st.pending_jobs.is_empty()
+    card_input(mut scene, mut st, .Key { key: .Tab, mods: ui.Mods { shift: true } })
+    assert st.cards[0].status is .ChoosingFormat { selected_idx: 5u64, .. }
+    card_input(mut scene, mut st, .Key { key: .Tab })
+    card_input(mut scene, mut st, .Key { key: .Right })
+    card_input(mut scene, mut st, .Key { key: .Enter })
+    card_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.pending_jobs.len() == 1u64
+    assert st.pending_jobs[0].target == .Some(.Jpeg)
+    assert st.pending_jobs[0].paste_window == 123u64
+    assert st.pending_jobs[0].stem == "x"
+    card_input(mut scene, mut st, .Key { key: .Escape })
+    assert st.pending_cancels.len() == 1u64
+    assert st.cards[0].status is .Cancelled
+}
+
+test "card fits seven formats, keycaps and long names without shifting the controls" {
+    let st = AppState.new(default_config())
+    let src = make_sample_png_src(false)
+    src.stem = "Очень длинное имя изображения для проверки ширины заголовка 2026"
+    open_format_chooser_card(mut st, move src, (239u32, 76u32), .None)
+    let sh = ui.FakeShell {}
+    let height = card_window_height(st.cards[0])
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, height)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let surface = ui.key("card_1").child("surface")
+    let title = surface.child("top").child("info").child("title_row")
+    let .Some(name) = scene.rect_of(title.child("stem_txt")) else { assert false; return }
+    let .Some(edit) = scene.rect_of(title.child("rename")) else { assert false; return }
+    assert name.x + name.w <= edit.x && edit.x + edit.w <= CARD_WIDTH_PT - 12.0
+    let rail = surface.child("fmt_row")
+    let right = 0.0
+    for idx in 0u64..7u64 {
+        let .Some(opt) = scene.rect_of(rail.child("opt_$idx")) else { assert false; return }
+        let .Some(label) = scene.rect_of(rail.child("opt_$idx").child("face").child("label")) else { assert false; return }
+        assert opt.x >= right && opt.w >= 44.0
+        assert label.x >= opt.x && label.x + label.w <= opt.x + opt.w
+        right = opt.x + opt.w
+    }
+    assert right <= CARD_WIDTH_PT - 14.0
+    let actions = surface.child("actions")
+    let .Some(nav) = scene.rect_of(actions.child("navigate")) else { assert false; return }
+    let .Some(cancel) = scene.rect_of(actions.child("cancel")) else { assert false; return }
+    let .Some(paste) = scene.rect_of(actions.child("paste")) else { assert false; return }
+    assert nav.x + nav.w < cancel.x && cancel.x + cancel.w < paste.x
+    assert paste.x + paste.w <= CARD_WIDTH_PT - 12.0 && paste.y + paste.h <= height - 10.0
+    let x = cancel.x + 8.0
+    let y = cancel.y + cancel.h * 0.5
+    card_input(mut scene, mut st, .Down { x, y })
+    card_input(mut scene, mut st, .Up { x, y })
+    assert st.cards[0].status is .Cancelled && st.pending_jobs.is_empty()
+}
+
+test "card rename on a completed file pauses dismissal and commits the actual resolved path" {
+    let st = AppState.new(default_config())
+    st.cards.push(ProgressCard {
+        id: 1u64
+        stem: "clip"
+        status: .Done { target_label: "JPEG", output_path: "C:\\tmp\\clip.jpg", output_size: 6000u64 }
+        remaining_ms: 2000u64
+    })
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let surface = ui.key("card_1").child("surface")
+    let edit_id = surface.child("top").child("info").child("title_row").child("rename")
+    let .Some(edit) = scene.rect_of(edit_id) else { assert false; return }
+    let x = edit.x + edit.w * 0.5
+    let y = edit.y + edit.h * 0.5
+    card_input(mut scene, mut st, .Down { x, y })
+    card_input(mut scene, mut st, .Up { x, y })
+    assert st.cards[0].renaming && scene.focused() == card_rename_id(1u64)
+    let _ = tick_cards(mut st, 4000u64)
+    assert st.cards.len() == 1u64
+    card_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 } })
+    card_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.pending_renames.len() == 1u64
+    assert st.pending_renames[0].new_stem == "a" && st.cards[0].stem == "clip"
+    finish_card_rename(mut st, 1u64, "C:\\tmp\\a-2.jpg")
+    assert st.cards[0].stem == "a-2"
+    card_input(mut scene, mut st, .Key { key: .Escape })
+    assert st.cards.is_empty()
 }
 
 test "binding_keycap_parts splits modifiers, key, mouse, and hold" {

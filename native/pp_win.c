@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <shlobj.h>
 #include <dwmapi.h>
 #include <stdbool.h>
@@ -58,8 +59,9 @@ typedef struct {
     uint8_t mods;
     uint8_t mouse_mask;
     uint8_t modifiers_only;
-    uint8_t allow_repeat;
+    uint8_t chooser;
     uint16_t vk;
+    bool registered;
 } pp_hotkey_t;
 
 typedef struct {
@@ -435,8 +437,9 @@ static LRESULT CALLBACK kbd_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
         for (size_t i = 0u; i < g_hotkey_count; i++) {
             const pp_hotkey_t *hk = &g_hotkeys[i];
             if (hk->modifiers_only == 0u && hk->mouse_mask == 0u && hk->vk == vk && hk->mods == g_mods) {
+                if (hk->registered) break; // WM_HOTKEY owns this chord.
                 bool is_repeat = (g_active_binding_id == hk->id && g_active_vk == vk);
-                if (!is_repeat || hk->allow_repeat != 0u) {
+                if (!is_repeat || hk->chooser) {
                     g_active_binding_id = hk->id;
                     g_active_vk = vk;
                     g_active_mouse = 0u;
@@ -537,7 +540,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
             const pp_hotkey_t *hk = &g_hotkeys[i];
             if (hk->modifiers_only == 0u && hk->mouse_mask != 0u && hk->mouse_mask == g_mouse_mask && hk->mods == g_mods) {
                 bool is_repeat = (g_active_binding_id == hk->id && g_active_mouse == g_mouse_mask);
-                if (!is_repeat || hk->allow_repeat != 0u) {
+                if (!is_repeat || hk->chooser) {
                     g_active_binding_id = hk->id;
                     g_active_vk = 0u;
                     g_active_mouse = g_mouse_mask;
@@ -602,8 +605,31 @@ static void show_tray_menu(HWND hwnd) {
     }
 }
 
+// A registered shortcut gives the chooser a foreground activation opportunity.
+// Keep hook dispatch for mouse chords, modifier-only triggers and unavailable shortcuts.
+static void unregister_chooser_keys(HWND hwnd) {
+    for (size_t i = 0; i < g_hotkey_count; ++i) {
+        if (g_hotkeys[i].registered) UnregisterHotKey(hwnd, (int)i);
+    }
+}
+
+static UINT win_hotkey_mods(uint8_t mods) {
+    return ((mods & PP_MOD_CTRL) ? MOD_CONTROL : 0u) |
+           ((mods & PP_MOD_ALT) ? MOD_ALT : 0u) |
+           ((mods & PP_MOD_SHIFT) ? MOD_SHIFT : 0u) |
+           ((mods & PP_MOD_WIN) ? MOD_WIN : 0u);
+}
+
 static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+        case WM_HOTKEY: {
+            if (g_recording || wParam >= g_hotkey_count) return 0;
+            const pp_hotkey_t *hk = &g_hotkeys[wParam];
+            if (!hk->registered || hk->vk != HIWORD(lParam) || win_hotkey_mods(hk->mods) != LOWORD(lParam)) return 0;
+            InterlockedExchange(&g_last_fired_vk_shared, hk->vk);
+            push_event(PP_EV_HOTKEY_FIRED, hk->id, 0uLL, 0uLL, 0uLL, NULL, 0u);
+            return 0;
+        }
         case PP_WM_TRAY:
             if (lParam == WM_LBUTTONDBLCLK) {
                 push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
@@ -642,9 +668,17 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             pp_hotkey_t *arr = (pp_hotkey_t *)lParam;
             size_t cnt = (size_t)wParam;
             if (cnt > PP_MAX_HOTKEYS) cnt = PP_MAX_HOTKEYS;
+            unregister_chooser_keys(hwnd);
             g_hotkey_count = cnt;
             if (arr && cnt > 0u) {
                 memcpy(g_hotkeys, arr, cnt * sizeof(pp_hotkey_t));
+                for (size_t i = 0; i < cnt; ++i) {
+                    pp_hotkey_t *hk = &g_hotkeys[i];
+                    if (!hk->chooser || hk->modifiers_only || hk->mouse_mask || !hk->vk || !hk->mods) continue;
+                    // Never register the app's own synthetic paste chord.
+                    if (hk->mods == PP_MOD_CTRL && hk->vk == 'V') continue;
+                    hk->registered = RegisterHotKey(hwnd, (int)i, win_hotkey_mods(hk->mods), hk->vk) != FALSE;
+                }
             }
             free(arr);
             return 0;
@@ -747,6 +781,7 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
         g_tray_icon = NULL;
     }
     if (g_hwnd) {
+        unregister_chooser_keys(g_hwnd);
         DestroyWindow(g_hwnd);
         g_hwnd = NULL;
     }
@@ -882,7 +917,7 @@ int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count) {
             arr[i].mods = r[8];
             arr[i].mouse_mask = r[9];
             arr[i].modifiers_only = r[10];
-            arr[i].allow_repeat = r[11];
+            arr[i].chooser = r[11];
             arr[i].vk = (uint16_t)r[12] | ((uint16_t)r[13] << 8u);
         }
     }
@@ -1460,6 +1495,96 @@ int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len
     return 1;
 }
 
+// DirectComposition clears to transparent, but Blood gives floating panels the
+// main-window backdrop. Remove that rectangular layer behind the rounded surface.
+static void clear_card_backdrop(HWND hwnd) {
+    int backdrop = PP_DWMSBT_NONE;
+    COLORREF border = 0xfffffffeu; // DWMWA_COLOR_NONE
+    DwmSetWindowAttribute(hwnd, PP_DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+    DwmSetWindowAttribute(hwnd, PP_DWMWA_BORDER_COLOR, &border, sizeof(border));
+}
+
+// GDI rounds its region to whole pixels. An exact match to the shader's radius
+// cuts through the antialiased border, especially on fractional display scales.
+static bool round_card(HWND hwnd, UINT_PTR width, DWORD_PTR geometry) {
+    RECT rc;
+    if (!GetWindowRect(hwnd, &rc) || !width) return false;
+    int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    int pad = MulDiv(w, HIWORD(geometry), (int)width);
+    if (w <= 2 * pad || h <= 2 * pad) return false;
+    int d = MulDiv(w, LOWORD(geometry) * 2, (int)width);
+    if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) {
+        // DirectComposition has a transparent gutter. Expand the mask into it
+        // while keeping the four arc centers aligned with the painted corners.
+        int bleed = pad < 3 ? pad : 3;
+        pad -= bleed;
+        d += 2 * bleed;
+    } else {
+        // The opaque fallback cannot expose the gutter. Ease only the arcs.
+        d = d > 4 ? d - 4 : d;
+    }
+    HRGN region = CreateRoundRectRgn(pad, pad, w - pad + 1, h - pad + 1, d, d);
+    // Ownership passes to USER32 on success.
+    if (!region) return false;
+    if (SetWindowRgn(hwnd, region, TRUE)) return true;
+    DeleteObject(region);
+    return false;
+}
+
+static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                  UINT_PTR width, DWORD_PTR geometry) {
+    if (msg == WM_NCDESTROY) {
+        RemovePropW(hwnd, L"PicPaster.Card");
+        RemoveWindowSubclass(hwnd, card_proc, width);
+    }
+    LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+    if (msg == WM_SIZE && wp != SIZE_MINIMIZED) round_card(hwnd, width, geometry);
+    // Apply after the host, which reinstates its backdrop on theme changes.
+    if (msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED || msg == WM_DWMCOMPOSITIONCHANGED) {
+        clear_card_backdrop(hwnd);
+    }
+    return result;
+}
+
+int32_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset) {
+    HWND hwnd = find_own_window_by_title(title, len);
+    DWORD_PTR geometry = MAKELONG(radius, inset);
+    if (!hwnd || !SetWindowSubclass(hwnd, card_proc, width, geometry)) return 0;
+    SetPropW(hwnd, L"PicPaster.Card", (HANDLE)(uintptr_t)1);
+    clear_card_backdrop(hwnd);
+    return round_card(hwnd, width, geometry);
+}
+
+uint64_t pp_win_foreground(void) {
+    HWND hwnd = GetForegroundWindow();
+    // Repeating the shortcut while the chooser itself is active must not replace
+    // the original paste destination with the popup.
+    if (!hwnd || GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    return (uint64_t)(uintptr_t)hwnd;
+}
+
+int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int32_t activate) {
+    HWND hwnd = find_own_window_by_title(title, len);
+    HWND previous = (HWND)(uintptr_t)target;
+    HWND current = GetForegroundWindow();
+    if (!hwnd) return 0;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    LONG_PTR next = activate ? style & ~(LONG_PTR)WS_EX_NOACTIVATE : style | WS_EX_NOACTIVATE;
+    if (style != next) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+    if (activate) {
+        // Never take focus back if the user switched apps during image decoding.
+        if (current != hwnd && current != previous) return 0;
+        if (current != hwnd) SetForegroundWindow(hwnd);
+        if (GetForegroundWindow() != hwnd) return 0;
+        SetFocus(hwnd);
+        return GetFocus() == hwnd;
+    }
+    if (current == hwnd && IsWindow(previous) && !IsIconic(previous)) {
+        SetForegroundWindow(previous);
+    }
+    return GetForegroundWindow() == previous;
+}
+
 // ---- Frameless Settings window subclass (Win11 rounded corners, shadow, resize, drag) ----
 
 static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1780,7 +1905,7 @@ int32_t pp_win_rename_file(
         free(wnew);
         return 0;
     }
-    BOOL ok = MoveFileExW(wold, wnew, MOVEFILE_REPLACE_EXISTING);
+    BOOL ok = MoveFileExW(wold, wnew, 0);
     free(wold);
     free(wnew);
     return ok ? 1 : 0;

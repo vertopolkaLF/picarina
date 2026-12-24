@@ -62,7 +62,7 @@ pub enum Msg {
     CardDismiss { pub card_id: u64 }
     CardClickBody { pub card_id: u64 }
     CardBeginRename { pub card_id: u64 }
-    CardRenameInput { pub card_id: u64, pub value: str }
+    CardRenameInput { pub card_id: u64, pub change: ui.FieldChange }
     CardCommitRename { pub card_id: u64 }
     CardCancelRename { pub card_id: u64 }
     CardSetHover { pub card_id: u64, pub hovered: bool }
@@ -277,12 +277,13 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .CardBeginRename { card_id } => {
             begin_card_rename(mut state, card_id)
+            cmds.focus(card_rename_id(card_id))
         }
-        .CardRenameInput { card_id, value } => {
+        .CardRenameInput { card_id, change } => {
             let i: u64 = 0u64
             while i < state.cards.len() {
-                if state.cards[i].id == card_id {
-                    state.cards[i].rename_draft = move value
+                if state.cards[i].id == card_id && state.cards[i].renaming {
+                    let _ = state.cards[i].rename_draft.apply_change(change)
                     return
                 }
                 i += 1u64

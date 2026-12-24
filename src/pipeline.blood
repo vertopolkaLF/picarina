@@ -6,7 +6,10 @@ namespace picpaster
 
 pub const APP_VERSION: str = "0.1.0"
 pub const SETTINGS_TITLE: str = "PicPaster Settings"
-pub const CARD_WIDTH_PT: f32 = 384.0
+// The OS window includes a transparent gutter. Stack distances use the painted height.
+pub const CARD_INSET_PT: f32 = 4.0
+pub const CARD_WIDTH_PT: f32 = 384.0 + 2.0 * CARD_INSET_PT
+pub const CARD_RADIUS_PT: f32 = 14.0
 pub const SHAKE_DURATION_MS: u64 = 350u64
 pub const ERROR_DURATION_MS: u64 = 7000u64
 pub const CANCEL_DURATION_MS: u64 = 1000u64
@@ -56,7 +59,10 @@ pub struct ProgressCard {
     pub source: Option<ImageSource> = .None
     pub stem: str = ""
     pub renaming: bool = false
-    pub rename_draft: str = ""
+    pub rename_draft: ui.TextField = ui.TextField {}
+    pub return_window: u64 = 0u64
+    pub focus_requested: bool = false
+    pub native_ready: bool = false
     pub src_dims: (u32, u32) = zero_dims()
     pub src_format_label: str = ""
     pub src_size: u64 = 0u64
@@ -65,6 +71,9 @@ pub struct ProgressCard {
     pub preview_uploaded: bool = false
     pub icon_pencil: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub icon_chevron: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub icon_left: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub icon_close: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub icon_done: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub card_icons_uploaded: bool = false
     pub status: CardStatus
     pub hovered: bool = false
@@ -106,6 +115,7 @@ pub struct HotkeyEditorState {
 
 pub struct WorkerJob {
     pub card_id: u64
+    pub paste_window: u64 = 0u64
     pub source: ImageSource
     pub target: Option<OutputFormat>
     pub stem: str
@@ -238,12 +248,16 @@ pub fn chooser_option_format(allow_file_option: bool, idx: u64) -> Option<Output
 }
 
 pub fn card_window_height(card: view ProgressCard) -> f32 {
+    card_surface_height(card) + 2.0 * CARD_INSET_PT
+}
+
+pub fn card_surface_height(card: view ProgressCard) -> f32 {
     match card.status {
-        .ChoosingFormat { .. } => 168.0
+        .ChoosingFormat { .. } => 158.0
         .Running { .. } => 116.0
         .Done { .. } => 108.0
         .Error { .. } => 108.0
-        .Cancelled => 98.0
+        .Cancelled => 108.0
     }
 }
 
@@ -275,9 +289,8 @@ pub fn binding_keycap_parts(mods: u8, vk: u16, mouse_mask: u8, modifiers_only: b
     parts
 }
 
-pub fn card_needs_focus(card: view ProgressCard) -> bool {
-    if card.renaming { return true }
-    card.status is .ChoosingFormat { .. }
+pub fn card_can_rename(card: view ProgressCard) -> bool {
+    card.status is .ChoosingFormat { .. } | .Done { .. }
 }
 
 pub fn card_title(card: view ProgressCard) -> str {
@@ -358,11 +371,13 @@ priv fn clone_preview_opt(p: view Option<RgbaImage>) -> Option<RgbaImage> {
 }
 
 /// Opens a `Select format and paste` card, or shakes the existing chooser card if already open.
-pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, dims: (u32, u32), preview: Option<RgbaImage>) {
+pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, dims: (u32, u32), preview: Option<RgbaImage>, target_window: u64 = 0u64) {
     let i: u64 = 0u64
     while i < state.cards.len() {
         if state.cards[i].status is .ChoosingFormat { .. } {
             state.cards[i].shake_remaining_ms = SHAKE_DURATION_MS
+            state.cards[i].focus_requested = true
+            if target_window != 0u64 { state.cards[i].return_window = target_window }
             return
         }
         i += 1u64
@@ -382,6 +397,8 @@ pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, d
         src_size: sz
         preview_rgba: clone_preview_opt(preview)
         status: .ChoosingFormat { selected_idx: 0u64, allow_file_option: allow_file }
+        focus_requested: true
+        return_window: target_window
         should_paste: true
     })
 }
@@ -468,11 +485,13 @@ pub fn start_side_by_side_job(
 
 pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Option<u64>, fallback_unix: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
+    if state.cards[ix].renaming { return }
     let (sel_idx, allow_file) = match state.cards[ix].status {
         .ChoosingFormat { selected_idx, allow_file_option } => (selected_idx, allow_file_option)
         _ => return
     }
     let idx = override_idx ?? sel_idx
+    if idx >= chooser_option_count(allow_file) { return }
     let target = chooser_option_format(allow_file, idx)
     let target_label = match target {
         .Some(f) => OutputFormat.label(f)
@@ -492,6 +511,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
     state.cards[ix].renaming = false
     state.pending_jobs.push(WorkerJob {
         card_id
+        paste_window: state.cards[ix].return_window
         source: move src
         target
         stem: move stem
@@ -538,14 +558,10 @@ pub fn cancel_card(mut state: AppState, card_id: u64) {
 
 pub fn dismiss_card(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
-    if state.cards[ix].preview_tex.raw != 0u32 {
-        state.pending_release_card_tex.push(TexRelease { card_id, tex: state.cards[ix].preview_tex })
-    }
-    if state.cards[ix].icon_pencil.raw != 0u32 {
-        state.pending_release_card_tex.push(TexRelease { card_id, tex: state.cards[ix].icon_pencil })
-    }
-    if state.cards[ix].icon_chevron.raw != 0u32 {
-        state.pending_release_card_tex.push(TexRelease { card_id, tex: state.cards[ix].icon_chevron })
+    let card = state.cards[ix]
+    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done]
+    for tex in textures {
+        if tex.raw != 0u32 { state.pending_release_card_tex.push(TexRelease { card_id, tex }) }
     }
     remove_card_at(mut state.cards, ix)
 }
@@ -569,28 +585,35 @@ priv fn remove_card_at(mut cards: Vec<ProgressCard>, ix: u64) {
 
 pub fn begin_card_rename(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
+    if state.cards[ix].renaming || !card_can_rename(state.cards[ix]) { return }
     state.cards[ix].renaming = true
-    state.cards[ix].rename_draft = state.cards[ix].stem.clone()
+    state.cards[ix].focus_requested = true
+    let field = ui.TextField {}
+    field.set(state.cards[ix].stem)
+    field.select_all()
+    state.cards[ix].rename_draft = move field
 }
 
 pub fn cancel_card_rename(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
     state.cards[ix].renaming = false
-    state.cards[ix].rename_draft = ""
+    state.cards[ix].rename_draft = ui.TextField {}
 }
 
 pub fn commit_card_rename(mut state: AppState, card_id: u64, fallback_unix: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
-    let new_stem = sanitize_filename_stem(state.cards[ix].rename_draft, fallback_unix)
-    state.cards[ix].stem = new_stem.clone()
+    if !state.cards[ix].renaming { return }
+    let new_stem = sanitize_filename_stem(state.cards[ix].rename_draft.value, fallback_unix)
     state.cards[ix].renaming = false
-    state.cards[ix].rename_draft = ""
+    state.cards[ix].rename_draft = ui.TextField {}
     if state.cards[ix].status is .Done { output_path, .. } {
         state.pending_renames.push(RenameIntent {
             card_id
             old_path: output_path.clone()
             new_stem: move new_stem
         })
+    } else {
+        state.cards[ix].stem = move new_stem
     }
 }
 
@@ -605,6 +628,8 @@ pub fn finish_card_rename(mut state: AppState, card_id: u64, new_path: str) {
     match state.cards[ix].status {
         .Done { target_label, output_size, .. } => {
             let lbl = target_label.clone()
+            let (_, stem) = split_dir_and_stem(new_path)
+            state.cards[ix].stem = move stem
             state.cards[ix].status = .Done { target_label: move lbl, output_path: new_path.clone(), output_size }
             if state.cards[ix].should_paste {
                 if state.cards[ix].source is .Some(src) {
@@ -716,7 +741,7 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
                 any_active = true
             }
         }
-        target_stack_pt += card_window_height(state.cards[k]) + 10.0
+        target_stack_pt += card_surface_height(state.cards[k]) + 10.0
         k += 1u64
     }
     any_active
@@ -810,7 +835,9 @@ pub fn execute_worker_job(
                 return .Failed { card_id: job.card_id, message: "Failed to write temp file" }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
-            let _ = clip_write_and_paste(out_path)
+            if !clip_write_and_paste(out_path) {
+                return .Failed { card_id: job.card_id, message: "Could not paste into the target window" }
+            }
             .Done {
                 card_id: job.card_id
                 output_path: move out_path
@@ -845,7 +872,9 @@ pub fn execute_worker_job(
                 return .Failed { card_id: job.card_id, message: "Failed to write temp file" }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
-            let _ = clip_write_and_paste(out_path)
+            if !clip_write_and_paste(out_path) {
+                return .Failed { card_id: job.card_id, message: "Could not paste into the target window" }
+            }
             .Done {
                 card_id: job.card_id
                 output_path: move out_path

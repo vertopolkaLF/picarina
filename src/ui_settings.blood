@@ -473,8 +473,9 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                     clip_children: true
                 })
                 v.col("prev_well", ui.Box { w: .Fixed { pt: 196.0 }, h: .Fixed { pt: 140.0 }, align: .Center, justify: .Center, style: well_st }) { mut v =>
-                    if conv.preview_tex.raw != 0u32 {
-                        v.image("conv_img", ui.Size { w: 186.0, h: 130.0 }, conv.preview_tex)
+                    if conv.preview_tex.raw != 0u32 && conv.decoded_dims.0 > 0u32 && conv.decoded_dims.1 > 0u32 {
+                        let size = preview_fit(conv.decoded_dims, ui.Size { w: 186.0, h: 130.0 })
+                        v.image("conv_img", size, conv.preview_tex)
                     } else {
                         v.text("conv_no_tex", InputFormat.label(src.input_format), badge_st)
                     }

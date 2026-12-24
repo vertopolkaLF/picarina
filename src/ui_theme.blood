@@ -56,8 +56,17 @@ pub fn font_row_title() -> ui.Font { ui.Font.sized(13.0, FACE_SANS_SEMIBOLD) }
 pub fn font_body() -> ui.Font { ui.Font.sized(12.5, FACE_SANS_REGULAR) }
 pub fn font_caption() -> ui.Font { ui.Font.sized(11.5, FACE_SANS_REGULAR) }
 pub fn font_micro() -> ui.Font { ui.Font.sized(10.5, FACE_SANS_MEDIUM) }
-pub fn font_mono(pt: f32) -> ui.Font { ui.Font.sized(pt, FACE_SANS_MONO) }
+pub fn font_mono(pt: f32) -> ui.Font { ui.Font.sized(pt, FACE_MEDEO_MONO) }
 pub fn font_button() -> ui.Font { ui.Font.sized(12.0, FACE_SANS_MEDIUM) }
+
+// Fit the original aspect ratio, even if the thumbnail texture was rounded to whole pixels.
+pub fn preview_fit(dims: (u32, u32), bounds: ui.Size) -> ui.Size {
+    let w = dims.0.to_f32()
+    let h = dims.1.to_f32()
+    if w == 0.0 || h == 0.0 { return ui.Size { w: 0.0, h: 0.0 } }
+    let scale = std.num.min<f32>(bounds.w / w, bounds.h / h)
+    ui.Size { w: w * scale, h: h * scale }
+}
 
 /// Emits a MingCute Solid icon texture inside a centered fixed box.
 /// Renders an empty box in headless tests where GPU textures are not uploaded.
@@ -99,7 +108,7 @@ pub fn draw_status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
 
 /// Short, rounded key faces with a soft pool of light along the lower edge.
 pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str, accent: bool = false, light: f32 = 0.0, compact: bool = false) {
-    let font = ui.Font.sized(if compact { 10.5 } else { 11.5 }, FACE_SANS_SEMIBOLD)
+    let font = font_mono(if compact { 10.5 } else { 11.5 })
     let pad = if compact { 10.0 } else { 15.0 }
     let w = std.num.max<f32>(26.0, std.f32.ceil(v.measure_text(label, font)) + pad)
     let top = if accent { mix_rgb(0x2C477Du32, 0x365BA0u32, light) } else { mix_rgb(0x30323Bu32, 0x393B46u32, light) }

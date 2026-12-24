@@ -71,12 +71,13 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
             state.pending_focus_settings = true
         }
         .SelectFormatAndPaste => {
+            let target_window = Win32Sys.foreground()
             let .Some(src) = read_clipboard_source(state, now_unix) else {
                 show_no_image_error(mut state)
                 return
             }
             let (dims, preview) = decode_dims_and_preview(src, 128u32)
-            open_format_chooser_card(mut state, move src, dims, preview)
+            open_format_chooser_card(mut state, move src, dims, preview, target_window)
         }
         .PasteAsFormat { format } => {
             let .Some(src) = read_clipboard_source(state, now_unix) else {
@@ -299,29 +300,67 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         let h = card_window_height(card)
         let cur_stack_pt = if card.stack_y_anim.x >= 0.0 { card.stack_y_anim.x } else { target_stack_pt }
         let dx = shake_offset_x(card.shake_remaining_ms) * ui_sc
-        let ox = work_right - CARD_WIDTH_PT * ui_sc - 16.0 * ui_sc + dx
-        let oy = work_bottom - (cur_stack_pt + h) * ui_sc
-        let focus: ui.PanelFocus = if card_needs_focus(card) { .Activating } else { .NonActivating }
+        let ox = work_right - (CARD_WIDTH_PT + 16.0 - CARD_INSET_PT) * ui_sc + dx
+        let oy = work_bottom - (cur_stack_pt + h - CARD_INSET_PT) * ui_sc
         sh.window_with(
             .Card { id: card.id },
-            "PicPaster Card",
+            card_window_title(card.id),
             ui.app.WindowSpec {
                 kind: .FloatingPanel {
                     size: ui.app.Size.new(CARD_WIDTH_PT, h)
                     origin: .Some(ui.app.Point.new(ox, oy))
-                    focus
+                    // On Windows only NoKey maps to SW_SHOWNOACTIVATE. Request focus
+                    // explicitly once the chooser or editor has actually been mounted.
+                    focus: .NoKey
                     close: .Hide
                     visible: true
                 }
                 theme: .Dark
             },
         )
-        target_stack_pt += h + 10.0
+        if card.renaming {
+            sh.on_close(.CardCancelRename { card_id: card.id })
+        } else if card.status is .ChoosingFormat { .. } | .Running { .. } {
+            sh.on_close(.CardCancel { card_id: card.id })
+        } else {
+            sh.on_close(.CardDismiss { card_id: card.id })
+        }
+        target_stack_pt += card_surface_height(card) + 10.0
         i += 1u64
     }
 
     if has_any_animation(state) {
         sh.frame()
+    }
+}
+
+fn card_window_title(id: u64) -> str { "PicPaster Card $id" }
+
+fn upload_card_icon(mut win: ui.Window, glyph: UiIcon, rgb: u32 = COL_TEXT_SECONDARY) -> ui.ImageId needs { ui.WindowHost } {
+    let .Some(mask) = render_icon_mask(glyph, ICON_RASTER_PX) else { return ui.ImageId.none() }
+    let pixels = tint_icon_rgba(mask, rgb)
+    win.upload_image(pixels.view_of(), ICON_RASTER_PX, ICON_RASTER_PX)
+}
+
+fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) needs { Win32Sys, ui.WindowHost } {
+    for i in 0u64..state.cards.len() {
+        let id = state.cards[i].id
+        let interactive = state.cards[i].renaming || state.cards[i].status is .ChoosingFormat { .. }
+        let restore = !interactive && state.cards[i].return_window != 0u64
+        if state.cards[i].native_ready && !state.cards[i].focus_requested && !restore { continue }
+        if !r.is_open(.Card { id }) { continue }
+        let title = std.bytes.of_str(card_window_title(id))
+        if !state.cards[i].native_ready {
+            state.cards[i].native_ready = Win32Sys.setup_card(title.view_of(), CARD_WIDTH_PT.to_u32(), CARD_RADIUS_PT.to_u32(), CARD_INSET_PT.to_u32()) != 0i32
+        }
+        if interactive && state.cards[i].focus_requested {
+            if state.cards[i].return_window == 0u64 { state.cards[i].return_window = Win32Sys.foreground() }
+            let _ = Win32Sys.card_focus(title.view_of(), state.cards[i].return_window, 1i32)
+        } else if restore {
+            let _ = Win32Sys.card_focus(title.view_of(), state.cards[i].return_window, 0i32)
+            state.cards[i].return_window = 0u64
+        }
+        state.cards[i].focus_requested = false
     }
 }
 
@@ -496,6 +535,9 @@ fn flush_side_effects(
         state.pending_cancels.clear()
     }
 
+    // Return keyboard focus before a fast file copy can send Ctrl+V.
+    sync_card_windows(mut state, mut r)
+
     // 3. Submit queued worker jobs off the UI thread.
     while !state.pending_jobs.is_empty() {
         let .Some(job) = pop_first_job(mut state.pending_jobs) else { break }
@@ -572,11 +614,13 @@ fn flush_side_effects(
         let target_path = resolve_rename_path(ren.old_path, ren.new_stem) { p =>
             try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
         }
-        if normalize_win_path_lower(target_path) != normalize_win_path_lower(ren.old_path) {
+        if target_path != ren.old_path {
             if win32_rename_file(ren.old_path, target_path) {
                 finish_card_rename(mut state, ren.card_id, target_path)
-                dirty = true
+            } else {
+                show_error_card(mut state, "Rename failed", "Could not rename the file")
             }
+            dirty = true
         }
     }
 
@@ -780,20 +824,13 @@ fn flush_side_effects(
     while ci < state.cards.len() {
         let wid: WinId = .Card { id: state.cards[ci].id }
         if !state.cards[ci].card_icons_uploaded && r.is_open(wid) {
-            let pencil_opt = render_tinted_icon(.Edit, .Muted, ICON_RASTER_PX)
-            let chev_opt = render_tinted_icon(.ChevronRight, .Muted, ICON_RASTER_PX)
-            let p_tex = ui.ImageId.none()
-            let c_tex = ui.ImageId.none()
             let _ = r.with_window(wid) { mut win =>
-                if pencil_opt is .Some(img) {
-                    p_tex = win.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
-                }
-                if chev_opt is .Some(img) {
-                    c_tex = win.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
-                }
+                state.cards[ci].icon_pencil = upload_card_icon(mut win, .Edit)
+                state.cards[ci].icon_chevron = upload_card_icon(mut win, .ChevronRight)
+                state.cards[ci].icon_left = upload_card_icon(mut win, .ChevronLeft)
+                state.cards[ci].icon_close = upload_card_icon(mut win, .Close)
+                state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT)
             }
-            state.cards[ci].icon_pencil = p_tex
-            state.cards[ci].icon_chevron = c_tex
             state.cards[ci].card_icons_uploaded = true
             dirty = true
         }
@@ -919,6 +956,7 @@ pub fn main() -> u8 {
                 loop {
                     let job = try { jobs_ch.recv()? } catch { std.sync.ChannelClosed => break }
                     let cid = job.card_id
+                    let target = job.paste_window
                     let res = execute_worker_job(
                         move job,
                         || is_id_cancelled(worker_cancels, cid),
@@ -943,12 +981,10 @@ pub fn main() -> u8 {
                             }
                         },
                         |path| {
-                            let ok = win32_clipboard_write_file(path)
-                            if ok {
-                                let _ = win32_wait_keys_released(2000u32)
-                                let _ = win32_send_ctrl_v()
-                            }
-                            ok
+                            if !win32_wait_keys_released(2000u32) { return false }
+                            let receiver = Win32Sys.foreground()
+                            if receiver == 0u64 || (target != 0u64 && receiver != target) { return false }
+                            win32_clipboard_write_file(path) && Win32Sys.foreground() == receiver && win32_send_ctrl_v()
                         },
                     )
                     let _ = worker_res.try_send(move res)
