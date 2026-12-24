@@ -69,6 +69,18 @@ pub fn draw_icon_tex(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, box_pt: f32
     }
 }
 
+/// Ctrl+= / Ctrl++ / Ctrl+- zoom the window UI. Ctrl maps to cmd on Windows.
+pub fn bind_ui_scale_keys(mut v: ui.View<Msg>) {
+    let cmd = ui.Mods { cmd: true }
+    let cmd_shift = ui.Mods { cmd: true, shift: true }
+    v.key(.Char { ch: 61u32 }, cmd, .AdjustUiScale { delta: 100i32 })
+    v.key(.Char { ch: 43u32 }, cmd, .AdjustUiScale { delta: 100i32 })
+    v.key(.Char { ch: 61u32 }, cmd_shift, .AdjustUiScale { delta: 100i32 })
+    v.key(.Char { ch: 43u32 }, cmd_shift, .AdjustUiScale { delta: 100i32 })
+    v.key(.Char { ch: 45u32 }, cmd, .AdjustUiScale { delta: -100i32 })
+    v.key(.Char { ch: 45u32 }, cmd_shift, .AdjustUiScale { delta: -100i32 })
+}
+
 /// Emits a full-width 1pt hairline divider for grouped cards and headers.
 pub fn draw_hairline(mut v: ui.View<Msg>, key: str) {
     let st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })

@@ -1630,6 +1630,54 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     return 1;
 }
 
+static HWND settings_hwnd_or_find(void) {
+    if (g_settings_hwnd) {
+        return g_settings_hwnd;
+    }
+    return find_own_window_by_title((const uint8_t *)"PicPaster Settings", 18u);
+}
+
+int32_t pp_win_sync_settings_client_size(void);
+
+int32_t pp_win_get_settings_client_size(int32_t *wh, size_t cap) {
+    HWND hwnd = settings_hwnd_or_find();
+    RECT cr;
+    if (!wh || cap < 2u || !hwnd) {
+        return 0;
+    }
+    if (!GetClientRect(hwnd, &cr) || cr.right <= cr.left || cr.bottom <= cr.top) {
+        return 0;
+    }
+    wh[0] = (int32_t)(cr.right - cr.left);
+    wh[1] = (int32_t)(cr.bottom - cr.top);
+    return 1;
+}
+
+int32_t pp_win_set_settings_window_size(int32_t w, int32_t h) {
+    HWND hwnd = settings_hwnd_or_find();
+    if (!hwnd || w < 1 || h < 1) {
+        return 0;
+    }
+    if (IsZoomed(hwnd)) {
+        return pp_win_sync_settings_client_size();
+    }
+    SetWindowPos(hwnd, NULL, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    return 1;
+}
+
+int32_t pp_win_sync_settings_client_size(void) {
+    HWND hwnd = settings_hwnd_or_find();
+    RECT cr;
+    if (!hwnd) {
+        return 0;
+    }
+    if (!GetClientRect(hwnd, &cr) || cr.right <= cr.left || cr.bottom <= cr.top) {
+        return 0;
+    }
+    SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(cr.right - cr.left, cr.bottom - cr.top));
+    return 1;
+}
+
 void pp_win_set_drag_exclude_right(int32_t right_pt) {
     if (right_pt < 116) right_pt = 116;
     InterlockedExchange(&g_drag_exclude_right_pt, (LONG)right_pt);

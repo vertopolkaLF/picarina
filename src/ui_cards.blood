@@ -87,6 +87,7 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
         // Keyboard shortcuts on the active card (Ctrl maps to cmd on Windows).
         v.key(.F { n: 2u8 }, ui.Mods {}, .CardBeginRename { card_id })
         v.key(.Char { ch: 114u32 }, ui.Mods { cmd: true }, .CardBeginRename { card_id })
+        bind_ui_scale_keys(mut v)
         if card.renaming {
             v.key(.Enter, ui.Mods {}, .CardCommitRename { card_id })
             v.key(.Escape, ui.Mods {}, .CardCancelRename { card_id })

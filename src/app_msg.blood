@@ -13,6 +13,7 @@ pub enum Msg {
     WindowStartDrag
     WindowMinimize
     WindowToggleMaximize
+    AdjustUiScale { pub delta: i32 }
     SelectTab { pub tab: SettingsTab }
     SetSearchQuery { pub query: str }
     ClearSearch
@@ -86,6 +87,15 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .WindowToggleMaximize => {
             state.pending_window_toggle_max = true
         }
+        .AdjustUiScale { delta } => {
+            let cur = state.config.ui_scale_milli.to_i32()
+            let next = std.num.clamp(cur + delta, 750i32, 1600i32).to_u32()
+            if next != state.config.ui_scale_milli {
+                state.config.ui_scale_milli = next
+                state.pending_ui_scale = true
+                state.pending_config_save = true
+            }
+        }
         .SelectTab { tab } => {
             state.active_tab = tab
             state.confirm_reset_open = false
@@ -130,6 +140,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             state.config = default_config()
             state.confirm_reset_open = false
             state.pending_config_save = true
+            state.pending_ui_scale = true
             state.pending_hotkey_sync = true
             state.pending_autostart_sync = .Some(state.config.launch_with_windows)
             push_toast(mut state, "Settings reset to defaults", false)

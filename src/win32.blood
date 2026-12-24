@@ -25,6 +25,9 @@ pub shareable extern service Win32Sys {
     fn minimize(title_utf8: [u8]) -> i32 = "pp_win_minimize"
     fn toggle_maximize(title_utf8: [u8]) -> i32 = "pp_win_toggle_maximize"
     fn is_maximized(title_utf8: [u8]) -> i32 = "pp_win_is_maximized"
+    fn get_settings_client_size(mut wh: [i32]) -> i32 = "pp_win_get_settings_client_size"
+    fn set_settings_window_size(w: i32, h: i32) -> i32 = "pp_win_set_settings_window_size"
+    fn sync_settings_client_size() -> i32 = "pp_win_sync_settings_client_size"
     fn get_app_icon_rgba(mut buf: [u8]) -> i64 = "pp_win_get_app_icon_rgba"
     fn open_file_dialog(filter_kind: i32, mut buf: [u8]) -> i64 = "pp_win_open_file_dialog"
     fn save_file_dialog(default_name: [u8], mut buf: [u8]) -> i64 = "pp_win_save_file_dialog"
@@ -274,6 +277,22 @@ pub fn win32_toggle_maximize(title: str) -> bool needs { Win32Sys } {
 pub fn win32_is_maximized(title: str) -> bool needs { Win32Sys } {
     let raw = std.bytes.of_str(title)
     Win32Sys.is_maximized(raw.view_of()) != 0i32
+}
+
+pub fn win32_get_settings_client_size() -> (i32, i32) needs { Win32Sys } {
+    let arr: Vec<i32> = [0i32, 0i32]
+    if Win32Sys.get_settings_client_size(mut arr.items.slice_mut(0u64, 2u64)) == 0i32 {
+        return (0i32, 0i32)
+    }
+    (arr[0], arr[1])
+}
+
+pub fn win32_set_settings_window_size(w: i32, h: i32) -> bool needs { Win32Sys } {
+    Win32Sys.set_settings_window_size(w, h) != 0i32
+}
+
+pub fn win32_sync_settings_client_size() -> bool needs { Win32Sys } {
+    Win32Sys.sync_settings_client_size() != 0i32
 }
 
 pub fn win32_get_app_icon_rgba() -> Vec<u8> needs { Win32Sys } {

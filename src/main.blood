@@ -320,6 +320,73 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
     }
 }
 
+fn ui_scale_factor(milli: u32) -> f32 {
+    milli.to_f32() / 1000.0
+}
+
+fn window_needs_ui_scale(win: ui.Window, milli: u32) -> bool needs { ui.WindowHost } {
+    let want = ui_scale_factor(milli)
+    let have = win.ui_scale()
+    let delta = if have > want { have - want } else { want - have }
+    delta > 0.001
+}
+
+fn post_viewport_resize(win: ui.Window, w_pt: u32, h_pt: u32) needs { ui.WindowHost } {
+    let _ = win.post_event(ui.engine.EV_RESIZE, 0u32, (w_pt * 16u32).to_i32(), (h_pt * 16u32).to_i32())
+}
+
+fn apply_ui_scale(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
+    let milli = state.config.ui_scale_milli
+    let scale = ui_scale_factor(milli)
+    let dirty = false
+    if r.is_open(.Settings) {
+        let applied = false
+        let _ = r.with_window(.Settings) { mut win =>
+            if window_needs_ui_scale(win, milli) {
+                let old = win.ui_scale()
+                let (cw, ch) = win32_get_settings_client_size()
+                let _ = win.set_min_size(740.0, 520.0)
+                let _ = win.set_ui_scale(milli.to_u64())
+                if win32_is_maximized(SETTINGS_TITLE) || cw < 1i32 || ch < 1i32 || old <= 0.0 {
+                    let _ = win32_sync_settings_client_size()
+                } else {
+                    let nw = (cw.to_f32() * scale / old + 0.5).to_i32()
+                    let nh = (ch.to_f32() * scale / old + 0.5).to_i32()
+                    let _ = win32_set_settings_window_size(nw, nh)
+                }
+                applied = true
+            }
+        }
+        if applied {
+            dirty = true
+        }
+    }
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        let card = state.cards[i]
+        let wid: WinId = .Card { id: card.id }
+        if r.is_open(wid) {
+            let h = card_window_height(card)
+            let applied = false
+            let _ = r.with_window(wid) { mut win =>
+                if window_needs_ui_scale(win, milli) {
+                    let _ = win.set_ui_scale(milli.to_u64())
+                    let wp = CARD_WIDTH_PT.to_u32()
+                    let hp = h.to_u32()
+                    win.set_logical_size(wp, hp)
+                    post_viewport_resize(win, wp, hp)
+                    applied = true
+                }
+            }
+            if applied {
+                dirty = true
+            }
+        }
+        i += 1u64
+    }
+    dirty
+}
+
 fn draw_window(win_id: WinId, state: AppState, mut v: ui.View<Msg>) {
     match win_id {
         .Settings => draw_settings_window(state, mut v)
@@ -449,6 +516,12 @@ fn flush_side_effects(
         state.window_maximized = win32_is_maximized(SETTINGS_TITLE)
         dirty = true
     }
+    if apply_ui_scale(mut state, mut r) {
+        dirty = true
+    }
+    if state.pending_ui_scale {
+        state.pending_ui_scale = false
+    }
     let clip_opt = std.mem.replace(mut state.pending_clip_write, .None)
     if clip_opt is .Some(path) {
         let _ = win32_clipboard_write_file(path)
@@ -535,6 +608,7 @@ fn flush_side_effects(
                         }
                         if move imported is .Some(cfg) {
                             state.config = move cfg
+                            state.pending_ui_scale = true
                             let saved = try {
                                 save_config(state.config_path, state.config)?
                                 true

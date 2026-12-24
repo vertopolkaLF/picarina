@@ -59,6 +59,9 @@ int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_is_maximized(const uint8_t *title_utf8, size_t title_len);
+int32_t pp_win_get_settings_client_size(int32_t *wh, size_t cap);
+int32_t pp_win_set_settings_window_size(int32_t w, int32_t h);
+int32_t pp_win_sync_settings_client_size(void);
 int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap);
 
 int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap);

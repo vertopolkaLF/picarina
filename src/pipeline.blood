@@ -172,6 +172,7 @@ pub struct AppState {
     pub pending_window_drag: bool = false
     pub pending_window_minimize: bool = false
     pub pending_window_toggle_max: bool = false
+    pub pending_ui_scale: bool = false
     pub pending_release_card_tex: Vec<TexRelease> = []
     pub pending_release_settings_tex: Option<ui.ImageId> = .None
     pub pending_clip_write: Option<str> = .None

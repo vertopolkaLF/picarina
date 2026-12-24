@@ -10,9 +10,22 @@ test "config json round trip and normalization" {
     let encoded = export_config_json(norm)
     let decoded = import_config_json(encoded)?
     assert decoded.card_duration_secs == 15u32
+    assert decoded.ui_scale_milli == 1000u32
     assert decoded.hotkeys.len() == 1u64
     assert decoded.hotkeys[0].vk == VK_V
     assert decoded.hotkeys[0].action == .SelectFormatAndPaste
+}
+
+test "config without ui_scale_milli keeps default scale" {
+    let decoded = import_config_json("{\"schema_version\":1,\"launch_with_windows\":true,\"card_duration_secs\":3,\"hotkeys\":[]}")?
+    assert decoded.ui_scale_milli == 1000u32
+}
+
+test "config ui scale is clamped" {
+    let cfg = default_config()
+    cfg.ui_scale_milli = 2000u32
+    let norm = normalize_config(move cfg)
+    assert norm.ui_scale_milli == 1600u32
 }
 
 test "config mouse mask clamped to two buttons" {

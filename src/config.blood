@@ -38,6 +38,7 @@ pub struct AppConfig {
     pub schema_version: u32 = 1u32
     pub launch_with_windows: bool = true
     pub card_duration_secs: u32 = 3u32
+    pub ui_scale_milli: u32 = 1000u32
     pub hotkeys: Vec<HotkeyBinding> = []
 }
 
@@ -66,6 +67,7 @@ pub fn default_config() -> AppConfig {
         schema_version: 1u32
         launch_with_windows: true
         card_duration_secs: 3u32
+        ui_scale_milli: 1000u32
         hotkeys: move hotkeys
     }
 }
@@ -81,6 +83,7 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
         schema_version: cfg.schema_version
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: cfg.card_duration_secs
+        ui_scale_milli: cfg.ui_scale_milli
         hotkeys: move hks
     }
 }
@@ -115,6 +118,7 @@ priv fn clamp_mouse_mask(mask: u8) -> u8 {
 /// Clamps durations, normalizes modifier/mouse masks, and ensures unique non-zero hotkey IDs.
 pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
     let dur = std.num.clamp(cfg.card_duration_secs, 1u32, 15u32)
+    let scale = std.num.clamp(cfg.ui_scale_milli, 750u32, 1600u32)
     let next_id: u64 = 1u64
     let seen: Vec<u64> = []
     let out_hks: Vec<HotkeyBinding> = Vec.with_capacity(cfg.hotkeys.len())
@@ -149,6 +153,7 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
         schema_version: 1u32
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: dur
+        ui_scale_milli: scale
         hotkeys: move out_hks
     }
 }

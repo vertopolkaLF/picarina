@@ -62,6 +62,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     // Ctrl+V anywhere in Settings loads clipboard image into the manual converter.
     v.stack("settings_root", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
         v.key(.Char { ch: 118u32 }, ui.Mods { cmd: true }, .ConverterPasteClipboard)
+        bind_ui_scale_keys(mut v)
 
         v.row("layout", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             draw_sidebar(state, mut v)
