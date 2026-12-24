@@ -1,0 +1,22 @@
+Package {
+    name: "picpaster"
+    entry: "picpaster.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock, .Scheduler]
+    test_caps: [.Env, .Fs, .Process, .Stdio, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "image", source: .Blood }
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["pp_win_*"]
+        common: Link { include_dirs: ["native"] }
+        windows: Link {
+            c_sources: ["native/pp_win.c"]
+            c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-Wall", "-Wextra"]
+            libs: ["user32", "shell32", "advapi32", "gdi32", "ole32", "oleaut32", "dwmapi", "uuid", "comdlg32"]
+        }
+    }
+}

@@ -1,0 +1,125 @@
+namespace picpaster
+
+/// Normalized image source acquired from the clipboard or a file path.
+pub struct ImageSource {
+    pub raw_bytes: Vec<u8>
+    pub input_format: InputFormat
+    pub stem: str
+    pub came_from_file: bool
+    pub original_ext: str
+    pub source_size: u64
+}
+
+pub fn ImageSource.clone_src(s: view ImageSource) -> ImageSource {
+    let copy: Vec<u8> = Vec.with_capacity(s.raw_bytes.len())
+    let n = s.raw_bytes.len()
+    let i: u64 = 0u64
+    while i < n {
+        copy.push(s.raw_bytes[i])
+        i += 1u64
+    }
+    ImageSource {
+        raw_bytes: move copy
+        input_format: s.input_format
+        stem: s.stem.clone()
+        came_from_file: s.came_from_file
+        original_ext: s.original_ext.clone()
+        source_size: s.source_size
+    }
+}
+
+/// Remembers the last file written by PicPaster so repeated operations re-read the pristine source
+/// instead of re-encoding an already compressed output file.
+pub struct OriginCache {
+    priv last_output_path_lower: str = ""
+    priv last_original: Option<ImageSource> = .None
+}
+
+pub fn OriginCache.new() -> OriginCache {
+    OriginCache {}
+}
+
+pub fn OriginCache.record_output(mut cache: OriginCache, output_path: str, original: view ImageSource) {
+    cache.last_output_path_lower = normalize_win_path_lower(output_path)
+    let cloned = ImageSource.clone_src(original)
+    // Preserve original bytes/format/stem while noting clipboard now contains a file drop.
+    cache.last_original = .Some(move cloned)
+}
+
+pub fn OriginCache.matches_output(cache: view OriginCache, file_path: str) -> bool {
+    if cache.last_output_path_lower.is_empty() { return false }
+    normalize_win_path_lower(file_path) == cache.last_output_path_lower
+}
+
+/// Resolves a clipboard file drop path either to the cached original source (if it was just
+/// written by PicPaster) or by reading `file_path` via `read_bytes`.
+pub fn OriginCache.resolve_file_or_original(
+    cache: view OriginCache,
+    file_path: str,
+    fallback_unix: u64,
+    read_bytes: |str| -> Option<Vec<u8>>,
+) -> Option<ImageSource> {
+    if OriginCache.matches_output(cache, file_path) {
+        if cache.last_original is .Some(ref_orig) {
+            let src = ImageSource.clone_src(ref_orig)
+            // The clipboard currently holds our generated file drop, so Select Format should omit `File`.
+            src.came_from_file = true
+            return .Some(move src)
+        }
+    }
+    let .Some(bytes) = read_bytes(file_path) else { return .None }
+    let .Some(fmt) = detect_format(bytes.view_of(), file_path) else { return .None }
+    let (_, raw_stem) = split_dir_and_stem(file_path)
+    let stem = sanitize_filename_stem(raw_stem, fallback_unix)
+    let raw_ext = path_extension(file_path)
+    let ext = if raw_ext.is_empty() { InputFormat.ext(fmt) } else { ascii_lower(raw_ext) }
+    let sz = bytes.len()
+    .Some(ImageSource {
+        raw_bytes: move bytes
+        input_format: fmt
+        stem: move stem
+        came_from_file: true
+        original_ext: move ext
+        source_size: sz
+    })
+}
+
+/// Builds an `ImageSource` from raw clipboard PNG bytes.
+pub fn image_source_from_png(move bytes: Vec<u8>) -> ImageSource {
+    let sz = bytes.len()
+    ImageSource {
+        raw_bytes: move bytes
+        input_format: .Png
+        stem: "Image from Clipboard"
+        came_from_file: false
+        original_ext: "png"
+        source_size: sz
+    }
+}
+
+/// Builds an `ImageSource` from raw clipboard BMP bytes (synthesized with BITMAPFILEHEADER).
+pub fn image_source_from_bmp(move bytes: Vec<u8>) -> ImageSource {
+    let sz = bytes.len()
+    ImageSource {
+        raw_bytes: move bytes
+        input_format: .Bmp
+        stem: "Image from Clipboard"
+        came_from_file: false
+        original_ext: "bmp"
+        source_size: sz
+    }
+}
+
+/// Builds an `ImageSource` from clipboard text or HTML containing `<svg>...</svg>`.
+pub fn image_source_from_svg(bytes: [u8]) -> Option<ImageSource> {
+    let .Some(markup) = extract_svg_markup(bytes) else { return .None }
+    let sz = markup.len()
+    .Some(ImageSource {
+        raw_bytes: move markup
+        input_format: .Svg
+        stem: "Image from Clipboard"
+        came_from_file: false
+        original_ext: "svg"
+        source_size: sz
+    })
+}

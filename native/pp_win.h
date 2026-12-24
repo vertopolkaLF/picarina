@@ -1,0 +1,85 @@
+#ifndef PP_WIN_H
+#define PP_WIN_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Event kinds returned in meta[0] by pp_win_poll_event.
+#define PP_EV_NONE               0u
+#define PP_EV_TRAY_OPEN_SETTINGS 1u
+#define PP_EV_TRAY_PASTE_PNG     2u
+#define PP_EV_TRAY_CHECK_UPDATES 3u
+#define PP_EV_TRAY_EXIT          4u
+#define PP_EV_HOTKEY_FIRED       5u
+#define PP_EV_IPC_COMMAND        6u
+#define PP_EV_RECORD_LIVE        7u
+#define PP_EV_RECORD_CAPTURED    8u
+#define PP_EV_RECORD_CANCELLED   9u
+
+// Clipboard kinds written to out_kind[0] by pp_win_clipboard_read.
+#define PP_CLIP_EMPTY 0
+#define PP_CLIP_PNG   1
+#define PP_CLIP_BMP   2
+#define PP_CLIP_SVG   3
+#define PP_CLIP_FILE  4
+
+// Known directories for pp_win_get_known_dir.
+#define PP_DIR_APPDATA   0
+#define PP_DIR_DOWNLOADS 1
+#define PP_DIR_TEMP      2
+
+int32_t pp_win_try_become_primary(void);
+int32_t pp_win_send_ipc(const uint8_t *msg, size_t len);
+int32_t pp_win_init(void);
+int32_t pp_win_shutdown(void);
+
+int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count);
+int32_t pp_win_set_recording(int32_t enabled);
+int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap);
+
+int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, size_t buf_cap);
+int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len);
+
+int32_t pp_win_wait_keys_released(uint32_t timeout_ms);
+int32_t pp_win_send_ctrl_v(void);
+
+int32_t pp_win_get_autostart(void);
+int32_t pp_win_set_autostart(int32_t enabled);
+int64_t pp_win_get_known_dir(int32_t which, uint8_t *buf, size_t buf_cap);
+int32_t pp_win_get_work_area(int32_t *xywh_dpi, size_t cap);
+uint32_t pp_win_get_win_build(void);
+int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len);
+int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len);
+void pp_win_set_drag_exclude_right(int32_t right_pt);
+int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len);
+int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len);
+int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len);
+int32_t pp_win_is_maximized(const uint8_t *title_utf8, size_t title_len);
+int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap);
+
+int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap);
+int64_t pp_win_save_file_dialog(
+    const uint8_t *default_name,
+    size_t default_len,
+    uint8_t *buf,
+    size_t buf_cap
+);
+int32_t pp_win_open_url(const uint8_t *url_utf8, size_t url_len);
+int32_t pp_win_rename_file(
+    const uint8_t *old_utf8,
+    size_t old_len,
+    const uint8_t *new_utf8,
+    size_t new_len
+);
+uint64_t pp_win_unix_secs(void);
+void pp_win_sleep_ms(uint32_t ms);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // PP_WIN_H

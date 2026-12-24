@@ -1,0 +1,1720 @@
+#include "pp_win.h"
+#include "pp_icon_data.h"
+
+#include <windows.h>
+#include <shellapi.h>
+#include <commdlg.h>
+#include <shlobj.h>
+#include <dwmapi.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Synthetic input marker stamped on SendInput events so LL hooks ignore our own Ctrl+V.
+#define PP_SYNTHETIC_TAG 0x50504153ULL
+
+// Modifier bitmask matching src/config.blood.
+#define PP_MOD_CTRL  1u
+#define PP_MOD_ALT   2u
+#define PP_MOD_SHIFT 4u
+#define PP_MOD_WIN   8u
+
+// Mouse button bitmask matching src/config.blood.
+#define PP_MOUSE_L  1u
+#define PP_MOUSE_R  2u
+#define PP_MOUSE_M  4u
+#define PP_MOUSE_X1 8u
+#define PP_MOUSE_X2 16u
+
+// Window messages and timer IDs for the hidden tray/IPC/hook window.
+#define PP_WM_TRAY        (WM_APP + 1)
+#define PP_WM_SET_HOTKEYS (WM_APP + 2)
+#define PP_WM_SET_RECORD  (WM_APP + 3)
+#define PP_WM_SHUTDOWN    (WM_APP + 4)
+
+#define PP_TIMER_MOD_RECORD 1u
+
+#define PP_MENU_PASTE_PNG     101u
+#define PP_MENU_OPEN_SETTINGS 102u
+#define PP_MENU_CHECK_UPDATES 103u
+#define PP_MENU_EXIT          104u
+
+#define PP_COPYDATA_CMD 0x5050434DuLL
+
+#define PP_MAX_HOTKEYS 128u
+#define PP_EV_QUEUE_CAP 128u
+#define PP_MAX_CLIP_BYTES (256u * 1024u * 1024u)
+
+static const wchar_t *kMutexName = L"Local\\PicPaster_SingleInstance_v1";
+static const wchar_t *kWindowClass = L"PicPasterIpcWindow";
+static const wchar_t *kRunKeyPath = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static const wchar_t *kRunValueName = L"PicPaster";
+static const wchar_t *kUserShellFolders = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
+static const wchar_t *kDownloadsGuid = L"{374DE290-123F-4565-9164-39C4925E467B}";
+static const wchar_t *kCurrentVersionKey = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+
+typedef struct {
+    uint64_t id;
+    uint8_t mods;
+    uint8_t mouse_mask;
+    uint8_t modifiers_only;
+    uint8_t allow_repeat;
+    uint16_t vk;
+} pp_hotkey_t;
+
+typedef struct {
+    uint64_t kind;
+    uint64_t a;
+    uint64_t b;
+    uint64_t c;
+    uint64_t d;
+    uint8_t *payload;
+    size_t payload_len;
+} pp_event_t;
+
+static HANDLE g_single_mutex = NULL;
+
+static CRITICAL_SECTION g_lock;
+static bool g_lock_ready = false;
+
+static HANDLE g_thread = NULL;
+static HANDLE g_ready_evt = NULL;
+static HWND g_hwnd = NULL;
+static HHOOK g_kbd_hook = NULL;
+static HHOOK g_mouse_hook = NULL;
+static HICON g_tray_icon = NULL;
+static HICON g_win_icon_small = NULL;
+static HICON g_win_icon_big = NULL;
+static HWND g_settings_hwnd = NULL;
+static WNDPROC g_orig_settings_wndproc = NULL;
+static volatile LONG g_drag_exclude_right_pt = 118;
+static bool g_tray_added = false;
+static bool g_inited = false;
+
+static pp_event_t g_queue[PP_EV_QUEUE_CAP];
+static size_t g_q_head = 0u;
+static size_t g_q_tail = 0u;
+static size_t g_q_count = 0u;
+
+static pp_hotkey_t g_hotkeys[PP_MAX_HOTKEYS];
+static size_t g_hotkey_count = 0u;
+
+// Hook-thread-only input state.
+static uint8_t g_mods = 0u;
+static uint8_t g_mouse_mask = 0u;
+static uint64_t g_active_binding_id = 0u;
+static uint16_t g_active_vk = 0u;
+static uint8_t g_active_mouse = 0u;
+static uint8_t g_mod_only_candidate = 0u;
+static uint16_t g_last_fired_vk = 0u;
+static volatile LONG g_last_fired_vk_shared = 0;
+
+// Hook-thread-only recording state.
+static bool g_recording = false;
+static ULONGLONG g_record_arm_tick = 0uLL;
+static bool g_mod_timer_running = false;
+static ULONGLONG g_mod_hold_start_tick = 0uLL;
+static uint8_t g_mod_hold_mods = 0u;
+static uint8_t g_record_mouse_peak = 0u;
+static uint8_t g_record_mouse_mods = 0u;
+
+// ---- UTF-8 / UTF-16 helpers ----
+
+static wchar_t *utf8_to_wide_alloc(const uint8_t *src, size_t len) {
+    if (!src || len == 0u) {
+        wchar_t *empty = (wchar_t *)calloc(1u, sizeof(wchar_t));
+        return empty;
+    }
+    int needed = MultiByteToWideChar(CP_UTF8, 0u, (const char *)src, (int)len, NULL, 0);
+    if (needed <= 0) {
+        return NULL;
+    }
+    wchar_t *out = (wchar_t *)malloc(((size_t)needed + 1u) * sizeof(wchar_t));
+    if (!out) {
+        return NULL;
+    }
+    MultiByteToWideChar(CP_UTF8, 0u, (const char *)src, (int)len, out, needed);
+    out[needed] = L'\0';
+    return out;
+}
+
+static int64_t copy_wide_to_utf8_buf(const wchar_t *src, uint8_t *buf, size_t buf_cap) {
+    if (!src || src[0] == L'\0') {
+        return 0;
+    }
+    int needed = WideCharToMultiByte(CP_UTF8, 0u, src, -1, NULL, 0, NULL, NULL);
+    if (needed <= 1) {
+        return 0;
+    }
+    size_t byte_len = (size_t)(needed - 1);
+    if (!buf || buf_cap < byte_len) {
+        return -(int64_t)byte_len;
+    }
+    WideCharToMultiByte(CP_UTF8, 0u, src, (int)wcslen(src), (char *)buf, (int)buf_cap, NULL, NULL);
+    return (int64_t)byte_len;
+}
+
+static int64_t copy_bytes_to_buf(const uint8_t *src, size_t len, uint8_t *buf, size_t buf_cap) {
+    if (len == 0u) {
+        return 0;
+    }
+    if (!buf || buf_cap < len) {
+        return -(int64_t)len;
+    }
+    memcpy(buf, src, len);
+    return (int64_t)len;
+}
+
+// ---- Event ring buffer ----
+
+static void push_event(uint64_t kind, uint64_t a, uint64_t b, uint64_t c, uint64_t d, const uint8_t *payload, size_t len) {
+    if (!g_lock_ready) {
+        return;
+    }
+    uint8_t *copy = NULL;
+    if (payload && len > 0u) {
+        copy = (uint8_t *)malloc(len);
+        if (!copy) {
+            return;
+        }
+        memcpy(copy, payload, len);
+    }
+    EnterCriticalSection(&g_lock);
+    if (g_q_count == PP_EV_QUEUE_CAP) {
+        // Drop oldest event to avoid blocking hook thread.
+        free(g_queue[g_q_head].payload);
+        g_queue[g_q_head].payload = NULL;
+        g_q_head = (g_q_head + 1u) % PP_EV_QUEUE_CAP;
+        g_q_count--;
+    }
+    pp_event_t *slot = &g_queue[g_q_tail];
+    slot->kind = kind;
+    slot->a = a;
+    slot->b = b;
+    slot->c = c;
+    slot->d = d;
+    slot->payload = copy;
+    slot->payload_len = len;
+    g_q_tail = (g_q_tail + 1u) % PP_EV_QUEUE_CAP;
+    g_q_count++;
+    LeaveCriticalSection(&g_lock);
+}
+
+static void clear_queue(void) {
+    if (!g_lock_ready) {
+        return;
+    }
+    EnterCriticalSection(&g_lock);
+    for (size_t i = 0u; i < PP_EV_QUEUE_CAP; i++) {
+        free(g_queue[i].payload);
+        g_queue[i].payload = NULL;
+        g_queue[i].payload_len = 0u;
+    }
+    g_q_head = 0u;
+    g_q_tail = 0u;
+    g_q_count = 0u;
+    LeaveCriticalSection(&g_lock);
+}
+
+// ---- Real PicPaster HICON generator (embedded from C:\Dev\pic-paster\assets) ----
+
+static HICON create_icon_from_bgra(const uint8_t *bgra, int dim) {
+    BITMAPV5HEADER bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.bV5Size = sizeof(bi);
+    bi.bV5Width = dim;
+    bi.bV5Height = -dim;
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000u;
+    bi.bV5GreenMask = 0x0000FF00u;
+    bi.bV5BlueMask = 0x000000FFu;
+    bi.bV5AlphaMask = 0xFF000000u;
+
+    void *bits = NULL;
+    HDC hdc = GetDC(NULL);
+    HBITMAP hbm_color = CreateDIBSection(hdc, (BITMAPINFO *)&bi, DIB_RGB_COLORS, &bits, NULL, 0u);
+    ReleaseDC(NULL, hdc);
+    if (!hbm_color || !bits) {
+        if (hbm_color) {
+            DeleteObject(hbm_color);
+        }
+        return LoadIconW(NULL, IDI_APPLICATION);
+    }
+    memcpy(bits, bgra, (size_t)dim * (size_t)dim * 4u);
+    HBITMAP hbm_mask = CreateBitmap(dim, dim, 1u, 1u, NULL);
+    ICONINFO ii;
+    memset(&ii, 0, sizeof(ii));
+    ii.fIcon = TRUE;
+    ii.hbmMask = hbm_mask;
+    ii.hbmColor = hbm_color;
+    HICON icon = CreateIconIndirect(&ii);
+    if (hbm_mask) DeleteObject(hbm_mask);
+    DeleteObject(hbm_color);
+    return icon ? icon : LoadIconW(NULL, IDI_APPLICATION);
+}
+
+static HICON create_tray_icon(void) {
+    UINT dpi = GetDpiForSystem();
+    if (dpi > 120u) {
+        return create_icon_from_bgra(PP_ICON_64_BGRA, 64);
+    }
+    return create_icon_from_bgra(PP_ICON_32_BGRA, 32);
+}
+
+static void ensure_window_icons(void) {
+    if (!g_win_icon_small) {
+        g_win_icon_small = create_icon_from_bgra(PP_ICON_32_BGRA, 32);
+    }
+    if (!g_win_icon_big) {
+        g_win_icon_big = create_icon_from_bgra(PP_ICON_64_BGRA, 64);
+    }
+}
+
+// ---- Hotkey & recording logic (runs on hook thread) ----
+
+static uint8_t vk_to_mod_bit(DWORD vk) {
+    switch (vk) {
+        case VK_LCONTROL:
+        case VK_RCONTROL:
+        case VK_CONTROL:
+            return PP_MOD_CTRL;
+        case VK_LMENU:
+        case VK_RMENU:
+        case VK_MENU:
+            return PP_MOD_ALT;
+        case VK_LSHIFT:
+        case VK_RSHIFT:
+        case VK_SHIFT:
+            return PP_MOD_SHIFT;
+        case VK_LWIN:
+        case VK_RWIN:
+            return PP_MOD_WIN;
+        default:
+            return 0u;
+    }
+}
+
+static uint8_t refresh_mods_with_event(DWORD vk, bool is_down) {
+    uint8_t bit = vk_to_mod_bit(vk);
+    if (bit != 0u) {
+        if (is_down) {
+            g_mods |= bit;
+        } else {
+            // Only clear if neither left nor right side remains pressed.
+            bool still_down = false;
+            if (bit == PP_MOD_CTRL) {
+                still_down = ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) && vk != VK_LCONTROL) ||
+                             ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) && vk != VK_RCONTROL);
+            } else if (bit == PP_MOD_ALT) {
+                still_down = ((GetAsyncKeyState(VK_LMENU) & 0x8000) && vk != VK_LMENU) ||
+                             ((GetAsyncKeyState(VK_RMENU) & 0x8000) && vk != VK_RMENU);
+            } else if (bit == PP_MOD_SHIFT) {
+                still_down = ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) && vk != VK_LSHIFT) ||
+                             ((GetAsyncKeyState(VK_RSHIFT) & 0x8000) && vk != VK_RSHIFT);
+            } else if (bit == PP_MOD_WIN) {
+                still_down = ((GetAsyncKeyState(VK_LWIN) & 0x8000) && vk != VK_LWIN) ||
+                             ((GetAsyncKeyState(VK_RWIN) & 0x8000) && vk != VK_RWIN);
+            }
+            if (!still_down) {
+                g_mods &= (uint8_t)(~bit);
+            }
+        }
+    }
+    return bit;
+}
+
+static void stop_mod_timer(void) {
+    if (g_mod_timer_running && g_hwnd) {
+        KillTimer(g_hwnd, PP_TIMER_MOD_RECORD);
+    }
+    g_mod_timer_running = false;
+    g_mod_hold_start_tick = 0uLL;
+    g_mod_hold_mods = 0u;
+}
+
+static void update_mod_record_timer(void) {
+    if (!g_recording || g_mouse_mask != 0u || g_record_mouse_peak != 0u) {
+        stop_mod_timer();
+        return;
+    }
+    if (g_mods == 0u) {
+        if (g_mod_timer_running) {
+            stop_mod_timer();
+            push_event(PP_EV_RECORD_LIVE, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+        }
+        return;
+    }
+    if (!g_mod_timer_running || g_mod_hold_mods != g_mods) {
+        g_mod_hold_mods = g_mods;
+        g_mod_hold_start_tick = GetTickCount64();
+        if (!g_mod_timer_running && g_hwnd) {
+            SetTimer(g_hwnd, PP_TIMER_MOD_RECORD, 50u, NULL);
+            g_mod_timer_running = true;
+        }
+        push_event(PP_EV_RECORD_LIVE, (uint64_t)g_mods, 0uLL, 0uLL, 0uLL, NULL, 0u);
+    }
+}
+
+static int count_bits(uint8_t v) {
+    int c = 0;
+    while (v != 0u) {
+        c += (int)(v & 1u);
+        v = (uint8_t)(v >> 1u);
+    }
+    return c;
+}
+
+static LRESULT CALLBACK kbd_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode < 0) {
+        return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+    }
+    const KBDLLHOOKSTRUCT *kb = (const KBDLLHOOKSTRUCT *)lParam;
+    if ((kb->flags & LLKHF_INJECTED) != 0u || kb->dwExtraInfo == PP_SYNTHETIC_TAG) {
+        return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+    }
+    bool is_down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+    bool is_up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
+    if (!is_down && !is_up) {
+        return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+    }
+
+    uint8_t mod_bit = refresh_mods_with_event(kb->vkCode, is_down);
+
+    if (g_recording) {
+        if (mod_bit != 0u) {
+            update_mod_record_timer();
+            return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+        }
+        if (is_down) {
+            stop_mod_timer();
+            g_record_mouse_peak = 0u;
+            if (kb->vkCode == VK_ESCAPE && g_mods == 0u) {
+                g_recording = false;
+                push_event(PP_EV_RECORD_CANCELLED, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+                return 1;
+            }
+            uint8_t captured_mods = g_mods;
+            uint16_t captured_vk = (uint16_t)kb->vkCode;
+            g_recording = false;
+            push_event(PP_EV_RECORD_CAPTURED, (uint64_t)captured_mods, (uint64_t)captured_vk, 0uLL, 0uLL, NULL, 0u);
+            return 1;
+        }
+        return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+    }
+
+    // Normal mode.
+    if (mod_bit != 0u) {
+        if (is_down) {
+            if (g_mouse_mask == 0u) {
+                g_mod_only_candidate = g_mods;
+            }
+        } else {
+            if (g_mods == 0u && g_mod_only_candidate != 0u) {
+                uint8_t rel_mods = g_mod_only_candidate;
+                g_mod_only_candidate = 0u;
+                for (size_t i = 0u; i < g_hotkey_count; i++) {
+                    const pp_hotkey_t *hk = &g_hotkeys[i];
+                    if (hk->modifiers_only != 0u && hk->mods == rel_mods) {
+                        g_last_fired_vk = 0u;
+                        InterlockedExchange(&g_last_fired_vk_shared, 0);
+                        push_event(PP_EV_HOTKEY_FIRED, hk->id, 0uLL, 0uLL, 0uLL, NULL, 0u);
+                        break;
+                    }
+                }
+            }
+        }
+        return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+    }
+
+    // Non-modifier key: cancel any modifier-only chord candidate.
+    if (is_down) {
+        g_mod_only_candidate = 0u;
+        uint16_t vk = (uint16_t)kb->vkCode;
+        for (size_t i = 0u; i < g_hotkey_count; i++) {
+            const pp_hotkey_t *hk = &g_hotkeys[i];
+            if (hk->modifiers_only == 0u && hk->mouse_mask == 0u && hk->vk == vk && hk->mods == g_mods) {
+                bool is_repeat = (g_active_binding_id == hk->id && g_active_vk == vk);
+                if (!is_repeat || hk->allow_repeat != 0u) {
+                    g_active_binding_id = hk->id;
+                    g_active_vk = vk;
+                    g_active_mouse = 0u;
+                    g_last_fired_vk = vk;
+                    InterlockedExchange(&g_last_fired_vk_shared, (LONG)vk);
+                    push_event(PP_EV_HOTKEY_FIRED, hk->id, 0uLL, 0uLL, 0uLL, NULL, 0u);
+                }
+                // Swallow Alt+Space so the Windows system menu does not pop up.
+                if (hk->mods == PP_MOD_ALT && hk->vk == VK_SPACE) {
+                    return 1;
+                }
+                break;
+            }
+        }
+    } else if (is_up) {
+        uint16_t vk = (uint16_t)kb->vkCode;
+        if (g_active_vk == vk) {
+            g_active_binding_id = 0u;
+            g_active_vk = 0u;
+        }
+    }
+
+    return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
+}
+
+static uint8_t mouse_msg_to_bit(WPARAM wParam, DWORD mouseData, bool *out_down) {
+    switch (wParam) {
+        case WM_LBUTTONDOWN: *out_down = true; return PP_MOUSE_L;
+        case WM_LBUTTONUP:   *out_down = false; return PP_MOUSE_L;
+        case WM_RBUTTONDOWN: *out_down = true; return PP_MOUSE_R;
+        case WM_RBUTTONUP:   *out_down = false; return PP_MOUSE_R;
+        case WM_MBUTTONDOWN: *out_down = true; return PP_MOUSE_M;
+        case WM_MBUTTONUP:   *out_down = false; return PP_MOUSE_M;
+        case WM_XBUTTONDOWN:
+            *out_down = true;
+            return (HIWORD(mouseData) == XBUTTON1) ? PP_MOUSE_X1 :
+                   ((HIWORD(mouseData) == XBUTTON2) ? PP_MOUSE_X2 : 0u);
+        case WM_XBUTTONUP:
+            *out_down = false;
+            return (HIWORD(mouseData) == XBUTTON1) ? PP_MOUSE_X1 :
+                   ((HIWORD(mouseData) == XBUTTON2) ? PP_MOUSE_X2 : 0u);
+        default:
+            return 0u;
+    }
+}
+
+static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode < 0) {
+        return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+    }
+    const MSLLHOOKSTRUCT *ms = (const MSLLHOOKSTRUCT *)lParam;
+    if ((ms->flags & LLMHF_INJECTED) != 0u || ms->dwExtraInfo == PP_SYNTHETIC_TAG) {
+        return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+    }
+    bool is_down = false;
+    uint8_t bit = mouse_msg_to_bit(wParam, ms->mouseData, &is_down);
+    if (bit == 0u) {
+        return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+    }
+
+    if (is_down) {
+        g_mouse_mask |= bit;
+    } else {
+        g_mouse_mask &= (uint8_t)(~bit);
+    }
+
+    if (g_recording) {
+        // 250ms arming grace period so the click that opened recording is never captured.
+        if (GetTickCount64() - g_record_arm_tick < 250uLL) {
+            return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+        }
+        stop_mod_timer();
+        if (is_down) {
+            if (g_record_mouse_peak == 0u) {
+                g_record_mouse_mods = g_mods;
+            }
+            if ((g_record_mouse_peak & bit) == 0u && count_bits(g_record_mouse_peak) < 2) {
+                g_record_mouse_peak |= bit;
+            }
+            push_event(PP_EV_RECORD_LIVE, (uint64_t)g_record_mouse_mods, 0uLL, (uint64_t)g_record_mouse_peak, 0uLL, NULL, 0u);
+        } else {
+            if (g_mouse_mask == 0u && g_record_mouse_peak != 0u) {
+                uint8_t captured_mods = g_record_mouse_mods;
+                uint8_t captured_mouse = g_record_mouse_peak;
+                g_record_mouse_peak = 0u;
+                g_record_mouse_mods = 0u;
+                g_recording = false;
+                push_event(PP_EV_RECORD_CAPTURED, (uint64_t)captured_mods, 0uLL, (uint64_t)captured_mouse, 0uLL, NULL, 0u);
+            }
+        }
+        return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+    }
+
+    // Normal mode.
+    if (is_down) {
+        g_mod_only_candidate = 0u;
+        for (size_t i = 0u; i < g_hotkey_count; i++) {
+            const pp_hotkey_t *hk = &g_hotkeys[i];
+            if (hk->modifiers_only == 0u && hk->mouse_mask != 0u && hk->mouse_mask == g_mouse_mask && hk->mods == g_mods) {
+                bool is_repeat = (g_active_binding_id == hk->id && g_active_mouse == g_mouse_mask);
+                if (!is_repeat || hk->allow_repeat != 0u) {
+                    g_active_binding_id = hk->id;
+                    g_active_vk = 0u;
+                    g_active_mouse = g_mouse_mask;
+                    g_last_fired_vk = 0u;
+                    InterlockedExchange(&g_last_fired_vk_shared, 0);
+                    push_event(PP_EV_HOTKEY_FIRED, hk->id, 0uLL, 0uLL, 0uLL, NULL, 0u);
+                }
+                break;
+            }
+        }
+    } else {
+        if (g_active_mouse != 0u && (g_mouse_mask & g_active_mouse) != g_active_mouse) {
+            g_active_binding_id = 0u;
+            g_active_mouse = 0u;
+        }
+    }
+
+    return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+}
+
+// ---- Hidden tray / IPC window procedure ----
+
+static void show_tray_menu(HWND hwnd) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) {
+        return;
+    }
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, L"PicPaster v0.1.0");
+    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
+    AppendMenuW(menu, MF_STRING, PP_MENU_PASTE_PNG, L"Paste as PNG");
+    AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
+    AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, L"Check for updates");
+    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
+    AppendMenuW(menu, MF_STRING, PP_MENU_EXIT, L"Exit");
+
+    POINT pt;
+    GetCursorPos(&pt);
+    SetForegroundWindow(hwnd);
+    UINT cmd = (UINT)TrackPopupMenu(
+        menu,
+        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+        pt.x,
+        pt.y,
+        0,
+        hwnd,
+        NULL
+    );
+    PostMessageW(hwnd, WM_NULL, 0u, 0);
+    DestroyMenu(menu);
+
+    switch (cmd) {
+        case PP_MENU_PASTE_PNG:
+            push_event(PP_EV_TRAY_PASTE_PNG, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+            break;
+        case PP_MENU_OPEN_SETTINGS:
+            push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+            break;
+        case PP_MENU_CHECK_UPDATES:
+            push_event(PP_EV_TRAY_CHECK_UPDATES, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+            break;
+        case PP_MENU_EXIT:
+            push_event(PP_EV_TRAY_EXIT, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+            break;
+        default:
+            break;
+    }
+}
+
+static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case PP_WM_TRAY:
+            if (lParam == WM_LBUTTONDBLCLK) {
+                push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+                return 0;
+            }
+            if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
+                show_tray_menu(hwnd);
+                return 0;
+            }
+            return 0;
+
+        case WM_COPYDATA: {
+            const COPYDATASTRUCT *cds = (const COPYDATASTRUCT *)lParam;
+            if (cds && cds->dwData == PP_COPYDATA_CMD && cds->lpData && cds->cbData > 0u) {
+                push_event(PP_EV_IPC_COMMAND, 0uLL, 0uLL, 0uLL, 0uLL, (const uint8_t *)cds->lpData, (size_t)cds->cbData);
+                return TRUE;
+            }
+            return FALSE;
+        }
+
+        case WM_TIMER:
+            if (wParam == PP_TIMER_MOD_RECORD && g_recording && g_mod_timer_running) {
+                ULONGLONG elapsed = GetTickCount64() - g_mod_hold_start_tick;
+                if (elapsed >= 1000uLL) {
+                    uint8_t captured_mods = g_mod_hold_mods;
+                    stop_mod_timer();
+                    g_recording = false;
+                    push_event(PP_EV_RECORD_CAPTURED, (uint64_t)captured_mods, 0uLL, 0uLL, 1uLL, NULL, 0u);
+                } else {
+                    push_event(PP_EV_RECORD_LIVE, (uint64_t)g_mod_hold_mods, 0uLL, 0uLL, (uint64_t)elapsed, NULL, 0u);
+                }
+            }
+            return 0;
+
+        case PP_WM_SET_HOTKEYS: {
+            pp_hotkey_t *arr = (pp_hotkey_t *)lParam;
+            size_t cnt = (size_t)wParam;
+            if (cnt > PP_MAX_HOTKEYS) cnt = PP_MAX_HOTKEYS;
+            g_hotkey_count = cnt;
+            if (arr && cnt > 0u) {
+                memcpy(g_hotkeys, arr, cnt * sizeof(pp_hotkey_t));
+            }
+            free(arr);
+            return 0;
+        }
+
+        case PP_WM_SET_RECORD: {
+            bool en = (wParam != 0u);
+            g_recording = en;
+            g_record_mouse_peak = 0u;
+            g_record_mouse_mods = 0u;
+            g_mod_only_candidate = 0u;
+            g_active_binding_id = 0u;
+            g_active_vk = 0u;
+            g_active_mouse = 0u;
+            stop_mod_timer();
+            if (en) {
+                g_record_arm_tick = GetTickCount64();
+            }
+            return 0;
+        }
+
+        case PP_WM_SHUTDOWN:
+            PostQuitMessage(0);
+            return 0;
+
+        default:
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+static DWORD WINAPI win_thread_proc(LPVOID param) {
+    (void)param;
+    HINSTANCE hinst = GetModuleHandleW(NULL);
+    WNDCLASSEXW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = tray_wnd_proc;
+    wc.hInstance = hinst;
+    wc.lpszClassName = kWindowClass;
+    RegisterClassExW(&wc);
+
+    g_hwnd = CreateWindowExW(
+        0u,
+        kWindowClass,
+        L"PicPasterIpc",
+        WS_OVERLAPPED,
+        0, 0, 0, 0,
+        NULL,
+        NULL,
+        hinst,
+        NULL
+    );
+
+    if (g_hwnd) {
+        g_tray_icon = create_tray_icon();
+        NOTIFYICONDATAW nid;
+        memset(&nid, 0, sizeof(nid));
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = g_hwnd;
+        nid.uID = 1u;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        nid.uCallbackMessage = PP_WM_TRAY;
+        nid.hIcon = g_tray_icon;
+        wcscpy_s(nid.szTip, sizeof(nid.szTip) / sizeof(nid.szTip[0]), L"PicPaster");
+        g_tray_added = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
+
+        g_kbd_hook = SetWindowsHookExW(WH_KEYBOARD_LL, kbd_hook_proc, hinst, 0u);
+        g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, hinst, 0u);
+    }
+
+    if (g_ready_evt) {
+        SetEvent(g_ready_evt);
+    }
+
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0u, 0u) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    if (g_kbd_hook) {
+        UnhookWindowsHookEx(g_kbd_hook);
+        g_kbd_hook = NULL;
+    }
+    if (g_mouse_hook) {
+        UnhookWindowsHookEx(g_mouse_hook);
+        g_mouse_hook = NULL;
+    }
+    if (g_tray_added && g_hwnd) {
+        NOTIFYICONDATAW nid;
+        memset(&nid, 0, sizeof(nid));
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = g_hwnd;
+        nid.uID = 1u;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+        g_tray_added = false;
+    }
+    if (g_tray_icon) {
+        DestroyIcon(g_tray_icon);
+        g_tray_icon = NULL;
+    }
+    if (g_hwnd) {
+        DestroyWindow(g_hwnd);
+        g_hwnd = NULL;
+    }
+    UnregisterClassW(kWindowClass, hinst);
+    return 0u;
+}
+
+// ---- Public FFI functions ----
+
+int32_t pp_win_try_become_primary(void) {
+    if (g_single_mutex) {
+        return 1;
+    }
+    HANDLE h = CreateMutexW(NULL, FALSE, kMutexName);
+    if (!h) {
+        return 0;
+    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(h);
+        return 0;
+    }
+    g_single_mutex = h;
+    return 1;
+}
+
+int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
+    if (!msg || len == 0u) {
+        return 0;
+    }
+    HWND target = FindWindowW(kWindowClass, NULL);
+    if (!target) {
+        return 0;
+    }
+    COPYDATASTRUCT cds;
+    cds.dwData = PP_COPYDATA_CMD;
+    cds.cbData = (DWORD)len;
+    cds.lpData = (PVOID)msg;
+    DWORD_PTR result = 0u;
+    LRESULT ok = SendMessageTimeoutW(
+        target,
+        WM_COPYDATA,
+        0u,
+        (LPARAM)&cds,
+        SMTO_ABORTIFHUNG,
+        3000u,
+        &result
+    );
+    return ok != 0 ? 1 : 0;
+}
+
+int32_t pp_win_init(void) {
+    if (g_inited) {
+        return 1;
+    }
+    InitializeCriticalSection(&g_lock);
+    g_lock_ready = true;
+    g_ready_evt = CreateEventW(NULL, TRUE, FALSE, NULL);
+    g_thread = CreateThread(NULL, 0u, win_thread_proc, NULL, 0u, NULL);
+    if (!g_thread) {
+        if (g_ready_evt) {
+            CloseHandle(g_ready_evt);
+            g_ready_evt = NULL;
+        }
+        DeleteCriticalSection(&g_lock);
+        g_lock_ready = false;
+        return 0;
+    }
+    if (g_ready_evt) {
+        WaitForSingleObject(g_ready_evt, 5000u);
+        CloseHandle(g_ready_evt);
+        g_ready_evt = NULL;
+    }
+    g_inited = true;
+    return g_hwnd ? 1 : 0;
+}
+
+int32_t pp_win_shutdown(void) {
+    if (!g_inited) {
+        return 1;
+    }
+    if (g_hwnd) {
+        PostMessageW(g_hwnd, PP_WM_SHUTDOWN, 0u, 0);
+    }
+    if (g_thread) {
+        WaitForSingleObject(g_thread, 3000u);
+        CloseHandle(g_thread);
+        g_thread = NULL;
+    }
+    clear_queue();
+    if (g_lock_ready) {
+        DeleteCriticalSection(&g_lock);
+        g_lock_ready = false;
+    }
+    if (g_single_mutex) {
+        CloseHandle(g_single_mutex);
+        g_single_mutex = NULL;
+    }
+    if (g_win_icon_small) {
+        DestroyIcon(g_win_icon_small);
+        g_win_icon_small = NULL;
+    }
+    if (g_win_icon_big) {
+        DestroyIcon(g_win_icon_big);
+        g_win_icon_big = NULL;
+    }
+    g_inited = false;
+    return 1;
+}
+
+int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count) {
+    if (!g_hwnd) {
+        return 0;
+    }
+    if (count > PP_MAX_HOTKEYS) {
+        count = PP_MAX_HOTKEYS;
+    }
+    if (count > 0u && (!packed || len < (size_t)count * 16u)) {
+        return 0;
+    }
+    pp_hotkey_t *arr = NULL;
+    if (count > 0u) {
+        arr = (pp_hotkey_t *)calloc((size_t)count, sizeof(pp_hotkey_t));
+        if (!arr) {
+            return 0;
+        }
+        for (uint32_t i = 0u; i < count; i++) {
+            const uint8_t *r = packed + (size_t)i * 16u;
+            uint64_t id = 0uLL;
+            for (int b = 0; b < 8; b++) {
+                id |= ((uint64_t)r[b]) << (uint64_t)(b * 8);
+            }
+            arr[i].id = id;
+            arr[i].mods = r[8];
+            arr[i].mouse_mask = r[9];
+            arr[i].modifiers_only = r[10];
+            arr[i].allow_repeat = r[11];
+            arr[i].vk = (uint16_t)r[12] | ((uint16_t)r[13] << 8u);
+        }
+    }
+    if (!PostMessageW(g_hwnd, PP_WM_SET_HOTKEYS, (WPARAM)count, (LPARAM)arr)) {
+        free(arr);
+        return 0;
+    }
+    return 1;
+}
+
+int32_t pp_win_set_recording(int32_t enabled) {
+    if (!g_hwnd) {
+        return 0;
+    }
+    return PostMessageW(g_hwnd, PP_WM_SET_RECORD, enabled ? 1u : 0u, 0) ? 1 : 0;
+}
+
+int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap) {
+    if (!g_lock_ready || !meta || meta_cap < 5u) {
+        return 0;
+    }
+    EnterCriticalSection(&g_lock);
+    if (g_q_count == 0u) {
+        LeaveCriticalSection(&g_lock);
+        meta[0] = PP_EV_NONE;
+        return 0;
+    }
+    pp_event_t *front = &g_queue[g_q_head];
+    if (front->payload_len > buf_cap || (front->payload_len > 0u && !buf)) {
+        int64_t needed = -(int64_t)front->payload_len;
+        meta[0] = front->kind;
+        LeaveCriticalSection(&g_lock);
+        return needed;
+    }
+    meta[0] = front->kind;
+    meta[1] = front->a;
+    meta[2] = front->b;
+    meta[3] = front->c;
+    meta[4] = front->d;
+    size_t plen = front->payload_len;
+    if (plen > 0u && front->payload) {
+        memcpy(buf, front->payload, plen);
+    }
+    free(front->payload);
+    front->payload = NULL;
+    front->payload_len = 0u;
+    g_q_head = (g_q_head + 1u) % PP_EV_QUEUE_CAP;
+    g_q_count--;
+    LeaveCriticalSection(&g_lock);
+    return (int64_t)plen;
+}
+
+// ---- Clipboard helpers ----
+
+static bool contains_svg_ci(const uint8_t *data, size_t len) {
+    if (!data || len < 10u) {
+        return false;
+    }
+    bool found_open = false;
+    size_t after = 0u;
+    for (size_t i = 0u; i + 5u <= len; i++) {
+        uint8_t c0 = data[i];
+        uint8_t c1 = (uint8_t)(data[i + 1u] | 0x20u);
+        uint8_t c2 = (uint8_t)(data[i + 2u] | 0x20u);
+        uint8_t c3 = (uint8_t)(data[i + 3u] | 0x20u);
+        uint8_t sep = data[i + 4u];
+        if (c0 == '<' && c1 == 's' && c2 == 'v' && c3 == 'g' &&
+            (sep == ' ' || sep == '\t' || sep == '\n' || sep == '\r' || sep == '>' || sep == '/')) {
+            found_open = true;
+            after = i + 4u;
+            break;
+        }
+    }
+    if (!found_open) {
+        return false;
+    }
+    for (size_t i = after; i + 6u <= len; i++) {
+        if (data[i] == '<' && data[i + 1u] == '/' &&
+            (uint8_t)(data[i + 2u] | 0x20u) == 's' &&
+            (uint8_t)(data[i + 3u] | 0x20u) == 'v' &&
+            (uint8_t)(data[i + 4u] | 0x20u) == 'g' &&
+            data[i + 5u] == '>') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool open_clipboard_retry(void) {
+    for (int i = 0; i < 5; i++) {
+        if (OpenClipboard(NULL)) {
+            return true;
+        }
+        Sleep(20u);
+    }
+    return false;
+}
+
+int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, size_t buf_cap) {
+    if (!out_kind || kind_cap < 1u) {
+        return 0;
+    }
+    out_kind[0] = PP_CLIP_EMPTY;
+    if (!open_clipboard_retry()) {
+        return 0;
+    }
+
+    int64_t result = 0;
+    UINT fmt_png = RegisterClipboardFormatW(L"PNG");
+    UINT fmt_html = RegisterClipboardFormatW(L"HTML Format");
+
+    // 1. Registered PNG format.
+    if (fmt_png != 0u && IsClipboardFormatAvailable(fmt_png)) {
+        HANDLE h = GetClipboardData(fmt_png);
+        if (h) {
+            SIZE_T sz = GlobalSize(h);
+            const uint8_t *p = (const uint8_t *)GlobalLock(h);
+            if (p && sz > 0u && sz <= PP_MAX_CLIP_BYTES) {
+                out_kind[0] = PP_CLIP_PNG;
+                result = copy_bytes_to_buf(p, (size_t)sz, buf, buf_cap);
+            }
+            if (p) GlobalUnlock(h);
+            CloseClipboard();
+            return result;
+        }
+    }
+
+    // 2. CF_DIBV5 or CF_DIB -> prepend BITMAPFILEHEADER.
+    UINT dib_fmt = IsClipboardFormatAvailable(CF_DIBV5) ? CF_DIBV5 :
+                   (IsClipboardFormatAvailable(CF_DIB) ? CF_DIB : 0u);
+    if (dib_fmt != 0u) {
+        HANDLE h = GetClipboardData(dib_fmt);
+        if (h) {
+            SIZE_T dib_sz = GlobalSize(h);
+            const uint8_t *p = (const uint8_t *)GlobalLock(h);
+            if (p && dib_sz >= 40u && dib_sz <= PP_MAX_CLIP_BYTES) {
+                uint32_t bi_size = 0u;
+                uint16_t bpp = 0u;
+                uint32_t compression = 0u;
+                uint32_t colors_used = 0u;
+                memcpy(&bi_size, p + 0, 4u);
+                memcpy(&bpp, p + 14, 2u);
+                memcpy(&compression, p + 16, 4u);
+                memcpy(&colors_used, p + 32, 4u);
+                uint32_t palette_entries = 0u;
+                if (colors_used > 0u) {
+                    palette_entries = colors_used;
+                } else if (bpp <= 8u) {
+                    palette_entries = 1u << bpp;
+                }
+                uint32_t masks = (bi_size == 40u && compression == 3u) ? 12u : 0u;
+                uint32_t off_bits = 14u + bi_size + palette_entries * 4u + masks;
+                size_t total = 14u + (size_t)dib_sz;
+                out_kind[0] = PP_CLIP_BMP;
+                if (!buf || buf_cap < total) {
+                    result = -(int64_t)total;
+                } else {
+                    uint32_t total32 = (uint32_t)total;
+                    uint16_t zero16 = 0u;
+                    buf[0] = 'B';
+                    buf[1] = 'M';
+                    memcpy(buf + 2, &total32, 4u);
+                    memcpy(buf + 6, &zero16, 2u);
+                    memcpy(buf + 8, &zero16, 2u);
+                    memcpy(buf + 10, &off_bits, 4u);
+                    memcpy(buf + 14, p, (size_t)dib_sz);
+                    result = (int64_t)total;
+                }
+            }
+            if (p) GlobalUnlock(h);
+            if (out_kind[0] != PP_CLIP_EMPTY) {
+                CloseClipboard();
+                return result;
+            }
+        }
+    }
+
+    // 3. HTML Format containing <svg>...</svg>.
+    if (fmt_html != 0u && IsClipboardFormatAvailable(fmt_html)) {
+        HANDLE h = GetClipboardData(fmt_html);
+        if (h) {
+            SIZE_T sz = GlobalSize(h);
+            const uint8_t *p = (const uint8_t *)GlobalLock(h);
+            if (p && sz > 0u && sz <= PP_MAX_CLIP_BYTES) {
+                size_t actual_len = strnlen((const char *)p, (size_t)sz);
+                if (contains_svg_ci(p, actual_len)) {
+                    out_kind[0] = PP_CLIP_SVG;
+                    result = copy_bytes_to_buf(p, actual_len, buf, buf_cap);
+                }
+            }
+            if (p) GlobalUnlock(h);
+            if (out_kind[0] != PP_CLIP_EMPTY) {
+                CloseClipboard();
+                return result;
+            }
+        }
+    }
+
+    // 4. Plain Unicode text containing <svg>...</svg>.
+    if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+        HANDLE h = GetClipboardData(CF_UNICODETEXT);
+        if (h) {
+            const wchar_t *wp = (const wchar_t *)GlobalLock(h);
+            if (wp) {
+                int needed = WideCharToMultiByte(CP_UTF8, 0u, wp, -1, NULL, 0, NULL, NULL);
+                if (needed > 1 && (size_t)needed <= PP_MAX_CLIP_BYTES) {
+                    size_t byte_len = (size_t)(needed - 1);
+                    uint8_t *tmp = (uint8_t *)malloc(byte_len);
+                    if (tmp) {
+                        WideCharToMultiByte(CP_UTF8, 0u, wp, (int)wcslen(wp), (char *)tmp, (int)byte_len, NULL, NULL);
+                        if (contains_svg_ci(tmp, byte_len)) {
+                            out_kind[0] = PP_CLIP_SVG;
+                            result = copy_bytes_to_buf(tmp, byte_len, buf, buf_cap);
+                        }
+                        free(tmp);
+                    }
+                }
+                GlobalUnlock(h);
+            }
+            if (out_kind[0] != PP_CLIP_EMPTY) {
+                CloseClipboard();
+                return result;
+            }
+        }
+    }
+
+    // 5. CF_HDROP (first dropped file path).
+    if (IsClipboardFormatAvailable(CF_HDROP)) {
+        HANDLE h = GetClipboardData(CF_HDROP);
+        if (h) {
+            HDROP hdrop = (HDROP)h;
+            UINT needed_w = DragQueryFileW(hdrop, 0u, NULL, 0u);
+            if (needed_w > 0u && needed_w < 32768u) {
+                wchar_t *wpath = (wchar_t *)calloc((size_t)needed_w + 1u, sizeof(wchar_t));
+                if (wpath) {
+                    if (DragQueryFileW(hdrop, 0u, wpath, needed_w + 1u) > 0u) {
+                        out_kind[0] = PP_CLIP_FILE;
+                        result = copy_wide_to_utf8_buf(wpath, buf, buf_cap);
+                    }
+                    free(wpath);
+                }
+            }
+        }
+    }
+
+    CloseClipboard();
+    return result;
+}
+
+int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len) {
+    if (!path_utf8 || path_len == 0u) {
+        return 0;
+    }
+    wchar_t *wpath = utf8_to_wide_alloc(path_utf8, path_len);
+    if (!wpath) {
+        return 0;
+    }
+    size_t wchars = wcslen(wpath);
+    size_t total_bytes = sizeof(DROPFILES) + (wchars + 2u) * sizeof(wchar_t);
+    HGLOBAL hdrop_mem = GlobalAlloc(GHND, total_bytes);
+    if (!hdrop_mem) {
+        free(wpath);
+        return 0;
+    }
+    DROPFILES *df = (DROPFILES *)GlobalLock(hdrop_mem);
+    if (!df) {
+        GlobalFree(hdrop_mem);
+        free(wpath);
+        return 0;
+    }
+    df->pFiles = (DWORD)sizeof(DROPFILES);
+    df->fWide = TRUE;
+    wchar_t *dst = (wchar_t *)((uint8_t *)df + sizeof(DROPFILES));
+    memcpy(dst, wpath, wchars * sizeof(wchar_t));
+    dst[wchars] = L'\0';
+    dst[wchars + 1u] = L'\0';
+    GlobalUnlock(hdrop_mem);
+    free(wpath);
+
+    HGLOBAL h_effect = GlobalAlloc(GHND, sizeof(DWORD));
+    if (h_effect) {
+        DWORD *eff = (DWORD *)GlobalLock(h_effect);
+        if (eff) {
+            *eff = DROPEFFECT_COPY;
+            GlobalUnlock(h_effect);
+        }
+    }
+
+    if (!open_clipboard_retry()) {
+        GlobalFree(hdrop_mem);
+        if (h_effect) GlobalFree(h_effect);
+        return 0;
+    }
+    EmptyClipboard();
+    HANDLE res = SetClipboardData(CF_HDROP, hdrop_mem);
+    if (!res) {
+        GlobalFree(hdrop_mem);
+        if (h_effect) GlobalFree(h_effect);
+        CloseClipboard();
+        return 0;
+    }
+    if (h_effect) {
+        UINT fmt_eff = RegisterClipboardFormatW(L"Preferred DropEffect");
+        if (fmt_eff == 0u || !SetClipboardData(fmt_eff, h_effect)) {
+            GlobalFree(h_effect);
+        }
+    }
+    CloseClipboard();
+    return 1;
+}
+
+// ---- Key release wait & synthetic Ctrl+V ----
+
+static bool any_trigger_pressed(void) {
+    const int keys[] = {
+        VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN,
+        VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2
+    };
+    for (size_t i = 0u; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if ((GetAsyncKeyState(keys[i]) & 0x8000) != 0) {
+            return true;
+        }
+    }
+    LONG last_vk = InterlockedCompareExchange(&g_last_fired_vk_shared, 0, 0);
+    if (last_vk > 0 && last_vk < 256) {
+        if ((GetAsyncKeyState((int)last_vk) & 0x8000) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int32_t pp_win_wait_keys_released(uint32_t timeout_ms) {
+    ULONGLONG start = GetTickCount64();
+    while (any_trigger_pressed()) {
+        if (GetTickCount64() - start >= (ULONGLONG)timeout_ms) {
+            return 0;
+        }
+        Sleep(10u);
+    }
+    return 1;
+}
+
+int32_t pp_win_send_ctrl_v(void) {
+    INPUT inputs[4];
+    memset(inputs, 0, sizeof(inputs));
+
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = VK_CONTROL;
+    inputs[0].ki.dwExtraInfo = (ULONG_PTR)PP_SYNTHETIC_TAG;
+
+    inputs[1].type = INPUT_KEYBOARD;
+    inputs[1].ki.wVk = 'V';
+    inputs[1].ki.dwExtraInfo = (ULONG_PTR)PP_SYNTHETIC_TAG;
+
+    inputs[2].type = INPUT_KEYBOARD;
+    inputs[2].ki.wVk = 'V';
+    inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
+    inputs[2].ki.dwExtraInfo = (ULONG_PTR)PP_SYNTHETIC_TAG;
+
+    inputs[3].type = INPUT_KEYBOARD;
+    inputs[3].ki.wVk = VK_CONTROL;
+    inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    inputs[3].ki.dwExtraInfo = (ULONG_PTR)PP_SYNTHETIC_TAG;
+
+    UINT sent = SendInput(4u, inputs, (int)sizeof(INPUT));
+    return sent == 4u ? 1 : 0;
+}
+
+// ---- Registry autostart, directories, display, build, focus ----
+
+int32_t pp_win_get_autostart(void) {
+    HKEY key = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0u, KEY_READ, &key) != ERROR_SUCCESS) {
+        return 0;
+    }
+    DWORD size = 0u;
+    DWORD type = 0u;
+    LONG st = RegQueryValueExW(key, kRunValueName, NULL, &type, NULL, &size);
+    RegCloseKey(key);
+    return (st == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && size > 2u) ? 1 : 0;
+}
+
+int32_t pp_win_set_autostart(int32_t enabled) {
+    HKEY key = NULL;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0u, NULL, 0u, KEY_SET_VALUE, NULL, &key, NULL) != ERROR_SUCCESS) {
+        return 0;
+    }
+    LONG st = ERROR_SUCCESS;
+    if (enabled) {
+        wchar_t exe[MAX_PATH * 2];
+        DWORD n = GetModuleFileNameW(NULL, exe, (DWORD)(sizeof(exe) / sizeof(exe[0])));
+        if (n == 0u || n >= (DWORD)(sizeof(exe) / sizeof(exe[0]))) {
+            RegCloseKey(key);
+            return 0;
+        }
+        wchar_t cmd[MAX_PATH * 2 + 32];
+        cmd[0] = L'"';
+        wcscpy_s(cmd + 1, sizeof(cmd) / sizeof(cmd[0]) - 1u, exe);
+        wcscat_s(cmd, sizeof(cmd) / sizeof(cmd[0]), L"\" --background");
+        DWORD bytes = (DWORD)((wcslen(cmd) + 1u) * sizeof(wchar_t));
+        st = RegSetValueExW(key, kRunValueName, 0u, REG_SZ, (const BYTE *)cmd, bytes);
+    } else {
+        st = RegDeleteValueW(key, kRunValueName);
+        if (st == ERROR_FILE_NOT_FOUND) {
+            st = ERROR_SUCCESS;
+        }
+    }
+    RegCloseKey(key);
+    return st == ERROR_SUCCESS ? 1 : 0;
+}
+
+static bool query_downloads_dir(wchar_t *out, DWORD out_chars) {
+    HKEY key = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kUserShellFolders, 0u, KEY_READ, &key) == ERROR_SUCCESS) {
+        wchar_t raw[MAX_PATH * 2];
+        DWORD raw_bytes = sizeof(raw);
+        DWORD type = 0u;
+        if (RegQueryValueExW(key, kDownloadsGuid, NULL, &type, (LPBYTE)raw, &raw_bytes) == ERROR_SUCCESS &&
+            (type == REG_EXPAND_SZ || type == REG_SZ)) {
+            RegCloseKey(key);
+            raw[MAX_PATH * 2 - 1] = L'\0';
+            DWORD expanded = ExpandEnvironmentStringsW(raw, out, out_chars);
+            if (expanded > 0u && expanded < out_chars) {
+                return true;
+            }
+        } else {
+            RegCloseKey(key);
+        }
+    }
+    wchar_t profile[MAX_PATH * 2];
+    DWORD n = GetEnvironmentVariableW(L"USERPROFILE", profile, (DWORD)(sizeof(profile) / sizeof(profile[0])));
+    if (n == 0u || n >= (DWORD)(sizeof(profile) / sizeof(profile[0]))) {
+        return false;
+    }
+    wcscpy_s(out, out_chars, profile);
+    wcscat_s(out, out_chars, L"\\Downloads");
+    return true;
+}
+
+int64_t pp_win_get_known_dir(int32_t which, uint8_t *buf, size_t buf_cap) {
+    wchar_t path[MAX_PATH * 2];
+    path[0] = L'\0';
+    if (which == PP_DIR_APPDATA) {
+        DWORD n = GetEnvironmentVariableW(L"APPDATA", path, (DWORD)(sizeof(path) / sizeof(path[0])));
+        if (n == 0u || n >= (DWORD)(sizeof(path) / sizeof(path[0]))) {
+            return 0;
+        }
+    } else if (which == PP_DIR_DOWNLOADS) {
+        if (!query_downloads_dir(path, (DWORD)(sizeof(path) / sizeof(path[0])))) {
+            return 0;
+        }
+    } else if (which == PP_DIR_TEMP) {
+        DWORD n = GetTempPathW((DWORD)(sizeof(path) / sizeof(path[0])), path);
+        if (n == 0u || n >= (DWORD)(sizeof(path) / sizeof(path[0]))) {
+            return 0;
+        }
+        while (n > 0u && (path[n - 1u] == L'\\' || path[n - 1u] == L'/')) {
+            path[--n] = L'\0';
+        }
+    } else {
+        return 0;
+    }
+    return copy_wide_to_utf8_buf(path, buf, buf_cap);
+}
+
+int32_t pp_win_get_work_area(int32_t *xywh_dpi, size_t cap) {
+    if (!xywh_dpi || cap < 5u) {
+        return 0;
+    }
+    RECT rc;
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0u, &rc, 0u)) {
+        rc.left = 0;
+        rc.top = 0;
+        rc.right = 1920;
+        rc.bottom = 1040;
+    }
+    UINT dpi = GetDpiForSystem();
+    if (dpi == 0u) {
+        dpi = 96u;
+    }
+    // Convert physical pixels to logical points for pkg/ui positioning.
+    xywh_dpi[0] = (int32_t)((rc.left * 96) / (int)dpi);
+    xywh_dpi[1] = (int32_t)((rc.top * 96) / (int)dpi);
+    xywh_dpi[2] = (int32_t)(((rc.right - rc.left) * 96) / (int)dpi);
+    xywh_dpi[3] = (int32_t)(((rc.bottom - rc.top) * 96) / (int)dpi);
+    xywh_dpi[4] = (int32_t)dpi;
+    return 1;
+}
+
+uint32_t pp_win_get_win_build(void) {
+    HKEY key = NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kCurrentVersionKey, 0u, KEY_READ, &key) != ERROR_SUCCESS) {
+        return 0u;
+    }
+    wchar_t val[64];
+    DWORD bytes = sizeof(val);
+    DWORD type = 0u;
+    uint32_t build = 0u;
+    if (RegQueryValueExW(key, L"CurrentBuildNumber", NULL, &type, (LPBYTE)val, &bytes) == ERROR_SUCCESS &&
+        type == REG_SZ) {
+        val[63] = L'\0';
+        build = (uint32_t)wcstoul(val, NULL, 10);
+    }
+    RegCloseKey(key);
+    return build;
+}
+
+typedef struct {
+    DWORD pid;
+    const wchar_t *title;
+    HWND found;
+} focus_ctx_t;
+
+static BOOL CALLBACK enum_focus_cb(HWND hwnd, LPARAM lParam) {
+    focus_ctx_t *ctx = (focus_ctx_t *)lParam;
+    DWORD pid = 0u;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != ctx->pid) {
+        return TRUE;
+    }
+    wchar_t buf[256];
+    if (GetWindowTextW(hwnd, buf, 256) > 0 && wcscmp(buf, ctx->title) == 0) {
+        ctx->found = hwnd;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static HWND find_own_window_by_title(const uint8_t *title_utf8, size_t title_len) {
+    wchar_t *wtitle = utf8_to_wide_alloc(title_utf8, title_len);
+    if (!wtitle) {
+        return NULL;
+    }
+    focus_ctx_t ctx;
+    ctx.pid = GetCurrentProcessId();
+    ctx.title = wtitle;
+    ctx.found = NULL;
+    EnumWindows(enum_focus_cb, (LPARAM)&ctx);
+    free(wtitle);
+    return ctx.found;
+}
+
+int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len) {
+    HWND found = find_own_window_by_title(title_utf8, title_len);
+    if (!found) {
+        return 0;
+    }
+    if (IsIconic(found)) {
+        ShowWindow(found, SW_RESTORE);
+    }
+    SetForegroundWindow(found);
+    return 1;
+}
+
+// ---- Frameless Settings window subclass (Win11 rounded corners, shadow, resize, drag) ----
+
+static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    WNDPROC orig = g_orig_settings_wndproc;
+    switch (msg) {
+        case WM_NCCALCSIZE:
+            if (wp == TRUE) {
+                if (IsZoomed(hwnd)) {
+                    NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS *)lp;
+                    UINT dpi = GetDpiForWindow(hwnd);
+                    if (dpi == 0u) dpi = 96u;
+                    int fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    int fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    params->rgrc[0].left += fx;
+                    params->rgrc[0].top += fy;
+                    params->rgrc[0].right -= fx;
+                    params->rgrc[0].bottom -= fy;
+                }
+                return 0;
+            }
+            break;
+
+        case WM_NCHITTEST: {
+            int x = (int)(short)LOWORD(lp);
+            int y = (int)(short)HIWORD(lp);
+            UINT dpi = GetDpiForWindow(hwnd);
+            if (dpi == 0u) dpi = 96u;
+            if (!IsZoomed(hwnd)) {
+                RECT rc;
+                if (GetWindowRect(hwnd, &rc)) {
+                    int b = (int)((6u * dpi) / 96u);
+                    if (b < 6) b = 6;
+                    bool on_l = (x >= rc.left && x < rc.left + b);
+                    bool on_r = (x <= rc.right && x > rc.right - b);
+                    bool on_t = (y >= rc.top && y < rc.top + b);
+                    bool on_b = (y <= rc.bottom && y > rc.bottom - b);
+                    if (on_t && on_l) return HTTOPLEFT;
+                    if (on_t && on_r) return HTTOPRIGHT;
+                    if (on_b && on_l) return HTBOTTOMLEFT;
+                    if (on_b && on_r) return HTBOTTOMRIGHT;
+                    if (on_l) return HTLEFT;
+                    if (on_r) return HTRIGHT;
+                    if (on_t) return HTTOP;
+                    if (on_b) return HTBOTTOM;
+                }
+            }
+            POINT pt = { x, y };
+            RECT cr;
+            if (ScreenToClient(hwnd, &pt) && GetClientRect(hwnd, &cr)) {
+                int lx = (pt.x * 96) / (int)dpi;
+                int ly = (pt.y * 96) / (int)dpi;
+                int lw = ((cr.right - cr.left) * 96) / (int)dpi;
+                int excl = (int)InterlockedCompareExchange(&g_drag_exclude_right_pt, 0, 0);
+                if (excl < 116) excl = 116;
+                if (lx >= 0 && lx < 208 && ly >= 0 && ly < 44) {
+                    return HTCAPTION;
+                }
+                if (lx >= 208 && lx < lw - excl && ly >= 0 && ly < 52) {
+                    return HTCAPTION;
+                }
+            }
+            break;
+        }
+
+        case WM_NCDESTROY:
+            if (orig) {
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
+            }
+            g_settings_hwnd = NULL;
+            g_orig_settings_wndproc = NULL;
+            if (orig) {
+                return CallWindowProcW(orig, hwnd, msg, wp, lp);
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+
+        default:
+            break;
+    }
+    if (orig) {
+        return CallWindowProcW(orig, hwnd, msg, wp, lp);
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
+    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
+    if (!hwnd) {
+        return 0;
+    }
+    ensure_window_icons();
+    if (g_win_icon_small) {
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)g_win_icon_small);
+    }
+    if (g_win_icon_big) {
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)g_win_icon_big);
+    }
+    if (hwnd == g_settings_hwnd && g_orig_settings_wndproc != NULL) {
+        return 1;
+    }
+    g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
+    g_settings_hwnd = hwnd;
+
+    // Request Windows 11 rounded corners and keep subtle DWM drop shadow.
+    int corner = 2; // DWMWCP_ROUND
+    (void)DwmSetWindowAttribute(hwnd, 33u /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner, (DWORD)sizeof(corner));
+    MARGINS m = { 0, 0, 1, 0 };
+    (void)DwmExtendFrameIntoClientArea(hwnd, &m);
+
+    SetWindowPos(
+        hwnd,
+        NULL,
+        0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    );
+    return 1;
+}
+
+void pp_win_set_drag_exclude_right(int32_t right_pt) {
+    if (right_pt < 116) right_pt = 116;
+    InterlockedExchange(&g_drag_exclude_right_pt, (LONG)right_pt);
+}
+
+int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len) {
+    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    if (!hwnd) {
+        return 0;
+    }
+    POINT pt = { 0, 0 };
+    GetCursorPos(&pt);
+    ReleaseCapture();
+    SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(pt.x, pt.y));
+    return 1;
+}
+
+int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len) {
+    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    if (!hwnd) {
+        return 0;
+    }
+    ShowWindow(hwnd, SW_MINIMIZE);
+    return 1;
+}
+
+int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len) {
+    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    if (!hwnd) {
+        return 0;
+    }
+    ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+    return 1;
+}
+
+int32_t pp_win_is_maximized(const uint8_t *title_utf8, size_t title_len) {
+    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    if (!hwnd) {
+        return 0;
+    }
+    return IsZoomed(hwnd) ? 1 : 0;
+}
+
+int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap) {
+    return copy_bytes_to_buf(PP_ICON_64_RGBA, sizeof(PP_ICON_64_RGBA), buf, buf_cap);
+}
+
+// ---- Desktop file dialogs & URL launcher (replaces ui.desktop) ----
+
+int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap) {
+    wchar_t path[4096];
+    path[0] = L'\0';
+    OPENFILENAMEW ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = NULL;
+    if (filter_kind == 1) {
+        ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
+        ofn.lpstrTitle = L"Import PicPaster Settings";
+    } else {
+        ofn.lpstrFilter =
+            L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl)\0"
+            L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl\0"
+            L"All files (*.*)\0*.*\0";
+        ofn.lpstrTitle = L"Open Image";
+    }
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = (DWORD)(sizeof(path) / sizeof(path[0]));
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) {
+        return 0;
+    }
+    return copy_wide_to_utf8_buf(path, buf, buf_cap);
+}
+
+int64_t pp_win_save_file_dialog(
+    const uint8_t *default_name,
+    size_t default_len,
+    uint8_t *buf,
+    size_t buf_cap
+) {
+    wchar_t path[4096];
+    path[0] = L'\0';
+    if (default_name && default_len > 0u) {
+        wchar_t *wdef = utf8_to_wide_alloc(default_name, default_len);
+        if (wdef) {
+            wcscpy_s(path, sizeof(path) / sizeof(path[0]), wdef);
+            free(wdef);
+        }
+    }
+    OPENFILENAMEW ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = NULL;
+    ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
+    ofn.lpstrDefExt = L"json";
+    ofn.lpstrTitle = L"Export PicPaster Settings";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = (DWORD)(sizeof(path) / sizeof(path[0]));
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&ofn)) {
+        return 0;
+    }
+    return copy_wide_to_utf8_buf(path, buf, buf_cap);
+}
+
+int32_t pp_win_open_url(const uint8_t *url_utf8, size_t url_len) {
+    if (!url_utf8 || url_len < 8u || url_len > 2048u) {
+        return 0;
+    }
+    bool is_http = (url_len >= 7u && memcmp(url_utf8, "http://", 7u) == 0);
+    bool is_https = (url_len >= 8u && memcmp(url_utf8, "https://", 8u) == 0);
+    if (!is_http && !is_https) {
+        return 0;
+    }
+    wchar_t *wurl = utf8_to_wide_alloc(url_utf8, url_len);
+    if (!wurl) {
+        return 0;
+    }
+    INT_PTR rc = (INT_PTR)ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL);
+    free(wurl);
+    return rc > 32 ? 1 : 0;
+}
+
+int32_t pp_win_rename_file(
+    const uint8_t *old_utf8,
+    size_t old_len,
+    const uint8_t *new_utf8,
+    size_t new_len
+) {
+    wchar_t *wold = utf8_to_wide_alloc(old_utf8, old_len);
+    wchar_t *wnew = utf8_to_wide_alloc(new_utf8, new_len);
+    if (!wold || !wnew) {
+        free(wold);
+        free(wnew);
+        return 0;
+    }
+    BOOL ok = MoveFileExW(wold, wnew, MOVEFILE_REPLACE_EXISTING);
+    free(wold);
+    free(wnew);
+    return ok ? 1 : 0;
+}
+
+uint64_t pp_win_unix_secs(void) {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER ui;
+    ui.LowPart = ft.dwLowDateTime;
+    ui.HighPart = ft.dwHighDateTime;
+    const uint64_t epoch_diff = 116444736000000000ULL;
+    if (ui.QuadPart < epoch_diff) {
+        return 0uLL;
+    }
+    return (ui.QuadPart - epoch_diff) / 10000000ULL;
+}
+
+void pp_win_sleep_ms(uint32_t ms) {
+    Sleep(ms);
+}

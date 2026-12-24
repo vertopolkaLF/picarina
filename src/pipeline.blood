@@ -1,0 +1,949 @@
+namespace picpaster
+
+// Pure, FFI-free application state, card lifecycle, and conversion worker logic.
+// Side effects (Win32, Fs, worker channel, GPU texture uploads/releases) are emitted as
+// pending intents drained by `main()` after every `Runner.next` turn.
+
+pub const APP_VERSION: str = "0.1.0"
+pub const SETTINGS_TITLE: str = "PicPaster Settings"
+pub const CARD_WIDTH_PT: f32 = 384.0
+pub const SHAKE_DURATION_MS: u64 = 350u64
+pub const ERROR_DURATION_MS: u64 = 7000u64
+pub const CANCEL_DURATION_MS: u64 = 1000u64
+
+@derive(Copy, Eq, Show)
+pub enum SettingsTab {
+    General
+    Hotkeys
+    Convert
+    About
+}
+
+@derive(Copy, Eq, Show)
+pub enum ActionKind {
+    SelectFormatAndPaste
+    PasteAsFormat
+    PasteAsFile
+    OpenSettings
+}
+
+@derive(Copy, Eq, Show)
+pub enum FileDialogReq {
+    OpenImage
+    ImportJson
+    ExportJson
+}
+
+@derive(Copy, Eq, Show)
+pub struct TexRelease {
+    pub card_id: u64
+    pub tex: ui.ImageId
+}
+
+pub enum CardStatus {
+    ChoosingFormat { pub selected_idx: u64, pub allow_file_option: bool }
+    Running { pub target_label: str, pub progress: f32 }
+    Done { pub target_label: str, pub output_path: str, pub output_size: u64 }
+    Error { pub message: str, pub is_no_image: bool }
+    Cancelled
+}
+
+priv fn zero_dims() -> (u32, u32) { (0u32, 0u32) }
+priv fn default_editor_mods() -> u8 { MOD_CTRL | MOD_ALT }
+
+pub struct ProgressCard {
+    pub id: u64
+    pub source: Option<ImageSource> = .None
+    pub stem: str = ""
+    pub renaming: bool = false
+    pub rename_draft: str = ""
+    pub src_dims: (u32, u32) = zero_dims()
+    pub src_format_label: str = ""
+    pub src_size: u64 = 0u64
+    pub preview_rgba: Option<RgbaImage> = .None
+    pub preview_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub preview_uploaded: bool = false
+    pub icon_pencil: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub icon_chevron: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub card_icons_uploaded: bool = false
+    pub status: CardStatus
+    pub hovered: bool = false
+    pub remaining_ms: u64 = 0u64
+    pub shake_remaining_ms: u64 = 0u64
+    pub should_paste: bool = true
+    pub side_by_side_src_path: Option<str> = .None
+}
+
+pub struct ManualConverterState {
+    pub source: Option<ImageSource> = .None
+    pub decoded_dims: (u32, u32) = zero_dims()
+    pub preview_rgba: Option<RgbaImage> = .None
+    pub preview_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub preview_uploaded: bool = false
+    pub output_format: OutputFormat = .Png
+    pub quality: u8 = 90u8
+    pub png_compression: u8 = 6u8
+    pub bg_hex: str = "#FFFFFF"
+    pub bg_rgb: u32 = 0xFFFFFFu32
+    pub status_message: str = ""
+    pub status_is_error: bool = false
+}
+
+pub struct HotkeyEditorState {
+    pub open: bool = false
+    pub editing_id: Option<u64> = .None
+    pub mods: u8 = default_editor_mods()
+    pub vk: u16 = VK_V
+    pub mouse_mask: u8 = 0u8
+    pub modifiers_only: bool = false
+    pub action_kind: ActionKind = .SelectFormatAndPaste
+    pub target_format: OutputFormat = .Png
+    pub recording: bool = false
+    pub record_hold_ms: u64 = 0u64
+    pub record_live_label: str = ""
+}
+
+pub struct WorkerJob {
+    pub card_id: u64
+    pub source: ImageSource
+    pub target: Option<OutputFormat>
+    pub stem: str
+    pub temp_dir: str
+    pub side_by_side_src_path: Option<str>
+    pub should_paste: bool
+    pub fallback_unix: u64
+}
+
+pub enum WorkerResult {
+    Progress { pub card_id: u64, pub value: f32 }
+    Done {
+        pub card_id: u64
+        pub output_path: str
+        pub output_size: u64
+        pub target_label: str
+        pub dims: (u32, u32)
+        pub preview_rgba: Option<RgbaImage>
+        pub should_paste: bool
+        pub original_source: ImageSource
+    }
+    Failed { pub card_id: u64, pub message: str }
+    Cancelled { pub card_id: u64 }
+}
+
+pub struct AppState {
+    pub config: AppConfig
+    pub config_path: str = ""
+    pub temp_dir: str = ""
+    pub downloads_dir: str = ""
+    pub win_build: u32 = 0u32
+    pub work_area: WorkArea
+    pub settings_visible: bool = true
+    pub settings_frameless_applied: bool = false
+    pub window_maximized: bool = false
+    pub app_icon_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub app_icon_uploaded: bool = false
+    pub icons: IconAtlas
+    pub active_tab: SettingsTab = .General
+    pub search_query: str = ""
+    pub confirm_reset_open: bool = false
+    pub status_toast: str = ""
+    pub status_toast_error: bool = false
+    pub cards: Vec<ProgressCard> = []
+    pub next_card_id: u64 = 1u64
+    pub origin_cache: OriginCache
+    pub converter: ManualConverterState
+    pub hk_editor: HotkeyEditorState
+    pub quit_requested: bool = false
+    pub last_tick_ns: u64 = 0u64
+    pub last_tick_unix: u64 = 0u64
+
+    // Pending side-effect intents drained by `main()` after every `Runner.next` turn.
+    pub pending_jobs: Vec<WorkerJob> = []
+    pub pending_cancels: Vec<u64> = []
+    pub pending_config_save: bool = false
+    pub pending_hotkey_sync: bool = false
+    pub pending_autostart_sync: Option<bool> = .None
+    pub pending_open_url: Option<str> = .None
+    pub pending_file_dialog: Option<FileDialogReq> = .None
+    pub pending_recording: Option<bool> = .None
+    pub pending_clipboard_read_for_converter: bool = false
+    pub pending_converter_save: bool = false
+    pub pending_converter_copy: bool = false
+    pub pending_focus_settings: bool = false
+    pub pending_window_drag: bool = false
+    pub pending_window_minimize: bool = false
+    pub pending_window_toggle_max: bool = false
+    pub pending_release_card_tex: Vec<TexRelease> = []
+    pub pending_release_settings_tex: Option<ui.ImageId> = .None
+    pub pending_clip_write: Option<str> = .None
+    pub pending_renames: Vec<RenameIntent> = []
+    pub pending_hotkey_action: Option<HotkeyAction> = .None
+}
+
+pub fn AppState.new(move config: AppConfig) -> AppState {
+    AppState {
+        config: move config
+        work_area: WorkArea {}
+        icons: IconAtlas {}
+        origin_cache: OriginCache.new()
+        converter: ManualConverterState {}
+        hk_editor: HotkeyEditorState {}
+    }
+}
+
+pub struct RenameIntent {
+    pub card_id: u64
+    pub old_path: str
+    pub new_stem: str
+}
+
+/// Number of selectable options in a `ChoosingFormat` card.
+pub fn chooser_option_count(allow_file_option: bool) -> u64 {
+    let base = phase1_output_formats().len()
+    if allow_file_option { base + 1u64 } else { base }
+}
+
+/// Returns the label shown for `idx` in a `ChoosingFormat` card.
+pub fn chooser_option_label(allow_file_option: bool, idx: u64) -> str {
+    if allow_file_option {
+        if idx == 0u64 { return "File" }
+        let fmts = phase1_output_formats()
+        let fi = idx - 1u64
+        if fi < fmts.len() { return OutputFormat.label(fmts[fi]) }
+        return "PNG"
+    }
+    let fmts = phase1_output_formats()
+    if idx < fmts.len() { return OutputFormat.label(fmts[idx]) }
+    "PNG"
+}
+
+/// Resolves `idx` to `Option<OutputFormat>` (`None` means paste as raw file).
+pub fn chooser_option_format(allow_file_option: bool, idx: u64) -> Option<OutputFormat> {
+    if allow_file_option {
+        if idx == 0u64 { return .None }
+        let fmts = phase1_output_formats()
+        let fi = idx - 1u64
+        if fi < fmts.len() { return .Some(fmts[fi]) }
+        return .Some(.Png)
+    }
+    let fmts = phase1_output_formats()
+    if idx < fmts.len() { return .Some(fmts[idx]) }
+    .Some(.Png)
+}
+
+pub fn card_window_height(card: view ProgressCard) -> f32 {
+    match card.status {
+        .ChoosingFormat { .. } => 168.0
+        .Running { .. } => 116.0
+        .Done { .. } => 108.0
+        .Error { .. } => 108.0
+        .Cancelled => 98.0
+    }
+}
+
+pub fn primary_hotkey_label(cfg: view AppConfig) -> str {
+    if cfg.hotkeys.is_empty() { return "Unassigned" }
+    format_binding_combo(cfg.hotkeys[0])
+}
+
+/// Splits a shortcut binding into individual keycap labels for chip rendering.
+pub fn binding_keycap_parts(mods: u8, vk: u16, mouse_mask: u8, modifiers_only: bool) -> Vec<str> {
+    let parts: Vec<str> = []
+    if (mods & MOD_CTRL) != 0u8 { parts.push("Ctrl") }
+    if (mods & MOD_ALT) != 0u8 { parts.push("Alt") }
+    if (mods & MOD_SHIFT) != 0u8 { parts.push("Shift") }
+    if (mods & MOD_WIN) != 0u8 { parts.push("Win") }
+    if modifiers_only {
+        if !parts.is_empty() { parts.push("Hold") }
+    } else {
+        if vk != 0u16 {
+            parts.push(vk_name(vk))
+        }
+        if (mouse_mask & MOUSE_L) != 0u8 { parts.push("Mouse L") }
+        if (mouse_mask & MOUSE_R) != 0u8 { parts.push("Mouse R") }
+        if (mouse_mask & MOUSE_M) != 0u8 { parts.push("Mouse M") }
+        if (mouse_mask & MOUSE_X1) != 0u8 { parts.push("Mouse X1") }
+        if (mouse_mask & MOUSE_X2) != 0u8 { parts.push("Mouse X2") }
+    }
+    if parts.is_empty() { parts.push("None") }
+    parts
+}
+
+pub fn card_needs_focus(card: view ProgressCard) -> bool {
+    if card.renaming { return true }
+    card.status is .ChoosingFormat { .. }
+}
+
+pub fn card_title(card: view ProgressCard) -> str {
+    if card.stem.is_empty() { "PicPaster" } else { card.stem.clone() }
+}
+
+/// Computes horizontal shake offset (pt) from remaining shake duration (350ms -> 0ms).
+pub fn shake_offset_x(shake_remaining_ms: u64) -> f32 {
+    if shake_remaining_ms == 0u64 { return 0.0 }
+    let t = shake_remaining_ms.to_f32() / SHAKE_DURATION_MS.to_f32()
+    // Quick damped oscillation matching a crisp refusal/dedup nudge.
+    let phase = (1.0 - t) * 28.0
+    let amp = t * 10.0
+    let osc = std.f32.sin(phase)
+    amp * osc
+}
+
+pub fn card_done_duration_ms(cfg: view AppConfig) -> u64 {
+    std.num.clamp(cfg.card_duration_secs, 1u32, 15u32).to_u64() * 1000u64
+}
+
+priv fn find_card_index(state: view AppState, card_id: u64) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        if state.cards[i].id == card_id { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn push_toast(mut state: AppState, msg: str, is_error: bool) {
+    state.status_toast = msg.clone()
+    state.status_toast_error = is_error
+}
+
+/// Shows `"No image in clipboard"`, deduplicating and shaking an existing identical error card.
+pub fn show_no_image_error(mut state: AppState) {
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        if state.cards[i].status is .Error { is_no_image: true, .. } {
+            state.cards[i].remaining_ms = ERROR_DURATION_MS
+            state.cards[i].shake_remaining_ms = SHAKE_DURATION_MS
+            return
+        }
+        i += 1u64
+    }
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    state.cards.push(ProgressCard {
+        id
+        stem: "Clipboard"
+        src_format_label: "EMPTY"
+        status: .Error { message: "No image in clipboard", is_no_image: true }
+        remaining_ms: ERROR_DURATION_MS
+        should_paste: false
+    })
+}
+
+/// Shows a general error card.
+pub fn show_error_card(mut state: AppState, title: str, message: str) {
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    state.cards.push(ProgressCard {
+        id
+        stem: title.clone()
+        src_format_label: "ERR"
+        status: .Error { message: message.clone(), is_no_image: false }
+        remaining_ms: ERROR_DURATION_MS
+        should_paste: false
+    })
+}
+
+priv fn clone_preview_opt(p: view Option<RgbaImage>) -> Option<RgbaImage> {
+    match p {
+        .Some(img) => .Some(RgbaImage.clone_img(img))
+        .None => .None
+    }
+}
+
+/// Opens a `Select format and paste` card, or shakes the existing chooser card if already open.
+pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, dims: (u32, u32), preview: Option<RgbaImage>) {
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        if state.cards[i].status is .ChoosingFormat { .. } {
+            state.cards[i].shake_remaining_ms = SHAKE_DURATION_MS
+            return
+        }
+        i += 1u64
+    }
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    let allow_file = !source.came_from_file
+    let stem = source.stem.clone()
+    let fmt_label = InputFormat.label(source.input_format)
+    let sz = source.source_size
+    state.cards.push(ProgressCard {
+        id
+        source: .Some(move source)
+        stem: move stem
+        src_dims: dims
+        src_format_label: move fmt_label
+        src_size: sz
+        preview_rgba: clone_preview_opt(preview)
+        status: .ChoosingFormat { selected_idx: 0u64, allow_file_option: allow_file }
+        should_paste: true
+    })
+}
+
+/// Starts a background paste job immediately (used by `PasteAsFormat` and `PasteAsFile`).
+pub fn start_paste_job(
+    mut state: AppState,
+    move source: ImageSource,
+    target: Option<OutputFormat>,
+    dims: (u32, u32),
+    preview: Option<RgbaImage>,
+    fallback_unix: u64,
+) {
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    let stem = source.stem.clone()
+    let fmt_label = InputFormat.label(source.input_format)
+    let sz = source.source_size
+    let target_label = match target {
+        .Some(f) => OutputFormat.label(f)
+        .None => "File"
+    }
+    let job_src = ImageSource.clone_src(source)
+    let job_stem = stem.clone()
+    state.cards.push(ProgressCard {
+        id
+        source: .Some(move source)
+        stem: move stem
+        src_dims: dims
+        src_format_label: move fmt_label
+        src_size: sz
+        preview_rgba: clone_preview_opt(preview)
+        status: .Running { target_label: move target_label, progress: 0.1 }
+        should_paste: true
+    })
+    state.pending_jobs.push(WorkerJob {
+        card_id: id
+        source: move job_src
+        target
+        stem: move job_stem
+        temp_dir: join_win_path(state.temp_dir, "PicPaster\\hotkey-paste")
+        side_by_side_src_path: .None
+        should_paste: true
+        fallback_unix
+    })
+}
+
+/// Starts a side-by-side conversion job (`--convert-file <format> <path>`).
+pub fn start_side_by_side_job(
+    mut state: AppState,
+    src_path: str,
+    move source: ImageSource,
+    target: OutputFormat,
+    fallback_unix: u64,
+) {
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    let stem = source.stem.clone()
+    let fmt_label = InputFormat.label(source.input_format)
+    let sz = source.source_size
+    let job_src = ImageSource.clone_src(source)
+    let job_stem = stem.clone()
+    state.cards.push(ProgressCard {
+        id
+        source: .Some(move source)
+        stem: move stem
+        src_format_label: move fmt_label
+        src_size: sz
+        status: .Running { target_label: OutputFormat.label(target), progress: 0.1 }
+        should_paste: false
+        side_by_side_src_path: .Some(src_path.clone())
+    })
+    state.pending_jobs.push(WorkerJob {
+        card_id: id
+        source: move job_src
+        target: .Some(target)
+        stem: move job_stem
+        temp_dir: ""
+        side_by_side_src_path: .Some(src_path.clone())
+        should_paste: false
+        fallback_unix
+    })
+}
+
+pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Option<u64>, fallback_unix: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    let (sel_idx, allow_file) = match state.cards[ix].status {
+        .ChoosingFormat { selected_idx, allow_file_option } => (selected_idx, allow_file_option)
+        _ => return
+    }
+    let idx = override_idx ?? sel_idx
+    let target = chooser_option_format(allow_file, idx)
+    let target_label = match target {
+        .Some(f) => OutputFormat.label(f)
+        .None => "File"
+    }
+    let src_opt = match state.cards[ix].source {
+        .Some(s) => Option<ImageSource>.Some(ImageSource.clone_src(s))
+        .None => Option<ImageSource>.None
+    }
+    let .Some(src) = src_opt else {
+        state.cards[ix].status = .Error { message: "Source missing", is_no_image: false }
+        state.cards[ix].remaining_ms = ERROR_DURATION_MS
+        return
+    }
+    let stem = state.cards[ix].stem.clone()
+    state.cards[ix].status = .Running { target_label: move target_label, progress: 0.1 }
+    state.cards[ix].renaming = false
+    state.pending_jobs.push(WorkerJob {
+        card_id
+        source: move src
+        target
+        stem: move stem
+        temp_dir: join_win_path(state.temp_dir, "PicPaster\\hotkey-paste")
+        side_by_side_src_path: .None
+        should_paste: true
+        fallback_unix
+    })
+}
+
+pub fn move_chooser_selection(mut state: AppState, card_id: u64, delta: i64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    let (sel_idx, allow_file) = match state.cards[ix].status {
+        .ChoosingFormat { selected_idx, allow_file_option } => (selected_idx, allow_file_option)
+        _ => return
+    }
+    let count = chooser_option_count(allow_file)
+    if count == 0u64 { return }
+    let next_idx = if delta < 0i64 {
+        if sel_idx == 0u64 { count - 1u64 } else { sel_idx - 1u64 }
+    } else {
+        (sel_idx + 1u64) % count
+    }
+    state.cards[ix].status = .ChoosingFormat { selected_idx: next_idx, allow_file_option: allow_file }
+}
+
+pub fn cancel_card(mut state: AppState, card_id: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    match state.cards[ix].status {
+        .ChoosingFormat { .. } => {
+            state.cards[ix].status = .Cancelled
+            state.cards[ix].remaining_ms = CANCEL_DURATION_MS
+            state.cards[ix].renaming = false
+        }
+        .Running { .. } => {
+            state.pending_cancels.push(card_id)
+            state.cards[ix].status = .Cancelled
+            state.cards[ix].remaining_ms = CANCEL_DURATION_MS
+            state.cards[ix].renaming = false
+        }
+        _ => ()
+    }
+}
+
+pub fn dismiss_card(mut state: AppState, card_id: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    if state.cards[ix].preview_tex.raw != 0u32 {
+        state.pending_release_card_tex.push(TexRelease { card_id, tex: state.cards[ix].preview_tex })
+    }
+    if state.cards[ix].icon_pencil.raw != 0u32 {
+        state.pending_release_card_tex.push(TexRelease { card_id, tex: state.cards[ix].icon_pencil })
+    }
+    if state.cards[ix].icon_chevron.raw != 0u32 {
+        state.pending_release_card_tex.push(TexRelease { card_id, tex: state.cards[ix].icon_chevron })
+    }
+    remove_card_at(mut state.cards, ix)
+}
+
+priv fn remove_card_at(mut cards: Vec<ProgressCard>, ix: u64) {
+    let n = cards.len()
+    if ix >= n { return }
+    let last = n - 1u64
+    let i = ix
+    while i < last {
+        cards.swap(i, i + 1u64)
+        i += 1u64
+    }
+    let _ = try {
+        let _ = cards.pop()?
+        true
+    } catch {
+        NotFound => false
+    }
+}
+
+pub fn begin_card_rename(mut state: AppState, card_id: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    state.cards[ix].renaming = true
+    state.cards[ix].rename_draft = state.cards[ix].stem.clone()
+}
+
+pub fn cancel_card_rename(mut state: AppState, card_id: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    state.cards[ix].renaming = false
+    state.cards[ix].rename_draft = ""
+}
+
+pub fn commit_card_rename(mut state: AppState, card_id: u64, fallback_unix: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    let new_stem = sanitize_filename_stem(state.cards[ix].rename_draft, fallback_unix)
+    state.cards[ix].stem = new_stem.clone()
+    state.cards[ix].renaming = false
+    state.cards[ix].rename_draft = ""
+    if state.cards[ix].status is .Done { output_path, .. } {
+        state.pending_renames.push(RenameIntent {
+            card_id
+            old_path: output_path.clone()
+            new_stem: move new_stem
+        })
+    }
+}
+
+pub fn set_card_hover(mut state: AppState, card_id: u64, hovered: bool) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    state.cards[ix].hovered = hovered
+}
+
+/// Applies a completed rename path to the card, `OriginCache`, and clipboard intent.
+pub fn finish_card_rename(mut state: AppState, card_id: u64, new_path: str) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    match state.cards[ix].status {
+        .Done { target_label, output_size, .. } => {
+            let lbl = target_label.clone()
+            state.cards[ix].status = .Done { target_label: move lbl, output_path: new_path.clone(), output_size }
+            if state.cards[ix].should_paste {
+                if state.cards[ix].source is .Some(src) {
+                    OriginCache.record_output(mut state.origin_cache, new_path, src)
+                }
+                state.pending_clip_write = .Some(new_path.clone())
+            }
+        }
+        _ => ()
+    }
+}
+
+/// Applies a worker thread result onto matching card state.
+pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
+    match move res {
+        .Progress { card_id, value } => {
+            let .Some(ix) = find_card_index(state, card_id) else { return }
+            if state.cards[ix].status is .Running { target_label, .. } {
+                let lbl = target_label.clone()
+                state.cards[ix].status = .Running { target_label: move lbl, progress: value }
+            }
+        }
+        .Done { card_id, output_path, output_size, target_label, dims, preview_rgba, should_paste, original_source } => {
+            if should_paste {
+                OriginCache.record_output(mut state.origin_cache, output_path, original_source)
+            }
+            let .Some(ix) = find_card_index(state, card_id) else { return }
+            // Ignore late completion if user already cancelled the card.
+            if state.cards[ix].status is .Cancelled { return }
+            if dims.0 > 0u32 && dims.1 > 0u32 {
+                state.cards[ix].src_dims = dims
+            }
+            if state.cards[ix].preview_rgba is .None {
+                if move preview_rgba is .Some(p) {
+                    state.cards[ix].preview_rgba = .Some(move p)
+                    state.cards[ix].preview_uploaded = false
+                }
+            }
+            state.cards[ix].status = .Done { target_label: move target_label, output_path: move output_path, output_size }
+            state.cards[ix].remaining_ms = card_done_duration_ms(state.config)
+        }
+        .Failed { card_id, message } => {
+            let .Some(ix) = find_card_index(state, card_id) else { return }
+            if state.cards[ix].status is .Cancelled { return }
+            state.cards[ix].status = .Error { message: move message, is_no_image: false }
+            state.cards[ix].remaining_ms = ERROR_DURATION_MS
+        }
+        .Cancelled { card_id } => {
+            let .Some(ix) = find_card_index(state, card_id) else { return }
+            state.cards[ix].status = .Cancelled
+            state.cards[ix].remaining_ms = CANCEL_DURATION_MS
+        }
+    }
+}
+
+/// Advances card shake animations and auto-dismiss countdowns (paused while hovered or renaming).
+pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
+    let any_active = false
+    let to_remove: Vec<u64> = []
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        if state.cards[i].shake_remaining_ms > 0u64 {
+            any_active = true
+            if dt_ms >= state.cards[i].shake_remaining_ms {
+                state.cards[i].shake_remaining_ms = 0u64
+            } else {
+                state.cards[i].shake_remaining_ms -= dt_ms
+            }
+        }
+        let counts_down = match state.cards[i].status {
+            .Done { .. } | .Error { .. } | .Cancelled => true
+            .ChoosingFormat { .. } | .Running { .. } => false
+        }
+        if counts_down && !state.cards[i].hovered && !state.cards[i].renaming {
+            any_active = true
+            if dt_ms >= state.cards[i].remaining_ms {
+                state.cards[i].remaining_ms = 0u64
+                to_remove.push(state.cards[i].id)
+            } else {
+                state.cards[i].remaining_ms -= dt_ms
+            }
+        }
+        if state.cards[i].status is .Running { .. } {
+            any_active = true
+        }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < to_remove.len() {
+        dismiss_card(mut state, to_remove[j])
+        j += 1u64
+    }
+    any_active
+}
+
+pub fn has_any_animation(state: view AppState) -> bool {
+    if state.hk_editor.recording { return true }
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        if state.cards[i].shake_remaining_ms > 0u64 { return true }
+        if state.cards[i].status is .Running { .. } { return true }
+        i += 1u64
+    }
+    false
+}
+
+/// Executes a single conversion/paste worker job off the UI thread.
+pub fn execute_worker_job(
+    move job: WorkerJob,
+    is_cancelled: || -> bool,
+    emit_progress: |f32| -> (),
+    write_file: |str, Vec<u8>| -> bool,
+    file_exists: |str| -> bool,
+    make_dir: |str| -> bool,
+    clip_write_and_paste: |str| -> bool,
+) -> WorkerResult {
+    if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+    emit_progress(0.25)
+
+    // Side-by-side Explorer conversion (--convert-file).
+    if job.side_by_side_src_path is .Some(src_path) {
+        let .Some(target_fmt) = job.target else {
+            return .Failed { card_id: job.card_id, message: "Missing target format" }
+        }
+        let decoded = try {
+            decode_image(job.source.raw_bytes.view_of(), job.source.input_format)?
+        } catch {
+            e => return .Failed { card_id: job.card_id, message: "Decode failed: $e" }
+        }
+        if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+        let dims = (decoded.w, decoded.h)
+        let preview = make_preview_rgba(decoded, 128u32)
+        emit_progress(0.55)
+        let encoded = try {
+            encode_image(decoded, target_fmt, ConvertOptions.hotkey_default())?
+        } catch {
+            e => return .Failed { card_id: job.card_id, message: "Encode failed: $e" }
+        }
+        if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+        emit_progress(0.85)
+        let out_path = resolve_side_by_side_path(src_path, OutputFormat.ext(target_fmt), file_exists)
+        let out_size = encoded.len()
+        if !write_file(out_path, encoded) {
+            return .Failed { card_id: job.card_id, message: "Failed to write output file" }
+        }
+        return .Done {
+            card_id: job.card_id
+            output_path: move out_path
+            output_size: out_size
+            target_label: OutputFormat.label(target_fmt)
+            dims
+            preview_rgba: .Some(move preview)
+            should_paste: false
+            original_source: move job.source
+        }
+    }
+
+    // Hotkey paste path.
+    let _ = make_dir(job.temp_dir)
+    let clean_stem = sanitize_filename_stem(job.stem, job.fallback_unix)
+
+    match job.target {
+        .None => {
+            // Paste as file: write original bytes without re-encoding.
+            let ext = if job.source.original_ext.is_empty() {
+                InputFormat.ext(job.source.input_format)
+            } else {
+                job.source.original_ext.clone()
+            }
+            let out_path = join_win_path(job.temp_dir, "$clean_stem.$ext")
+            let raw_copy: Vec<u8> = Vec.with_capacity(job.source.raw_bytes.len())
+            let i: u64 = 0u64
+            while i < job.source.raw_bytes.len() {
+                raw_copy.push(job.source.raw_bytes[i])
+                i += 1u64
+            }
+            let out_size = raw_copy.len()
+            emit_progress(0.75)
+            if !write_file(out_path, raw_copy) {
+                return .Failed { card_id: job.card_id, message: "Failed to write temp file" }
+            }
+            if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+            let _ = clip_write_and_paste(out_path)
+            .Done {
+                card_id: job.card_id
+                output_path: move out_path
+                output_size: out_size
+                target_label: "File"
+                dims: (0u32, 0u32)
+                preview_rgba: .None
+                should_paste: true
+                original_source: move job.source
+            }
+        }
+        .Some(target_fmt) => {
+            let decoded = try {
+                decode_image(job.source.raw_bytes.view_of(), job.source.input_format)?
+            } catch {
+                e => return .Failed { card_id: job.card_id, message: "Decode failed: $e" }
+            }
+            if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+            let dims = (decoded.w, decoded.h)
+            let preview = make_preview_rgba(decoded, 128u32)
+            emit_progress(0.55)
+            let encoded = try {
+                encode_image(decoded, target_fmt, ConvertOptions.hotkey_default())?
+            } catch {
+                e => return .Failed { card_id: job.card_id, message: "Encode failed: $e" }
+            }
+            if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+            emit_progress(0.85)
+            let out_path = join_win_path(job.temp_dir, "$clean_stem.${OutputFormat.ext(target_fmt)}")
+            let out_size = encoded.len()
+            if !write_file(out_path, encoded) {
+                return .Failed { card_id: job.card_id, message: "Failed to write temp file" }
+            }
+            if is_cancelled() { return .Cancelled { card_id: job.card_id } }
+            let _ = clip_write_and_paste(out_path)
+            .Done {
+                card_id: job.card_id
+                output_path: move out_path
+                output_size: out_size
+                target_label: OutputFormat.label(target_fmt)
+                dims
+                preview_rgba: .Some(move preview)
+                should_paste: true
+                original_source: move job.source
+            }
+        }
+    }
+}
+
+/// Applies hotkey editor state back into `state.config` and schedules save + Win32 sync.
+pub fn save_hotkey_editor(mut state: AppState) {
+    if state.hk_editor.mods == 0u8 && state.hk_editor.vk == 0u16 && state.hk_editor.mouse_mask == 0u8 {
+        push_toast(mut state, "Shortcut cannot be empty", true)
+        return
+    }
+    let action: HotkeyAction = match state.hk_editor.action_kind {
+        .SelectFormatAndPaste => .SelectFormatAndPaste
+        .PasteAsFormat => .PasteAsFormat { format: state.hk_editor.target_format }
+        .PasteAsFile => .PasteAsFile
+        .OpenSettings => .OpenSettings
+    }
+    let id = match state.hk_editor.editing_id {
+        .Some(existing) => existing
+        .None => next_hotkey_id(state.config)
+    }
+    let binding = HotkeyBinding {
+        id
+        mods: state.hk_editor.mods
+        vk: if state.hk_editor.modifiers_only { 0u16 } else { state.hk_editor.vk }
+        mouse_mask: if state.hk_editor.modifiers_only { 0u8 } else { state.hk_editor.mouse_mask }
+        modifiers_only: state.hk_editor.modifiers_only
+        action
+    }
+    if state.hk_editor.editing_id is .Some(existing) {
+        let i: u64 = 0u64
+        while i < state.config.hotkeys.len() {
+            if state.config.hotkeys[i].id == existing {
+                state.config.hotkeys[i] = binding
+                break
+            }
+            i += 1u64
+        }
+    } else {
+        state.config.hotkeys.push(binding)
+    }
+    state.hk_editor.open = false
+    state.hk_editor.recording = false
+    state.pending_recording = .Some(false)
+    state.pending_config_save = true
+    state.pending_hotkey_sync = true
+    push_toast(mut state, "Hotkey saved", false)
+}
+
+pub fn delete_hotkey(mut state: AppState, binding_id: u64) {
+    let i: u64 = 0u64
+    while i < state.config.hotkeys.len() {
+        if state.config.hotkeys[i].id == binding_id {
+            let last = state.config.hotkeys.len() - 1u64
+            let j = i
+            while j < last {
+                state.config.hotkeys.swap(j, j + 1u64)
+                j += 1u64
+            }
+            let removed = try {
+                let _ = state.config.hotkeys.pop()?
+                true
+            } catch {
+                NotFound => false
+            }
+            if removed {
+                state.pending_config_save = true
+                state.pending_hotkey_sync = true
+                push_toast(mut state, "Hotkey deleted", false)
+            }
+            return
+        }
+        i += 1u64
+    }
+}
+
+pub fn open_hotkey_editor_new(mut state: AppState) {
+    state.hk_editor = HotkeyEditorState {
+        open: true
+        editing_id: .None
+        mods: MOD_CTRL | MOD_ALT
+        vk: VK_V
+        mouse_mask: 0u8
+        modifiers_only: false
+        action_kind: .PasteAsFormat
+        target_format: .Png
+        recording: false
+        record_hold_ms: 0u64
+        record_live_label: ""
+    }
+}
+
+pub fn open_hotkey_editor_edit(mut state: AppState, binding_id: u64) {
+    let i: u64 = 0u64
+    while i < state.config.hotkeys.len() {
+        if state.config.hotkeys[i].id == binding_id {
+            let b = state.config.hotkeys[i]
+            let (kind, fmt) = match b.action {
+                .SelectFormatAndPaste => (ActionKind.SelectFormatAndPaste, OutputFormat.Png)
+                .PasteAsFormat { format } => (ActionKind.PasteAsFormat, format)
+                .PasteAsFile => (ActionKind.PasteAsFile, OutputFormat.Png)
+                .OpenSettings => (ActionKind.OpenSettings, OutputFormat.Png)
+            }
+            state.hk_editor = HotkeyEditorState {
+                open: true
+                editing_id: .Some(b.id)
+                mods: b.mods
+                vk: b.vk
+                mouse_mask: b.mouse_mask
+                modifiers_only: b.modifiers_only
+                action_kind: kind
+                target_format: fmt
+                recording: false
+                record_hold_ms: 0u64
+                record_live_label: ""
+            }
+            return
+        }
+        i += 1u64
+    }
+}

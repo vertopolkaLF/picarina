@@ -1,0 +1,56 @@
+namespace picpaster
+
+test "config json round trip and normalization" {
+    let cfg = default_config()
+    assert cfg.hotkeys.len() == 1u64
+    assert format_binding_combo(cfg.hotkeys[0]) == "Ctrl + Alt + V"
+    cfg.card_duration_secs = 99u32
+    let norm = normalize_config(move cfg)
+    assert norm.card_duration_secs == 15u32
+    let encoded = export_config_json(norm)
+    let decoded = import_config_json(encoded)?
+    assert decoded.card_duration_secs == 15u32
+    assert decoded.hotkeys.len() == 1u64
+    assert decoded.hotkeys[0].vk == VK_V
+    assert decoded.hotkeys[0].action == .SelectFormatAndPaste
+}
+
+test "config mouse mask clamped to two buttons" {
+    let cfg = default_config()
+    cfg.hotkeys[0].mouse_mask = MOUSE_L | MOUSE_R | MOUSE_X1
+    cfg.hotkeys[0].vk = 0u16
+    let norm = normalize_config(move cfg)
+    assert norm.hotkeys[0].mouse_mask == (MOUSE_L | MOUSE_R)
+}
+
+test "legacy incompatible config is backed up to .bak" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("picpaster-cfg-")?
+        defer {
+            let _ = try {
+                std.r#test.TempDir.close(move td)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+        }
+        let path = join_win_path(td.path(), "config.json")
+        std.sys.write_text(path, "{\"legacy_dead_field\": true}")?
+        let loaded = load_config(path)
+        assert loaded.backed_up_legacy == true
+        assert loaded.needs_save == true
+        assert (std.sys.Fs.exists("$path.bak")?) == true
+        let bak_text = std.sys.Fs.read_text("$path.bak")?
+        assert bak_text == "{\"legacy_dead_field\": true}"
+    }
+}
+
+test "pack_hotkeys_for_win32 emits 16-byte records" {
+    let cfg = default_config()
+    let packed = pack_hotkeys_for_win32(cfg)
+    assert packed.len() == 16u64
+    assert packed[0] == 1u8
+    assert packed[8] == (MOD_CTRL | MOD_ALT)
+    assert packed[11] == 1u8
+    assert packed[12] == 0x56u8
+}

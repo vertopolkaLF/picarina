@@ -1,0 +1,384 @@
+namespace picpaster
+
+/// Clean JSON-serializable application configuration without legacy dead fields.
+pub const MOD_CTRL: u8 = 1u8
+pub const MOD_ALT: u8 = 2u8
+pub const MOD_SHIFT: u8 = 4u8
+pub const MOD_WIN: u8 = 8u8
+
+pub const MOUSE_L: u8 = 1u8
+pub const MOUSE_R: u8 = 2u8
+pub const MOUSE_M: u8 = 4u8
+pub const MOUSE_X1: u8 = 8u8
+pub const MOUSE_X2: u8 = 16u8
+
+pub const VK_SPACE: u16 = 0x20u16
+pub const VK_V: u16 = 0x56u16
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum HotkeyAction {
+    SelectFormatAndPaste
+    PasteAsFormat { pub format: OutputFormat }
+    PasteAsFile
+    OpenSettings
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct HotkeyBinding {
+    pub id: u64
+    pub mods: u8
+    pub vk: u16
+    pub mouse_mask: u8
+    pub modifiers_only: bool
+    pub action: HotkeyAction
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AppConfig {
+    pub schema_version: u32 = 1u32
+    pub launch_with_windows: bool = true
+    pub enable_mica: bool = true
+    pub show_explorer_menu: bool = true
+    pub card_duration_secs: u32 = 3u32
+    pub hotkeys: Vec<HotkeyBinding> = []
+}
+
+pub struct ConfigLoadResult {
+    pub config: AppConfig
+    pub needs_save: bool
+    pub backed_up_legacy: bool
+}
+
+@derive(Show)
+pub enum ConfigError {
+    InvalidJson { pub detail: str }
+}
+
+pub fn default_config() -> AppConfig {
+    let hotkeys: Vec<HotkeyBinding> = []
+    hotkeys.push(HotkeyBinding {
+        id: 1u64
+        mods: MOD_CTRL | MOD_ALT
+        vk: VK_V
+        mouse_mask: 0u8
+        modifiers_only: false
+        action: .SelectFormatAndPaste
+    })
+    AppConfig {
+        schema_version: 1u32
+        launch_with_windows: true
+        enable_mica: true
+        show_explorer_menu: true
+        card_duration_secs: 3u32
+        hotkeys: move hotkeys
+    }
+}
+
+pub fn clone_config(cfg: view AppConfig) -> AppConfig {
+    let hks: Vec<HotkeyBinding> = Vec.with_capacity(cfg.hotkeys.len())
+    let i: u64 = 0u64
+    while i < cfg.hotkeys.len() {
+        hks.push(cfg.hotkeys[i])
+        i += 1u64
+    }
+    AppConfig {
+        schema_version: cfg.schema_version
+        launch_with_windows: cfg.launch_with_windows
+        enable_mica: cfg.enable_mica
+        show_explorer_menu: cfg.show_explorer_menu
+        card_duration_secs: cfg.card_duration_secs
+        hotkeys: move hks
+    }
+}
+
+priv fn count_bits_u8(v: u8) -> u32 {
+    let x = v
+    let c: u32 = 0u32
+    while x != 0u8 {
+        c += (x & 1u8).to_u32()
+        x = x >> 1u8
+    }
+    c
+}
+
+priv fn clamp_mouse_mask(mask: u8) -> u8 {
+    let allowed = mask & (MOUSE_L | MOUSE_R | MOUSE_M | MOUSE_X1 | MOUSE_X2)
+    if count_bits_u8(allowed) <= 2u32 { return allowed }
+    // Keep at most the first two set bits.
+    let kept: u8 = 0u8
+    let kept_count: u32 = 0u32
+    let bit: u8 = 1u8
+    while bit <= MOUSE_X2 {
+        if (allowed & bit) != 0u8 && kept_count < 2u32 {
+            kept = kept | bit
+            kept_count += 1u32
+        }
+        bit = bit << 1u8
+    }
+    kept
+}
+
+/// Clamps durations, normalizes modifier/mouse masks, and ensures unique non-zero hotkey IDs.
+pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
+    let dur = std.num.clamp(cfg.card_duration_secs, 1u32, 15u32)
+    let next_id: u64 = 1u64
+    let seen: Vec<u64> = []
+    let out_hks: Vec<HotkeyBinding> = Vec.with_capacity(cfg.hotkeys.len())
+    let i: u64 = 0u64
+    while i < cfg.hotkeys.len() {
+        let b = cfg.hotkeys[i]
+        if b.id >= next_id { next_id = b.id + 1u64 }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < cfg.hotkeys.len() {
+        let b = cfg.hotkeys[j]
+        let id = b.id
+        if id == 0u64 || seen.contains(id) {
+            id = next_id
+            next_id += 1u64
+        }
+        seen.push(id)
+        let mouse_mask = clamp_mouse_mask(b.mouse_mask)
+        let mods = b.mods & (MOD_CTRL | MOD_ALT | MOD_SHIFT | MOD_WIN)
+        out_hks.push(HotkeyBinding {
+            id
+            mods
+            vk: if b.modifiers_only { 0u16 } else { b.vk }
+            mouse_mask: if b.modifiers_only { 0u8 } else { mouse_mask }
+            modifiers_only: b.modifiers_only
+            action: b.action
+        })
+        j += 1u64
+    }
+    AppConfig {
+        schema_version: 1u32
+        launch_with_windows: cfg.launch_with_windows
+        enable_mica: cfg.enable_mica
+        show_explorer_menu: cfg.show_explorer_menu
+        card_duration_secs: dur
+        hotkeys: move out_hks
+    }
+}
+
+pub fn next_hotkey_id(cfg: view AppConfig) -> u64 {
+    let best: u64 = 0u64
+    let i: u64 = 0u64
+    while i < cfg.hotkeys.len() {
+        if cfg.hotkeys[i].id > best { best = cfg.hotkeys[i].id }
+        i += 1u64
+    }
+    best + 1u64
+}
+
+pub fn export_config_json(cfg: view AppConfig) -> str {
+    let raw = std.json.encode(cfg)
+    try {
+        std.json.format_pretty(raw)?
+    } catch {
+        std.json.Bad { .. } => raw
+    }
+}
+
+pub fn import_config_json(json_str: str) -> AppConfig fails { ConfigError } {
+    if !json_str.contains("\"schema_version\"") {
+        fail ConfigError.InvalidJson { detail: "Missing schema_version field" }
+    }
+    let decoded = try {
+        std.json.decode<AppConfig>(json_str)?
+    } catch {
+        e => fail ConfigError.InvalidJson { detail: "$e" }
+    }
+    if decoded.schema_version != 1u32 {
+        fail ConfigError.InvalidJson { detail: "Unsupported config schema version" }
+    }
+    normalize_config(move decoded)
+}
+
+priv fn path_exists_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Loads config from disk; backs up incompatible legacy JSON once to `<path>.bak`.
+pub fn load_config(path: str) -> ConfigLoadResult needs { std.sys.Fs } {
+    if !path_exists_quiet(path) {
+        return ConfigLoadResult {
+            config: default_config()
+            needs_save: true
+            backed_up_legacy: false
+        }
+    }
+    let raw_bytes = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => return ConfigLoadResult {
+            config: default_config()
+            needs_save: true
+            backed_up_legacy: false
+        }
+    }
+    let raw_text_opt: Option<str> = try {
+        Option<str>.Some(std.text.from_utf8_slice(raw_bytes.view_of())?)
+    } catch {
+        std.Malformed { .. } => Option<str>.None
+    }
+    if raw_text_opt is .Some(raw_text) {
+        let parsed: Option<AppConfig> = try {
+            Option<AppConfig>.Some(import_config_json(raw_text)?)
+        } catch {
+            ConfigError.InvalidJson { .. } => Option<AppConfig>.None
+        }
+        if parsed is .Some(cfg) {
+            return ConfigLoadResult {
+                config: move cfg
+                needs_save: false
+                backed_up_legacy: false
+            }
+        }
+    }
+    // Incompatible or legacy config file: back it up once before replacing with defaults.
+    let bak_path = "$path.bak"
+    let backed_up = false
+    if !path_exists_quiet(bak_path) {
+        backed_up = try {
+            std.sys.Fs.write(bak_path, raw_bytes)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+    }
+    ConfigLoadResult {
+        config: default_config()
+        needs_save: true
+        backed_up_legacy: backed_up
+    }
+}
+
+pub fn save_config(path: str, cfg: view AppConfig) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (dir, _) = split_dir_and_stem(path)
+    if !dir.is_empty() && !path_exists_quiet(dir) {
+        std.sys.Fs.make_dir_all(dir)?
+    }
+    let pretty = export_config_json(cfg)
+    std.sys.write_text(path, pretty)?
+}
+
+pub fn action_label(action: HotkeyAction) -> str {
+    match action {
+        .SelectFormatAndPaste => "Select format and paste"
+        .PasteAsFormat { format } => "Paste as ${OutputFormat.label(format)}"
+        .PasteAsFile => "Paste as file"
+        .OpenSettings => "Open settings"
+    }
+}
+
+pub fn vk_name(vk: u16) -> str {
+    if vk >= 0x41u16 && vk <= 0x5Au16 {
+        let b = std.bytes.Bytes.with_capacity(1u64)
+        b.push_byte(vk.to_u8())
+        return try { b.to_str()? } catch { std.Malformed { .. } => "Key" }
+    }
+    if vk >= 0x30u16 && vk <= 0x39u16 {
+        let b = std.bytes.Bytes.with_capacity(1u64)
+        b.push_byte(vk.to_u8())
+        return try { b.to_str()? } catch { std.Malformed { .. } => "Key" }
+    }
+    if vk >= 0x70u16 && vk <= 0x87u16 {
+        let n = (vk - 0x70u16 + 1u16).to_u64()
+        return "F$n"
+    }
+    if vk == 0x20u16 { return "Space" }
+    if vk == 0x0Du16 { return "Enter" }
+    if vk == 0x1Bu16 { return "Esc" }
+    if vk == 0x09u16 { return "Tab" }
+    if vk == 0x08u16 { return "Backspace" }
+    if vk == 0x2Eu16 { return "Delete" }
+    if vk == 0x2Du16 { return "Insert" }
+    if vk == 0x24u16 { return "Home" }
+    if vk == 0x23u16 { return "End" }
+    if vk == 0x21u16 { return "PageUp" }
+    if vk == 0x22u16 { return "PageDown" }
+    if vk == 0x25u16 { return "Left" }
+    if vk == 0x26u16 { return "Up" }
+    if vk == 0x27u16 { return "Right" }
+    if vk == 0x28u16 { return "Down" }
+    if vk == 0x2Cu16 { return "PrintScreen" }
+    if vk == 0xC0u16 { return "`" }
+    if vk == 0xBDu16 { return "-" }
+    if vk == 0xBBu16 { return "=" }
+    if vk == 0xDBu16 { return "[" }
+    if vk == 0xDDu16 { return "]" }
+    if vk == 0xDCu16 { return "\\" }
+    if vk == 0xBAu16 { return ";" }
+    if vk == 0xDEu16 { return "'" }
+    if vk == 0xBCu16 { return "," }
+    if vk == 0xBEu16 { return "." }
+    if vk == 0xBFu16 { return "/" }
+    if vk == 0x60u16 { return "Num0" }
+    if vk == 0x61u16 { return "Num1" }
+    if vk == 0x62u16 { return "Num2" }
+    if vk == 0x63u16 { return "Num3" }
+    if vk == 0x64u16 { return "Num4" }
+    if vk == 0x65u16 { return "Num5" }
+    if vk == 0x66u16 { return "Num6" }
+    if vk == 0x67u16 { return "Num7" }
+    if vk == 0x68u16 { return "Num8" }
+    if vk == 0x69u16 { return "Num9" }
+    "VK$vk"
+}
+
+pub fn format_combo_parts(mods: u8, vk: u16, mouse_mask: u8, modifiers_only: bool) -> str {
+    let parts: Vec<str> = []
+    if (mods & MOD_CTRL) != 0u8 { parts.push("Ctrl") }
+    if (mods & MOD_ALT) != 0u8 { parts.push("Alt") }
+    if (mods & MOD_SHIFT) != 0u8 { parts.push("Shift") }
+    if (mods & MOD_WIN) != 0u8 { parts.push("Win") }
+    if !modifiers_only {
+        if vk != 0u16 {
+            parts.push(vk_name(vk))
+        }
+        if (mouse_mask & MOUSE_L) != 0u8 { parts.push("Mouse L") }
+        if (mouse_mask & MOUSE_R) != 0u8 { parts.push("Mouse R") }
+        if (mouse_mask & MOUSE_M) != 0u8 { parts.push("Mouse M") }
+        if (mouse_mask & MOUSE_X1) != 0u8 { parts.push("Mouse X1") }
+        if (mouse_mask & MOUSE_X2) != 0u8 { parts.push("Mouse X2") }
+    }
+    if parts.is_empty() { return "None" }
+    let joined = std.text.join(parts, " + ")
+    if modifiers_only { "$joined (hold)" } else { move joined }
+}
+
+pub fn format_binding_combo(b: HotkeyBinding) -> str {
+    format_combo_parts(b.mods, b.vk, b.mouse_mask, b.modifiers_only)
+}
+
+/// Packs hotkey bindings into 16-byte little-endian records for `pp_win_set_hotkeys`:
+/// `[u64 id, u8 mods, u8 mouse_mask, u8 modifiers_only, u8 allow_repeat, u16 vk, u16 pad]`.
+pub fn pack_hotkeys_for_win32(cfg: view AppConfig) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(cfg.hotkeys.len() * 16u64)
+    let i: u64 = 0u64
+    while i < cfg.hotkeys.len() {
+        let b = cfg.hotkeys[i]
+        let id = b.id
+        let shift: u64 = 0u64
+        while shift < 64u64 {
+            out.push(((id >> shift) & 0xFFu64).to_u8())
+            shift += 8u64
+        }
+        out.push(b.mods)
+        out.push(b.mouse_mask)
+        out.push(if b.modifiers_only { 1u8 } else { 0u8 })
+        let allow_repeat: u8 = if b.action is .SelectFormatAndPaste { 1u8 } else { 0u8 }
+        out.push(allow_repeat)
+        out.push((b.vk & 0xFFu16).to_u8())
+        out.push(((b.vk >> 8u16) & 0xFFu16).to_u8())
+        out.push(0u8)
+        out.push(0u8)
+        i += 1u64
+    }
+    out
+}

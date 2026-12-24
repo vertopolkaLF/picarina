@@ -1,0 +1,65 @@
+namespace picpaster
+
+test "origin cache returns pristine original instead of re-encoded file" {
+    let cache = OriginCache.new()
+    let orig_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8, 42u8]
+    let orig = image_source_from_png(move orig_bytes)
+    let out_path = "C:\\Temp\\PicPaster\\hotkey-paste\\Image from Clipboard.jpg"
+    OriginCache.record_output(mut cache, out_path, orig)
+    let called_disk = false
+    let resolved = OriginCache.resolve_file_or_original(
+        cache,
+        "c:/temp/picpaster/hotkey-paste/image from clipboard.jpg",
+        100u64,
+    ) { _p =>
+        called_disk = true
+        Option<Vec<u8>>.None
+    }
+    assert !called_disk
+    let .Some(src) = resolved else {
+        assert false
+        return
+    }
+    assert src.input_format == .Png
+    assert src.raw_bytes.len() == 9u64
+    assert src.raw_bytes[8] == 42u8
+    assert src.came_from_file == true
+}
+
+test "origin cache reads disk for unrelated file" {
+    let cache = OriginCache.new()
+    let png_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8]
+    let resolved = OriginCache.resolve_file_or_original(
+        cache,
+        "C:\\Pictures\\My Cat.png",
+        100u64,
+    ) { _p =>
+        let copy: Vec<u8> = []
+        let i: u64 = 0u64
+        while i < png_bytes.len() {
+            copy.push(png_bytes[i])
+            i += 1u64
+        }
+        .Some(move copy)
+    }
+    let .Some(src) = resolved else {
+        assert false
+        return
+    }
+    assert src.input_format == .Png
+    assert src.stem == "My Cat"
+    assert src.original_ext == "png"
+    assert src.came_from_file == true
+}
+
+test "svg source extracts markup from clipboard html" {
+    let html = "<meta charset='utf-8'><svg width=\"10\" height=\"10\"></svg>"
+    let src_opt = image_source_from_svg(std.bytes.of_str(html).view_of())
+    let .Some(src) = src_opt else {
+        assert false
+        return
+    }
+    assert src.input_format == .Svg
+    assert src.came_from_file == false
+    assert src.original_ext == "svg"
+}

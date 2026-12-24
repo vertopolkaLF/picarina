@@ -1,0 +1,894 @@
+namespace picpaster
+
+priv fn tab_label(tab: SettingsTab) -> str {
+    match tab {
+        .General => "General"
+        .Hotkeys => "Hotkeys"
+        .Convert => "Convert"
+        .About => "About"
+    }
+}
+
+priv fn tab_icon(tab: SettingsTab) -> UiIcon {
+    match tab {
+        .General => .General
+        .Hotkeys => .Hotkeys
+        .Convert => .Convert
+        .About => .About
+    }
+}
+
+priv fn action_kind_label(k: ActionKind) -> str {
+    match k {
+        .SelectFormatAndPaste => "Select format and paste"
+        .PasteAsFormat => "Paste as format"
+        .PasteAsFile => "Paste as file"
+        .OpenSettings => "Open settings"
+    }
+}
+
+priv fn action_icon(action: HotkeyAction) -> UiIcon {
+    match action {
+        .SelectFormatAndPaste => .Mica
+        .PasteAsFormat { .. } => .Convert
+        .PasteAsFile => .Explorer
+        .OpenSettings => .General
+    }
+}
+
+priv fn matches_search(query: str, haystack: str) -> bool {
+    let q = ascii_lower(query.trim())
+    if q.is_empty() { return true }
+    ascii_lower(haystack).contains(q)
+}
+
+pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
+    let shell_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_SHELL))
+        border: .Some(c_rgb(0x1F1F24u32))
+        border_w: 1.0
+        pad: ui.Insets { left: 0.0, top: 6.0, right: 6.0, bottom: 6.0, specified: true }
+    })
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_SHEET))
+        border: .Some(c_rgb(COL_SHEET_BORDER))
+        border_w: 1.0
+        radius: 12.0
+        clip_children: true
+    })
+
+    // Ctrl+V anywhere in Settings loads clipboard image into the manual converter.
+    v.stack("settings_root", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
+        v.key(.Char { ch: 118u32 }, ui.Mods { cmd: true }, .ConverterPasteClipboard)
+
+        v.row("layout", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_sidebar(state, mut v)
+
+            // Inset rounded content sheet (Hex layout)
+            v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
+                draw_sheet_header(state, mut v)
+                draw_hairline(mut v, "hdr_div")
+
+                v.scroll("content", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets.all(24.0) }) { mut v =>
+                    match state.active_tab {
+                        .General => draw_tab_general(state, mut v)
+                        .Hotkeys => draw_tab_hotkeys(state, mut v)
+                        .Convert => draw_tab_convert(state, mut v)
+                        .About => draw_tab_about(state, mut v)
+                    }
+                }
+            }
+        }
+
+        if state.confirm_reset_open {
+            draw_reset_modal(mut v)
+        }
+        if state.hk_editor.open {
+            draw_hotkey_modal(state, mut v)
+        }
+    }
+}
+
+priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
+    let search_st = v.style(ui.Style {
+        bg: .Some(c_rgb(0x141417u32))
+        border: .Some(c_rgb(COL_BORDER))
+        border_w: 1.0
+        radius: 8.0
+        pad: ui.Insets.xy(8.0, 2.0)
+    })
+    let search_field_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        color: .Some(c_rgb(COL_TEXT))
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+    })
+    let ver_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_MUTED))
+        font: font_mono(11.0)
+    })
+    let foot_cap_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_DIM))
+        font: font_caption()
+    })
+    let quit_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(c_rgb(COL_NAV_HOVER))
+        radius: 6.0
+        color: .Some(c_rgb(COL_TEXT_SECONDARY))
+        hover_color: .Some(c_rgb(COL_TEXT))
+        font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+        pad: ui.Insets.xy(6.0, 4.0)
+    })
+
+    v.col("sidebar", ui.Box { w: .Fixed { pt: 208.0 }, h: .Fill, gap: 4.0, pad: ui.Insets.xy(10.0, 4.0) }) { mut v =>
+        // Draggable brand strip using the real PicPaster icon
+        let brand_lbl_st = v.style(ui.Style {
+            color: .Some(c_rgb(COL_TEXT))
+            font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD)
+        })
+        v.row("sb_brand", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center, pad: ui.Insets.xy(6.0, 6.0) }) { mut v =>
+            draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 20.0)
+            v.text("sb_name", "PicPaster", brand_lbl_st)
+        }
+
+        // Search bar
+        v.row("search_box", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center, style: search_st }) { mut v =>
+            draw_icon_tex(mut v, "s_ic", IconAtlas.get(state.icons, .Search, .Muted), 14.0, 13.0)
+            v.field(
+                "search_input",
+                "Search settings",
+                state.search_query,
+                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 26.0 }, style: search_field_st },
+            ) { move q => .SetSearchQuery { query: move q } }
+            if state.search_query.is_empty() {
+                draw_micro_keycap(mut v, "s_hint", "Ctrl+K")
+            } else {
+                draw_icon_btn(mut v, "s_clear", IconAtlas.get(state.icons, .Close, .Secondary), false, .ClearSearch)
+            }
+        }
+
+        v.spacer("nav_top_sp", .Fill, .Fixed { pt: 6.0 })
+
+        // Navigation items
+        let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
+        let ti: u64 = 0u64
+        while ti < tabs.len() {
+            let t = tabs[ti]
+            let active = state.active_tab == t
+            let nav_st = v.style(ui.Style {
+                bg: .Some(c_rgb(if active { COL_NAV_ACTIVE } else { COL_SHELL }))
+                hover_bg: .Some(c_rgb(if active { COL_NAV_ACTIVE } else { COL_NAV_HOVER }))
+                radius: 7.0
+                pad: ui.Insets.xy(10.0, 8.0)
+            })
+            let nav_txt_st = v.style(ui.Style {
+                color: .Some(c_rgb(if active { COL_TEXT } else { COL_TEXT_SECONDARY }))
+                font: ui.Font.sized(13.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+            })
+            v.row("nav_$ti", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center, style: nav_st }) { mut v =>
+                v.on_click(.SelectTab { tab: t })
+                let tone: IconTone = if active { .Primary } else { .Muted }
+                draw_icon_tex(mut v, "nav_ic", IconAtlas.get(state.icons, tab_icon(t), tone), 16.0, 15.0)
+                v.text("nav_lbl", tab_label(t), nav_txt_st)
+            }
+            ti += 1u64
+        }
+
+        v.spacer("nav_push", .Fill, .Fill)
+
+        // Bottom sidebar footer
+        v.col("sidebar_footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+            v.row("foot_top", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.text("foot_ver", "v$APP_VERSION", ver_st)
+                v.spacer("foot_sp", .Fill, .Fixed { pt: 1.0 })
+                draw_icon_btn(mut v, "foot_upd", IconAtlas.get(state.icons, .Refresh, .Secondary), false, .CheckUpdates)
+                v.button_styled("foot_quit", "Quit", quit_st, .QuitApp)
+            }
+            v.text("foot_built", "Built with Blood", foot_cap_st)
+        }
+    }
+}
+
+priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style {
+        color: .Some(c_rgb(0xFAFAFAu32))
+        font: font_page_title()
+    })
+    let hint_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_MUTED))
+        font: font_caption()
+    })
+    v.row(
+        "sheet_hdr",
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            align: .Center
+            justify: .SpaceBetween
+            pad: ui.Insets { left: 24.0, top: 10.0, right: 12.0, bottom: 10.0, specified: true }
+        },
+    ) { mut v =>
+        v.text("page_title", tab_label(state.active_tab), title_st)
+        v.row("hdr_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            match state.active_tab {
+                .General => {
+                    v.text("hdr_meta", "Local · Zero cloud", hint_st)
+                }
+                .Hotkeys => {
+                    draw_btn_primary(mut v, "hdr_add_hk", "+ Add hotkey", .OpenNewHotkey)
+                }
+                .Convert => {
+                    v.row("hdr_paste_hint", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                        v.text("hdr_p_lbl", "Paste", hint_st)
+                        draw_micro_keycap(mut v, "hdr_ctrl", "Ctrl")
+                        draw_micro_keycap(mut v, "hdr_v", "V")
+                    }
+                }
+                .About => {
+                    v.text("hdr_ver", "v$APP_VERSION", hint_st)
+                }
+            }
+            let vsep_st = v.style(ui.Style { bg: .Some(c_rgb(COL_DIVIDER)) })
+            v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
+            v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                draw_win_ctrl_btn(mut v, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), false, .WindowMinimize)
+                draw_maximize_btn(mut v, "wc_max", state.window_maximized, .WindowToggleMaximize)
+                draw_win_ctrl_btn(mut v, "wc_cls", IconAtlas.get(state.icons, .Close, .Secondary), true, .HideSettings)
+            }
+        }
+    }
+}
+
+priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
+    let q = state.search_query
+    let ok_title_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_row_title()
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_MUTED))
+        font: font_caption()
+    })
+    let num_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_mono(12.5)
+    })
+
+    // Status section (always visible)
+    v.col("sec_status", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        draw_section_heading(mut v, "sh_status", "Status")
+        draw_grouped_card(mut v, "status_card") { mut v =>
+            v.row("st_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 14.0) }) { mut v =>
+                draw_status_dot(mut v, "st_dot", c_rgb(COL_OK))
+                v.col("st_txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("st_title", "Active", ok_title_st)
+                    v.text("st_sub", "Ready anywhere · Press ${primary_hotkey_label(state.config)} to paste as file", sub_st)
+                    if !state.status_toast.is_empty() {
+                        let toast_color = if state.status_toast_error { COL_ERR_TEXT } else { COL_OK_TEXT }
+                        let toast_st = v.style(ui.Style {
+                            color: .Some(c_rgb(toast_color))
+                            font: font_caption()
+                        })
+                        v.row("st_toast_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.text("st_toast", state.status_toast, toast_st)
+                            draw_icon_btn(mut v, "st_toast_x", IconAtlas.get(state.icons, .Close, .Secondary), false, .DismissToast)
+                        }
+                    }
+                }
+                draw_btn_secondary(mut v, "st_paste_png", "Paste PNG", .QuickPastePng)
+            }
+        }
+    }
+
+    // Behavior grouped card
+    let show_auto = matches_search(q, "launch windows startup background autostart")
+    let show_mica = state.win_build >= 22000u32 && matches_search(q, "mica background windows 11 material")
+    let show_expl = matches_search(q, "explorer context file menu shell")
+    let show_dur = matches_search(q, "card duration time visibility seconds popup")
+    if show_auto || show_mica || show_expl || show_dur {
+        v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            draw_section_heading(mut v, "sh_behavior", "Behavior")
+            draw_grouped_card(mut v, "behavior_card") { mut v =>
+                let need_sep = false
+                if show_auto {
+                    draw_setting_row(
+                        mut v,
+                        "row_auto",
+                        IconAtlas.get(state.icons, .Autostart, .Secondary),
+                        "Launch with Windows",
+                        "Start hidden in the system tray (--background)",
+                    ) { mut v =>
+                        draw_pill_switch(mut v, "sw_auto", state.config.launch_with_windows, .ToggleAutostart)
+                    }
+                    need_sep = true
+                }
+                if show_mica {
+                    if need_sep { draw_hairline(mut v, "sep_mica") }
+                    draw_setting_row(
+                        mut v,
+                        "row_mica",
+                        IconAtlas.get(state.icons, .Mica, .Secondary),
+                        "Mica background",
+                        "Windows 11 translucent window backdrop (Phase 2 live toggle)",
+                    ) { mut v =>
+                        draw_pill_switch(mut v, "sw_mica", state.config.enable_mica, .ToggleMica)
+                    }
+                    need_sep = true
+                }
+                if show_expl {
+                    if need_sep { draw_hairline(mut v, "sep_expl") }
+                    draw_setting_row(
+                        mut v,
+                        "row_expl",
+                        IconAtlas.get(state.icons, .Explorer, .Secondary),
+                        "Explorer file menu",
+                        "Show Convert with PicPaster on images (Phase 2 registration)",
+                    ) { mut v =>
+                        draw_pill_switch(mut v, "sw_expl", state.config.show_explorer_menu, .ToggleExplorerMenu)
+                    }
+                    need_sep = true
+                }
+                if show_dur {
+                    if need_sep { draw_hairline(mut v, "sep_dur") }
+                    draw_setting_row(
+                        mut v,
+                        "row_dur",
+                        IconAtlas.get(state.icons, .Timer, .Secondary),
+                        "Conversion card time",
+                        "Duration completed cards remain visible (1–15 s)",
+                    ) { mut v =>
+                        let step_btn_st = v.style(ui.Style {
+                            bg: .Some(c_rgb(COL_CONTROL))
+                            hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
+                            pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
+                            border: .Some(c_rgb(COL_BORDER_STRONG))
+                            border_w: 1.0
+                            radius: 6.0
+                            color: .Some(c_rgb(COL_TEXT))
+                            font: font_mono(12.5)
+                            pad: ui.Insets.xy(9.0, 3.5)
+                        })
+                        v.row("dur_step", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.button_styled("dur_m", "-", step_btn_st, .AdjustCardDuration { delta: -1i32 })
+                            v.text("dur_v", "${state.config.card_duration_secs} s", num_st)
+                            v.button_styled("dur_p", "+", step_btn_st, .AdjustCardDuration { delta: 1i32 })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Primary shortcut quick link
+    if matches_search(q, "shortcut hotkey keybinding paste") {
+        v.col("sec_shortcut", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            draw_section_heading(mut v, "sh_shortcut", "Shortcut")
+            draw_grouped_card(mut v, "shortcut_card") { mut v =>
+                draw_setting_row(
+                    mut v,
+                    "row_primary_hk",
+                    IconAtlas.get(state.icons, .Terminal, .Secondary),
+                    "Primary shortcut",
+                    "Manage all global keyboard and mouse bindings",
+                ) { mut v =>
+                    v.row("hk_jump", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                        if !state.config.hotkeys.is_empty() {
+                            let b = state.config.hotkeys[0]
+                            draw_binding_keycaps(mut v, "prim_kc", b.mods, b.vk, b.mouse_mask, b.modifiers_only)
+                        } else {
+                            draw_keycap(mut v, "prim_none", "None")
+                        }
+                        draw_icon_btn(mut v, "hk_go", IconAtlas.get(state.icons, .ChevronRight, .Muted), false, .SelectTab { tab: .Hotkeys })
+                    }
+                }
+            }
+        }
+    }
+
+    // Configuration grouped card
+    let show_exp = matches_search(q, "export json backup save config")
+    let show_imp = matches_search(q, "import json restore load config")
+    let show_rst = matches_search(q, "reset defaults config clear")
+    if show_exp || show_imp || show_rst {
+        v.col("sec_cfg", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            draw_section_heading(mut v, "sh_cfg", "Configuration")
+            draw_grouped_card(mut v, "cfg_card") { mut v =>
+                let need_sep = false
+                if show_exp {
+                    draw_setting_row(mut v, "row_exp", IconAtlas.get(state.icons, .Export, .Secondary), "Export settings", "Save current configuration to a JSON file") { mut v =>
+                        draw_btn_secondary(mut v, "btn_exp", "Export JSON", .RequestExportConfig)
+                    }
+                    need_sep = true
+                }
+                if show_imp {
+                    if need_sep { draw_hairline(mut v, "sep_imp") }
+                    draw_setting_row(mut v, "row_imp", IconAtlas.get(state.icons, .Import, .Secondary), "Import settings", "Load and apply settings from a JSON file") { mut v =>
+                        draw_btn_secondary(mut v, "btn_imp", "Import JSON", .RequestImportConfig)
+                    }
+                    need_sep = true
+                }
+                if show_rst {
+                    if need_sep { draw_hairline(mut v, "sep_rst") }
+                    draw_setting_row(mut v, "row_rst", IconAtlas.get(state.icons, .Reset, .Secondary), "Reset settings", "Restore defaults and Ctrl + Alt + V binding") { mut v =>
+                        draw_btn_danger(mut v, "btn_rst", "Reset...", .OpenResetConfirm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
+    let sub_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_MUTED))
+        font: font_caption()
+    })
+    v.text("hk_desc", "Supports modifiers + key, modifiers held ~1s, or modifiers + up to 2 mouse buttons. Alt+Space suppresses the window menu.", sub_st)
+
+    if !state.status_toast.is_empty() {
+        let tone = if state.status_toast_error { COL_ERR_TEXT } else { COL_OK_TEXT }
+        let toast_st = v.style(ui.Style { color: .Some(c_rgb(tone)), font: font_caption() })
+        v.row("hk_toast", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            draw_status_dot(mut v, "hk_tdot", c_rgb(if state.status_toast_error { COL_ERR } else { COL_OK }))
+            v.text("hk_ttxt", state.status_toast, toast_st)
+            draw_icon_btn(mut v, "hk_tx", IconAtlas.get(state.icons, .Close, .Secondary), false, .DismissToast)
+        }
+    }
+
+    draw_grouped_card(mut v, "hk_list_card") { mut v =>
+        let shown: u64 = 0u64
+        let i: u64 = 0u64
+        while i < state.config.hotkeys.len() {
+            let b = state.config.hotkeys[i]
+            let label = action_label(b.action)
+            let combo = format_binding_combo(b)
+            if matches_search(state.search_query, "$label $combo") {
+                if shown > 0u64 { draw_hairline(mut v, "hk_sep_$i") }
+                let hint = if b.action is .SelectFormatAndPaste {
+                    "Press again while open to shake active card"
+                } else {
+                    "Global · Single trigger while held"
+                }
+                draw_setting_row(mut v, "hk_row_$i", IconAtlas.get(state.icons, action_icon(b.action), .Secondary), label, hint) { mut v =>
+                    v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        draw_binding_keycaps(mut v, "hk_kc_$i", b.mods, b.vk, b.mouse_mask, b.modifiers_only)
+                        draw_icon_btn(mut v, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), false, .OpenEditHotkey { id: b.id })
+                        draw_icon_btn(mut v, "hk_dl_$i", IconAtlas.get(state.icons, .Trash, .Secondary), true, .DeleteHotkey { id: b.id })
+                    }
+                }
+                shown += 1u64
+            }
+            i += 1u64
+        }
+        if shown == 0u64 {
+            v.row("hk_empty_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+                v.text("hk_empty", "No matching hotkeys configured.", sub_st)
+            }
+        }
+    }
+}
+
+priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
+    let conv = state.converter
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() })
+    let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+    let mono_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_mono(12.0) })
+    let badge_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        border: .Some(c_rgb(COL_BORDER))
+        border_w: 1.0
+        radius: 5.5
+        color: .Some(c_rgb(COL_TEXT_SECONDARY))
+        font: font_mono(11.0)
+        pad: ui.Insets.xy(8.0, 3.0)
+    })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD_DEEP))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        border_w: 1.0
+        radius: 6.0
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_mono(11.5)
+        pad: ui.Insets.xy(8.0, 3.0)
+    })
+
+    if conv.source is .Some(src) {
+        // Preview & source card
+        draw_grouped_card(mut v, "conv_preview_card") { mut v =>
+            v.row("conv_prev_row", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center, pad: ui.Insets.all(14.0) }) { mut v =>
+                let well_st = v.style(ui.Style {
+                    bg: .Some(c_rgb(COL_CARD_DEEP))
+                    border: .Some(c_rgb(COL_BORDER))
+                    border_w: 1.0
+                    radius: 9.0
+                    clip_children: true
+                })
+                v.col("prev_well", ui.Box { w: .Fixed { pt: 196.0 }, h: .Fixed { pt: 140.0 }, align: .Center, justify: .Center, style: well_st }) { mut v =>
+                    if conv.preview_tex.raw != 0u32 {
+                        v.image("conv_img", ui.Size { w: 186.0, h: 130.0 }, conv.preview_tex)
+                    } else {
+                        v.text("conv_no_tex", InputFormat.label(src.input_format), badge_st)
+                    }
+                }
+                v.col("prev_meta", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                    let name_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+                    v.text("src_name", src.stem, name_st)
+                    v.row("meta_badges", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.text("mb_fmt", InputFormat.label(src.input_format), badge_st)
+                        v.text("mb_dim", "${conv.decoded_dims.0}x${conv.decoded_dims.1} px", badge_st)
+                        v.text("mb_sz", format_bytes_human(src.source_size), badge_st)
+                    }
+                    v.row("reload_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        draw_btn_secondary(mut v, "btn_open_more", "Open file...", .ConverterOpenFile)
+                        draw_btn_secondary(mut v, "btn_paste_more", "Paste new", .ConverterPasteClipboard)
+                    }
+                }
+            }
+        }
+
+        // Conversion options card
+        v.col("sec_conv_opts", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            draw_section_heading(mut v, "sh_conv_opts", "Output")
+            draw_grouped_card(mut v, "conv_opts_card") { mut v =>
+                draw_setting_row(mut v, "row_out_fmt", IconAtlas.get(state.icons, .Convert, .Secondary), "Format", "Choose target encoding") { mut v =>
+                    let fmts = phase1_output_formats()
+                    v.row("fmt_pills", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                        let fi: u64 = 0u64
+                        while fi < fmts.len() {
+                            let f = fmts[fi]
+                            let sel = conv.output_format == f
+                            let pill_st = v.style(ui.Style {
+                                bg: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
+                                hover_bg: .Some(c_rgb(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
+                                pressed_bg: .Some(c_rgb(if sel { COL_PRIMARY_PRESS } else { COL_CONTROL_PRESS }))
+                                border: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                                border_w: 1.0
+                                radius: 6.0
+                                color: .Some(c_rgb(if sel { COL_PRIMARY_FG } else { COL_TEXT }))
+                                font: ui.Font.sized(11.5, if sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                                pad: ui.Insets.xy(10.0, 5.0)
+                            })
+                            v.button_styled("cfmt_$fi", OutputFormat.label(f), pill_st, .ConverterSetFormat { format: f })
+                            fi += 1u64
+                        }
+                    }
+                }
+
+                if conv.output_format == .Jpeg {
+                    draw_hairline(mut v, "sep_q")
+                    draw_setting_row(mut v, "row_q", IconAtlas.get(state.icons, .Sliders, .Secondary), "Quality", "Lossy JPEG encoder quality (1–100)") { mut v =>
+                        v.row("q_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            ui.kit.slider(
+                                mut v,
+                                "q_slider",
+                                "",
+                                conv.quality.to_f32(),
+                                ui.kit.SliderSpec { min: 1.0, max: 100.0, step: 1.0, width: 180.0 },
+                                .Dark,
+                            ) { val => .ConverterSetQuality { value: val.to_u8() } }
+                            v.text("q_num", "${conv.quality}%", mono_st)
+                        }
+                    }
+                }
+
+                if conv.output_format == .Png {
+                    draw_hairline(mut v, "sep_png")
+                    draw_setting_row(mut v, "row_png", IconAtlas.get(state.icons, .Sliders, .Secondary), "Compression", "Lossless zlib compression level (0–9)") { mut v =>
+                        v.row("png_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            ui.kit.slider(
+                                mut v,
+                                "png_slider",
+                                "",
+                                conv.png_compression.to_f32(),
+                                ui.kit.SliderSpec { min: 0.0, max: 9.0, step: 1.0, width: 180.0 },
+                                .Dark,
+                            ) { val => .ConverterSetPngCompression { value: val.to_u8() } }
+                            v.text("png_num", "Level ${conv.png_compression}", mono_st)
+                        }
+                    }
+                }
+
+                if OutputFormat.flattens_alpha(conv.output_format) {
+                    draw_hairline(mut v, "sep_bg")
+                    draw_setting_row(mut v, "row_bg", IconAtlas.get(state.icons, .Mica, .Secondary), "Matte background", "Transparency flattens onto this color") { mut v =>
+                        v.row("bg_rhs", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                            let swatches: Vec<u32> = [0xFFFFFFu32, 0x000000u32, 0x18181Bu32, 0xF4F4F5u32, 0x3F3F46u32]
+                            let si: u64 = 0u64
+                            while si < swatches.len() {
+                                let sw = swatches[si]
+                                let active = conv.bg_rgb == sw
+                                let sw_st = v.style(ui.Style {
+                                    bg: .Some(c_rgb(sw))
+                                    border: .Some(c_rgb(if active { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                                    border_w: if active { 2.0 } else { 1.0 }
+                                    corners: .Capsule
+                                })
+                                v.row("sw_$si", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, style: sw_st }) { mut v =>
+                                    v.on_click(.ConverterSetBgRgb { rgb: sw })
+                                }
+                                si += 1u64
+                            }
+                            v.field(
+                                "bg_hex",
+                                "Hex",
+                                conv.bg_hex,
+                                ui.FieldSpec { w: .Fixed { pt: 86.0 }, h: .Fixed { pt: 28.0 }, style: field_st },
+                            ) { move h => .ConverterSetBgHex { hex: move h } }
+                        }
+                    }
+                }
+
+                if conv.output_format == .Ico {
+                    draw_hairline(mut v, "sep_ico")
+                    draw_setting_row(mut v, "row_ico", IconAtlas.get(state.icons, .About, .Secondary), "Icon dimensions", "Output is automatically resized to 256 x 256 (Lanczos)") { mut _v => () }
+                }
+            }
+        }
+
+        // Action footer
+        v.row("conv_footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            if !conv.status_message.is_empty() {
+                let tone = if conv.status_is_error { COL_ERR_TEXT } else { COL_OK_TEXT }
+                let msg_st = v.style(ui.Style { color: .Some(c_rgb(tone)), font: font_caption() })
+                v.row("cs_row", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    draw_status_dot(mut v, "cs_dot", c_rgb(if conv.status_is_error { COL_ERR } else { COL_OK }))
+                    v.text("cs_txt", conv.status_message, msg_st)
+                }
+            } else {
+                v.spacer("cs_sp", .Fixed { pt: 1.0 }, .Fixed { pt: 1.0 })
+            }
+            v.row("conv_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                draw_btn_secondary(mut v, "btn_copy_file", "Copy as file", .ConverterCopy)
+                draw_btn_primary(mut v, "btn_save_dl", "Save to Downloads", .ConverterSave)
+            }
+        }
+    } else {
+        // Clean empty dropzone card
+        let dz_st = v.style(ui.Style {
+            bg: .Some(c_rgb(COL_CARD))
+            border: .Some(c_rgb(COL_BORDER_STRONG))
+            border_w: 1.0
+            radius: 12.0
+            pad: ui.Insets.all(36.0)
+        })
+        let icon_well_st = v.style(ui.Style {
+            bg: .Some(c_rgb(COL_CONTROL))
+            border: .Some(c_rgb(COL_BORDER_STRONG))
+            border_w: 1.0
+            radius: 12.0
+        })
+        v.col("conv_empty", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, justify: .Center, style: dz_st }) { mut v =>
+            v.row("dz_ic_well", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fixed { pt: 48.0 }, align: .Center, justify: .Center, style: icon_well_st }) { mut v =>
+                draw_icon_tex(mut v, "dz_ic", IconAtlas.get(state.icons, .Convert, .Primary), 22.0, 20.0)
+            }
+            v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.text("dz_title", "Open an image or paste from clipboard", title_st)
+                v.text("dz_sub", "Supports PNG, JPEG, WebP, BMP, GIF, ICO, and SVG (Phase 2 adds AVIF, JXL, TIFF)", sub_st)
+            }
+            v.row("dz_actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                draw_btn_primary(mut v, "dz_open", "Open image...", .ConverterOpenFile)
+                draw_btn_secondary(mut v, "dz_paste", "Paste clipboard", .ConverterPasteClipboard)
+            }
+            if !conv.status_message.is_empty() {
+                let err_st = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_caption() })
+                v.text("dz_status", conv.status_message, err_st)
+            }
+        }
+    }
+}
+
+priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
+    let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+    let ver_pill_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        border_w: 1.0
+        radius: 5.5
+        color: .Some(c_rgb(COL_TEXT_SECONDARY))
+        font: font_mono(11.0)
+        pad: ui.Insets.xy(7.0, 2.5)
+    })
+
+    draw_grouped_card(mut v, "about_brand_card") { mut v =>
+        v.row("ab_head", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, pad: ui.Insets.all(18.0) }) { mut v =>
+            draw_brand_mark(mut v, "ab_mark", state.app_icon_tex, 38.0)
+            v.col("ab_titles", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.row("ab_name_row", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("ab_name", "PicPaster", title_st)
+                    v.text("ab_ver", "v$APP_VERSION", ver_pill_st)
+                }
+                v.text("ab_tag", "Global clipboard image-to-file converter and tray utility for Windows.", sub_st)
+            }
+        }
+        draw_hairline(mut v, "ab_s1")
+        draw_setting_row(mut v, "ab_rt", IconAtlas.get(state.icons, .Terminal, .Secondary), "Runtime", "Medeo Sans + MingCute Solid · Blood 0.0.22 · Direct3D 12") { mut _v => () }
+        draw_hairline(mut v, "ab_s2")
+        draw_setting_row(mut v, "ab_priv", IconAtlas.get(state.icons, .CheckmarkCircle, .Secondary), "Privacy", "100% local processing · Zero cloud uploads or telemetry") { mut _v => () }
+        draw_hairline(mut v, "ab_s3")
+        draw_setting_row(mut v, "ab_p2", IconAtlas.get(state.icons, .Mica, .Secondary), "Phase 2 roadmap", "AVIF, JXL, lossy WebP, TIFF, live Mica toggle, Explorer menu, OLE drag-out") { mut _v => () }
+    }
+
+    v.col("sec_links", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        draw_section_heading(mut v, "sh_links", "Links")
+        draw_grouped_card(mut v, "ab_links_card") { mut v =>
+            draw_link_row(mut v, state.icons, "lnk_gh", .Globe, "GitHub", "Source repository and releases", "https://github.com/anomalyco/blood")
+            draw_hairline(mut v, "lnk_s1")
+            draw_link_row(mut v, state.icons, "lnk_iss", .Warning, "Issues", "Bug reports and feature requests", "https://github.com/anomalyco/blood/issues")
+            draw_hairline(mut v, "lnk_s2")
+            draw_link_row(mut v, state.icons, "lnk_auth", .Person, "Author", "Project maintainer profile", "https://github.com/anomalyco")
+        }
+    }
+}
+
+priv fn draw_link_row(mut v: ui.View<Msg>, icons: view IconAtlas, key: str, icon: UiIcon, title: str, subtitle: str, url: str) {
+    let row_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD))
+        hover_bg: .Some(c_rgb(COL_NAV_HOVER))
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, style: row_st }) { mut v =>
+        v.on_click(.OpenUrl { url: url.clone() })
+        draw_setting_row(mut v, "inner", IconAtlas.get(icons, icon, .Secondary), title, subtitle) { mut v =>
+            draw_icon_tex(mut v, "chev", IconAtlas.get(icons, .ChevronRight, .Muted), 14.0, 12.0)
+        }
+    }
+}
+
+priv fn draw_reset_modal(mut v: ui.View<Msg>) {
+    let backdrop_st = v.style(ui.Style {
+        bg: .Some(c_rgb(0x000000u32, 0.68))
+        overlay: true
+        blocks_input: true
+    })
+    let modal_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD))
+        border: .Some(c_rgb(0x2E2E36u32))
+        border_w: 1.0
+        radius: 14.0
+        shadow_blur: 32.0
+        shadow_dy: 10.0
+        shadow_alpha: 0.60
+        pad: ui.Insets.all(20.0)
+    })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+    let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_body() })
+
+    v.col("reset_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
+        v.col("reset_modal", ui.Box { w: .Fixed { pt: 380.0 }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
+            v.text("rm_title", "Reset all settings?", title_st)
+            v.text("rm_desc", "This restores default options and resets hotkeys back to Ctrl + Alt + V.", sub_st)
+            v.row("rm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+                draw_btn_secondary(mut v, "rm_cancel", "Cancel", .CancelResetConfirm)
+                draw_btn_danger_solid(mut v, "rm_confirm", "Reset settings", .ConfirmResetSettings)
+            }
+        }
+    }
+}
+
+priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
+    let ed = state.hk_editor
+    let backdrop_st = v.style(ui.Style {
+        bg: .Some(c_rgb(0x000000u32, 0.68))
+        overlay: true
+        blocks_input: true
+    })
+    let modal_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD))
+        border: .Some(c_rgb(0x2E2E36u32))
+        border_w: 1.0
+        radius: 14.0
+        shadow_blur: 32.0
+        shadow_dy: 10.0
+        shadow_alpha: 0.60
+        pad: ui.Insets.all(20.0)
+    })
+    let bay_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD_DEEP))
+        border: .Some(c_rgb(if ed.recording { COL_PRIMARY_BG } else { COL_BORDER }))
+        border_w: 1.0
+        radius: 9.0
+        pad: ui.Insets.xy(12.0, 10.0)
+    })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+    let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+
+    v.col("hk_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
+        v.col("hk_modal", ui.Box { w: .Fixed { pt: 468.0 }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
+            let heading = if ed.editing_id is .Some(_) { "Edit hotkey" } else { "Add hotkey" }
+            v.text("hkm_title", heading, title_st)
+
+            // Recessed shortcut recorder bay
+            v.row("hkm_rec_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                v.row("hkm_bay", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, justify: .Center, style: bay_st }) { mut v =>
+                    if ed.recording {
+                        let live_txt = if ed.record_live_label.is_empty() {
+                            "Press keys, mouse button(s), or hold modifiers 1s"
+                        } else {
+                            ed.record_live_label.clone()
+                        }
+                        let live_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_mono(11.5) })
+                        v.text("hkm_live", live_txt, live_st)
+                    } else {
+                        draw_binding_keycaps(mut v, "hkm_kc", ed.mods, ed.vk, ed.mouse_mask, ed.modifiers_only)
+                    }
+                }
+                if ed.recording {
+                    draw_btn_primary(mut v, "hkm_rec_stop", "Stop", .ToggleRecordHotkey)
+                } else {
+                    draw_btn_secondary(mut v, "hkm_rec_start", "Record", .ToggleRecordHotkey)
+                }
+            }
+
+            if ed.recording && ed.record_hold_ms > 0u64 {
+                let ratio = std.num.clamp(ed.record_hold_ms.to_f32() / 1000.0, 0.05, 1.0)
+                let rail_st = v.style(ui.Style { bg: .Some(c_rgb(COL_CONTROL)), corners: .Capsule, clip_children: true })
+                let fill_st = v.style(ui.Style { bg: .Some(c_rgb(COL_PRIMARY_BG)), corners: .Capsule })
+                v.row("hkm_hold_rail", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: rail_st }) { mut v =>
+                    v.rect("hkm_hold_fill", ui.Box { w: .Fixed { pt: 428.0 * ratio }, h: .Fill, style: fill_st })
+                }
+            }
+
+            // Grouped action selector rows
+            v.col("hkm_act_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                v.text("hkm_act_lbl", "Action", sub_st)
+                draw_grouped_card(mut v, "hkm_act_card") { mut v =>
+                    let kinds: Vec<ActionKind> = [.SelectFormatAndPaste, .PasteAsFormat, .PasteAsFile, .OpenSettings]
+                    let ki: u64 = 0u64
+                    while ki < kinds.len() {
+                        let k = kinds[ki]
+                        let sel = ed.action_kind == k
+                        if ki > 0u64 { draw_hairline(mut v, "hkm_ks_$ki") }
+                        let kr_st = v.style(ui.Style {
+                            bg: .Some(c_rgb(if sel { COL_NAV_ACTIVE } else { COL_CARD }))
+                            hover_bg: .Some(c_rgb(COL_NAV_HOVER))
+                            pad: ui.Insets.xy(12.0, 9.0)
+                        })
+                        let kt_st = v.style(ui.Style {
+                            color: .Some(c_rgb(if sel { COL_TEXT } else { COL_TEXT_SECONDARY }))
+                            font: ui.Font.sized(12.5, if sel { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+                        })
+                        v.row("hkm_k_$ki", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: kr_st }) { mut v =>
+                            v.on_click(.SetEditorActionKind { kind: k })
+                            v.text("hkm_kl", action_kind_label(k), kt_st)
+                            if sel {
+                                draw_icon_tex(mut v, "hkm_chk", IconAtlas.get(state.icons, .Checkmark, .Primary), 14.0, 13.0)
+                            }
+                        }
+                        ki += 1u64
+                    }
+                }
+            }
+
+            if ed.action_kind == .PasteAsFormat {
+                v.col("hkm_fmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                    v.text("hkm_fmt_lbl", "Target format", sub_st)
+                    let fmts = phase1_output_formats()
+                    v.row("hkm_fmts", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                        let fi: u64 = 0u64
+                        while fi < fmts.len() {
+                            let f = fmts[fi]
+                            let sel = ed.target_format == f
+                            let f_st = v.style(ui.Style {
+                                bg: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_CONTROL }))
+                                hover_bg: .Some(c_rgb(if sel { COL_PRIMARY_HOVER } else { COL_CONTROL_HOVER }))
+                                border: .Some(c_rgb(if sel { COL_PRIMARY_BG } else { COL_BORDER_STRONG }))
+                                border_w: 1.0
+                                radius: 6.0
+                                color: .Some(c_rgb(if sel { COL_PRIMARY_FG } else { COL_TEXT }))
+                                font: ui.Font.sized(11.5, if sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                                pad: ui.Insets.xy(10.0, 5.0)
+                            })
+                            v.button_styled("hkm_f_$fi", OutputFormat.label(f), f_st, .SetEditorTargetFormat { format: f })
+                            fi += 1u64
+                        }
+                    }
+                }
+            }
+
+            v.row("hkm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
+                draw_btn_secondary(mut v, "hkm_cancel", "Cancel", .CloseHotkeyEditor)
+                draw_btn_primary(mut v, "hkm_save", "Save", .SaveHotkeyEditor)
+            }
+        }
+    }
+}

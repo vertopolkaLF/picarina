@@ -1,0 +1,913 @@
+namespace picpaster
+
+enum CliAction {
+    OpenSettings
+    StartBackground
+    PastePng
+    QuitRunning
+    ConvertFile { pub format_ext: str, pub path: str }
+}
+
+fn parse_cli_args(args: [str]) -> CliAction {
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--quit" || a == "--exit" {
+            return .QuitRunning
+        }
+        if a == "--paste-png" {
+            return .PastePng
+        }
+        if a == "--background" {
+            return .StartBackground
+        }
+        if a == "--convert-file" && i + 2u64 < args.len() {
+            return .ConvertFile { format_ext: args[i + 1u64].clone(), path: args[i + 2u64].clone() }
+        }
+        i += 1u64
+    }
+    .OpenSettings
+}
+
+fn read_clipboard_source(state: view AppState, fallback_unix: u64) -> Option<ImageSource> needs { Win32Sys, std.sys.Fs } {
+    match win32_clipboard_read() {
+        .Empty => .None
+        .Png { bytes } => .Some(image_source_from_png(move bytes))
+        .Bmp { bytes } => .Some(image_source_from_bmp(move bytes))
+        .Svg { bytes } => image_source_from_svg(bytes.view_of())
+        .File { path } => {
+            OriginCache.resolve_file_or_original(state.origin_cache, path, fallback_unix) { fp =>
+                try {
+                    Option<Vec<u8>>.Some(std.sys.Fs.read(fp)?)
+                } catch {
+                    std.sys.IoError { .. } => Option<Vec<u8>>.None
+                }
+            }
+        }
+    }
+}
+
+fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32), Option<RgbaImage>) {
+    let decoded_opt: Option<RgbaImage> = try {
+        Option<RgbaImage>.Some(decode_image(src.raw_bytes.view_of(), src.input_format)?)
+    } catch {
+        CodecError.UnsupportedFormat { .. } | CodecError.DecodeFailed { .. } | CodecError.EncodeFailed { .. } | CodecError.InvalidSvg | CodecError.EmptyInput => Option<RgbaImage>.None
+    }
+    match move decoded_opt {
+        .Some(img) => {
+            let dims = (img.w, img.h)
+            let prev = make_preview_rgba(img, max_side)
+            (dims, .Some(move prev))
+        }
+        .None => ((0u32, 0u32), .None)
+    }
+}
+
+fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win32Sys, std.sys.Fs } {
+    let now_unix = win32_unix_secs()
+    match action {
+        .OpenSettings => {
+            state.settings_visible = true
+            state.pending_focus_settings = true
+        }
+        .SelectFormatAndPaste => {
+            let .Some(src) = read_clipboard_source(state, now_unix) else {
+                show_no_image_error(mut state)
+                return
+            }
+            let (dims, preview) = decode_dims_and_preview(src, 128u32)
+            open_format_chooser_card(mut state, move src, dims, preview)
+        }
+        .PasteAsFormat { format } => {
+            let .Some(src) = read_clipboard_source(state, now_unix) else {
+                show_no_image_error(mut state)
+                return
+            }
+            let (dims, preview) = decode_dims_and_preview(src, 128u32)
+            start_paste_job(mut state, move src, .Some(format), dims, preview, now_unix)
+        }
+        .PasteAsFile => {
+            let .Some(src) = read_clipboard_source(state, now_unix) else {
+                show_no_image_error(mut state)
+                return
+            }
+            let (dims, preview) = decode_dims_and_preview(src, 128u32)
+            start_paste_job(mut state, move src, .None, dims, preview, now_unix)
+        }
+    }
+}
+
+fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) needs { Win32Sys, std.sys.Fs } {
+    let .Some(target_fmt) = OutputFormat.from_ext(format_ext) else {
+        show_error_card(mut state, "Convert file", "Unknown format: $format_ext")
+        return
+    }
+    if !OutputFormat.is_phase1_supported(target_fmt) {
+        show_error_card(mut state, "Convert file", "${OutputFormat.label(target_fmt)} arrives in Phase 2")
+        return
+    }
+    let bytes_opt: Option<Vec<u8>> = try {
+        Option<Vec<u8>>.Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => Option<Vec<u8>>.None
+    }
+    let .Some(bytes) = bytes_opt else {
+        show_error_card(mut state, "Convert file", "Cannot read source file")
+        return
+    }
+    let .Some(fmt) = detect_format(bytes.view_of(), path) else {
+        show_error_card(mut state, "Convert file", "Unsupported image file")
+        return
+    }
+    let (_, raw_stem) = split_dir_and_stem(path)
+    let now_unix = win32_unix_secs()
+    let stem = sanitize_filename_stem(raw_stem, now_unix)
+    let ext = path_extension(path)
+    let sz = bytes.len()
+    let src = ImageSource {
+        raw_bytes: move bytes
+        input_format: fmt
+        stem: move stem
+        came_from_file: true
+        original_ext: if ext.is_empty() { InputFormat.ext(fmt) } else { ascii_lower(ext) }
+        source_size: sz
+    }
+    start_side_by_side_job(mut state, path, move src, target_fmt, now_unix)
+}
+
+fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.sys.Fs } {
+    if payload == "open-settings" {
+        state.settings_visible = true
+        state.pending_focus_settings = true
+        return
+    }
+    if payload == "paste-png" {
+        trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+        return
+    }
+    if payload == "quit" {
+        state.quit_requested = true
+        return
+    }
+    if payload.starts_with("convert-file\t") {
+        let parts = payload.split("\t")
+        if parts.len() >= 3u64 {
+            handle_convert_file_cli(mut state, parts[1], parts[2])
+        }
+    }
+}
+
+fn load_converter_source(mut state: AppState, move src: ImageSource) {
+    let (dims, preview) = decode_dims_and_preview(src, 320u32)
+    if state.converter.preview_tex.raw != 0u32 {
+        state.pending_release_settings_tex = .Some(state.converter.preview_tex)
+        state.converter.preview_tex = ui.ImageId.none()
+    }
+    state.converter.source = .Some(move src)
+    state.converter.decoded_dims = dims
+    state.converter.preview_rgba = move preview
+    state.converter.preview_uploaded = false
+    state.converter.status_message = ""
+    state.converter.status_is_error = false
+    state.active_tab = .Convert
+}
+
+fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs { Win32Sys, std.sys.Fs } {
+    let src_opt: Option<ImageSource> = match state.converter.source {
+        .Some(s) => .Some(ImageSource.clone_src(s))
+        .None => .None
+    }
+    let .Some(src) = src_opt else {
+        state.converter.status_message = "Load an image first"
+        state.converter.status_is_error = true
+        return
+    }
+    let decoded = try {
+        decode_image(src.raw_bytes.view_of(), src.input_format)?
+    } catch {
+        e => {
+            state.converter.status_message = "Decode failed: $e"
+            state.converter.status_is_error = true
+            return
+        }
+    }
+    let opts = ConvertOptions {
+        quality: state.converter.quality
+        png_compression: state.converter.png_compression
+        bg_rgb: state.converter.bg_rgb
+    }
+    let encoded = try {
+        encode_image(decoded, state.converter.output_format, opts)?
+    } catch {
+        e => {
+            state.converter.status_message = "Encode failed: $e"
+            state.converter.status_is_error = true
+            return
+        }
+    }
+    let ext = OutputFormat.ext(state.converter.output_format)
+    let now_unix = win32_unix_secs()
+    if copy_to_clipboard {
+        let dir = join_win_path(state.temp_dir, "PicPaster\\manual-copy")
+        let dir_ok = try {
+            std.sys.Fs.make_dir_all(dir)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !dir_ok {
+            state.converter.status_message = "Failed to create temp directory"
+            state.converter.status_is_error = true
+            return
+        }
+        let stem = sanitize_filename_stem(src.stem, now_unix)
+        let out_path = join_win_path(dir, "$stem.$ext")
+        let ok = try {
+            std.sys.Fs.write(out_path, encoded)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !ok {
+            state.converter.status_message = "Failed to write temp file"
+            state.converter.status_is_error = true
+            return
+        }
+        OriginCache.record_output(mut state.origin_cache, out_path, src)
+        if win32_clipboard_write_file(out_path) {
+            state.converter.status_message = "Copied as file: $stem.$ext"
+            state.converter.status_is_error = false
+        } else {
+            state.converter.status_message = "Clipboard write failed"
+            state.converter.status_is_error = true
+        }
+    } else {
+        let out_path = resolve_downloads_path(state.downloads_dir, now_unix, ext) { p =>
+            try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
+        }
+        let ok = try {
+            std.sys.Fs.write(out_path, encoded)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if ok {
+            state.converter.status_message = "Saved to $out_path"
+            state.converter.status_is_error = false
+        } else {
+            state.converter.status_message = "Failed to save file to Downloads"
+            state.converter.status_is_error = true
+        }
+    }
+}
+
+fn is_id_cancelled(cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>, card_id: u64) -> bool {
+    std.sync.Shared.with_mutex(cancel_ids) { mut list =>
+        list.contains(card_id)
+    }
+}
+
+fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
+    // Poll native events, worker results, and card timers reliably even with 0 open windows.
+    sh.every("pp_poll", std.time.Duration { ns: 20_000_000i64 }, .PollNative)
+
+    sh.window_with(
+        .Settings,
+        SETTINGS_TITLE,
+        ui.app.WindowSpec {
+            kind: .Standard {
+                initial_size: ui.app.Size.new(900.0, 640.0)
+                min: .Some(ui.app.Size.new(740.0, 520.0))
+                close: .Hide
+                visible: state.settings_visible
+            }
+            theme: .Dark
+        },
+    )
+    sh.on_close(.HideSettings)
+
+    let work_right = state.work_area.left + state.work_area.width
+    let work_bottom = state.work_area.top + state.work_area.height
+    let stack_y: f32 = 16.0
+    let i: u64 = 0u64
+    while i < state.cards.len() {
+        let card = state.cards[i]
+        let h = card_window_height(card)
+        let dx = shake_offset_x(card.shake_remaining_ms)
+        let ox = work_right - CARD_WIDTH_PT - 16.0 + dx
+        let oy = work_bottom - stack_y - h
+        let focus: ui.PanelFocus = if card_needs_focus(card) { .Activating } else { .NonActivating }
+        sh.window_with(
+            .Card { id: card.id },
+            "PicPaster Card",
+            ui.app.WindowSpec {
+                kind: .FloatingPanel {
+                    size: ui.app.Size.new(CARD_WIDTH_PT, h)
+                    origin: .Some(ui.app.Point.new(ox, oy))
+                    focus
+                    close: .Hide
+                    visible: true
+                }
+                theme: .Dark
+            },
+        )
+        stack_y += h + 10.0
+        i += 1u64
+    }
+
+    if has_any_animation(state) {
+        sh.frame()
+    }
+}
+
+fn draw_window(win_id: WinId, state: AppState, mut v: ui.View<Msg>) {
+    match win_id {
+        .Settings => draw_settings_window(state, mut v)
+        .Card { id } => draw_card_window(state, id, mut v)
+    }
+}
+
+fn flush_side_effects(
+    mut state: AppState,
+    mut r: ui.app.Runner<WinId, Msg>,
+    jobs_sink: view std.sync.Sink<WorkerJob>,
+    cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>,
+) -> bool needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
+    let dirty = false
+
+    // 1. Drain native Win32 events (tray, hotkeys, IPC, shortcut recorder).
+    let polled: u32 = 0u32
+    while polled < 32u32 {
+        let ev = win32_poll_event()
+        if ev is .None { break }
+        dirty = true
+        polled += 1u32
+        match move ev {
+            .None => break
+            .TrayOpenSettings => {
+                state.settings_visible = true
+                state.pending_focus_settings = true
+            }
+            .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+            .TrayCheckUpdates => {
+                state.settings_visible = true
+                state.pending_focus_settings = true
+                push_toast(mut state, "Check for updates: no update repository configured", false)
+            }
+            .TrayExit => state.quit_requested = true
+            .HotkeyFired { binding_id } => {
+                let i: u64 = 0u64
+                while i < state.config.hotkeys.len() {
+                    if state.config.hotkeys[i].id == binding_id {
+                        let act = state.config.hotkeys[i].action
+                        trigger_hotkey_action(mut state, act)
+                        break
+                    }
+                    i += 1u64
+                }
+            }
+            .IpcCommand { payload } => handle_ipc_command(mut state, payload)
+            .RecordLive { mods, vk, mouse_mask, hold_ms } => {
+                state.hk_editor.record_hold_ms = hold_ms
+                state.hk_editor.record_live_label = format_combo_parts(mods, vk, mouse_mask, vk == 0u16 && mouse_mask == 0u8)
+            }
+            .RecordCaptured { mods, vk, mouse_mask, modifiers_only } => {
+                state.hk_editor.mods = mods
+                state.hk_editor.vk = vk
+                state.hk_editor.mouse_mask = mouse_mask
+                state.hk_editor.modifiers_only = modifiers_only
+                state.hk_editor.recording = false
+                state.hk_editor.record_hold_ms = 0u64
+                state.hk_editor.record_live_label = ""
+            }
+            .RecordCancelled => {
+                state.hk_editor.recording = false
+                state.hk_editor.record_hold_ms = 0u64
+                state.hk_editor.record_live_label = ""
+            }
+        }
+    }
+
+    // 2. Apply pending cancels before queuing new jobs.
+    if !state.pending_cancels.is_empty() {
+        std.sync.Shared.with_mutex(cancel_ids) { mut list =>
+            let ci: u64 = 0u64
+            while ci < state.pending_cancels.len() {
+                list.push(state.pending_cancels[ci])
+                ci += 1u64
+            }
+        }
+        state.pending_cancels.clear()
+    }
+
+    // 3. Submit queued worker jobs off the UI thread.
+    while !state.pending_jobs.is_empty() {
+        let .Some(job) = pop_first_job(mut state.pending_jobs) else { break }
+        let _ = jobs_sink.try_send(move job)
+    }
+
+    // 4. Process pending config/registry/recorder/URL/dialog intents.
+    if state.pending_config_save {
+        state.pending_config_save = false
+        let saved = try {
+            save_config(state.config_path, state.config)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !saved {
+            push_toast(mut state, "Failed to save config file", true)
+            dirty = true
+        }
+    }
+    if state.pending_hotkey_sync {
+        state.pending_hotkey_sync = false
+        let _ = win32_set_hotkeys(state.config)
+    }
+    if state.pending_autostart_sync is .Some(en) {
+        state.pending_autostart_sync = .None
+        let _ = win32_set_autostart(en)
+    }
+    if state.pending_recording is .Some(en) {
+        state.pending_recording = .None
+        win32_set_recording(en)
+    }
+    let url_opt = std.mem.replace(mut state.pending_open_url, .None)
+    if url_opt is .Some(url) {
+        let _ = win32_open_url(url)
+    }
+    if state.pending_focus_settings {
+        state.pending_focus_settings = false
+        let _ = win32_focus_window_by_title(SETTINGS_TITLE)
+    }
+    if state.pending_window_drag {
+        state.pending_window_drag = false
+        let _ = win32_start_drag(SETTINGS_TITLE)
+    }
+    if state.pending_window_minimize {
+        state.pending_window_minimize = false
+        let _ = win32_minimize(SETTINGS_TITLE)
+    }
+    if state.pending_window_toggle_max {
+        state.pending_window_toggle_max = false
+        let _ = win32_toggle_maximize(SETTINGS_TITLE)
+        state.window_maximized = win32_is_maximized(SETTINGS_TITLE)
+        dirty = true
+    }
+    let clip_opt = std.mem.replace(mut state.pending_clip_write, .None)
+    if clip_opt is .Some(path) {
+        let _ = win32_clipboard_write_file(path)
+    }
+    let hk_act_opt = std.mem.replace(mut state.pending_hotkey_action, .None)
+    if hk_act_opt is .Some(act) {
+        trigger_hotkey_action(mut state, act)
+        dirty = true
+    }
+
+    // 5. Process pending file renames from inline card rename.
+    while !state.pending_renames.is_empty() {
+        let .Some(ren) = pop_first_rename(mut state.pending_renames) else { break }
+        let target_path = resolve_rename_path(ren.old_path, ren.new_stem) { p =>
+            try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
+        }
+        if normalize_win_path_lower(target_path) != normalize_win_path_lower(ren.old_path) {
+            if win32_rename_file(ren.old_path, target_path) {
+                finish_card_rename(mut state, ren.card_id, target_path)
+                dirty = true
+            }
+        }
+    }
+
+    // 6. Process pending file dialogs and manual converter actions.
+    if state.pending_file_dialog is .Some(req) {
+        state.pending_file_dialog = .None
+        dirty = true
+        match req {
+            .OpenImage => {
+                if win32_open_file_dialog(DIALOG_IMAGES) is .Some(fp) {
+                    let bytes_opt: Option<Vec<u8>> = try {
+                        Option<Vec<u8>>.Some(std.sys.Fs.read(fp)?)
+                    } catch {
+                        std.sys.IoError { .. } => Option<Vec<u8>>.None
+                    }
+                    if move bytes_opt is .Some(bytes) {
+                        if detect_format(bytes.view_of(), fp) is .Some(fmt) {
+                            let (_, raw_stem) = split_dir_and_stem(fp)
+                            let stem = sanitize_filename_stem(raw_stem, win32_unix_secs())
+                            let ext = path_extension(fp)
+                            let sz = bytes.len()
+                            load_converter_source(mut state, ImageSource {
+                                raw_bytes: move bytes
+                                input_format: fmt
+                                stem: move stem
+                                came_from_file: true
+                                original_ext: if ext.is_empty() { InputFormat.ext(fmt) } else { ascii_lower(ext) }
+                                source_size: sz
+                            })
+                        } else {
+                            state.converter.status_message = "Unsupported image format"
+                            state.converter.status_is_error = true
+                        }
+                    } else {
+                        state.converter.status_message = "Could not read selected file"
+                        state.converter.status_is_error = true
+                    }
+                }
+            }
+            .ExportJson => {
+                if win32_save_file_dialog("picpaster-config.json") is .Some(fp) {
+                    let text = export_config_json(state.config)
+                    let ok = try { std.sys.write_text(fp, text)?; true } catch { std.sys.IoError { .. } => false }
+                    if ok {
+                        push_toast(mut state, "Settings exported", false)
+                    } else {
+                        push_toast(mut state, "Failed to export settings", true)
+                    }
+                }
+            }
+            .ImportJson => {
+                if win32_open_file_dialog(DIALOG_JSON) is .Some(fp) {
+                    let text_opt: Option<str> = try {
+                        Option<str>.Some(std.sys.Fs.read_text(fp)?)
+                    } catch {
+                        std.sys.IoError { .. } | std.Malformed { .. } => Option<str>.None
+                    }
+                    if text_opt is .Some(text) {
+                        let imported: Option<AppConfig> = try {
+                            Option<AppConfig>.Some(import_config_json(text)?)
+                        } catch {
+                            ConfigError.InvalidJson { .. } => Option<AppConfig>.None
+                        }
+                        if move imported is .Some(cfg) {
+                            state.config = move cfg
+                            let saved = try {
+                                save_config(state.config_path, state.config)?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => false
+                            }
+                            let _ = win32_set_hotkeys(state.config)
+                            let _ = win32_set_autostart(state.config.launch_with_windows)
+                            if saved {
+                                push_toast(mut state, "Settings imported", false)
+                            } else {
+                                push_toast(mut state, "Imported, but failed to save config", true)
+                            }
+                        } else {
+                            push_toast(mut state, "Invalid config JSON", true)
+                        }
+                    } else {
+                        push_toast(mut state, "Failed to read config file", true)
+                    }
+                }
+            }
+        }
+    }
+
+    if state.pending_clipboard_read_for_converter {
+        state.pending_clipboard_read_for_converter = false
+        dirty = true
+        if read_clipboard_source(state, win32_unix_secs()) is .Some(src) {
+            load_converter_source(mut state, move src)
+        } else {
+            state.converter.status_message = "No image in clipboard"
+            state.converter.status_is_error = true
+        }
+    }
+
+    if state.pending_converter_save {
+        state.pending_converter_save = false
+        dirty = true
+        handle_converter_export(mut state, false)
+    }
+
+    if state.pending_converter_copy {
+        state.pending_converter_copy = false
+        dirty = true
+        handle_converter_export(mut state, true)
+    }
+
+    // 7. Apply frameless subclass, upload real app icon, release stale textures, and upload previews.
+    if r.is_open(.Settings) && !state.settings_frameless_applied {
+        if win32_setup_frameless(SETTINGS_TITLE) {
+            state.settings_frameless_applied = true
+            dirty = true
+        }
+    }
+    if r.is_open(.Settings) {
+        let excl: i32 = if state.active_tab == .Hotkeys { 252i32 } else { 118i32 }
+        win32_set_drag_exclude_right(excl)
+        let is_max = win32_is_maximized(SETTINGS_TITLE)
+        if is_max != state.window_maximized {
+            state.window_maximized = is_max
+            dirty = true
+        }
+    }
+    if r.is_open(.Settings) && !state.app_icon_uploaded {
+        let icon_rgba = win32_get_app_icon_rgba()
+        if icon_rgba.len() == 64u64 * 64u64 * 4u64 {
+            let uploaded = ui.ImageId.none()
+            let _ = r.with_window(.Settings) { mut win =>
+                uploaded = win.upload_image(icon_rgba.view_of(), 64u64, 64u64)
+            }
+            state.app_icon_tex = uploaded
+            state.app_icon_uploaded = true
+            dirty = true
+        }
+    }
+    if r.is_open(.Settings) && !IconAtlas.is_loaded(state.icons) {
+        let icons = all_ui_icons()
+        let tones: Vec<IconTone> = [.Primary, .Secondary, .Muted]
+        let uploaded_list: Vec<ui.ImageId> = Vec.with_capacity(UI_ICON_COUNT * ICON_TONE_COUNT)
+        let _ = r.with_window(.Settings) { mut win =>
+            let ii: u64 = 0u64
+            while ii < icons.len() {
+                let mask_opt = render_icon_mask(icons[ii], ICON_RASTER_PX)
+                let ti: u64 = 0u64
+                while ti < tones.len() {
+                    let tid = match mask_opt {
+                        .Some(mask) => {
+                            let rgba = tint_icon_rgba(mask, IconTone.rgb(tones[ti]))
+                            win.upload_image(rgba.view_of(), mask.w.to_u64(), mask.h.to_u64())
+                        }
+                        .None => ui.ImageId.none()
+                    }
+                    uploaded_list.push(tid)
+                    ti += 1u64
+                }
+                ii += 1u64
+            }
+        }
+        if uploaded_list.len() == UI_ICON_COUNT * ICON_TONE_COUNT {
+            state.icons.textures = move uploaded_list
+            dirty = true
+        }
+    }
+    if state.pending_release_settings_tex is .Some(tex) {
+        state.pending_release_settings_tex = .None
+        if r.is_open(.Settings) {
+            let _ = r.with_window(.Settings) { mut win => win.release_image(tex) }
+        }
+    }
+    while !state.pending_release_card_tex.is_empty() {
+        let rel_opt: Option<TexRelease> = try {
+            Option<TexRelease>.Some(state.pending_release_card_tex.pop()?)
+        } catch {
+            NotFound => Option<TexRelease>.None
+        }
+        let .Some(rel) = rel_opt else { break }
+        let wid: WinId = .Card { id: rel.card_id }
+        if r.is_open(wid) {
+            let _ = r.with_window(wid) { mut win => win.release_image(rel.tex) }
+        }
+    }
+    if !state.converter.preview_uploaded && r.is_open(.Settings) {
+        if state.converter.preview_rgba is .Some(img) {
+            let uploaded = ui.ImageId.none()
+            let cur_tex = state.converter.preview_tex
+            let _ = r.with_window(.Settings) { mut win =>
+                uploaded = win.replace_image(cur_tex, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+            }
+            state.converter.preview_tex = uploaded
+            state.converter.preview_uploaded = true
+            dirty = true
+        }
+    }
+    let ci: u64 = 0u64
+    while ci < state.cards.len() {
+        let wid: WinId = .Card { id: state.cards[ci].id }
+        if !state.cards[ci].card_icons_uploaded && r.is_open(wid) {
+            let pencil_opt = render_tinted_icon(.Edit, .Muted, ICON_RASTER_PX)
+            let chev_opt = render_tinted_icon(.ChevronRight, .Muted, ICON_RASTER_PX)
+            let p_tex = ui.ImageId.none()
+            let c_tex = ui.ImageId.none()
+            let _ = r.with_window(wid) { mut win =>
+                if pencil_opt is .Some(img) {
+                    p_tex = win.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+                }
+                if chev_opt is .Some(img) {
+                    c_tex = win.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+                }
+            }
+            state.cards[ci].icon_pencil = p_tex
+            state.cards[ci].icon_chevron = c_tex
+            state.cards[ci].card_icons_uploaded = true
+            dirty = true
+        }
+        if !state.cards[ci].preview_uploaded {
+            if r.is_open(wid) {
+                if state.cards[ci].preview_rgba is .Some(img) {
+                    let uploaded = ui.ImageId.none()
+                    let cur_tex = state.cards[ci].preview_tex
+                    let _ = r.with_window(wid) { mut win =>
+                        uploaded = win.replace_image(cur_tex, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+                    }
+                    state.cards[ci].preview_tex = uploaded
+                    state.cards[ci].preview_uploaded = true
+                    dirty = true
+                }
+            }
+        }
+        ci += 1u64
+    }
+
+    dirty
+}
+
+priv fn pop_first_job(mut jobs: Vec<WorkerJob>) -> Option<WorkerJob> {
+    if jobs.is_empty() { return .None }
+    let last = jobs.len() - 1u64
+    let i: u64 = 0u64
+    while i < last {
+        jobs.swap(i, i + 1u64)
+        i += 1u64
+    }
+    try { Option<WorkerJob>.Some(jobs.pop()?) } catch { NotFound => Option<WorkerJob>.None }
+}
+
+priv fn pop_first_rename(mut items: Vec<RenameIntent>) -> Option<RenameIntent> {
+    if items.is_empty() { return .None }
+    let last = items.len() - 1u64
+    let i: u64 = 0u64
+    while i < last {
+        items.swap(i, i + 1u64)
+        i += 1u64
+    }
+    try { Option<RenameIntent>.Some(items.pop()?) } catch { NotFound => Option<RenameIntent>.None }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
+        let cli = parse_cli_args(std.os.args().view_of())
+
+        // Single-instance check: forward CLI action to the live primary instance if one exists.
+        if !win32_try_become_primary() {
+            let cmd = match cli {
+                .OpenSettings => "open-settings"
+                .StartBackground => "open-settings"
+                .PastePng => "paste-png"
+                .QuitRunning => "quit"
+                .ConvertFile { format_ext, path } => "convert-file\t$format_ext\t$path"
+            }
+            let _ = win32_send_ipc(cmd)
+            return 0u8
+        }
+
+        if cli is .QuitRunning {
+            return 0u8
+        }
+
+        if !win32_init() {
+            return 1u8
+        }
+        defer win32_shutdown()
+
+        let appdata = win32_get_known_dir(DIR_APPDATA)
+        let config_path = join_win_path(appdata, "PicPaster\\config.json")
+        let loaded = load_config(config_path)
+        let cfg = move loaded.config
+        if loaded.needs_save {
+            let saved = try {
+                save_config(config_path, cfg)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if !saved {
+                std.sys.Stdio.eprintln("picpaster: failed to write initial config")
+            }
+            let _ = win32_set_autostart(cfg.launch_with_windows)
+        }
+        let _ = win32_set_hotkeys(cfg)
+
+        let state = AppState.new(move cfg)
+        state.config_path = move config_path
+        state.temp_dir = win32_get_known_dir(DIR_TEMP)
+        state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
+        state.win_build = win32_get_win_build()
+        state.work_area = win32_get_work_area()
+        state.last_tick_ns = std.sys.Clock.now()
+        state.last_tick_unix = win32_unix_secs()
+
+        match cli {
+            .StartBackground => state.settings_visible = false
+            .OpenSettings => state.settings_visible = true
+            .PastePng => {
+                state.settings_visible = false
+                trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+            }
+            .ConvertFile { format_ext, path } => {
+                state.settings_visible = false
+                handle_convert_file_cli(mut state, format_ext, path)
+            }
+            .QuitRunning => ()
+        }
+
+        // Background conversion worker channel + shared cancellation list.
+        let jobs_ch = std.sync.Channel.unbounded<WorkerJob>()
+        let jobs_sink = jobs_ch.sink()
+        let results_ch = std.sync.Channel.unbounded<WorkerResult>()
+        let results_sink = results_ch.sink()
+        let cancel_ids = std.sync.Shared.new_mutex<Vec<u64>>([])
+
+        scope {
+            let worker = fork {
+                let worker_res = std.sync.Sink.share(results_sink)
+                let worker_cancels = std.sync.Shared.share(cancel_ids)
+                loop {
+                    let job = try { jobs_ch.recv()? } catch { std.sync.ChannelClosed => break }
+                    let cid = job.card_id
+                    let res = execute_worker_job(
+                        move job,
+                        || is_id_cancelled(worker_cancels, cid),
+                        |p| { let _ = worker_res.try_send(.Progress { card_id: cid, value: p }) },
+                        |path, data| {
+                            try {
+                                std.sys.Fs.write(path, data)?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => false
+                            }
+                        },
+                        |path| {
+                            try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+                        },
+                        |dir| {
+                            try {
+                                std.sys.Fs.make_dir_all(dir)?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => false
+                            }
+                        },
+                        |path| {
+                            let ok = win32_clipboard_write_file(path)
+                            if ok {
+                                let _ = win32_wait_keys_released(2000u32)
+                                let _ = win32_send_ctrl_v()
+                            }
+                            ok
+                        },
+                    )
+                    let _ = worker_res.try_send(move res)
+                }
+                std.sync.Sink.release(move worker_res)
+                std.sync.Shared.release_mutex(move worker_cancels)
+            }
+
+            let runner = ui.app.Runner.open<WinId, Msg>()
+            runner.font(ui.FACE_REGULAR, "Medeo Sans", 0u8)
+            runner.font(ui.FACE_MEDIUM, "Medeo Sans", 1u8)
+            runner.font(ui.FACE_SEMIBOLD, "Medeo Sans", 2u8)
+            runner.font(ui.FACE_BOLD, "Medeo Sans", 3u8)
+            runner.font(ui.FACE_LIGHT, "Medeo Sans", 5u8)
+            runner.font(ui.FACE_MONO, "Medeo Mono", 0u8)
+            runner.font(ui.FACE_TABULAR_MONO, "Medeo Mono", 0u8)
+            runner.set_quit_policy(.Explicit)
+            runner.set_idle_wait_ms(20u64)
+            defer runner.close()
+
+            while runner.next(mut state, run_shell_spec, draw_window, update_app) {
+                let now_ns = std.sys.Clock.now()
+                let dt_ns = if now_ns >= state.last_tick_ns { now_ns - state.last_tick_ns } else { 0u64 }
+                let dt_ms = dt_ns / 1_000_000u64
+                if dt_ms > 0u64 {
+                    state.last_tick_ns = now_ns
+                    state.last_tick_unix = win32_unix_secs()
+                    if tick_cards(mut state, dt_ms) {
+                        runner.invalidate_all()
+                    }
+                }
+
+                // Drain worker results.
+                let got_res = false
+                loop {
+                    match results_ch.try_recv() {
+                        .Ok(res) => {
+                            apply_worker_result(mut state, move res)
+                            got_res = true
+                        }
+                        .Err(_) => break
+                    }
+                }
+
+                let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
+                if got_res || eff_dirty {
+                    runner.invalidate_all()
+                }
+                if state.quit_requested {
+                    runner.request_quit()
+                }
+            }
+
+            std.sync.Sink.close(jobs_sink)
+            std.sync.Sink.release(move jobs_sink)
+            worker.join_ok()
+        }
+        std.sync.Sink.release(move results_sink)
+        std.sync.Channel.release(move jobs_ch)
+        std.sync.Channel.release(move results_ch)
+        std.sync.Shared.release_mutex(move cancel_ids)
+        0u8
+    }
+}

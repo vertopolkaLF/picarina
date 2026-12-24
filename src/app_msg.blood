@@ -1,0 +1,278 @@
+namespace picpaster
+
+@derive(Copy, Eq, Hash, Show)
+pub enum WinId {
+    Settings
+    Card { pub id: u64 }
+}
+
+pub enum Msg {
+    Noop
+    PollNative
+    HideSettings
+    WindowStartDrag
+    WindowMinimize
+    WindowToggleMaximize
+    SelectTab { pub tab: SettingsTab }
+    SetSearchQuery { pub query: str }
+    ClearSearch
+    QuitApp
+    QuickPastePng
+    CheckUpdates
+    ToggleAutostart
+    ToggleMica
+    ToggleExplorerMenu
+    AdjustCardDuration { pub delta: i32 }
+    RequestExportConfig
+    RequestImportConfig
+    OpenResetConfirm
+    CancelResetConfirm
+    ConfirmResetSettings
+    DismissToast
+    OpenUrl { pub url: str }
+
+    // Hotkey editor
+    OpenNewHotkey
+    OpenEditHotkey { pub id: u64 }
+    DeleteHotkey { pub id: u64 }
+    CloseHotkeyEditor
+    ToggleRecordHotkey
+    SetEditorActionKind { pub kind: ActionKind }
+    SetEditorTargetFormat { pub format: OutputFormat }
+    SaveHotkeyEditor
+
+    // Manual converter
+    ConverterOpenFile
+    ConverterPasteClipboard
+    ConverterSetFormat { pub format: OutputFormat }
+    ConverterAdjustQuality { pub delta: i32 }
+    ConverterSetQuality { pub value: u8 }
+    ConverterAdjustPngCompression { pub delta: i32 }
+    ConverterSetPngCompression { pub value: u8 }
+    ConverterSetBgRgb { pub rgb: u32 }
+    ConverterSetBgHex { pub hex: str }
+    ConverterSave
+    ConverterCopy
+
+    // Progress card interactions
+    CardSelectOption { pub card_id: u64, pub idx: u64 }
+    CardMoveSelection { pub card_id: u64, pub delta: i64 }
+    CardConfirmSelection { pub card_id: u64 }
+    CardCancel { pub card_id: u64 }
+    CardDismiss { pub card_id: u64 }
+    CardClickBody { pub card_id: u64 }
+    CardBeginRename { pub card_id: u64 }
+    CardRenameInput { pub card_id: u64, pub value: str }
+    CardCommitRename { pub card_id: u64 }
+    CardCancelRename { pub card_id: u64 }
+    CardSetHover { pub card_id: u64, pub hovered: bool }
+}
+
+pub fn update_app(mut state: AppState, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Noop => ()
+        .PollNative => ()
+        .HideSettings => {
+            state.settings_visible = false
+            state.confirm_reset_open = false
+            if state.hk_editor.recording {
+                state.hk_editor.recording = false
+                state.pending_recording = .Some(false)
+            }
+        }
+        .WindowStartDrag => {
+            state.pending_window_drag = true
+        }
+        .WindowMinimize => {
+            state.pending_window_minimize = true
+        }
+        .WindowToggleMaximize => {
+            state.pending_window_toggle_max = true
+        }
+        .SelectTab { tab } => {
+            state.active_tab = tab
+            state.confirm_reset_open = false
+        }
+        .SetSearchQuery { query } => {
+            state.search_query = query.clone()
+        }
+        .ClearSearch => {
+            state.search_query = ""
+        }
+        .QuitApp => {
+            state.quit_requested = true
+        }
+        .QuickPastePng => {
+            state.pending_hotkey_action = .Some(.PasteAsFormat { format: .Png })
+        }
+        .CheckUpdates => {
+            push_toast(mut state, "Up to date (no update repository configured)", false)
+        }
+        .ToggleAutostart => {
+            let next = !state.config.launch_with_windows
+            state.config.launch_with_windows = next
+            state.pending_autostart_sync = .Some(next)
+            state.pending_config_save = true
+        }
+        .ToggleMica => {
+            state.config.enable_mica = !state.config.enable_mica
+            state.pending_config_save = true
+        }
+        .ToggleExplorerMenu => {
+            state.config.show_explorer_menu = !state.config.show_explorer_menu
+            state.pending_config_save = true
+            push_toast(mut state, "Saved (Explorer shell menu sync completes in Phase 2)", false)
+        }
+        .AdjustCardDuration { delta } => {
+            let cur = state.config.card_duration_secs.to_i32()
+            let next = std.num.clamp(cur + delta, 1i32, 15i32).to_u32()
+            state.config.card_duration_secs = next
+            state.pending_config_save = true
+        }
+        .RequestExportConfig => {
+            state.pending_file_dialog = .Some(.ExportJson)
+        }
+        .RequestImportConfig => {
+            state.pending_file_dialog = .Some(.ImportJson)
+        }
+        .OpenResetConfirm => {
+            state.confirm_reset_open = true
+        }
+        .CancelResetConfirm => {
+            state.confirm_reset_open = false
+        }
+        .ConfirmResetSettings => {
+            state.config = default_config()
+            state.confirm_reset_open = false
+            state.pending_config_save = true
+            state.pending_hotkey_sync = true
+            state.pending_autostart_sync = .Some(state.config.launch_with_windows)
+            push_toast(mut state, "Settings reset to defaults", false)
+        }
+        .DismissToast => {
+            state.status_toast = ""
+            state.status_toast_error = false
+        }
+        .OpenUrl { url } => {
+            state.pending_open_url = .Some(move url)
+        }
+        .OpenNewHotkey => open_hotkey_editor_new(mut state)
+        .OpenEditHotkey { id } => open_hotkey_editor_edit(mut state, id)
+        .DeleteHotkey { id } => delete_hotkey(mut state, id)
+        .CloseHotkeyEditor => {
+            state.hk_editor.open = false
+            if state.hk_editor.recording {
+                state.hk_editor.recording = false
+                state.pending_recording = .Some(false)
+            }
+        }
+        .ToggleRecordHotkey => {
+            let next = !state.hk_editor.recording
+            state.hk_editor.recording = next
+            state.hk_editor.record_hold_ms = 0u64
+            state.hk_editor.record_live_label = ""
+            state.pending_recording = .Some(next)
+        }
+        .SetEditorActionKind { kind } => {
+            state.hk_editor.action_kind = kind
+        }
+        .SetEditorTargetFormat { format } => {
+            state.hk_editor.target_format = format
+        }
+        .SaveHotkeyEditor => save_hotkey_editor(mut state)
+        .ConverterOpenFile => {
+            state.pending_file_dialog = .Some(.OpenImage)
+        }
+        .ConverterPasteClipboard => {
+            state.pending_clipboard_read_for_converter = true
+        }
+        .ConverterSetFormat { format } => {
+            state.converter.output_format = format
+            state.converter.status_message = ""
+            state.converter.status_is_error = false
+        }
+        .ConverterAdjustQuality { delta } => {
+            let next = std.num.clamp(state.converter.quality.to_i32() + delta, 1i32, 100i32).to_u8()
+            state.converter.quality = next
+        }
+        .ConverterSetQuality { value } => {
+            state.converter.quality = std.num.clamp(value, 1u8, 100u8)
+        }
+        .ConverterAdjustPngCompression { delta } => {
+            let next = std.num.clamp(state.converter.png_compression.to_i32() + delta, 0i32, 9i32).to_u8()
+            state.converter.png_compression = next
+        }
+        .ConverterSetPngCompression { value } => {
+            state.converter.png_compression = std.num.clamp(value, 0u8, 9u8)
+        }
+        .ConverterSetBgRgb { rgb } => {
+            state.converter.bg_rgb = rgb & 0xFFFFFFu32
+            state.converter.bg_hex = format_hex_rgb(state.converter.bg_rgb)
+        }
+        .ConverterSetBgHex { hex } => {
+            state.converter.bg_hex = hex.clone()
+            if parse_hex_rgb(hex) is .Some(rgb) {
+                state.converter.bg_rgb = rgb
+            }
+        }
+        .ConverterSave => {
+            state.pending_converter_save = true
+        }
+        .ConverterCopy => {
+            state.pending_converter_copy = true
+        }
+        .CardSelectOption { card_id, idx } => {
+            confirm_chooser_card(mut state, card_id, .Some(idx), state.last_tick_unix)
+        }
+        .CardMoveSelection { card_id, delta } => {
+            move_chooser_selection(mut state, card_id, delta)
+        }
+        .CardConfirmSelection { card_id } => {
+            confirm_chooser_card(mut state, card_id, .None, state.last_tick_unix)
+        }
+        .CardCancel { card_id } => {
+            cancel_card(mut state, card_id)
+        }
+        .CardDismiss { card_id } => {
+            dismiss_card(mut state, card_id)
+        }
+        .CardClickBody { card_id } => {
+            let i: u64 = 0u64
+            while i < state.cards.len() {
+                if state.cards[i].id == card_id {
+                    let dismissible = match state.cards[i].status {
+                        .Done { .. } | .Error { .. } | .Cancelled => true
+                        _ => false
+                    }
+                    if dismissible && !state.cards[i].renaming {
+                        dismiss_card(mut state, card_id)
+                    }
+                    return
+                }
+                i += 1u64
+            }
+        }
+        .CardBeginRename { card_id } => {
+            begin_card_rename(mut state, card_id)
+        }
+        .CardRenameInput { card_id, value } => {
+            let i: u64 = 0u64
+            while i < state.cards.len() {
+                if state.cards[i].id == card_id {
+                    state.cards[i].rename_draft = move value
+                    return
+                }
+                i += 1u64
+            }
+        }
+        .CardCommitRename { card_id } => {
+            commit_card_rename(mut state, card_id, state.last_tick_unix)
+        }
+        .CardCancelRename { card_id } => {
+            cancel_card_rename(mut state, card_id)
+        }
+        .CardSetHover { card_id, hovered } => {
+            set_card_hover(mut state, card_id, hovered)
+        }
+    }
+}

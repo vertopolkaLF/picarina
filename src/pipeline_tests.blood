@@ -1,0 +1,148 @@
+namespace picpaster
+
+fn make_sample_png_src(came_from_file: bool) -> ImageSource {
+    let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8, 0u8, 255u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8, 255u8, 255u8, 0u8, 255u8]
+    let img = RgbaImage { w: 2u32, h: 2u32, pixels: move px }
+    let encoded = try {
+        encode_image(img, .Png, ConvertOptions.hotkey_default())?
+    } catch {
+        e => {
+            assert false
+            let empty: Vec<u8> = []
+            move empty
+        }
+    }
+    let sz = encoded.len()
+    ImageSource {
+        raw_bytes: move encoded
+        input_format: .Png
+        stem: if came_from_file { "sample" } else { "Image from Clipboard" }
+        came_from_file
+        original_ext: "png"
+        source_size: sz
+    }
+}
+
+test "no image in clipboard deduplicates and shakes existing card" {
+    let st = AppState.new(default_config())
+    show_no_image_error(mut st)
+    assert st.cards.len() == 1u64
+    assert st.cards[0].remaining_ms == ERROR_DURATION_MS
+    let _ = tick_cards(mut st, 3000u64)
+    assert st.cards[0].remaining_ms == 4000u64
+    show_no_image_error(mut st)
+    assert st.cards.len() == 1u64
+    assert st.cards[0].remaining_ms == ERROR_DURATION_MS
+    assert st.cards[0].shake_remaining_ms == SHAKE_DURATION_MS
+}
+
+test "chooser card includes File only when clipboard is not already a file" {
+    assert chooser_option_label(true, 0u64) == "File"
+    assert chooser_option_label(true, 1u64) == "PNG"
+    assert chooser_option_format(true, 0u64) == .None
+    assert chooser_option_format(true, 1u64) == .Some(.Png)
+
+    assert chooser_option_label(false, 0u64) == "PNG"
+    assert chooser_option_format(false, 0u64) == .Some(.Png)
+
+    let st = AppState.new(default_config())
+    let src = make_sample_png_src(false)
+    open_format_chooser_card(mut st, move src, (2u32, 2u32), .None)
+    assert st.cards.len() == 1u64
+    if st.cards[0].status is .ChoosingFormat { selected_idx, allow_file_option } {
+        assert selected_idx == 0u64
+        assert allow_file_option == true
+    } else {
+        assert false
+    }
+    // Second chooser trigger shakes instead of spawning another card.
+    let src2 = make_sample_png_src(false)
+    open_format_chooser_card(mut st, move src2, (2u32, 2u32), .None)
+    assert st.cards.len() == 1u64
+    assert st.cards[0].shake_remaining_ms == SHAKE_DURATION_MS
+}
+
+test "arrow selection wraps and cancel sets 1 second timer" {
+    let st = AppState.new(default_config())
+    let src = make_sample_png_src(true)
+    open_format_chooser_card(mut st, move src, (2u32, 2u32), .None)
+    let id = st.cards[0].id
+    let total = chooser_option_count(false)
+    move_chooser_selection(mut st, id, -1i64)
+    if st.cards[0].status is .ChoosingFormat { selected_idx, .. } {
+        assert selected_idx == total - 1u64
+    } else {
+        assert false
+    }
+    move_chooser_selection(mut st, id, 1i64)
+    if st.cards[0].status is .ChoosingFormat { selected_idx, .. } {
+        assert selected_idx == 0u64
+    } else {
+        assert false
+    }
+    cancel_card(mut st, id)
+    assert st.cards[0].status is .Cancelled
+    assert st.cards[0].remaining_ms == CANCEL_DURATION_MS
+}
+
+test "card dismiss countdown pauses on hover and rename" {
+    let cfg = default_config()
+    cfg.card_duration_secs = 3u32
+    let st = AppState.new(move cfg)
+    st.cards.push(ProgressCard {
+        id: 1u64
+        stem: "test"
+        status: .Done { target_label: "PNG", output_path: "C:\\tmp\\test.png", output_size: 120u64 }
+        remaining_ms: 3000u64
+    })
+    set_card_hover(mut st, 1u64, true)
+    let _ = tick_cards(mut st, 2500u64)
+    assert st.cards.len() == 1u64
+    assert st.cards[0].remaining_ms == 3000u64
+
+    set_card_hover(mut st, 1u64, false)
+    begin_card_rename(mut st, 1u64)
+    let _ = tick_cards(mut st, 2500u64)
+    assert st.cards.len() == 1u64
+    assert st.cards[0].remaining_ms == 3000u64
+
+    cancel_card_rename(mut st, 1u64)
+    let _ = tick_cards(mut st, 3000u64)
+    assert st.cards.is_empty()
+}
+
+test "execute_worker_job converts paste-as-format and side-by-side" {
+    let src = make_sample_png_src(false)
+    let job = WorkerJob {
+        card_id: 7u64
+        source: move src
+        target: .Some(.Jpeg)
+        stem: "my:pic"
+        temp_dir: "C:\\Temp\\PicPaster\\hotkey-paste"
+        side_by_side_src_path: .None
+        should_paste: true
+        fallback_unix: 100u64
+    }
+    let wrote_path = ""
+    let pasted_path = ""
+    let res = execute_worker_job(
+        move job,
+        || false,
+        |_p| (),
+        |p, _b| { wrote_path = p.clone(); true },
+        |_p| false,
+        |_d| true,
+        |p| { pasted_path = p.clone(); true },
+    )
+    assert wrote_path == "C:\\Temp\\PicPaster\\hotkey-paste\\mypic.jpg"
+    assert pasted_path == wrote_path
+    match move res {
+        .Done { card_id, target_label, dims, .. } => {
+            assert card_id == 7u64
+            assert target_label == "JPEG"
+            assert dims.0 == 2u32
+            assert dims.1 == 2u32
+        }
+        _ => assert false
+    }
+}

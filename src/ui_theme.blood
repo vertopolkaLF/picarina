@@ -1,0 +1,365 @@
+namespace picpaster
+
+// Carbon monochrome design system inspired by Hex, Ardia, and Cadence.
+// Zero blue-slate or indigo gradients; hierarchy comes from tonal elevation,
+// crisp 1px hairlines, real DirectWrite font weights, and tactile keycap chips.
+
+pub const COL_SHELL: u32 = 0x09090Bu32
+pub const COL_SHEET: u32 = 0x111113u32
+pub const COL_SHEET_BORDER: u32 = 0x1E1E23u32
+pub const COL_CARD: u32 = 0x161618u32
+pub const COL_CARD_FLOAT: u32 = 0x131316u32
+pub const COL_CARD_DEEP: u32 = 0x0C0C0Eu32
+pub const COL_NAV_ACTIVE: u32 = 0x1E1E22u32
+pub const COL_NAV_HOVER: u32 = 0x151518u32
+pub const COL_CONTROL: u32 = 0x1E1E22u32
+pub const COL_CONTROL_HOVER: u32 = 0x28282Eu32
+pub const COL_CONTROL_PRESS: u32 = 0x313138u32
+pub const COL_BORDER: u32 = 0x242429u32
+pub const COL_BORDER_STRONG: u32 = 0x32323Au32
+pub const COL_BORDER_FLOAT: u32 = 0x2B2B32u32
+pub const COL_DIVIDER: u32 = 0x202025u32
+pub const COL_PRIMARY_BG: u32 = 0xF4F4F5u32
+pub const COL_PRIMARY_HOVER: u32 = 0xE4E4E7u32
+pub const COL_PRIMARY_PRESS: u32 = 0xD4D4D8u32
+pub const COL_PRIMARY_FG: u32 = 0x09090Bu32
+pub const COL_TEXT: u32 = 0xF4F4F5u32
+pub const COL_TEXT_SECONDARY: u32 = 0xA1A1AAu32
+pub const COL_TEXT_MUTED: u32 = 0x7E7E88u32
+pub const COL_TEXT_DIM: u32 = 0x5A5A64u32
+pub const COL_OK: u32 = 0x22C55Eu32
+pub const COL_OK_TEXT: u32 = 0x4ADE80u32
+pub const COL_ERR: u32 = 0xEF4444u32
+pub const COL_ERR_TEXT: u32 = 0xF87171u32
+pub const COL_ERR_HOVER: u32 = 0xDC2626u32
+pub const COL_WARN: u32 = 0xF59E0Bu32
+pub const COL_WARN_TEXT: u32 = 0xFBBF24u32
+pub const COL_SWITCH_OFF: u32 = 0x2A2A31u32
+
+pub fn c_rgb(rgb: u32, a: f32 = 1.0) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+pub fn font_page_title() -> ui.Font { ui.Font.sized(19.0, ui.FACE_SEMIBOLD) }
+pub fn font_section() -> ui.Font { ui.Font.sized(12.0, ui.FACE_MEDIUM) }
+pub fn font_row_title() -> ui.Font { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
+pub fn font_body() -> ui.Font { ui.Font.sized(12.5, ui.FACE_REGULAR) }
+pub fn font_caption() -> ui.Font { ui.Font.sized(11.5, ui.FACE_REGULAR) }
+pub fn font_micro() -> ui.Font { ui.Font.sized(10.5, ui.FACE_MEDIUM) }
+pub fn font_mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_TABULAR_MONO) }
+pub fn font_button() -> ui.Font { ui.Font.sized(12.0, ui.FACE_MEDIUM) }
+
+/// Emits a MingCute Solid icon texture inside a centered fixed box.
+/// Renders an empty box in headless tests where GPU textures are not uploaded.
+pub fn draw_icon_tex(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, box_pt: f32, img_pt: f32) {
+    v.row(key, ui.Box { w: .Fixed { pt: box_pt }, h: .Fixed { pt: box_pt }, align: .Center, justify: .Center }) { mut v =>
+        if tex.raw != 0u32 {
+            v.image("ic_img", ui.Size { w: img_pt, h: img_pt }, tex)
+        }
+    }
+}
+
+/// Emits a full-width 1pt hairline divider for grouped cards and headers.
+pub fn draw_hairline(mut v: ui.View<Msg>, key: str) {
+    let st = v.style(ui.Style { bg: .Some(c_rgb(COL_DIVIDER)) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+}
+
+/// Emits an 8x8 circular status indicator dot.
+pub fn draw_status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
+    let st = v.style(ui.Style {
+        bg: .Some(color)
+        corners: .Capsule
+    })
+    v.rect(key, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: st })
+}
+
+/// Emits a recessed tactile keycap chip (e.g. `Ctrl`, `Alt`, `V`).
+pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        border_w: 1.0
+        radius: 5.5
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_mono(11.0)
+        pad: ui.Insets.xy(7.0, 3.0)
+    })
+    v.text(key, label, st)
+}
+
+/// Emits a tiny keycap hint chip for compact footers.
+pub fn draw_micro_keycap(mut v: ui.View<Msg>, key: str, label: str) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        border: .Some(c_rgb(COL_BORDER))
+        border_w: 1.0
+        radius: 4.5
+        color: .Some(c_rgb(COL_TEXT_SECONDARY))
+        font: font_mono(10.0)
+        pad: ui.Insets.xy(5.0, 1.5)
+    })
+    v.text(key, label, st)
+}
+
+/// Renders a shortcut binding as a horizontal row of individual keycap chips.
+pub fn draw_binding_keycaps(mut v: ui.View<Msg>, key: str, mods: u8, vk: u16, mouse_mask: u8, modifiers_only: bool) {
+    let parts = binding_keycap_parts(mods, vk, mouse_mask, modifiers_only)
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        let i: u64 = 0u64
+        while i < parts.len() {
+            draw_keycap(mut v, "kc_$i", parts[i])
+            i += 1u64
+        }
+    }
+}
+
+/// Renders a crisp 36x20 capsule toggle switch.
+pub fn draw_pill_switch(mut v: ui.View<Msg>, key: str, checked: bool, move msg: Msg) {
+    let track_st = v.style(ui.Style {
+        bg: .Some(c_rgb(if checked { COL_OK } else { COL_SWITCH_OFF }))
+        border: .Some(c_rgb(if checked { COL_OK } else { COL_BORDER_STRONG }))
+        border_w: 1.0
+        corners: .Capsule
+        pad: ui.Insets.all(2.0)
+        animate: true
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_PRIMARY_BG))
+        corners: .Capsule
+        shadow_blur: 2.0
+        shadow_dy: 0.5
+        shadow_alpha: 0.30
+    })
+    v.row(
+        key,
+        ui.Box {
+            w: .Fixed { pt: 36.0 }
+            h: .Fixed { pt: 20.0 }
+            align: .Center
+            justify: if checked { .End } else { .Start }
+            style: track_st
+        },
+    ) { mut v =>
+        v.on_click(move msg)
+        v.rect("thumb", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: thumb_st })
+    }
+}
+
+/// Crisp white monochrome primary button.
+pub fn draw_btn_primary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_PRIMARY_BG))
+        hover_bg: .Some(c_rgb(COL_PRIMARY_HOVER))
+        pressed_bg: .Some(c_rgb(COL_PRIMARY_PRESS))
+        radius: 7.0
+        color: .Some(c_rgb(COL_PRIMARY_FG))
+        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+        pad: ui.Insets.xy(13.0, 6.5)
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Dark bordered secondary button matching Hex controls.
+pub fn draw_btn_secondary(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
+        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        border_w: 1.0
+        radius: 7.0
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_button()
+        pad: ui.Insets.xy(12.0, 6.0)
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Muted danger button (dark border with crimson text, fills red on hover).
+pub fn draw_btn_danger(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        hover_bg: .Some(c_rgb(COL_ERR))
+        pressed_bg: .Some(c_rgb(COL_ERR_HOVER))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        hover_border: .Some(c_rgb(COL_ERR))
+        border_w: 1.0
+        radius: 7.0
+        color: .Some(c_rgb(COL_ERR_TEXT))
+        hover_color: .Some(c_rgb(COL_TEXT))
+        font: font_button()
+        pad: ui.Insets.xy(12.0, 6.0)
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Solid crimson confirmation button for destructive modals.
+pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_ERR))
+        hover_bg: .Some(c_rgb(COL_ERR_HOVER))
+        pressed_bg: .Some(c_rgb(0xB91C1Cu32))
+        radius: 7.0
+        color: .Some(c_rgb(COL_TEXT))
+        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+        pad: ui.Insets.xy(13.0, 6.5)
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Compact square icon-only button for table rows and sidebar footer.
+pub fn draw_icon_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
+        pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
+        radius: 6.0
+        pad: ui.Insets.all(6.0)
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        draw_icon_tex(mut v, "ic", tex, 16.0, 14.0)
+    }
+}
+
+/// Section caption above a grouped settings card.
+pub fn draw_section_heading(mut v: ui.View<Msg>, key: str, title: str) {
+    let st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_SECONDARY))
+        font: font_section()
+        pad: ui.Insets { left: 4.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true }
+    })
+    v.text(key, title, st)
+}
+
+/// Rounded carbon grouped card with zero inner padding so hairlines run edge-to-edge.
+@inline
+pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD))
+        border: .Some(c_rgb(COL_BORDER))
+        border_w: 1.0
+        radius: 10.0
+        clip_children: true
+    })
+    let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, style: st })
+    defer v.end(move g)
+    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
+}
+
+/// Single hairline-compatible row inside a grouped settings card.
+@inline
+pub fn draw_setting_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    icon_tex: ui.ImageId,
+    title: str,
+    subtitle: str,
+    right: |mut ui.View<Msg>| -> (),
+) {
+    let title_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT))
+        font: font_row_title()
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(c_rgb(COL_TEXT_MUTED))
+        font: font_caption()
+    })
+    let g: ui.Group = v.open_row(
+        key,
+        ui.Box {
+            w: .Fill
+            h: .Hug
+            gap: 12.0
+            align: .Center
+            pad: ui.Insets.xy(14.0, 12.0)
+        },
+    )
+    defer v.end(move g)
+    if !v.is_probe || ui.engine.probe_enter(v) {
+        draw_icon_tex(mut v, "icon", icon_tex, 20.0, 16.0)
+        v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("title", title, title_st)
+            if !subtitle.is_empty() {
+                v.text("sub", subtitle, sub_st)
+            }
+        }
+        right(mut v)
+    }
+}
+
+/// Renders the real PicPaster app icon texture, with a crisp geometric fallback for headless tests.
+pub fn draw_brand_mark(mut v: ui.View<Msg>, key: str, icon_tex: ui.ImageId, size_pt: f32) {
+    if icon_tex.raw != 0u32 {
+        let img_st = v.style(ui.Style {
+            radius: size_pt * 0.22
+            clip_children: true
+        })
+        v.row(key, ui.Box { w: .Fixed { pt: size_pt }, h: .Fixed { pt: size_pt }, align: .Center, justify: .Center, style: img_st }) { mut v =>
+            v.image("ic_img", ui.Size { w: size_pt, h: size_pt }, icon_tex)
+        }
+        return
+    }
+    let frame_st = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_PRIMARY_BG))
+        radius: size_pt * 0.22
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: size_pt }, h: .Fixed { pt: size_pt }, align: .Center, justify: .Center, style: frame_st }) { mut v =>
+        let ink = c_rgb(COL_PRIMARY_FG)
+        let stroke = ui.canvas.StrokeStyle { width: 1.8, ink }
+        v.canvas_static("glyph", ui.Size { w: 18.0, h: 18.0 }) { mut c =>
+            c.line(ui.canvas.Pt.new(4.5, 15.0), ui.canvas.Pt.new(4.5, 3.0), stroke)
+            c.line(ui.canvas.Pt.new(4.5, 3.0), ui.canvas.Pt.new(11.5, 3.0), stroke)
+            c.line(ui.canvas.Pt.new(4.5, 9.5), ui.canvas.Pt.new(11.5, 9.5), stroke)
+            c.line(ui.canvas.Pt.new(11.5, 3.0), ui.canvas.Pt.new(14.0, 5.0), stroke)
+            c.line(ui.canvas.Pt.new(14.0, 5.0), ui.canvas.Pt.new(14.0, 7.5), stroke)
+            c.line(ui.canvas.Pt.new(14.0, 7.5), ui.canvas.Pt.new(11.5, 9.5), stroke)
+        }
+    }
+}
+
+/// Crisp frameless window caption button (minimize / close).
+pub fn draw_win_ctrl_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }))
+        pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
+        radius: 6.0
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        draw_icon_tex(mut v, "wc_ic", tex, 14.0, 12.0)
+    }
+}
+
+/// Crisp frameless maximize/restore button with a stroked square glyph.
+pub fn draw_maximize_btn(mut v: ui.View<Msg>, key: str, maximized: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
+        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
+        radius: 6.0
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        let stroke = ui.canvas.StrokeStyle { width: 1.15, ink: c_rgb(COL_TEXT_SECONDARY) }
+        v.canvas_static("max_glyph", ui.Size { w: 12.0, h: 12.0 }) { mut c =>
+            if maximized {
+                // Back square (top-right offset)
+                c.line(ui.canvas.Pt.new(3.5, 1.5), ui.canvas.Pt.new(10.5, 1.5), stroke)
+                c.line(ui.canvas.Pt.new(10.5, 1.5), ui.canvas.Pt.new(10.5, 8.5), stroke)
+                // Front square
+                c.line(ui.canvas.Pt.new(1.5, 3.5), ui.canvas.Pt.new(8.5, 3.5), stroke)
+                c.line(ui.canvas.Pt.new(8.5, 3.5), ui.canvas.Pt.new(8.5, 10.5), stroke)
+                c.line(ui.canvas.Pt.new(8.5, 10.5), ui.canvas.Pt.new(1.5, 10.5), stroke)
+                c.line(ui.canvas.Pt.new(1.5, 10.5), ui.canvas.Pt.new(1.5, 3.5), stroke)
+            } else {
+                c.line(ui.canvas.Pt.new(1.5, 1.5), ui.canvas.Pt.new(10.5, 1.5), stroke)
+                c.line(ui.canvas.Pt.new(10.5, 1.5), ui.canvas.Pt.new(10.5, 10.5), stroke)
+                c.line(ui.canvas.Pt.new(10.5, 10.5), ui.canvas.Pt.new(1.5, 10.5), stroke)
+                c.line(ui.canvas.Pt.new(1.5, 10.5), ui.canvas.Pt.new(1.5, 1.5), stroke)
+            }
+        }
+    }
+}

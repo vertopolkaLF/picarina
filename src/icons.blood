@@ -1,0 +1,214 @@
+namespace picpaster
+
+// MingCute Solid icon pack (Icon Pack #5) rasterized natively at 3x HiDPI via pkg/svg.
+// Compound negative-space cutouts explicitly use fill-rule="evenodd" so interior holes
+// remain transparent, and tinting writes constant RGB across transparent pixels to prevent
+// dark fringes under GPU bilinear filtering.
+
+pub const ICON_RASTER_PX: u64 = 48u64
+pub const UI_ICON_COUNT: u64 = 25u64
+pub const ICON_TONE_COUNT: u64 = 3u64
+
+@derive(Copy, Eq, Show)
+pub enum IconTone {
+    Primary
+    Secondary
+    Muted
+}
+
+pub fn IconTone.index(tone: IconTone) -> u64 {
+    match tone {
+        .Primary => 0u64
+        .Secondary => 1u64
+        .Muted => 2u64
+    }
+}
+
+pub fn IconTone.rgb(tone: IconTone) -> u32 {
+    match tone {
+        .Primary => COL_TEXT
+        .Secondary => COL_TEXT_SECONDARY
+        .Muted => COL_TEXT_MUTED
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum UiIcon {
+    General
+    Sliders
+    Hotkeys
+    Convert
+    About
+    Search
+    Autostart
+    Mica
+    Explorer
+    Timer
+    Export
+    Import
+    Reset
+    Refresh
+    Edit
+    Trash
+    ChevronRight
+    Checkmark
+    CheckmarkCircle
+    Warning
+    Globe
+    Person
+    Terminal
+    Close
+    Minus
+}
+
+pub fn all_ui_icons() -> Vec<UiIcon> {
+    [
+        .General,
+        .Sliders,
+        .Hotkeys,
+        .Convert,
+        .About,
+        .Search,
+        .Autostart,
+        .Mica,
+        .Explorer,
+        .Timer,
+        .Export,
+        .Import,
+        .Reset,
+        .Refresh,
+        .Edit,
+        .Trash,
+        .ChevronRight,
+        .Checkmark,
+        .CheckmarkCircle,
+        .Warning,
+        .Globe,
+        .Person,
+        .Terminal,
+        .Close,
+        .Minus,
+    ]
+}
+
+pub fn UiIcon.index(icon: UiIcon) -> u64 {
+    match icon {
+        .General => 0u64
+        .Sliders => 1u64
+        .Hotkeys => 2u64
+        .Convert => 3u64
+        .About => 4u64
+        .Search => 5u64
+        .Autostart => 6u64
+        .Mica => 7u64
+        .Explorer => 8u64
+        .Timer => 9u64
+        .Export => 10u64
+        .Import => 11u64
+        .Reset => 12u64
+        .Refresh => 13u64
+        .Edit => 14u64
+        .Trash => 15u64
+        .ChevronRight => 16u64
+        .Checkmark => 17u64
+        .CheckmarkCircle => 18u64
+        .Warning => 19u64
+        .Globe => 20u64
+        .Person => 21u64
+        .Terminal => 22u64
+        .Close => 23u64
+        .Minus => 24u64
+    }
+}
+
+priv fn mingcute_body(icon: UiIcon, hex_fill: str) -> str {
+    match icon {
+        .General => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M13 1.9a2 2 0 0 1 2 1.7l.2 1a7 7 0 0 1 1.7 1l1-.4a2 2 0 0 1 2.4.9l1 1.7a2 2 0 0 1-.5 2.5l-.8.7a7 7 0 0 1 0 2l.8.7a2 2 0 0 1 .5 2.5l-1 1.7a2 2 0 0 1-2.4.9l-1-.4a7 7 0 0 1-1.7 1l-.2 1a2 2 0 0 1-2 1.7h-2a2 2 0 0 1-2-1.7l-.2-1a7 7 0 0 1-1.7-1l-1 .4a2 2 0 0 1-2.4-.9l-1-1.7a2 2 0 0 1 .5-2.5l.8-.7a7 7 0 0 1 0-2l-.8-.7a2 2 0 0 1-.5-2.5l1-1.7a2 2 0 0 1 2.4-.9l1 .4a7 7 0 0 1 1.7-1l.2-1a2 2 0 0 1 2-1.7h2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z\"/>"
+        .Sliders => "<rect x=\"3\" y=\"4.8\" width=\"18\" height=\"2.4\" rx=\"1.2\" fill=\"$hex_fill\"/><rect x=\"3\" y=\"10.8\" width=\"18\" height=\"2.4\" rx=\"1.2\" fill=\"$hex_fill\"/><rect x=\"3\" y=\"16.8\" width=\"18\" height=\"2.4\" rx=\"1.2\" fill=\"$hex_fill\"/><circle cx=\"15\" cy=\"6\" r=\"3\" fill=\"$hex_fill\"/><circle cx=\"9\" cy=\"12\" r=\"3\" fill=\"$hex_fill\"/><circle cx=\"15\" cy=\"18\" r=\"3\" fill=\"$hex_fill\"/>"
+        .Hotkeys => "<path fill=\"$hex_fill\" d=\"M13.6 2.2a1 1 0 0 1 .7.9L13.5 10H19a1 1 0 0 1 .8 1.6l-8.4 10.2a1 1 0 0 1-1.8-.8l.8-6.9H5a1 1 0 0 1-.8-1.6l8.4-10.2a1 1 0 0 1 1-.1z\"/>"
+        .Convert => "<path fill=\"$hex_fill\" d=\"M16.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 0 1-1.7-.7V7H4a1 1 0 1 1 0-2h12V3a1 1 0 0 1 .3-.7zM7.7 21.7a1 1 0 0 1-1.4 0l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.7.7v2h12a1 1 0 1 1 0 2H8v2a1 1 0 0 1-.3.7z\"/>"
+        .About => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 8.5a1 1 0 0 0-1 1v4.2a1 1 0 1 0 2 0V12a1 1 0 0 0-1-1zm0-3.7a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z\"/>"
+        .Search => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M11 3a8 8 0 0 1 6.3 12.9l3.4 3.4a1 1 0 0 1-1.4 1.4l-3.4-3.4A8 8 0 1 1 11 3zm0 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z\"/>"
+        .Autostart => "<path fill=\"$hex_fill\" d=\"M12 2.5a1.2 1.2 0 0 1 1.2 1.2v7.6a1.2 1.2 0 1 1-2.4 0V3.7A1.2 1.2 0 0 1 12 2.5zm5.8 3.2a1.2 1.2 0 0 1 1.7.1 9 9 0 1 1-15 0 1.2 1.2 0 1 1 1.9 1.5 6.6 6.6 0 1 0 11.2 0 1.2 1.2 0 0 1 .2-1.6z\"/>"
+        .Mica => "<path fill=\"$hex_fill\" d=\"M12 2.5c.5 0 .9.3 1 .8l1.6 5.1c.2.6.6 1 1.2 1.2l5.1 1.6a1.1 1.1 0 0 1 0 2.1l-5.1 1.6a2 2 0 0 0-1.2 1.2L13 21.2a1.1 1.1 0 0 1-2.1 0l-1.6-5.1a2 2 0 0 0-1.2-1.2L3 13.3a1.1 1.1 0 0 1 0-2.1l5.1-1.6a2 2 0 0 0 1.2-1.2L11 3.3c.1-.5.5-.8 1-.8z\"/>"
+        .Explorer => "<path fill=\"$hex_fill\" d=\"M4.5 4.5h4.2c.6 0 1.1.2 1.5.7L11.6 7h7.9a2.5 2.5 0 0 1 2.5 2.5V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2.5 2.5 0 0 1 2.5-2.5z\"/>"
+        .Timer => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 4.5a1 1 0 0 0-1 1v4.4c0 .3.1.6.4.8l3.2 2.2a1 1 0 1 0 1.1-1.6L13 11.9V8a1 1 0 0 0-1-1z\"/>"
+        .Export => "<path fill=\"$hex_fill\" d=\"M12 3a1 1 0 0 1 .7.3l4 4a1 1 0 1 1-1.4 1.4L13 6.4V15a1 1 0 1 1-2 0V6.4L8.7 8.7a1 1 0 1 1-1.4-1.4l4-4A1 1 0 0 1 12 3zM4 15.5a1 1 0 0 1 1 1V18a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1.5a1 1 0 1 1 2 0V18a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-1.5a1 1 0 0 1 1-1z\"/>"
+        .Import => "<path fill=\"$hex_fill\" d=\"M12 3a1 1 0 0 1 1 1v8.6l2.3-2.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4l2.3 2.3V4a1 1 0 0 1 1-1zM4 16a1 1 0 0 1 1 1v1a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a1 1 0 1 1 2 0v1a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-1a1 1 0 0 1 1-1z\"/>"
+        .Reset => "<path fill=\"$hex_fill\" d=\"M12 3a9 9 0 1 1-8.5 11.9 1 1 0 1 1 1.9-.6A7 7 0 1 0 6.8 7.5L9 9.5H3V3.5l2.3 2.3A9 9 0 0 1 12 3z\"/>"
+        .Refresh => "<path fill=\"$hex_fill\" d=\"M12 3a9 9 0 0 1 7.6 4.2l1.4-1.4V11h-5.2l2.1-2.1A7 7 0 0 0 5.3 10a1 1 0 1 1-1.9-.6A9 9 0 0 1 12 3zm8.6 11.6a1 1 0 0 1-1.9-.6A7 7 0 0 1 6.1 15.1L8.2 13H3v5.2l1.4-1.4A9 9 0 0 0 20.6 14.6z\"/>"
+        .Edit => "<path fill=\"$hex_fill\" d=\"M16.5 3.1a2.6 2.6 0 0 1 3.7 3.7l-1.5 1.5-3.7-3.7 1.5-1.5zM13.6 6l3.7 3.7L8.2 18.8l-4.5.8.8-4.5L13.6 6z\"/>"
+        .Trash => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M10 3h4a2 2 0 0 1 2 2v1h4a1 1 0 1 1 0 2h-1.2l-.9 10.6A2.5 2.5 0 0 1 15.4 21H8.6a2.5 2.5 0 0 1-2.5-2.4L5.2 8H4a1 1 0 1 1 0-2h4V5a2 2 0 0 1 2-2zm0 3h4V5h-4v1z\"/>"
+        .ChevronRight => "<path fill=\"$hex_fill\" d=\"M9.3 5.3a1.2 1.2 0 0 1 1.7 0l5.7 5.8a1.2 1.2 0 0 1 0 1.8L11 18.7a1.2 1.2 0 1 1-1.7-1.7l4.9-5-4.9-5a1.2 1.2 0 0 1 0-1.7z\"/>"
+        .Checkmark => "<path fill=\"$hex_fill\" d=\"M19.8 6.3a1.3 1.3 0 0 1 0 1.8l-9.2 9.4a1.3 1.3 0 0 1-1.9 0L4.2 13a1.3 1.3 0 1 1 1.9-1.8l3.6 3.6 8.3-8.5a1.3 1.3 0 0 1 1.8 0z\"/>"
+        .CheckmarkCircle => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm4.7 6.5a1.1 1.1 0 0 0-1.6 0l-4.2 4.3-2-2a1.1 1.1 0 1 0-1.6 1.6l2.8 2.8a1.1 1.1 0 0 0 1.6 0l5-5.1a1.1 1.1 0 0 0 0-1.6z\"/>"
+        .Warning => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M10.1 4.2a2.2 2.2 0 0 1 3.8 0l7.5 13a2.2 2.2 0 0 1-1.9 3.3H4.5a2.2 2.2 0 0 1-1.9-3.3l7.5-13zM12 9a1.1 1.1 0 0 0-1.1 1.1v3.8a1.1 1.1 0 1 0 2.2 0v-3.8A1.1 1.1 0 0 0 12 9zm0 7a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z\"/>"
+        .Globe => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 2a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z\"/><path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M12 3a4.2 9 0 1 1 0 18 4.2 9 0 0 1 0-18zm0 1.8a2.4 7.2 0 1 0 0 14.4 2.4 7.2 0 0 0 0-14.4z\"/><rect x=\"3\" y=\"11\" width=\"18\" height=\"2\" rx=\"1\" fill=\"$hex_fill\"/>"
+        .Person => "<circle cx=\"12\" cy=\"7.5\" r=\"4\" fill=\"$hex_fill\"/><path fill=\"$hex_fill\" d=\"M4.5 19.2c0-3.4 3.2-5.7 7.5-5.7s7.5 2.3 7.5 5.7c0 .8-.6 1.3-1.4 1.3H5.9c-.8 0-1.4-.5-1.4-1.3z\"/>"
+        .Terminal => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M5.5 4h13a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm1.3 4.8a1 1 0 0 0 0 1.4L8.6 12l-1.8 1.8a1 1 0 1 0 1.4 1.4l2.5-2.5a1 1 0 0 0 0-1.4L8.2 8.8a1 1 0 0 0-1.4 0zM12.5 14a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2h-4z\"/>"
+        .Close => "<path fill=\"$hex_fill\" d=\"M6.3 6.3a1.2 1.2 0 0 1 1.7 0L12 10.3l4-4a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4 4a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4 4a1.2 1.2 0 1 1-1.7-1.7l4-4-4-4a1.2 1.2 0 0 1 0-1.7z\"/>"
+        .Minus => "<rect x=\"4.5\" y=\"10.5\" width=\"15\" height=\"3\" rx=\"1.5\" fill=\"$hex_fill\"/>"
+    }
+}
+
+pub fn mingcute_svg_markup(icon: UiIcon, hex_fill: str) -> str {
+    let body = mingcute_body(icon, hex_fill)
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">$body</svg>"
+}
+
+pub fn render_icon_mask(icon: UiIcon, px: u64) -> Option<RgbaImage> {
+    let markup = mingcute_svg_markup(icon, "#FFFFFF")
+    let raw = std.bytes.of_str(markup)
+    try {
+        let surf = svg.render(raw.view_of(), px, px)?
+        Option<RgbaImage>.Some(RgbaImage {
+            w: surf.width.to_u32()
+            h: surf.height.to_u32()
+            pixels: move surf.pixels
+        })
+    } catch {
+        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => Option<RgbaImage>.None
+    }
+}
+
+/// Applies constant `rgb` to every pixel and preserves alpha verbatim from `mask`.
+pub fn tint_icon_rgba(mask: view RgbaImage, rgb: u32) -> Vec<u8> {
+    let r = ((rgb >> 16u32) & 0xFFu32).to_u8()
+    let g = ((rgb >> 8u32) & 0xFFu32).to_u8()
+    let b = (rgb & 0xFFu32).to_u8()
+    let n = mask.pixels.len()
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i + 3u64 < n {
+        out.push(r)
+        out.push(g)
+        out.push(b)
+        out.push(mask.pixels[i + 3u64])
+        i += 4u64
+    }
+    out
+}
+
+pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<RgbaImage> {
+    let .Some(mask) = render_icon_mask(icon, px) else { return .None }
+    let pixels = tint_icon_rgba(mask, IconTone.rgb(tone))
+    .Some(RgbaImage { w: mask.w, h: mask.h, pixels: move pixels })
+}
+
+/// Per-window texture table indexed by `UiIcon.index(icon) * ICON_TONE_COUNT + IconTone.index(tone)`.
+pub struct IconAtlas {
+    pub textures: Vec<ui.ImageId> = []
+}
+
+pub fn IconAtlas.is_loaded(atlas: view IconAtlas) -> bool {
+    atlas.textures.len() == UI_ICON_COUNT * ICON_TONE_COUNT
+}
+
+pub fn IconAtlas.get(atlas: view IconAtlas, icon: UiIcon, tone: IconTone) -> ui.ImageId {
+    let idx = UiIcon.index(icon) * ICON_TONE_COUNT + IconTone.index(tone)
+    if idx < atlas.textures.len() {
+        atlas.textures[idx]
+    } else {
+        ui.ImageId.none()
+    }
+}

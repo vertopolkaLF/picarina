@@ -1,0 +1,336 @@
+namespace picpaster
+
+/// Thin safe Blood wrapper over native/pp_win.c (zero std.Unsafe, zero C callbacks).
+pub shareable extern service Win32Sys {
+    fn try_become_primary() -> i32 = "pp_win_try_become_primary"
+    fn send_ipc(msg: [u8]) -> i32 = "pp_win_send_ipc"
+    fn init() -> i32 = "pp_win_init"
+    fn shutdown() -> i32 = "pp_win_shutdown"
+    fn set_hotkeys(packed: [u8], count: u32) -> i32 = "pp_win_set_hotkeys"
+    fn set_recording(enabled: i32) -> i32 = "pp_win_set_recording"
+    fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
+    fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
+    fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
+    fn wait_keys_released(timeout_ms: u32) -> i32 = "pp_win_wait_keys_released"
+    fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
+    fn get_autostart() -> i32 = "pp_win_get_autostart"
+    fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
+    fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"
+    fn get_work_area(mut xywh_dpi: [i32]) -> i32 = "pp_win_get_work_area"
+    fn get_win_build() -> u32 = "pp_win_get_win_build"
+    fn focus_window_by_title(title_utf8: [u8]) -> i32 = "pp_win_focus_window_by_title"
+    fn setup_frameless(title_utf8: [u8]) -> i32 = "pp_win_setup_frameless"
+    fn set_drag_exclude_right(right_pt: i32) = "pp_win_set_drag_exclude_right"
+    fn start_drag(title_utf8: [u8]) -> i32 = "pp_win_start_drag"
+    fn minimize(title_utf8: [u8]) -> i32 = "pp_win_minimize"
+    fn toggle_maximize(title_utf8: [u8]) -> i32 = "pp_win_toggle_maximize"
+    fn is_maximized(title_utf8: [u8]) -> i32 = "pp_win_is_maximized"
+    fn get_app_icon_rgba(mut buf: [u8]) -> i64 = "pp_win_get_app_icon_rgba"
+    fn open_file_dialog(filter_kind: i32, mut buf: [u8]) -> i64 = "pp_win_open_file_dialog"
+    fn save_file_dialog(default_name: [u8], mut buf: [u8]) -> i64 = "pp_win_save_file_dialog"
+    fn open_url(url_utf8: [u8]) -> i32 = "pp_win_open_url"
+    fn rename_file(old_utf8: [u8], new_utf8: [u8]) -> i32 = "pp_win_rename_file"
+    fn unix_secs() -> u64 = "pp_win_unix_secs"
+    fn sleep_ms(ms: u32) = "pp_win_sleep_ms"
+}
+
+pub const DIR_APPDATA: i32 = 0i32
+pub const DIR_DOWNLOADS: i32 = 1i32
+pub const DIR_TEMP: i32 = 2i32
+
+pub const DIALOG_IMAGES: i32 = 0i32
+pub const DIALOG_JSON: i32 = 1i32
+
+@derive(Copy, Eq, Show)
+pub struct WorkArea {
+    pub left: f32 = 0.0
+    pub top: f32 = 0.0
+    pub width: f32 = 1920.0
+    pub height: f32 = 1040.0
+    pub dpi: u32 = 96u32
+}
+
+pub enum NativeEvent {
+    None
+    TrayOpenSettings
+    TrayPastePng
+    TrayCheckUpdates
+    TrayExit
+    HotkeyFired { pub binding_id: u64 }
+    IpcCommand { pub payload: str }
+    RecordLive { pub mods: u8, pub vk: u16, pub mouse_mask: u8, pub hold_ms: u64 }
+    RecordCaptured { pub mods: u8, pub vk: u16, pub mouse_mask: u8, pub modifiers_only: bool }
+    RecordCancelled
+}
+
+pub enum ClipboardRead {
+    Empty
+    Png { pub bytes: Vec<u8> }
+    Bmp { pub bytes: Vec<u8> }
+    Svg { pub bytes: Vec<u8> }
+    File { pub path: str }
+}
+
+priv fn alloc_zero_bytes(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        out.push(0u8)
+        i += 1u64
+    }
+    out
+}
+
+priv fn take_prefix_bytes(move src: Vec<u8>, n: u64) -> Vec<u8> {
+    if n >= src.len() { return move src }
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        out.push(src[i])
+        i += 1u64
+    }
+    out
+}
+
+priv fn bytes_to_str_lossy(bytes: [u8]) -> str {
+    let ok: Option<str> = try {
+        Option<str>.Some(std.text.from_utf8_slice(bytes)?)
+    } catch {
+        std.Malformed { .. } => Option<str>.None
+    }
+    ok.unwrap_or("")
+}
+
+pub fn win32_try_become_primary() -> bool needs { Win32Sys } {
+    Win32Sys.try_become_primary() != 0i32
+}
+
+pub fn win32_send_ipc(msg: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(msg)
+    Win32Sys.send_ipc(raw.view_of()) != 0i32
+}
+
+pub fn win32_init() -> bool needs { Win32Sys } {
+    Win32Sys.init() != 0i32
+}
+
+pub fn win32_shutdown() needs { Win32Sys } {
+    let _ = Win32Sys.shutdown()
+}
+
+pub fn win32_set_hotkeys(cfg: view AppConfig) -> bool needs { Win32Sys } {
+    let packed = pack_hotkeys_for_win32(cfg)
+    Win32Sys.set_hotkeys(packed.view_of(), cfg.hotkeys.len().to_u32()) != 0i32
+}
+
+pub fn win32_set_recording(enabled: bool) needs { Win32Sys } {
+    let _ = Win32Sys.set_recording(if enabled { 1i32 } else { 0i32 })
+}
+
+pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
+    let meta: Vec<u64> = [0u64, 0u64, 0u64, 0u64, 0u64]
+    let buf = alloc_zero_bytes(4096u64)
+    let rc = Win32Sys.poll_event(mut meta.items.slice_mut(0u64, 5u64), mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.poll_event(mut meta.items.slice_mut(0u64, 5u64), mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc < 0i64 { return .None }
+    let kind = meta[0]
+    if kind == 0u64 { return .None }
+    if kind == 1u64 { return .TrayOpenSettings }
+    if kind == 2u64 { return .TrayPastePng }
+    if kind == 3u64 { return .TrayCheckUpdates }
+    if kind == 4u64 { return .TrayExit }
+    if kind == 5u64 { return .HotkeyFired { binding_id: meta[1] } }
+    if kind == 6u64 {
+        let n = rc.to_u64()
+        let payload = bytes_to_str_lossy(buf.view_of()[0u64..n])
+        return .IpcCommand { payload: move payload }
+    }
+    if kind == 7u64 {
+        return .RecordLive {
+            mods: meta[1].to_u8()
+            vk: meta[2].to_u16()
+            mouse_mask: meta[3].to_u8()
+            hold_ms: meta[4]
+        }
+    }
+    if kind == 8u64 {
+        return .RecordCaptured {
+            mods: meta[1].to_u8()
+            vk: meta[2].to_u16()
+            mouse_mask: meta[3].to_u8()
+            modifiers_only: meta[4] != 0u64
+        }
+    }
+    if kind == 9u64 { return .RecordCancelled }
+    .None
+}
+
+pub fn win32_clipboard_read() -> ClipboardRead needs { Win32Sys } {
+    let kind_arr: Vec<i32> = [0i32]
+    let buf = alloc_zero_bytes(4096u64)
+    let rc = Win32Sys.clipboard_read(mut kind_arr.items.slice_mut(0u64, 1u64), mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.clipboard_read(mut kind_arr.items.slice_mut(0u64, 1u64), mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc <= 0i64 { return .Empty }
+    let n = rc.to_u64()
+    let k = kind_arr[0]
+    if k == 1i32 { return .Png { bytes: take_prefix_bytes(move buf, n) } }
+    if k == 2i32 { return .Bmp { bytes: take_prefix_bytes(move buf, n) } }
+    if k == 3i32 { return .Svg { bytes: take_prefix_bytes(move buf, n) } }
+    if k == 4i32 {
+        let path = bytes_to_str_lossy(buf.view_of()[0u64..n])
+        if path.is_empty() { return .Empty }
+        return .File { path: move path }
+    }
+    .Empty
+}
+
+pub fn win32_clipboard_write_file(path: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(path)
+    Win32Sys.clipboard_write_file(raw.view_of()) != 0i32
+}
+
+pub fn win32_wait_keys_released(timeout_ms: u32) -> bool needs { Win32Sys } {
+    Win32Sys.wait_keys_released(timeout_ms) != 0i32
+}
+
+pub fn win32_send_ctrl_v() -> bool needs { Win32Sys } {
+    Win32Sys.send_ctrl_v() != 0i32
+}
+
+pub fn win32_get_autostart() -> bool needs { Win32Sys } {
+    Win32Sys.get_autostart() != 0i32
+}
+
+pub fn win32_set_autostart(enabled: bool) -> bool needs { Win32Sys } {
+    Win32Sys.set_autostart(if enabled { 1i32 } else { 0i32 }) != 0i32
+}
+
+pub fn win32_get_known_dir(which: i32) -> str needs { Win32Sys } {
+    let buf = alloc_zero_bytes(1024u64)
+    let rc = Win32Sys.get_known_dir(which, mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.get_known_dir(which, mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc <= 0i64 { return "" }
+    bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])
+}
+
+pub fn win32_get_work_area() -> WorkArea needs { Win32Sys } {
+    let arr: Vec<i32> = [0i32, 0i32, 1920i32, 1040i32, 96i32]
+    let ok = Win32Sys.get_work_area(mut arr.items.slice_mut(0u64, 5u64))
+    if ok == 0i32 { return WorkArea {} }
+    WorkArea {
+        left: arr[0].to_f32()
+        top: arr[1].to_f32()
+        width: arr[2].to_f32()
+        height: arr[3].to_f32()
+        dpi: arr[4].to_u32()
+    }
+}
+
+pub fn win32_get_win_build() -> u32 needs { Win32Sys } {
+    Win32Sys.get_win_build()
+}
+
+pub fn win32_focus_window_by_title(title: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(title)
+    Win32Sys.focus_window_by_title(raw.view_of()) != 0i32
+}
+
+pub fn win32_setup_frameless(title: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(title)
+    Win32Sys.setup_frameless(raw.view_of()) != 0i32
+}
+
+pub fn win32_set_drag_exclude_right(right_pt: i32) needs { Win32Sys } {
+    Win32Sys.set_drag_exclude_right(right_pt)
+}
+
+pub fn win32_start_drag(title: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(title)
+    Win32Sys.start_drag(raw.view_of()) != 0i32
+}
+
+pub fn win32_minimize(title: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(title)
+    Win32Sys.minimize(raw.view_of()) != 0i32
+}
+
+pub fn win32_toggle_maximize(title: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(title)
+    Win32Sys.toggle_maximize(raw.view_of()) != 0i32
+}
+
+pub fn win32_is_maximized(title: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(title)
+    Win32Sys.is_maximized(raw.view_of()) != 0i32
+}
+
+pub fn win32_get_app_icon_rgba() -> Vec<u8> needs { Win32Sys } {
+    let needed: u64 = 64u64 * 64u64 * 4u64
+    let buf = alloc_zero_bytes(needed)
+    let rc = Win32Sys.get_app_icon_rgba(mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let cap = (-rc).to_u64()
+        buf = alloc_zero_bytes(cap)
+        rc = Win32Sys.get_app_icon_rgba(mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc <= 0i64 { return [] }
+    take_prefix_bytes(move buf, rc.to_u64())
+}
+
+pub fn win32_open_file_dialog(filter_kind: i32) -> Option<str> needs { Win32Sys } {
+    let buf = alloc_zero_bytes(4096u64)
+    let rc = Win32Sys.open_file_dialog(filter_kind, mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.open_file_dialog(filter_kind, mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc <= 0i64 { return .None }
+    let s = bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])
+    if s.is_empty() { .None } else { .Some(move s) }
+}
+
+pub fn win32_save_file_dialog(default_name: str) -> Option<str> needs { Win32Sys } {
+    let def_raw = std.bytes.of_str(default_name)
+    let buf = alloc_zero_bytes(4096u64)
+    let rc = Win32Sys.save_file_dialog(def_raw.view_of(), mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.save_file_dialog(def_raw.view_of(), mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc <= 0i64 { return .None }
+    let s = bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])
+    if s.is_empty() { .None } else { .Some(move s) }
+}
+
+pub fn win32_open_url(url: str) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(url)
+    Win32Sys.open_url(raw.view_of()) != 0i32
+}
+
+pub fn win32_rename_file(old_path: str, new_path: str) -> bool needs { Win32Sys } {
+    let old_raw = std.bytes.of_str(old_path)
+    let new_raw = std.bytes.of_str(new_path)
+    Win32Sys.rename_file(old_raw.view_of(), new_raw.view_of()) != 0i32
+}
+
+pub fn win32_unix_secs() -> u64 needs { Win32Sys } {
+    Win32Sys.unix_secs()
+}
+
+pub fn win32_sleep_ms(ms: u32) needs { Win32Sys } {
+    Win32Sys.sleep_ms(ms)
+}

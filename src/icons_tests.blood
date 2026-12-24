@@ -1,0 +1,78 @@
+namespace picpaster
+
+priv fn alpha_at(img: view RgbaImage, x: u64, y: u64) -> u8 {
+    let idx = (y * img.w.to_u64() + x) * 4u64 + 3u64
+    img.pixels[idx]
+}
+
+test "all 25 MingCute Solid icons rasterize at 48x48 with transparent corners and valid coverage" {
+    let icons = all_ui_icons()
+    assert icons.len() == UI_ICON_COUNT
+    let expected_len = ICON_RASTER_PX * ICON_RASTER_PX * 4u64
+    let i: u64 = 0u64
+    while i < icons.len() {
+        let icon = icons[i]
+        assert UiIcon.index(icon) == i
+        let mask_opt = render_icon_mask(icon, ICON_RASTER_PX)
+        let .Some(mask) = mask_opt else {
+            assert false
+            return
+        }
+        assert mask.w == ICON_RASTER_PX.to_u32()
+        assert mask.h == ICON_RASTER_PX.to_u32()
+        assert mask.pixels.len() == expected_len
+        assert alpha_at(mask, 0u64, 0u64) == 0u8
+        let opaque: u64 = 0u64
+        let p: u64 = 3u64
+        while p < mask.pixels.len() {
+            if mask.pixels[p] > 128u8 { opaque += 1u64 }
+            p += 4u64
+        }
+        assert opaque > 120u64
+        assert opaque < 1950u64
+        i += 1u64
+    }
+}
+
+test "compound MingCute cutouts remain transparent" {
+    let .Some(gear) = render_icon_mask(.General, ICON_RASTER_PX) else {
+        assert false
+        return
+    }
+    assert alpha_at(gear, 24u64, 24u64) == 0u8
+
+    let .Some(search) = render_icon_mask(.Search, ICON_RASTER_PX) else {
+        assert false
+        return
+    }
+    assert alpha_at(search, 22u64, 22u64) == 0u8
+}
+
+test "tint_icon_rgba applies exact RGB channels and preserves alpha" {
+    let .Some(mask) = render_icon_mask(.Checkmark, ICON_RASTER_PX) else {
+        assert false
+        return
+    }
+    let tones: Vec<IconTone> = [.Primary, .Secondary, .Muted]
+    assert mask.pixels.len() == ICON_RASTER_PX * ICON_RASTER_PX * 4u64
+    assert tones.len() == ICON_TONE_COUNT
+    let ti: u64 = 0u64
+    while ti < tones.len() {
+        let tone = tones[ti]
+        let rgb = IconTone.rgb(tone)
+        let er = ((rgb >> 16u32) & 0xFFu32).to_u8()
+        let eg = ((rgb >> 8u32) & 0xFFu32).to_u8()
+        let eb = (rgb & 0xFFu32).to_u8()
+        let tinted = tint_icon_rgba(mask, rgb)
+        assert tinted.len() == mask.pixels.len()
+        let p: u64 = 0u64
+        while p + 3u64 < tinted.len() {
+            assert tinted[p] == er
+            assert tinted[p + 1u64] == eg
+            assert tinted[p + 2u64] == eb
+            assert tinted[p + 3u64] == mask.pixels[p + 3u64]
+            p += 4u64
+        }
+        ti += 1u64
+    }
+}

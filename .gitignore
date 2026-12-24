@@ -1,0 +1,8 @@
+.blood/
+dist/
+*.exe
+*.pdb
+*.obj
+*.o
+*.lib
+*.bak

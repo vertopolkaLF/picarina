@@ -1,0 +1,158 @@
+namespace picpaster
+
+test "settings window renders all four tabs without errors" {
+    let st = AppState.new(default_config())
+    st.win_build = 26100u32
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
+    let rendered_tabs: u64 = 0u64
+    for tab in tabs {
+        st.active_tab = tab
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+            draw_settings_window(s, mut v)
+        }
+        rendered_tabs += 1u64
+    }
+    assert rendered_tabs == 4u64
+    assert st.win_build == 26100u32
+}
+
+test "settings search filtering and modals render cleanly" {
+    let st = AppState.new(default_config())
+    st.win_build = 26100u32
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+
+    st.search_query = "mica"
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    st.search_query = ""
+    st.confirm_reset_open = true
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    st.confirm_reset_open = false
+    open_hotkey_editor_new(mut st)
+    st.hk_editor.recording = true
+    st.hk_editor.record_hold_ms = 600u64
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    assert st.hk_editor.open == true
+}
+
+test "tab switching preserves manual converter state and loaded options render" {
+    let st = AppState.new(default_config())
+    st.converter.output_format = .Jpeg
+    st.converter.quality = 73u8
+    st.converter.png_compression = 2u8
+    st.converter.bg_rgb = 0x112233u32
+    st.converter.bg_hex = "#112233"
+    let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
+    st.converter.source = .Some(ImageSource {
+        raw_bytes: move px
+        input_format: .Png
+        stem: "hero"
+        came_from_file: true
+        original_ext: "png"
+        source_size: 4u64
+    })
+    st.converter.decoded_dims = (1280u32, 720u32)
+
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let fmts: Vec<OutputFormat> = [.Jpeg, .Png, .Ico, .Bmp]
+    for f in fmts {
+        st.active_tab = .Convert
+        st.converter.output_format = f
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+            draw_settings_window(s, mut v)
+        }
+    }
+    st.active_tab = .About
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    st.active_tab = .Convert
+    st.converter.output_format = .Jpeg
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    assert st.converter.output_format == .Jpeg
+    assert st.converter.quality == 73u8
+    assert st.converter.png_compression == 2u8
+    assert st.converter.bg_rgb == 0x112233u32
+}
+
+test "progress card renders all five states and handles arrow navigation" {
+    let st = AppState.new(default_config())
+    let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
+    let src = ImageSource {
+        raw_bytes: move px
+        input_format: .Png
+        stem: "clip"
+        came_from_file: false
+        original_ext: "png"
+        source_size: 4u64
+    }
+    open_format_chooser_card(mut st, move src, (1u32, 1u32), .None)
+    let card_id = st.cards[0].id
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, 168.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_card_window(s, card_id, mut v)
+    }
+    // Verify Right arrow advances selection.
+    scene.input_with(
+        mut st,
+        .Key { key: .Right },
+        |s, mut v| draw_card_window(s, card_id, mut v),
+    ) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    if st.cards[0].status is .ChoosingFormat { selected_idx, allow_file_option } {
+        assert allow_file_option == true
+        assert selected_idx == 1u64
+    } else {
+        assert false
+    }
+
+    // Running state
+    st.cards[0].status = .Running { target_label: "PNG", progress: 0.6 }
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_card_window(s, card_id, mut v)
+    }
+    // Done state
+    st.cards[0].status = .Done { target_label: "PNG", output_path: "C:\\tmp\\clip.png", output_size: 2048u64 }
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_card_window(s, card_id, mut v)
+    }
+    // Cancelled state
+    st.cards[0].status = .Cancelled
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_card_window(s, card_id, mut v)
+    }
+    // Error card
+    let st_err = AppState.new(default_config())
+    show_no_image_error(mut st_err)
+    let err_id = st_err.cards[0].id
+    let scene2 = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, 108.0)
+    let _ = scene2.step_with(st_err, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_card_window(s, err_id, mut v)
+    }
+}
+
+test "binding_keycap_parts splits modifiers, key, mouse, and hold" {
+    let p1 = binding_keycap_parts(MOD_CTRL | MOD_ALT, VK_V, 0u8, false)
+    assert p1.len() == 3u64
+    assert p1[0] == "Ctrl"
+    assert p1[1] == "Alt"
+    assert p1[2] == "V"
+    let p2 = binding_keycap_parts(MOD_SHIFT, 0u16, 0u8, true)
+    assert p2.len() == 2u64
+    assert p2[0] == "Shift"
+    assert p2[1] == "Hold"
+}
