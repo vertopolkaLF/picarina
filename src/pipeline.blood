@@ -7,9 +7,11 @@ namespace picpaster
 pub const APP_VERSION: str = "0.1.0"
 pub const SETTINGS_TITLE: str = "PicPaster Settings"
 // The OS window includes a transparent gutter. Stack distances use the painted height.
-pub const CARD_INSET_PT: f32 = 4.0
+pub const CARD_INSET_PT: f32 = 16.0
 pub const CARD_WIDTH_PT: f32 = 384.0 + 2.0 * CARD_INSET_PT
 pub const CARD_RADIUS_PT: f32 = 14.0
+pub const CARD_PAD_X_PT: f32 = 14.0
+pub const EMPTY_CLIPBOARD_TILE_PT: f32 = 46.0
 pub const SHAKE_DURATION_MS: u64 = 350u64
 pub const ERROR_DURATION_MS: u64 = 7000u64
 pub const CANCEL_DURATION_MS: u64 = 1000u64
@@ -62,7 +64,8 @@ pub struct ProgressCard {
     pub rename_draft: ui.TextField = ui.TextField {}
     pub return_window: u64 = 0u64
     pub focus_requested: bool = false
-    pub native_ready: bool = false
+    pub native_handle: u64 = 0u64
+    pub drag_path: str = ""
     pub src_dims: (u32, u32) = zero_dims()
     pub src_format_label: str = ""
     pub src_size: u64 = 0u64
@@ -73,15 +76,28 @@ pub struct ProgressCard {
     pub icon_chevron: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub icon_left: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub icon_close: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub icon_warning: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub icon_done: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub card_icons_uploaded: bool = false
     pub status: CardStatus
     pub hovered: bool = false
     pub remaining_ms: u64 = 0u64
+    pub entrance_ms: u64 = 0u64
+    pub exit_ms: Option<u64> = .None
+    pub manual_exit: bool = false
+    pub height_anim: ui.motion.Value = ui.motion.Value { x: -1.0, v: 0.0, to: -1.0 }
+    pub picker_exit: Option<PickerExit> = .None
     pub shake_remaining_ms: u64 = 0u64
     pub stack_y_anim: ui.motion.Value = ui.motion.Value { x: -1.0, v: 0.0, to: -1.0 }
     pub should_paste: bool = true
     pub side_by_side_src_path: Option<str> = .None
+}
+
+@derive(Copy)
+pub struct PickerExit {
+    pub selected: u64
+    pub allow_file: bool
+    pub left_ms: u64 = PICKER_FADE_MS
 }
 
 pub struct ManualConverterState {
@@ -151,6 +167,7 @@ pub struct AppState {
     pub settings_frameless_applied: bool = false
     pub window_maximized: bool = false
     pub app_icon_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub postcards_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub app_icon_uploaded: bool = false
     pub icons: IconAtlas
     pub active_tab: SettingsTab = .General
@@ -252,13 +269,37 @@ pub fn card_window_height(card: view ProgressCard) -> f32 {
 }
 
 pub fn card_surface_height(card: view ProgressCard) -> f32 {
+    if card.height_anim.x < 0.0 { return card_target_height(card) }
+    // The host resizes in whole logical points. Keep the light, clipping
+    // region and lower anchor on exactly the same pixel row.
+    (card.height_anim.x + 0.5).to_u32().to_f32()
+}
+
+fn card_target_height(card: view ProgressCard) -> f32 {
     match card.status {
         .ChoosingFormat { .. } => 158.0
         .Running { .. } => 116.0
         .Done { .. } => 108.0
+        .Error { is_no_image: true, .. } => EMPTY_CLIPBOARD_TILE_PT + 2.0 * CARD_PAD_X_PT
         .Error { .. } => 108.0
         .Cancelled => 108.0
     }
+}
+
+// The first painted layout establishes the clock baseline. Do not charge
+// clipboard decoding, window creation or texture upload to the first frame.
+fn present_card(mut card: ProgressCard) {
+    if card.height_anim.x < 0.0 {
+        card.picker_exit = .None
+        card.height_anim = ui.motion.rest(card_target_height(card))
+    }
+}
+
+fn card_drag_path(card: view ProgressCard) -> str {
+    if !card.renaming && !card.manual_exit && card.status is .Done { output_path, .. } {
+        return output_path.clone()
+    }
+    ""
 }
 
 pub fn primary_hotkey_label(cfg: view AppConfig) -> str {
@@ -331,6 +372,8 @@ pub fn show_no_image_error(mut state: AppState) {
     let i: u64 = 0u64
     while i < state.cards.len() {
         if state.cards[i].status is .Error { is_no_image: true, .. } {
+            state.cards[i].exit_ms = .None
+            state.cards[i].manual_exit = false
             state.cards[i].remaining_ms = ERROR_DURATION_MS
             state.cards[i].shake_remaining_ms = SHAKE_DURATION_MS
             return
@@ -403,6 +446,12 @@ pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, d
     })
 }
 
+// Preserve the filename and bytes of every active drag source, including
+// consecutive clipboard captures with identical names.
+fn card_temp_dir(root: str, stamp: u64, id: u64) -> str {
+    join_win_path(root, "PicPaster\\hotkey-paste\\$stamp-$id")
+}
+
 /// Starts a background paste job immediately (used by `PasteAsFormat` and `PasteAsFile`).
 pub fn start_paste_job(
     mut state: AppState,
@@ -439,7 +488,7 @@ pub fn start_paste_job(
         source: move job_src
         target
         stem: move job_stem
-        temp_dir: join_win_path(state.temp_dir, "PicPaster\\hotkey-paste")
+        temp_dir: card_temp_dir(state.temp_dir, fallback_unix, id)
         side_by_side_src_path: .None
         should_paste: true
         fallback_unix
@@ -492,6 +541,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
     }
     let idx = override_idx ?? sel_idx
     if idx >= chooser_option_count(allow_file) { return }
+    state.cards[ix].picker_exit = .Some(PickerExit { selected: idx, allow_file })
     let target = chooser_option_format(allow_file, idx)
     let target_label = match target {
         .Some(f) => OutputFormat.label(f)
@@ -515,7 +565,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
         source: move src
         target
         stem: move stem
-        temp_dir: join_win_path(state.temp_dir, "PicPaster\\hotkey-paste")
+        temp_dir: card_temp_dir(state.temp_dir, fallback_unix, card_id)
         side_by_side_src_path: .None
         should_paste: true
         fallback_unix
@@ -541,7 +591,8 @@ pub fn move_chooser_selection(mut state: AppState, card_id: u64, delta: i64) {
 pub fn cancel_card(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
     match state.cards[ix].status {
-        .ChoosingFormat { .. } => {
+        .ChoosingFormat { selected_idx, allow_file_option } => {
+            state.cards[ix].picker_exit = .Some(PickerExit { selected: selected_idx, allow_file: allow_file_option })
             state.cards[ix].status = .Cancelled
             state.cards[ix].remaining_ms = CANCEL_DURATION_MS
             state.cards[ix].renaming = false
@@ -556,10 +607,19 @@ pub fn cancel_card(mut state: AppState, card_id: u64) {
     }
 }
 
+// A closing window keeps its textures and stack slot until its last frame.
 pub fn dismiss_card(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
+    state.cards[ix].manual_exit = true
+    if state.cards[ix].exit_ms is .None {
+        state.cards[ix].exit_ms = .Some(0u64)
+    }
+}
+
+priv fn release_card(mut state: AppState, card_id: u64) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
     let card = state.cards[ix]
-    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done]
+    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done, card.icon_warning]
     for tex in textures {
         if tex.raw != 0u32 { state.pending_release_card_tex.push(TexRelease { card_id, tex }) }
     }
@@ -585,7 +645,7 @@ priv fn remove_card_at(mut cards: Vec<ProgressCard>, ix: u64) {
 
 pub fn begin_card_rename(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
-    if state.cards[ix].renaming || !card_can_rename(state.cards[ix]) { return }
+    if state.cards[ix].exit_ms is .Some(_) || state.cards[ix].renaming || !card_can_rename(state.cards[ix]) { return }
     state.cards[ix].renaming = true
     state.cards[ix].focus_requested = true
     let field = ui.TextField {}
@@ -691,14 +751,35 @@ pub fn content_max_scroll(state: view AppState) -> f32 {
     if diff > 0.0 { diff } else { 0.0 }
 }
 
-/// Advances card shake animations, stack Y springs, and auto-dismiss countdowns
-/// (paused while hovered or renaming).
+/// Only presented cards advance. Hover and rename suspend automatic dismissal,
+/// including its fade, while explicit close actions still finish immediately.
 pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
     let any_active = false
     let dt_s = dt_ms.to_f32() / 1000.0
     let to_remove: Vec<u64> = []
     let i: u64 = 0u64
     while i < state.cards.len() {
+        if state.cards[i].height_anim.x < 0.0 {
+            i += 1u64
+            continue
+        }
+        let height = card_target_height(state.cards[i])
+        // Fade the real picker inside its clip before resizing the HWND.
+        // A fast worker can finish while this transition is still active.
+        let delay = 0u64
+        if state.cards[i].picker_exit is .Some(picker) {
+            delay = std.num.min<u64>(dt_ms, picker.left_ms)
+            if delay == picker.left_ms {
+                state.cards[i].picker_exit = .None
+            } else {
+                state.cards[i].picker_exit = .Some(PickerExit { selected: picker.selected, allow_file: picker.allow_file, left_ms: picker.left_ms - delay })
+            }
+            any_active = true
+        }
+        ui.motion.retarget(mut state.cards[i].height_anim, height)
+        if ui.motion.advance(mut state.cards[i].height_anim, SPRING_UI, (dt_ms - delay).to_f32() / 1000.0, 0.05) {
+            any_active = true
+        }
         if state.cards[i].shake_remaining_ms > 0u64 {
             any_active = true
             if dt_ms >= state.cards[i].shake_remaining_ms {
@@ -706,6 +787,27 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
             } else {
                 state.cards[i].shake_remaining_ms -= dt_ms
             }
+        }
+        if state.cards[i].exit_ms is .Some(elapsed) {
+            if !state.cards[i].manual_exit && (state.cards[i].hovered || state.cards[i].renaming) {
+                i += 1u64
+                continue
+            }
+            any_active = true
+            if dt_ms >= CARD_EXIT_MS - elapsed {
+                to_remove.push(state.cards[i].id)
+            } else {
+                state.cards[i].exit_ms = .Some(elapsed + dt_ms)
+                if state.cards[i].remaining_ms > dt_ms {
+                    state.cards[i].remaining_ms -= dt_ms
+                }
+            }
+            i += 1u64
+            continue
+        }
+        if state.cards[i].entrance_ms < CARD_LIGHT_MS {
+            any_active = true
+            state.cards[i].entrance_ms += std.num.min<u64>(CARD_LIGHT_MS - state.cards[i].entrance_ms, dt_ms)
         }
         let counts_down = match state.cards[i].status {
             .Done { .. } | .Error { .. } | .Cancelled => true
@@ -718,6 +820,10 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
                 to_remove.push(state.cards[i].id)
             } else {
                 state.cards[i].remaining_ms -= dt_ms
+                // Count the fade inside the configured lifetime, including a partial first frame.
+                if state.cards[i].remaining_ms <= CARD_EXIT_MS {
+                    state.cards[i].exit_ms = .Some(CARD_EXIT_MS - state.cards[i].remaining_ms)
+                }
             }
         }
         if state.cards[i].status is .Running { .. } {
@@ -727,7 +833,7 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
     }
     let j: u64 = 0u64
     while j < to_remove.len() {
-        dismiss_card(mut state, to_remove[j])
+        release_card(mut state, to_remove[j])
         j += 1u64
     }
     let target_stack_pt: f32 = 16.0
@@ -751,6 +857,10 @@ pub fn has_any_animation(state: view AppState) -> bool {
     if state.hk_editor.recording { return true }
     let i: u64 = 0u64
     while i < state.cards.len() {
+        if state.cards[i].height_anim.x < 0.0 || ui.motion.moving(state.cards[i].height_anim) { return true }
+        if state.cards[i].exit_ms is .Some(_) {
+            if state.cards[i].manual_exit || !state.cards[i].hovered { return true }
+        } else if state.cards[i].entrance_ms < CARD_LIGHT_MS { return true }
         if state.cards[i].shake_remaining_ms > 0u64 { return true }
         if state.cards[i].stack_y_anim.x >= 0.0 && ui.motion.moving(state.cards[i].stack_y_anim) { return true }
         if state.cards[i].status is .Running { .. } { return true }
@@ -889,12 +999,25 @@ pub fn execute_worker_job(
     }
 }
 
+fn shortcut_is_empty(ed: view HotkeyEditorState) -> bool {
+    ed.mods == 0u8 && (ed.modifiers_only || (ed.vk == 0u16 && ed.mouse_mask == 0u8))
+}
+
+fn shortcut_in_use(state: view AppState) -> bool {
+    let ed = state.hk_editor
+    for b in state.config.hotkeys {
+        if ed.editing_id is .Some(id) && id == b.id { continue }
+        if b.mods == ed.mods && b.modifiers_only == ed.modifiers_only &&
+            (ed.modifiers_only || (b.vk == ed.vk && b.mouse_mask == ed.mouse_mask)) {
+            return true
+        }
+    }
+    false
+}
+
 /// Applies hotkey editor state back into `state.config` and schedules save + Win32 sync.
 pub fn save_hotkey_editor(mut state: AppState) {
-    if state.hk_editor.mods == 0u8 && state.hk_editor.vk == 0u16 && state.hk_editor.mouse_mask == 0u8 {
-        push_toast(mut state, "Shortcut cannot be empty", true)
-        return
-    }
+    if !state.hk_editor.open || state.hk_editor.recording || shortcut_is_empty(state.hk_editor) || shortcut_in_use(state) { return }
     let action: HotkeyAction = match state.hk_editor.action_kind {
         .SelectFormatAndPaste => .SelectFormatAndPaste
         .PasteAsFormat => .PasteAsFormat { format: state.hk_editor.target_format }
@@ -964,8 +1087,8 @@ pub fn open_hotkey_editor_new(mut state: AppState) {
     state.hk_editor = HotkeyEditorState {
         open: true
         editing_id: .None
-        mods: MOD_CTRL | MOD_ALT
-        vk: VK_V
+        mods: 0u8
+        vk: 0u16
         mouse_mask: 0u8
         modifiers_only: false
         action_kind: .PasteAsFormat

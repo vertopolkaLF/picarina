@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shlobj.h>
+#include <shlguid.h>
 #include <dwmapi.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -89,7 +90,11 @@ static HICON g_win_icon_small = NULL;
 static HICON g_win_icon_big = NULL;
 static HWND g_settings_hwnd = NULL;
 static WNDPROC g_orig_settings_wndproc = NULL;
-static volatile LONG g_drag_exclude_right_pt = 118;
+// Updated on the settings window thread after layout. Button x bounds
+// are relative to the right edge so they follow live resizing.
+static float g_drag_bottom;
+static float g_drag_buttons[3][4];
+static size_t g_drag_count;
 static bool g_tray_added = false;
 static bool g_inited = false;
 
@@ -1516,7 +1521,8 @@ static bool round_card(HWND hwnd, UINT_PTR width, DWORD_PTR geometry) {
     if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) {
         // DirectComposition has a transparent gutter. Expand the mask into it
         // while keeping the four arc centers aligned with the painted corners.
-        int bleed = pad < 3 ? pad : 3;
+        // Leave the neon falloff visible across DPI scales, with a pixel to spare.
+        int bleed = pad > 0 ? pad - 1 : 0;
         pad -= bleed;
         d += 2 * bleed;
     } else {
@@ -1531,9 +1537,76 @@ static bool round_card(HWND hwnd, UINT_PTR width, DWORD_PTR geometry) {
     return false;
 }
 
+// The shell owns the data object, including its Unicode CF_HDROP file list
+// and shell item IDs. The destination can keep it after the popup closes.
+static HRESULT card_file_object(const wchar_t *path, IDataObject **data) {
+    IShellItem *item = NULL;
+    HRESULT hr = SHCreateItemFromParsingName(path, NULL, &IID_IShellItem, (void **)&item);
+    if (FAILED(hr)) return hr;
+    hr = item->lpVtbl->BindToHandler(item, NULL, &BHID_DataObject, &IID_IDataObject, (void **)data);
+    item->lpVtbl->Release(item);
+    return hr;
+}
+
+static void drag_card_file(HWND hwnd, const wchar_t *path) {
+    if (FAILED(OleInitialize(NULL))) return;
+    IDataObject *data = NULL;
+    if (SUCCEEDED(card_file_object(path, &data))) {
+        DWORD result = DROPEFFECT_NONE;
+        SHDoDragDrop(hwnd, data, NULL, DROPEFFECT_COPY, &result);
+        data->lpVtbl->Release(data);
+    }
+    OleUninitialize();
+}
+
+// Match the preview and metadata in draw_card_header. Leave title editing,
+// action buttons and the transparent gutter to their usual input handlers.
+static bool card_drag_area(HWND hwnd, UINT_PTR width, DWORD_PTR geometry, POINT p) {
+    RECT rc;
+    if (!width || !GetClientRect(hwnd, &rc) || !rc.right) return false;
+    int x = MulDiv(p.x, (int)width, rc.right) - HIWORD(geometry) - 14;
+    int y = MulDiv(p.y, (int)width, rc.right) - HIWORD(geometry) - 12;
+    return x >= 0 && y >= 0 && y < 48 &&
+           (x < 48 || (y >= 28 && x < (int)width - 2 * HIWORD(geometry) - 28));
+}
+
 static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                   UINT_PTR width, DWORD_PTR geometry) {
+    if ((msg == WM_LBUTTONDOWN || msg == WM_SETCURSOR) && GetPropW(hwnd, L"PicPaster.File")) {
+        POINT p = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        if (msg == WM_SETCURSOR) {
+            GetCursorPos(&p);
+            ScreenToClient(hwnd, &p);
+        }
+        if (card_drag_area(hwnd, width, geometry, p)) {
+            if (msg == WM_SETCURSOR) {
+                SetCursor(LoadCursorW(NULL, IDC_HAND));
+                return TRUE;
+            }
+            // Use the OS drag threshold. Keep both mouse events out of the
+            // button router so releasing a drag cannot activate a control.
+            ClientToScreen(hwnd, &p);
+            if (DragDetect(hwnd, p)) {
+                const wchar_t *path = GetPropW(hwnd, L"PicPaster.File");
+                if (path) drag_card_file(hwnd, path);
+            }
+            if (IsWindow(hwnd)) SetPropW(hwnd, L"PicPaster.DragEnded", (HANDLE)(uintptr_t)1);
+            return 0;
+        }
+    }
+    // The halo can overlap the space between neighboring panels. It is not a control.
+    if (msg == WM_NCHITTEST && width) {
+        RECT bounds;
+        POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        if (GetWindowRect(hwnd, &bounds)) {
+            int pad = MulDiv(bounds.right - bounds.left, HIWORD(geometry), (int)width);
+            InflateRect(&bounds, -pad, -pad);
+            if (!PtInRect(&bounds, pt)) return HTTRANSPARENT;
+        }
+    }
     if (msg == WM_NCDESTROY) {
+        free(RemovePropW(hwnd, L"PicPaster.File"));
+        RemovePropW(hwnd, L"PicPaster.DragEnded");
         RemovePropW(hwnd, L"PicPaster.Card");
         RemoveWindowSubclass(hwnd, card_proc, width);
     }
@@ -1546,13 +1619,39 @@ static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     return result;
 }
 
-int32_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset) {
+uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset) {
     HWND hwnd = find_own_window_by_title(title, len);
     DWORD_PTR geometry = MAKELONG(radius, inset);
     if (!hwnd || !SetWindowSubclass(hwnd, card_proc, width, geometry)) return 0;
     SetPropW(hwnd, L"PicPaster.Card", (HANDLE)(uintptr_t)1);
     clear_card_backdrop(hwnd);
-    return round_card(hwnd, width, geometry);
+    round_card(hwnd, width, geometry);
+    return (uint64_t)(uintptr_t)hwnd;
+}
+
+int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd || !GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    free(RemovePropW(hwnd, L"PicPaster.File"));
+    if (!len) return 1;
+    wchar_t *copy = utf8_to_wide_alloc(path, len);
+    if (!copy) return 0;
+    if (SetPropW(hwnd, L"PicPaster.File", copy)) return 1;
+    free(copy);
+    return 0;
+}
+
+uint32_t pp_win_card_input(uint64_t handle) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd || !IsWindowVisible(hwnd) || !GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    POINT p;
+    // The host consumes WM_MOUSELEAVE. Sample the actual topmost window,
+    // even while the panel moves underneath a stationary cursor.
+    uint32_t flags = 1;
+    if (GetCursorPos(&p) && WindowFromPoint(p) == hwnd &&
+        SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTCLIENT) flags |= 2;
+    if (RemovePropW(hwnd, L"PicPaster.DragEnded")) flags |= 4;
+    return flags;
 }
 
 uint64_t pp_win_foreground(void) {
@@ -1641,15 +1740,15 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             POINT pt = { x, y };
             RECT cr;
             if (ScreenToClient(hwnd, &pt) && GetClientRect(hwnd, &cr)) {
-                int lx = (pt.x * 96) / (int)dpi;
-                int ly = (pt.y * 96) / (int)dpi;
-                int lw = ((cr.right - cr.left) * 96) / (int)dpi;
-                int excl = (int)InterlockedCompareExchange(&g_drag_exclude_right_pt, 0, 0);
-                if (excl < 116) excl = 116;
-                if (lx >= 0 && lx < 208 && ly >= 0 && ly < 44) {
-                    return HTCAPTION;
-                }
-                if (lx >= 208 && lx < lw - excl && ly >= 0 && ly < 52) {
+                float unit = 96.0f / (float)dpi;
+                float dy = pt.y * unit;
+                float dx = (pt.x - cr.right) * unit;
+                if (PtInRect(&cr, pt) && dy < g_drag_bottom) {
+                    for (size_t i = 0; i < g_drag_count; ++i) {
+                        const float *r = g_drag_buttons[i];
+                        if (dx >= r[0] && dy >= r[1] && dx < r[2] && dy < r[3])
+                            return HTCLIENT;
+                    }
                     return HTCAPTION;
                 }
             }
@@ -1768,9 +1867,12 @@ int32_t pp_win_sync_settings_client_size(void) {
     return 1;
 }
 
-void pp_win_set_drag_exclude_right(int32_t right_pt) {
-    if (right_pt < 116) right_pt = 116;
-    InterlockedExchange(&g_drag_exclude_right_pt, (LONG)right_pt);
+void pp_win_set_drag_regions(float bottom, const float *buttons, size_t len) {
+    g_drag_bottom = 0;
+    if (len % 4 || len > sizeof(g_drag_buttons) / sizeof(float)) return;
+    g_drag_count = len / 4;
+    if (len) memcpy(g_drag_buttons, buttons, len * sizeof(float));
+    g_drag_bottom = bottom;
 }
 
 int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len) {

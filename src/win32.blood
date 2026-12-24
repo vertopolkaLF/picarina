@@ -19,11 +19,13 @@ pub shareable extern service Win32Sys {
     fn get_work_area(mut xywh_dpi: [i32]) -> i32 = "pp_win_get_work_area"
     fn get_win_build() -> u32 = "pp_win_get_win_build"
     fn focus_window_by_title(title_utf8: [u8]) -> i32 = "pp_win_focus_window_by_title"
-    fn setup_card(title: [u8], width: u32, radius: u32, inset: u32) -> i32 = "pp_win_setup_card"
+    fn setup_card(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_card"
+    fn card_input(handle: u64) -> u32 = "pp_win_card_input"
+    fn card_file(handle: u64, path: [u8]) -> i32 = "pp_win_card_file"
     fn foreground() -> u64 = "pp_win_foreground"
     fn card_focus(title: [u8], target: u64, activate: i32) -> i32 = "pp_win_card_focus"
     fn setup_frameless(title_utf8: [u8]) -> i32 = "pp_win_setup_frameless"
-    fn set_drag_exclude_right(right_pt: i32) = "pp_win_set_drag_exclude_right"
+    fn set_drag_regions(bottom: f32, buttons: [f32]) = "pp_win_set_drag_regions"
     fn start_drag(title_utf8: [u8]) -> i32 = "pp_win_start_drag"
     fn minimize(title_utf8: [u8]) -> i32 = "pp_win_minimize"
     fn toggle_maximize(title_utf8: [u8]) -> i32 = "pp_win_toggle_maximize"
@@ -256,10 +258,6 @@ pub fn win32_focus_window_by_title(title: str) -> bool needs { Win32Sys } {
 pub fn win32_setup_frameless(title: str) -> bool needs { Win32Sys } {
     let raw = std.bytes.of_str(title)
     Win32Sys.setup_frameless(raw.view_of()) != 0i32
-}
-
-pub fn win32_set_drag_exclude_right(right_pt: i32) needs { Win32Sys } {
-    Win32Sys.set_drag_exclude_right(right_pt)
 }
 
 pub fn win32_start_drag(title: str) -> bool needs { Win32Sys } {

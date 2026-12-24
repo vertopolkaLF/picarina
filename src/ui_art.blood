@@ -1,0 +1,50 @@
+namespace picpaster
+
+// One shared SVG, uploaded once to the settings window at 3x.
+fn upload_postcards(mut win: ui.Window) -> ui.ImageId needs { ui.WindowHost } {
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"160\" height=\"120\" viewBox=\"0 0 160 120\">"
+    art.push("<defs>")
+    art.push("<linearGradient id=\"sky\" x1=\"0\" y1=\"0\" x2=\"0.4\" y2=\"1\"><stop offset=\"0\" stop-color=\"#244AD9\"/><stop offset=\"0.56\" stop-color=\"#669CFF\"/><stop offset=\"1\" stop-color=\"#A9F4FF\"/></linearGradient>")
+    art.push("<linearGradient id=\"frame\" x1=\"0\" y1=\"0\" x2=\"0.8\" y2=\"1\"><stop offset=\"0\" stop-color=\"#FFF\"/><stop offset=\"1\" stop-color=\"#A6CEFF\"/></linearGradient>")
+    art.push("<linearGradient id=\"ridge\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0.3\"><stop offset=\"0\" stop-color=\"#0E2676\"/><stop offset=\"1\" stop-color=\"#224EC8\"/></linearGradient>")
+    art.push("</defs>")
+    art.push("<g transform=\"rotate(-13 70 56)\"><rect x=\"25\" y=\"17\" width=\"87\" height=\"73\" rx=\"10\" fill=\"#739DFF\"/><rect x=\"26\" y=\"18\" width=\"85\" height=\"71\" rx=\"9\" fill=\"#2D55C6\"/><rect x=\"31\" y=\"23\" width=\"75\" height=\"53\" rx=\"5\" fill=\"#548DFF\"/><circle cx=\"48\" cy=\"38\" r=\"8\" fill=\"#91CFFF\"/></g>")
+    art.push("<g transform=\"rotate(8 89 65)\"><rect x=\"42\" y=\"30\" width=\"96\" height=\"77\" rx=\"11\" fill=\"#071737\" opacity=\".38\"/><rect x=\"41\" y=\"26\" width=\"95\" height=\"77\" rx=\"10\" fill=\"#6697E7\"/><rect x=\"41\" y=\"24\" width=\"95\" height=\"77\" rx=\"10\" fill=\"url(#frame)\"/><rect x=\"47\" y=\"30\" width=\"83\" height=\"58\" rx=\"5\" fill=\"url(#sky)\"/>")
+    art.push("<circle cx=\"107\" cy=\"47\" r=\"9\" fill=\"#FFEBBA\"/><circle cx=\"107\" cy=\"47\" r=\"7\" fill=\"#FFFAE6\"/>")
+    art.push("<path fill=\"#BEDFFF\" d=\"M47 73L71 44L85 59L90 54L117 83L47 83Z\"/>")
+    art.push("<path fill=\"#4976DA\" d=\"M47 73L71 44L66 58L73 54L81 64L90 54L112 80L47 83Z\"/>")
+    art.push("<path fill=\"url(#ridge)\" d=\"M47 68L63 61L83 73L99 62L108 66L130 51V83Q130 88 125 88H52Q47 88 47 83Z\"/>")
+    art.push("<path fill=\"#102760\" d=\"M47 72Q72 71 90 79L130 66V83Q130 88 125 88H52Q47 88 47 83Z\"/></g>")
+    art.push("<path fill=\"#A9DDFF\" d=\"M139 10Q140 20 149 21Q140 22 139 32Q138 22 129 21Q138 20 139 10ZM19 75Q20 82 26 83Q20 84 19 91Q18 84 12 83Q18 82 19 75Z\"/>")
+    art.push("<circle cx=\"12\" cy=\"51\" r=\"2\" fill=\"#78ACFF\"/><circle cx=\"144\" cy=\"82\" r=\"2.4\" fill=\"#5C8EFF\"/><circle cx=\"115\" cy=\"12\" r=\"1.6\" fill=\"#C5F3FF\"/>")
+    art.push("</svg>")
+    let bytes = std.bytes.of_str(art)
+    try {
+        let img = svg.render(bytes.view_of(), 480u64, 360u64)?
+        win.upload_image(img.pixels.view_of(), img.width, img.height)
+    } catch {
+        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => ui.ImageId.none()
+    }
+}
+
+fn draw_postcards(mut v: ui.View<Msg>, tex: ui.ImageId, w: f32) {
+    let h = w * 0.75
+    v.stack("postcards", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        v.canvas_static("halo", ui.Size { w, h }) { mut c =>
+            paint_double_radial_glow(mut c, w * 0.5, h * 0.53, w * 0.5, h * 0.5, 0x4E8CFFu32, 0.15, 0.35)
+        }
+        if tex.raw != 0u32 { v.image("photos", ui.Size { w, h }, tex) }
+    }
+}
+
+// A single, non-interactive light layer behind the navigation and translucent sheet.
+fn draw_window_light(mut v: ui.View<Msg>) {
+    let w = v.width()
+    let h = v.height()
+    v.canvas_static("ambient", ui.Size { w, h }) { mut c =>
+        paint_double_radial_glow(mut c, -w * 0.08, h * 0.86, w * 0.80, h * 0.78, 0x346CF7u32, 0.084, 0.128)
+        paint_radial_fan(mut c, w * 0.16, h * 1.04, w * 0.50, h * 0.36, 0x28A2FFu32, 0.044, 1u64)
+        paint_double_radial_glow(mut c, w * 1.12, h * 0.10, w * 0.68, h * 0.71, 0x3F61F2u32, 0.068, 0.096)
+    }
+    v.decorative()
+}

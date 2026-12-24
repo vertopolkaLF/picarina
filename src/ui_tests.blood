@@ -112,6 +112,27 @@ test "portrait converter preview and landscape card preserve aspect ratio and ce
     assert std.f32.abs(image_rect.y + image_rect.h * 0.5 - box.y - box.h * 0.5) < 0.5
 }
 
+test "popup keeps its shadow after the entrance light fades without moving the surface" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let root = ui.key("card_1")
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, 650u64)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let .Some(before) = scene.rect_of(root.child("surface")) else { assert false; return }
+    assert scene.rect_of(root.child("rim_0")) is .Some(_)
+    assert scene.rect_of(root.child("shadow_0")) is .Some(_)
+    let _ = tick_cards(mut st, CARD_LIGHT_MS - 650u64)
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let .Some(after) = scene.rect_of(root.child("surface")) else { assert false; return }
+    assert before.x == after.x && before.y == after.y && before.w == after.w && before.h == after.h
+    assert scene.rect_of(root.child("rim_0")) is .None
+    assert scene.rect_of(root.child("shadow_0")) is .Some(_)
+}
+
 test "progress card renders all five states and handles arrow navigation" {
     let st = AppState.new(default_config())
     let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
@@ -148,27 +169,54 @@ test "progress card renders all five states and handles arrow navigation" {
 
     // Running state
     st.cards[0].status = .Running { target_label: "PNG", progress: 0.6 }
+    scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, card_id, mut v)
     }
+    let root = ui.key("card_1")
+    assert scene.rect_of(root.child("signal_0")) is .Some(_)
+    assert (card_progress_target(st.cards[0].status) ?? 0.0) == 0.6
     // Done state
     st.cards[0].status = .Done { target_label: "PNG", output_path: "C:\\tmp\\clip.png", output_size: 2048u64 }
+    scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, card_id, mut v)
     }
+    assert scene.rect_of(root.child("surface").child("top").child("info").child("meta").child("drag_file")) is .Some(_)
+    assert scene.rect_of(root.child("signal_0")) is .Some(_)
+    present_card(mut st.cards[0])
+    st.cards[0].remaining_ms = card_done_duration_ms(st.config)
+    assert (card_progress_target(st.cards[0].status) ?? 0.0) == 1.0
+    let _ = tick_cards(mut st, 1500u64)
+    assert (card_progress_target(st.cards[0].status) ?? 0.0) == 1.0
     // Cancelled state
     st.cards[0].status = .Cancelled
+    scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, card_id, mut v)
     }
+    assert scene.rect_of(root.child("signal_0")) is .None
     // Error card
     let st_err = AppState.new(default_config())
     show_no_image_error(mut st_err)
+    present_card(mut st_err.cards[0])
+    let _ = tick_cards(mut st_err, 180u64)
     let err_id = st_err.cards[0].id
     let scene2 = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st_err.cards[0]))
     let _ = scene2.step_with(st_err, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, err_id, mut v)
     }
+    assert scene2.rect_of(root.child("rim_0")) is .Some(_)
+    assert scene2.rect_of(root.child("signal_0")) is .None
+    let surface = root.child("surface")
+    let row = surface.child("empty")
+    let .Some(panel) = scene2.rect_of(surface) else { assert false; return }
+    let .Some(tile) = scene2.rect_of(row.child("tile")) else { assert false; return }
+    let .Some(close) = scene2.rect_of(row.child("close")) else { assert false; return }
+    let left = tile.x - panel.x
+    assert left == 14.0 && tile.y - panel.y == left
+    assert panel.y + panel.h - tile.y - tile.h == left
+    assert panel.x + panel.w - close.x - close.w == left
 }
 
 priv fn card_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.Input) {
@@ -232,7 +280,7 @@ test "card fits seven formats, keycaps and long names without shifting the contr
     let .Some(name) = scene.rect_of(title.child("stem_txt")) else { assert false; return }
     let .Some(edit) = scene.rect_of(title.child("rename")) else { assert false; return }
     assert name.x + name.w <= edit.x && edit.x + edit.w <= CARD_WIDTH_PT - 12.0
-    let rail = surface.child("fmt_row")
+    let rail = surface.child("picker").child("fmt_row")
     let right = 0.0
     for idx in 0u64..7u64 {
         let .Some(opt) = scene.rect_of(rail.child("opt_$idx")) else { assert false; return }
@@ -242,7 +290,7 @@ test "card fits seven formats, keycaps and long names without shifting the contr
         right = opt.x + opt.w
     }
     assert right <= CARD_WIDTH_PT - 14.0
-    let actions = surface.child("actions")
+    let actions = surface.child("picker").child("actions")
     let .Some(nav) = scene.rect_of(actions.child("navigate")) else { assert false; return }
     let .Some(cancel) = scene.rect_of(actions.child("cancel")) else { assert false; return }
     let .Some(paste) = scene.rect_of(actions.child("paste")) else { assert false; return }
@@ -274,6 +322,8 @@ test "card rename on a completed file pauses dismissal and commits the actual re
     card_input(mut scene, mut st, .Down { x, y })
     card_input(mut scene, mut st, .Up { x, y })
     assert st.cards[0].renaming && scene.focused() == card_rename_id(1u64)
+    present_card(mut st.cards[0])
+    assert card_drag_path(st.cards[0]).is_empty()
     let _ = tick_cards(mut st, 4000u64)
     assert st.cards.len() == 1u64
     card_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 } })
@@ -282,7 +332,10 @@ test "card rename on a completed file pauses dismissal and commits the actual re
     assert st.pending_renames[0].new_stem == "a" && st.cards[0].stem == "clip"
     finish_card_rename(mut st, 1u64, "C:\\tmp\\a-2.jpg")
     assert st.cards[0].stem == "a-2"
+    assert card_drag_path(st.cards[0]) == "C:\\tmp\\a-2.jpg"
     card_input(mut scene, mut st, .Key { key: .Escape })
+    assert st.cards[0].exit_ms is .Some(0u64)
+    let _ = tick_cards(mut st, CARD_EXIT_MS)
     assert st.cards.is_empty()
 }
 
@@ -407,11 +460,16 @@ test "card stack_y_anim glides smoothly over 0.2s" {
     start_paste_job(mut st, move src1, .Some(.Png), (1u32, 1u32), .None, 1u64)
     start_paste_job(mut st, move src2, .Some(.Jpeg), (1u32, 1u32), .None, 2u64)
     let first_id = st.cards[0].id
+    present_card(mut st.cards[0])
+    present_card(mut st.cards[1])
     let _ = tick_cards(mut st, 100u64)
     assert st.cards[0].stack_y_anim.x == 16.0
     assert st.cards[1].stack_y_anim.x == 142.0
 
     dismiss_card(mut st, first_id)
+    let _ = tick_cards(mut st, CARD_EXIT_MS - 1u64)
+    assert st.cards.len() == 2u64
+    let _ = tick_cards(mut st, 1u64)
     assert st.cards.len() == 1u64
     let _ = tick_cards(mut st, 100u64)
     assert st.cards[0].stack_y_anim.x > 16.0
@@ -669,5 +727,159 @@ test "live shortcut keycaps fit the recorder and center their labels" {
         assert dx >= -0.5 && dx <= 0.5 && dy >= -0.5 && dy <= 0.5
         right = cap.x + cap.w
         i += 1u64
+    }
+}
+
+priv fn settings_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.Input) {
+    scene.input_with(mut st, input, |s, mut v| draw_settings_window(s, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+}
+
+test "settings shortcuts navigate and stay out of the hotkey recorder" {
+    let st = AppState.new(default_config())
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let ctrl = ui.Mods { cmd: true }
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 50u32 }, mods: ctrl })
+    assert st.active_tab == .Hotkeys
+    let commands = ui.Cmds.new<Msg>()
+    update_app(mut st, .NewHotkeyFor { kind: .OpenSettings }, mut commands)
+    assert st.hk_editor.open && shortcut_is_empty(st.hk_editor) && st.hk_editor.action_kind == .OpenSettings
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 118u32 }, mods: ctrl })
+    assert !st.pending_clipboard_read_for_converter
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.hk_editor.recording
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 111u32 }, mods: ctrl })
+    assert st.pending_file_dialog is .None
+    st.hk_editor.recording = false
+    st.hk_editor.mods = MOD_CTRL | MOD_ALT
+    st.hk_editor.vk = VK_V
+    save_hotkey_editor(mut st)
+    assert st.hk_editor.open && shortcut_in_use(st) && st.config.hotkeys.len() == 1u64
+    st.hk_editor.mods = MOD_CTRL | MOD_SHIFT
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert !st.hk_editor.open && st.config.hotkeys.len() == 2u64
+    assert st.config.hotkeys[1].action == .OpenSettings
+    let existing_id = st.config.hotkeys[1].id
+    open_hotkey_editor_edit(mut st, existing_id)
+    assert !shortcut_in_use(st)
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Key { key: .Escape })
+    assert !st.hk_editor.open
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 111u32 }, mods: ctrl })
+    assert st.pending_file_dialog is .Some(.OpenImage)
+}
+
+test "compact converter keeps every output format on the same row and selects the clicked format" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.source = .Some(make_sample_png_src(false))
+    let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let rail = settings_content_body_id().child("sec_conv_opts").child("conv_opts_card").child("row_out_fmt").child("formats")
+    let .Some(box) = scene.rect_of(rail) else { assert false; return }
+    let formats = phase1_output_formats()
+    for i in 0u64..formats.len() {
+        let .Some(option) = scene.rect_of(rail.child("opt_$i")) else { assert false; return }
+        assert option.x >= box.x && option.x + option.w <= box.x + box.w
+        assert option.y >= box.y && option.y + option.h <= box.y + box.h
+        let x = option.x + option.w * 0.5
+        let y = option.y + option.h * 0.5
+        settings_input(mut scene, mut st, .Down { x, y })
+        settings_input(mut scene, mut st, .Up { x, y })
+        assert st.converter.output_format == formats[i]
+    }
+}
+
+test "progress slider maps the complete track and responds to keyboard navigation" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.source = .Some(make_sample_png_src(false))
+    st.converter.output_format = .Jpeg
+    st.converter.quality = 75u8
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let options = settings_content_body_id().child("sec_conv_opts").child("conv_opts_card")
+    let slider = options.child("row_q").child("q_rhs").child("q_slider")
+    let track = slider.child("visual").child("track_row").child("track")
+    let .Some(hit) = scene.rect_of(slider.child("action")) else { assert false; return }
+    let .Some(rail) = scene.rect_of(track) else { assert false; return }
+    let .Some(fill) = scene.rect_of(track.child("fill")) else { assert false; return }
+    assert hit.w == rail.w && hit.h >= 28.0 && rail.h < hit.h
+    assert std.f32.abs(fill.w - rail.w * 74.0 / 99.0) < 1.0
+    let y = hit.y + hit.h * 0.5
+    settings_input(mut scene, mut st, .Down { x: hit.x + hit.w * 0.10, y })
+    assert st.converter.quality == 11u8
+    settings_input(mut scene, mut st, .Move { x: hit.x + hit.w, y })
+    settings_input(mut scene, mut st, .Up { x: hit.x + hit.w, y })
+    assert st.converter.quality == 100u8
+    settings_input(mut scene, mut st, .Key { key: .Home })
+    assert st.converter.quality == 1u8
+    settings_input(mut scene, mut st, .Key { key: .Right })
+    assert st.converter.quality == 2u8
+    settings_input(mut scene, mut st, .Key { key: .End })
+    assert st.converter.quality == 100u8
+}
+
+test "settings drag spans the header and excludes only visible buttons at zoom" {
+    let st = AppState.new(default_config())
+    let sh = ui.FakeShell {}
+    let layout = ui.key("settings_root").child("layout")
+    let rhs = layout.child("sheet").child("sheet_hdr").child("hdr_rhs")
+    let widths: Vec<f32> = [740.0, 900.0]
+    for i in 0u64..widths.len() {
+        let scene = ui.Scene.open<Msg>(1024u64, widths[i], 640.0)
+        st.active_tab = .General
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let (bottom, buttons) = settings_drag_regions(scene, 1.5)
+        let .Some(divider) = scene.rect_of(layout.child("sheet").child("hdr_div")) else { assert false; return }
+        assert bottom == divider.y * 1.5
+        assert buttons.len() == 8u64
+        assert buttons[2] < buttons[4]
+        let .Some(close) = scene.rect_of(rhs.child("win_ctrls").child("wc_cls")) else { assert false; return }
+        assert buttons[4] == (close.x - widths[i]) * 1.5
+        assert buttons[5] == close.y * 1.5 && buttons[7] == (close.y + close.h) * 1.5
+        st.active_tab = .Hotkeys
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let (height, hotkeys) = settings_drag_regions(scene, 1.5)
+        assert height == bottom && hotkeys.len() == 12u64
+        assert hotkeys[10] < hotkeys[0]
+    }
+}
+
+test "compact sidebar keeps shortcut hints inside the tab and routes a click once" {
+    let st = AppState.new(default_config())
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let nav = ui.key("settings_root").child("layout").child("sidebar").child("nav")
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
+    for i in 0u64..tabs.len() {
+        let id = nav.child("nav_$i")
+        let .Some(tab) = scene.rect_of(id) else { assert false; return }
+        let x = tab.x + tab.w * 0.5
+        let y = tab.y + tab.h * 0.5
+        settings_input(mut scene, mut st, .Move { x, y })
+        let row = id.child("row")
+        let .Some(text) = scene.rect_of(row.child("item")) else { assert false; return }
+        let .Some(hint) = scene.rect_of(row.child("shortcut")) else { assert false; return }
+        assert hint.x >= text.x + text.w && hint.x + hint.w <= tab.x + tab.w
+        settings_input(mut scene, mut st, .Down { x, y })
+        settings_input(mut scene, mut st, .Up { x, y })
+        assert st.active_tab == tabs[i]
+        assert btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
     }
 }

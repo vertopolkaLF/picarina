@@ -31,6 +31,7 @@ pub struct BtnFxState {
     pub pressed_id: u64 = 0u64
     pub pressed_inside: bool = false
     pub clicks: Vec<BtnClickFx> = []
+    pub next_slot: u64 = 0u64
 }
 
 /// Records the start of a pointer press on a neon capsule button.
@@ -69,7 +70,14 @@ pub fn btn_fx_click(mut fx: BtnFxState, btn_id: u64) {
         }
         i += 1u64
     }
-    fx.clicks.push(BtnClickFx { btn_id, seq: 1u64 })
+    // Each popup has fresh widget IDs. Keep recent release animations bounded.
+    let click = BtnClickFx { btn_id, seq: 1u64 }
+    if fx.clicks.len() < 64u64 {
+        fx.clicks.push(click)
+    } else {
+        fx.clicks[fx.next_slot] = click
+        fx.next_slot = (fx.next_slot + 1u64) % fx.clicks.len()
+    }
 }
 
 /// Returns true while `btn_id` is actively pressed with the pointer inside its bounds.
@@ -103,15 +111,6 @@ pub fn mix_rgb(a: u32, b: u32, t: f32) -> ui.Color {
 /// Blends two linear `ui.Color` values in encoded sRGB space.
 pub fn mix_rgba(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     ui.Color.mix_srgb(a, b, t)
-}
-
-/// Drives a 4-channel `ui.Color` spring under the current `View` scope for multi-state transitions.
-pub fn spring_color(mut v: ui.View<Msg>, prefix: str, target: ui.Color) -> ui.Color {
-    let r = ui.clamp01(v.spring("${prefix}_r", target.r, TOKEN_UI))
-    let g = ui.clamp01(v.spring("${prefix}_g", target.g, TOKEN_UI))
-    let b = ui.clamp01(v.spring("${prefix}_b", target.b, TOKEN_UI))
-    let a = ui.clamp01(v.spring("${prefix}_a", target.a, TOKEN_UI))
-    ui.Color { r, g, b, a }
 }
 
 /// Smoothly crossfades between two pre-tinted icon textures (`tex_a` at `t=0`, `tex_b` at `t=1`).
@@ -155,4 +154,23 @@ pub fn settings_content_vp_id() -> ui.Id {
 /// Stable node id for the scrollable Settings content body (animated via `ui.Prop.Y`).
 pub fn settings_content_body_id() -> ui.Id {
     settings_content_vp_id().child("content_body")
+}
+
+// The light finishes after the panel settles. Keep elapsed time fixed on early dismissal
+// so the panel fades from its current position instead of jumping to the end of its entrance.
+pub const CARD_LIGHT_MS: u64 = 1260u64
+pub const CARD_EXIT_MS: u64 = 180u64
+pub const PICKER_FADE_MS: u64 = 90u64
+
+fn card_motion(card: view ProgressCard) -> (f32, f32) {
+    let t = ui.clamp01(card.entrance_ms.to_f32() / 300.0)
+    let left = 1.0 - t
+    let fade = ui.clamp01(card.entrance_ms.to_f32() / 195.0)
+    let out = match card.exit_ms {
+        .None => 0.0
+        .Some(ms) => ui.clamp01(ms.to_f32() / CARD_EXIT_MS.to_f32())
+    }
+    let alpha = fade * (2.0 - fade) * (1.0 - out * out * (3.0 - 2.0 * out))
+    let y = 14.0 * left * left * left + 10.0 * out * out
+    (alpha, y)
 }

@@ -1,15 +1,33 @@
 namespace picpaster
 
+priv fn card_row_motion(start: f32 = 0.78) -> ui.Style {
+    ui.Style {
+        transition: TRANS_UI
+        fade_enter: true
+        fade_exit: true
+        opacity_window: ui.OpacityWindow.new(start, 1.0)
+        enter_dy: 6.0
+    }
+}
+
 pub fn card_rename_id(id: u64) -> ui.Id {
     ui.key("card_$id").child("surface").child("top").child("info").child("rename_input")
 }
 
 priv fn card_accent(status: view CardStatus) -> u32 {
     match status {
-        .ChoosingFormat { .. } | .Running { .. } => 0x79A9FFu32
+        .ChoosingFormat { .. } | .Running { .. } => COL_ACCENT
         .Done { .. } => COL_OK_TEXT
         .Error { .. } => COL_ERR_TEXT
         .Cancelled => COL_WARN_TEXT
+    }
+}
+
+fn card_progress_target(status: view CardStatus) -> Option<f32> {
+    match status {
+        .Running { progress, .. } => .Some(progress)
+        .Done { .. } => .Some(1.0)
+        _ => .None
     }
 }
 
@@ -47,26 +65,6 @@ priv fn bind_card_keys(mut v: ui.View<Msg>, card: view ProgressCard) {
     }
 }
 
-// Only shorten display text. Preserve full graphemes and the underlying filename.
-priv fn card_line(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32) -> str {
-    if v.measure_text(text, font) <= width { return text.clone() }
-    let bytes = std.bytes.of_str(text)
-    let limit = width - v.measure_text("…", font)
-    let lo = 0u64
-    let hi = text.len()
-    while lo < hi {
-        let mid = ui.snap_utf8_cluster(bytes.view_of(), 0u64, text.len(), (lo + hi) / 2u64)
-        let end = ui.next_utf8_cluster(bytes.view_of(), mid, text.len())
-        if v.measure_text(slice_str(text, 0u64, end), font) <= limit {
-            lo = end
-        } else {
-            hi = mid
-        }
-    }
-    let prefix = slice_str(text, 0u64, lo)
-    "$prefix…"
-}
-
 priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
     let card_id = card.id
     let well = v.style(ui.Style {
@@ -76,7 +74,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
         radius: 9.0
         clip_children: true
     })
-    let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(10.5) })
+    let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(10.5), transition: TRANS_UI, fade_enter: true })
     let src = if card.src_format_label.is_empty() { "IMG" } else { card.src_format_label.clone() }
     v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, gap: 12.0, align: .Center }) { mut v =>
         v.col("thumb_wrap", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fill, align: .Center, justify: .Center, style: well }) { mut v =>
@@ -88,6 +86,8 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
             }
         }
         v.col("info", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 4.0 }) { mut v =>
+            // A fade_enter field is initially excluded from keyboard focus.
+            let editing = ui.clamp01(v.spring("editing", if card.renaming { 1.0 } else { 0.0 }, TOKEN_UI))
             if card.renaming {
                 let field = v.style(ui.Style {
                     bg: .Some(c_rgb(COL_CARD_DEEP))
@@ -97,22 +97,25 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
                     color: .Some(c_rgb(COL_TEXT))
                     font: font_body()
                     pad: ui.Insets.xy(7.0, 2.0)
+                    transition: TRANS_UI
+                    opacity: 0.10 + editing * 0.90
                 })
                 v.text_field("rename_input", "File name", card.rename_draft,
                     ui.FieldSpec { w: .Fill, h: .Fixed { pt: 26.0 }, style: field }
                 ) { move change => .CardRenameInput { card_id, change: move change } }
             } else {
                 let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() })
-                v.row("title_row", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-                    let name = card_line(mut v, card_title(card), font_row_title(), 238.0)
+                let title_motion = v.style(ui.Style { transition: TRANS_UI, opacity: 1.0 - 0.9 * editing })
+                v.row("title_row", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, justify: .SpaceBetween, style: title_motion }) { mut v =>
+                    let name = fit_label(mut v, card_title(card), font_row_title(), 238.0)
                     v.text("stem_txt", name, title)
                     if card_can_rename(card) {
-                        v.on_click(.CardBeginRename { card_id })
-                        v.row("rename", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
-                            v.on_click(.CardBeginRename { card_id })
+                        if card.exit_ms is .None { v.on_click(.CardBeginRename { card_id }) }
+                        v.row("rename", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center, style: v.style(card_row_motion()) }) { mut v =>
+                            if card.exit_ms is .None { v.on_click(.CardBeginRename { card_id }) }
                             draw_icon_tex(mut v, "edit", card.icon_pencil, 18.0, 14.0)
                             if card.status is .ChoosingFormat { .. } {
-                                draw_keycap(mut v, "key", "F2", false, 0.0, true)
+                                draw_micro_keycap(mut v, "key", "F2")
                             }
                         }
                     }
@@ -122,7 +125,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
                 if card.src_size > 0u64 {
                     let separator = v.style(ui.Style { bg: .Some(c_rgb(0x40424Du32)) })
                     let divider = ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 10.0 }, style: separator }
-                    if card.preview_tex.raw != 0u32 {
+                    if card.preview_rgba is .Some(_) || card.preview_tex.raw != 0u32 {
                         v.text("format", src, meta)
                         v.rect("after_format", divider)
                     }
@@ -134,93 +137,45 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
                 } else {
                     v.text("app", "PicPaster", meta)
                 }
-            }
-        }
-    }
-}
-
-priv fn draw_format_row(mut v: ui.View<Msg>, card: view ProgressCard, selected: u64, allow_file: bool) {
-    let card_id = card.id
-    let rail = v.style(ui.Style {
-        bg: .Some(c_rgb(0x0D0E12u32))
-        border: .Some(c_rgb(COL_BORDER_FLOAT))
-        border_w: 1.0
-        pad: ui.Insets.all(3.0)
-        radius: 10.0
-    })
-    v.row("fmt_row", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 2.0, style: rail }) { mut v =>
-        for idx in 0u64..chooser_option_count(allow_file) {
-            v.stack("opt_$idx", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                if !card.renaming { v.on_click(.CardSelectOption { card_id, idx }) }
-                let hot = !card.renaming && v.hover_within(v.scope_id())
-                let hover = ui.clamp01(v.spring("hover", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
-                let sel = ui.clamp01(v.spring("selected", if idx == selected { 1.0 } else { 0.0 }, TOKEN_UI))
-                let idle = mix_rgb(0x0D0E12u32, 0x292C34u32, hover)
-                let strength = if card.renaming { sel * 0.42 } else { sel }
-                let face = v.style(ui.Style {
-                    gradient: .Some(ui.Gradient {
-                        from: mix_rgba(idle, c_rgb(0x365C9Fu32), strength)
-                        to: mix_rgba(idle, c_rgb(0x1C3361u32), strength)
-                        vertical: true
+                if card.status is .Done { .. } && !card.renaming {
+                    v.spacer("gap", .Fill, .Fill)
+                    let hint = v.style(ui.Style {
+                        color: .Some(c_rgb(if card.hovered { COL_TINT } else { COL_TEXT_MUTED }))
+                        font: font_caption()
+                        ..card_row_motion()
                     })
-                    border: .Some(c_rgb(0x709EF4u32, strength * 0.8))
-                    border_w: 1.0
-                    radius: 7.0
-                })
-                let label = v.style(ui.Style {
-                    color: .Some(mix_rgb(if card.renaming { COL_TEXT_MUTED } else { 0xB2B6C3u32 }, 0xFFFFFFu32, std.num.max<f32>(hover, strength)))
-                    font: font_mono(11.0)
-                    text_trim: .Cap
-                })
-                v.row("face", ui.Box { w: .Fill, h: .Fill, style: face, align: .Center, justify: .Center }) { mut v =>
-                    v.text("label", chooser_option_label(allow_file, idx), label)
+                    v.text("drag_file", "Drag file", hint)
                 }
             }
         }
     }
 }
 
-priv fn draw_card_action(mut v: ui.View<Msg>, key: str, label: str, cap: str, primary: bool, move action: Msg) {
-    v.row(key, ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center }) { mut v =>
-        v.on_click(move action)
-        let hover = ui.clamp01(v.spring("hover", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
-        let st = v.style(ui.Style {
-            color: .Some(mix_rgb(if primary { 0xBED6FFu32 } else { COL_TEXT_SECONDARY }, COL_TEXT, hover))
-            font: ui.Font.sized(11.5, FACE_SANS_MEDIUM)
-        })
-        v.text("label", label, st)
-        draw_keycap(mut v, "key", cap, primary, hover, true)
-    }
-}
-
-priv fn draw_card_actions(mut v: ui.View<Msg>, card: view ProgressCard) {
+priv fn draw_card_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+    let compact = card.status is .Done { .. } && card.picker_exit is .None
     let card_id = card.id
     let st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_caption() })
-    v.row("actions", ui.Box { w: .Fill, h: .Fill, gap: 16.0, align: .Center }) { mut v =>
+    let row = if card.renaming { "rename_actions" } else { "actions" }
+    let motion = if card.picker_exit is .Some(_) { ui.Style {} } else { card_row_motion() }
+    v.row(row, ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(motion) }) { mut v =>
         if card.renaming {
             v.text("hint", "File name", st)
             v.spacer("gap", .Fill, .Fill)
-            draw_card_action(mut v, "cancel", "Cancel", "Esc", false, .CardCancelRename { card_id })
-            draw_card_action(mut v, "save", "Save", "Enter", true, .CardCommitRename { card_id })
+            draw_shortcut_button(mut v, fx, "cancel", "Cancel", "Esc", false, compact, .CardCancelRename { card_id })
+            draw_shortcut_button(mut v, fx, "save", "Save", "Enter", true, compact, .CardCommitRename { card_id })
         } else {
             v.row("navigate", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
                 for i in 0u64..2u64 {
-                    let key = v.style(ui.Style {
-                        bg: .Some(c_rgb(COL_CONTROL))
-                        border: .Some(c_rgb(COL_BORDER_STRONG))
-                        border_w: 1.0
-                        radius: 6.0
-                    })
-                    v.row("nav_$i", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, style: key, align: .Center, justify: .Center }) { mut v =>
-                        v.on_click(.CardMoveSelection { card_id, delta: if i == 0u64 { -1i64 } else { 1i64 } })
-                        draw_icon_tex(mut v, "icon", if i == 0u64 { card.icon_left } else { card.icon_chevron }, 16.0, 16.0)
-                    }
+                    let icon = if i == 0u64 { card.icon_left } else { card.icon_chevron }
+                    let delta = if i == 0u64 { -1i64 } else { 1i64 }
+                    draw_round_button(mut v, fx, "nav_$i", icon, .CardMoveSelection { card_id, delta })
                 }
                 v.text("hint", "Format", st)
             }
             v.spacer("gap", .Fill, .Fill)
-            draw_card_action(mut v, "cancel", "Cancel", "Esc", false, .CardCancel { card_id })
-            draw_card_action(mut v, "paste", "Paste", "Enter", true, .CardConfirmSelection { card_id })
+            let cancel = if card.picker_exit is .Some(_) { Msg.Noop } else { Msg.CardCancel { card_id } }
+            draw_shortcut_button(mut v, fx, "cancel", "Cancel", "Esc", false, compact, move cancel)
+            draw_shortcut_button(mut v, fx, "paste", "Paste", "Enter", true, compact, .CardConfirmSelection { card_id })
         }
     }
 }
@@ -230,7 +185,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, card: view ProgressCard) {
     let accent = card_accent(card.status)
     let status = v.style(ui.Style { color: .Some(c_rgb(accent)), font: font_section() })
     let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(10.5) })
-    v.row("result", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+    v.row("result", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center, style: v.style(card_row_motion(0.56)) }) { mut v =>
         v.on_click(.CardClickBody { card_id })
         match card.status {
             .Done { output_size, target_label, .. } => {
@@ -242,7 +197,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, card: view ProgressCard) {
             }
             .Error { message, .. } => {
                 draw_status_dot(mut v, "error", c_rgb(accent))
-                let line = card_line(mut v, message, font_section(), 295.0)
+                let line = fit_label(mut v, message, font_section(), 295.0)
                 v.text("message", line, status)
             }
             .Cancelled => {
@@ -256,57 +211,95 @@ priv fn draw_card_result(mut v: ui.View<Msg>, card: view ProgressCard) {
     }
 }
 
-priv fn draw_card_progress(mut v: ui.View<Msg>, fx: view BtnFxState, card_id: u64, progress: f32) {
-    let rail = v.style(ui.Style { bg: .Some(c_rgb(COL_CONTROL_HOVER)), corners: .Capsule, clip_children: true })
-    let bar = v.style(ui.Style { bg: .Some(c_rgb(0x79A9FFu32)), corners: .Capsule })
-    v.row("run", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween }) { mut v =>
-        let pct = ui.clamp01(v.spring("progress", std.num.clamp(progress, 0.08, 1.0), TOKEN_UI))
-        v.row("rail", ui.Box { w: .Fixed { pt: 250.0 }, h: .Fixed { pt: 5.0 }, style: rail }) { mut v =>
-            v.rect("bar", ui.Box { w: .Fixed { pt: 250.0 * pct }, h: .Fill, style: bar })
-        }
+priv fn draw_card_progress(mut v: ui.View<Msg>, fx: view BtnFxState, card_id: u64, target: str) {
+    v.row("run", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, style: v.style(card_row_motion(0.0)) }) { mut v =>
+        let text = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
+        v.text("activity", if target == "File" { "Preparing file" } else { "Converting to $target" }, text)
         draw_btn_secondary(mut v, fx, "cancel", "Cancel", .CardCancel { card_id })
+    }
+}
+
+priv fn draw_empty_clipboard(mut v: ui.View<Msg>, card: view ProgressCard) {
+    let tile = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_ERR_TEXT, 0.10))
+        border: .Some(c_rgb(COL_ERR_TEXT, 0.25))
+        border_w: 1.0
+        radius: 13.0
+    })
+    let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() })
+    let hint = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_caption() })
+    v.row("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(.CardClickBody { card_id: card.id })
+        let size = ui.Sizing.Fixed { pt: EMPTY_CLIPBOARD_TILE_PT }
+        v.row("tile", ui.Box { w: size, h: size, align: .Center, justify: .Center, style: tile }) { mut v =>
+            draw_icon_tex(mut v, "warning", card.icon_warning, 24.0, 22.0)
+        }
+        v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            v.text("title", "No image on the clipboard", title)
+            v.text("hint", "Copy an image or image file and try again.", hint)
+        }
+        draw_icon_btn(mut v, "close", card.icon_close, false, .CardDismiss { card_id: card.id })
     }
 }
 
 pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
     let card = state.cards[ix]
-    v.stack("card_$card_id", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(CARD_INSET_PT) }) { mut v =>
+    let (alpha, _) = card_motion(card)
+    // Keep key routes live even on the first, visually transparent frame.
+    let layer = v.style(ui.Style { opacity: std.num.max<f32>(alpha, 0.001) })
+    v.stack("card_$card_id", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(CARD_INSET_PT), style: layer }) { mut v =>
         let accent = card_accent(card.status)
-        let border = spring_color(mut v, "border", mix_rgb(COL_BORDER_FLOAT, accent, 0.37))
+        let empty = card.status is .Error { is_no_image: true, .. }
+        draw_card_shadow(mut v, card_surface_height(card))
         let surface = v.style(ui.Style {
             gradient: .Some(ui.Gradient {
-                from: mix_rgb(0x18191Eu32, accent, 0.034)
+                from: mix_rgb(COL_CARD, accent, 0.034)
                 to: c_rgb(COL_CARD_FLOAT)
                 vertical: true
             })
-            border: .Some(border)
-            border_w: 1.0
             radius: CARD_RADIUS_PT
-            pad: ui.Insets.xy(14.0, 12.0)
+            pad: if empty { ui.Insets.all(CARD_PAD_X_PT) } else { ui.Insets.xy(CARD_PAD_X_PT, 12.0) }
             clip_children: true
         })
         v.col("surface", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: surface }) { mut v =>
-            bind_card_keys(mut v, card)
+            if card.exit_ms is .None { bind_card_keys(mut v, card) }
+            if empty {
+                draw_empty_clipboard(mut v, card)
+                return
+            }
             draw_card_header(mut v, card)
-            match card.status {
-                .ChoosingFormat { selected_idx, allow_file_option } => {
-                    draw_format_row(mut v, card, selected_idx, allow_file_option)
-                    draw_card_actions(mut v, card)
+            let picker = match card.status {
+                .ChoosingFormat { selected_idx, allow_file_option } => Option<PickerExit>.Some(PickerExit { selected: selected_idx, allow_file: allow_file_option })
+                _ => card.picker_exit
+            }
+            if picker is .Some(p) {
+                let opacity = p.left_ms.to_f32() / PICKER_FADE_MS.to_f32()
+                let style = v.style(ui.Style { opacity })
+                v.col("picker", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style }) { mut v =>
+                    let exiting = card.picker_exit is .Some(_)
+                    draw_format_selector(mut v, "fmt_row", p.selected, p.allow_file, card.renaming, 32.0) { idx =>
+                        if exiting { Msg.Noop } else { Msg.CardSelectOption { card_id, idx } }
+                    }
+                    draw_card_actions(mut v, state.btn_fx, card)
                 }
-                .Running { progress, .. } => draw_card_progress(mut v, state.btn_fx, card_id, progress)
-                _ => {
-                    if card.renaming { draw_card_actions(mut v, card) }
-                    else { draw_card_result(mut v, card) }
-                }
+            } else if card.status is .Running { target_label, .. } {
+                draw_card_progress(mut v, state.btn_fx, card_id, target_label)
+            } else if card.renaming {
+                draw_card_actions(mut v, state.btn_fx, card)
+            } else {
+                draw_card_result(mut v, card)
             }
         }
-    }
-    v.on_input { move ev =>
-        match ev.kind {
-            .Move => .Send(.CardSetHover { card_id, hovered: true })
-            .Leave => .Send(.CardSetHover { card_id, hovered: false })
-            _ => .Pass
+        if card.entrance_ms > 0u64 && card.entrance_ms < CARD_LIGHT_MS {
+            draw_card_light(mut v, card_surface_height(card), card.entrance_ms.to_f32() / CARD_LIGHT_MS.to_f32(), empty)
+        }
+        if card_progress_target(card.status) is .Some(target) {
+            // Keep the same spring through completion. The dismissal clock
+            // never controls the length or color of the conversion signal.
+            let pct = ui.clamp01(v.spring("progress", target, TOKEN_UI))
+            let color = mix_rgb(COL_ACCENT, accent, ui.clamp01((pct - 0.96) / 0.04))
+            draw_card_signal(mut v, card_surface_height(card), pct, color)
         }
     }
 }

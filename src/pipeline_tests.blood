@@ -28,6 +28,7 @@ test "no image in clipboard deduplicates and shakes existing card" {
     show_no_image_error(mut st)
     assert st.cards.len() == 1u64
     assert st.cards[0].remaining_ms == ERROR_DURATION_MS
+    present_card(mut st.cards[0])
     let _ = tick_cards(mut st, 3000u64)
     assert st.cards[0].remaining_ms == 4000u64
     show_no_image_error(mut st)
@@ -95,6 +96,7 @@ test "card dismiss countdown pauses on hover and rename" {
         status: .Done { target_label: "PNG", output_path: "C:\\tmp\\test.png", output_size: 120u64 }
         remaining_ms: 3000u64
     })
+    present_card(mut st.cards[0])
     set_card_hover(mut st, 1u64, true)
     let _ = tick_cards(mut st, 2500u64)
     assert st.cards.len() == 1u64
@@ -145,4 +147,95 @@ test "execute_worker_job converts paste-as-format and side-by-side" {
         }
         _ => assert false
     }
+}
+
+test "notification rises and lights once, then fades inside its configured lifetime" {
+    let st = AppState.new(default_config())
+    show_error_card(mut st, "Image", "Decode failed")
+    let (alpha0, y0) = card_motion(st.cards[0])
+    assert alpha0 == 0.0 && y0 > 0.0 && has_any_animation(st)
+    let _ = tick_cards(mut st, 12000u64)
+    assert st.cards.len() == 1u64 && st.cards[0].entrance_ms == 0u64
+    assert st.cards[0].remaining_ms == ERROR_DURATION_MS
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, 80u64)
+    let (alpha1, y1) = card_motion(st.cards[0])
+    assert alpha1 > 0.0 && alpha1 < 1.0 && y1 < y0 && y1 > 0.0
+    let _ = tick_cards(mut st, CARD_LIGHT_MS - 80u64)
+    let (alpha2, y2) = card_motion(st.cards[0])
+    assert alpha2 == 1.0 && y2 == 0.0 && !has_any_animation(st)
+    let _ = tick_cards(mut st, ERROR_DURATION_MS - CARD_LIGHT_MS - CARD_EXIT_MS / 2u64)
+    let (alpha3, y3) = card_motion(st.cards[0])
+    assert alpha3 == 0.5 && y3 > 0.0 && has_any_animation(st)
+    set_card_hover(mut st, 1u64, true)
+    let _ = tick_cards(mut st, 5000u64)
+    let (paused, y) = card_motion(st.cards[0])
+    assert paused == alpha3 && y == y3 && st.cards[0].remaining_ms == CARD_EXIT_MS / 2u64
+    set_card_hover(mut st, 1u64, false)
+    let _ = tick_cards(mut st, CARD_EXIT_MS / 2u64)
+    assert st.cards.is_empty()
+}
+
+test "early dismissal is continuous, idempotent and releases textures only after the exit" {
+    let st = AppState.new(default_config())
+    show_error_card(mut st, "Image", "Decode failed")
+    st.cards[0].icon_close = ui.ImageId { raw: 99u32 }
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, 75u64)
+    let (alpha, y) = card_motion(st.cards[0])
+    let commands = ui.Cmds.new<Msg>()
+    update_app(mut st, .CardClickBody { card_id: 1u64 }, mut commands)
+    let (start_alpha, start_y) = card_motion(st.cards[0])
+    assert start_alpha == alpha && start_y == y
+    set_card_hover(mut st, 1u64, true)
+    let _ = tick_cards(mut st, 90u64)
+    update_app(mut st, .CardDismiss { card_id: 1u64 }, mut commands)
+    let (mid_alpha, mid_y) = card_motion(st.cards[0])
+    assert mid_alpha < alpha && mid_y > y && st.pending_release_card_tex.is_empty()
+    let _ = tick_cards(mut st, CARD_EXIT_MS - 90u64)
+    assert st.cards.is_empty() && st.pending_release_card_tex.len() == 1u64
+    assert st.pending_release_card_tex[0].tex.raw == 99u32
+}
+
+test "repeated empty clipboard shortcut revives an exiting notification" {
+    let st = AppState.new(default_config())
+    show_no_image_error(mut st)
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, ERROR_DURATION_MS - 80u64)
+    assert st.cards[0].exit_ms is .Some(_)
+    show_no_image_error(mut st)
+    let _ = tick_cards(mut st, 100u64)
+    assert st.cards.len() == 1u64 && st.cards[0].exit_ms is .None
+    assert st.cards[0].remaining_ms == ERROR_DURATION_MS - 100u64
+}
+
+test "picker fades inside the window and a fast result retargets the animated height" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
+    present_card(mut st.cards[0])
+    confirm_chooser_card(mut st, 1u64, .Some(1u64), 1u64)
+    let _ = tick_cards(mut st, PICKER_FADE_MS / 2u64)
+    assert card_surface_height(st.cards[0]) == 158.0 && st.cards[0].picker_exit is .Some(_)
+    assert card_drag_path(st.cards[0]).is_empty()
+    let _ = tick_cards(mut st, PICKER_FADE_MS)
+    let mid = card_surface_height(st.cards[0])
+    assert mid < 158.0 && mid > 116.0 && st.cards[0].picker_exit is .None
+    cancel_card(mut st, 1u64)
+    assert card_surface_height(st.cards[0]) == mid
+    let _ = tick_cards(mut st, 30u64)
+    assert card_surface_height(st.cards[0]) < mid && card_surface_height(st.cards[0]) > 108.0
+    let _ = tick_cards(mut st, 470u64)
+    assert card_surface_height(st.cards[0]) == 108.0
+    assert st.cards[0].remaining_ms == CANCEL_DURATION_MS - 500u64
+    assert card_drag_path(st.cards[0]).is_empty()
+}
+
+test "equal filenames from concurrent popup jobs have independent drag sources" {
+    let st = AppState.new(default_config())
+    start_paste_job(mut st, make_sample_png_src(false), .None, (2u32, 2u32), .None, 42u64)
+    open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
+    confirm_chooser_card(mut st, 2u64, .Some(1u64), 42u64)
+    assert st.pending_jobs.len() == 2u64
+    assert st.pending_jobs[0].stem == st.pending_jobs[1].stem
+    assert st.pending_jobs[0].temp_dir != st.pending_jobs[1].temp_dir
 }

@@ -42,28 +42,44 @@ priv fn matches_search(query: str, haystack: str) -> bool {
     ascii_lower(haystack).contains(q)
 }
 
+priv fn sidebar_width(width: f32) -> f32 {
+    if width < 820.0 { 164.0 } else { 190.0 }
+}
+
+priv fn content_padding(width: f32) -> f32 {
+    if width < 820.0 { 18.0 } else { 24.0 }
+}
+
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     let shell_st = v.style(ui.Style {
         bg: .Some(c_rgb(COL_SHELL))
         border: .Some(c_rgb(0x1F1F24u32))
         border_w: 1.0
-        pad: ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 14.0, specified: true }
     })
-    // Main sheet corner radius.
+    let inset = ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 14.0, specified: true }
     let sheet_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_SHEET))
+        bg: .Some(c_rgb(COL_SHEET, 0.68))
         border: .Some(c_glass(COL_SHEET_BORDER))
         border_w: 1.0
-        radius: 6.0
+        radius: 14.0
         clip_children: true
     })
 
-    // Ctrl+V anywhere in Settings loads clipboard image into the manual converter.
+    // Modal bindings are exclusive so recording a shortcut cannot launch the converter.
     v.stack("settings_root", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
-        v.key(.Char { ch: 118u32 }, ui.Mods { cmd: true }, .ConverterPasteClipboard)
-        bind_ui_scale_keys(mut v)
+        if !state.confirm_reset_open && !state.hk_editor.open {
+            let ctrl = ui.Mods { cmd: true }
+            v.key(.Char { ch: 118u32 }, ctrl, .ConverterPasteClipboard)
+            v.key(.Char { ch: 111u32 }, ctrl, .ConverterOpenFile)
+            v.key(.Char { ch: 49u32 }, ctrl, .SelectTab { tab: .General })
+            v.key(.Char { ch: 50u32 }, ctrl, .SelectTab { tab: .Hotkeys })
+            v.key(.Char { ch: 51u32 }, ctrl, .SelectTab { tab: .Convert })
+            v.key(.Char { ch: 52u32 }, ctrl, .SelectTab { tab: .About })
+            bind_ui_scale_keys(mut v)
+        }
 
-        v.row("layout", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        draw_window_light(mut v)
+        v.row("layout", ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
             draw_sidebar(state, mut v)
 
             // Inset rounded content sheet (Hex layout)
@@ -72,7 +88,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                 draw_hairline(mut v, "hdr_div")
 
                 v.col("content_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                    v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 18.0, pad: ui.Insets.all(24.0) }) { mut v =>
+                    v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 22.0, pad: ui.Insets.all(content_padding(v.width())) }) { mut v =>
                         match state.active_tab {
                             .General => draw_tab_general(state, mut v)
                             .Hotkeys => draw_tab_hotkeys(state, mut v)
@@ -102,26 +118,71 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, key: str,
+    tab: SettingsTab, active: bool, number: u64, width: f32) {
+    let compact = width < 150.0
+    let height = 40.0
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: height } }) { mut v =>
+        let hovered = v.hover_within(v.scope_id())
+        let (h, p, fill) = neon_interaction(mut v, fx, .SelectTab { tab })
+        let selected = ui.clamp01(v.spring("selected", if active { 1.0 } else { 0.0 }, TOKEN_UI))
+        let lit = std.num.max<f32>(selected, h)
+        if h > 0.002 && selected < 0.998 {
+            let hover = v.style(ui.Style {
+                corners: .Capsule
+                bg: .Some(c_rgb(COL_CONTROL_HOVER, h * (1.0 - selected)))
+                border: .Some(c_rgb(COL_BORDER_STRONG, h * (1.0 - selected)))
+                border_w: 1.0
+            })
+            v.rect("hover", ui.Box { w: .Fill, h: .Fill, style: hover })
+        }
+        if selected > 0.002 {
+            let fade = v.style(ui.Style { opacity: selected })
+            v.stack("active", ui.Box { w: .Fill, h: .Fill, style: fade }) { mut v =>
+                draw_pill_surface(mut v, pal_btn_primary(), width - 2.0, height - 2.0, h, p, fill, true)
+            }
+        }
+        let label = v.style(ui.Style {
+            color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xFFFFFFu32, lit))
+            font: ui.Font.sized(13.0, if active { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
+            text_trim: .Cap
+        })
+        let inset = if compact { 13.0 } else { 15.0 }
+        v.row("row", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(inset, 0.0) }) { mut v =>
+            v.row("item", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: if compact { 7.0 } else { 10.0 } }) { mut v =>
+                let glyph = tab_icon(tab)
+                draw_icon_crossfade(mut v, "nav_ic", IconAtlas.get(icons, glyph, .Secondary), IconAtlas.get(icons, glyph, .Primary), lit, 18.0, 18.0)
+                v.text("nav_lbl", tab_label(tab), label)
+            }
+            if hovered {
+                let hint = v.style(ui.Style { color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xE2EEFFu32, selected)), font: font_mono(if compact { 9.5 } else { 10.0 }), text_trim: .Cap })
+                v.text("shortcut", "Ctrl $number", hint)
+            }
+        }
+    }
+}
+
 priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     let ver_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_mono(11.0)
     })
 
-    // Sidebar x-pad == shell bottom inset (14) so footer left/right/bottom gaps match.
+    let width = sidebar_width(v.width())
+    let side_pad = if v.width() < 820.0 { 10.0 } else { 14.0 }
     v.col(
         "sidebar",
         ui.Box {
-            w: .Fixed { pt: 216.0 }
+            w: .Fixed { pt: width }
             h: .Fill
             gap: 0.0
-            pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 0.0, specified: true }
+            pad: ui.Insets { left: side_pad, top: 10.0, right: side_pad, bottom: 0.0, specified: true }
         },
     ) { mut v =>
         // Draggable brand strip using the real PicPaster icon
         let brand_lbl_st = v.style(ui.Style {
             color: .Some(c_rgb(COL_TEXT))
-            font: ui.Font.sized(13.5, FACE_SANS_SEMIBOLD)
+            font: ui.Font.sized(16.0, FACE_SANS_BOLD)
         })
         v.row(
             "sb_brand",
@@ -130,55 +191,24 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
                 h: .Hug
                 gap: 10.0
                 align: .Center
-                pad: ui.Insets { left: 10.0, top: 6.0, right: 10.0, bottom: 18.0, specified: true }
+                pad: ui.Insets { left: 10.0, top: 6.0, right: 10.0, bottom: 26.0, specified: true }
             },
         ) { mut v =>
-            draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 20.0)
+            draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 28.0)
             v.text("sb_name", "PicPaster", brand_lbl_st)
         }
 
-        // Navigation items share one column with 0.2s background, label, and icon tone transitions.
-        v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
             let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .About]
-            let ti: u64 = 0u64
-            while ti < tabs.len() {
-                let t = tabs[ti]
-                let active = state.active_tab == t
-                v.col("nav_$ti", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                    v.on_click(.SelectTab { tab: t })
-                    let hov = v.hover_within(v.scope_id())
-                    let h = ui.clamp01(v.spring("hov", if hov { 1.0 } else { 0.0 }, TOKEN_UI))
-                    let act = ui.clamp01(v.spring("act", if active { 1.0 } else { 0.0 }, TOKEN_UI))
-                    let bg_col = mix_rgba(c_rgb(COL_NAV_HOVER, h), c_rgb(COL_NAV_ACTIVE), act)
-                    let nav_st = v.style(ui.Style {
-                        bg: .Some(bg_col)
-                        radius: 7.0
-                        pad: ui.Insets.xy(10.0, 8.0)
-                    })
-                    let nav_txt_st = v.style(ui.Style {
-                        color: .Some(mix_rgb(COL_TEXT_SECONDARY, COL_TEXT, act))
-                        font: ui.Font.sized(13.0, if active { FACE_SANS_MEDIUM } else { FACE_SANS_REGULAR })
-                    })
-                    v.row("row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: nav_st }) { mut v =>
-                        draw_icon_crossfade(
-                            mut v,
-                            "nav_ic",
-                            IconAtlas.get(state.icons, tab_icon(t), .Muted),
-                            IconAtlas.get(state.icons, tab_icon(t), .Primary),
-                            act,
-                            16.0,
-                            15.0,
-                        )
-                        v.text("nav_lbl", tab_label(t), nav_txt_st)
-                    }
-                }
-                ti += 1u64
+            for i in 0u64..tabs.len() {
+                let tab = tabs[i]
+                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, i + 1u64, width - 2.0 * side_pad)
             }
         }
 
         v.spacer("nav_push", .Fill, .Fill)
 
-        // Footer: version left-edge matches nav icons (sidebar 14 + 10).
+        // Keep the footer aligned with the brand.
         v.row(
             "sidebar_footer",
             ui.Box {
@@ -196,6 +226,27 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
+// Native hit testing uses DPI-independent coordinates, including the app zoom.
+fn settings_drag_regions(scene: view ui.Scene<Msg>, scale: f32) -> (f32, Vec<f32>) {
+    let root = ui.key("settings_root")
+    let header = root.child("layout").child("sheet").child("sheet_hdr")
+    let rhs = header.child("hdr_rhs")
+    let controls = rhs.child("win_ctrls")
+    let buttons: Vec<f32> = []
+    let .Some(window) = scene.rect_of(root) else { return (0.0, move buttons) }
+    let .Some(bar) = scene.rect_of(header) else { return (0.0, move buttons) }
+    let ids: Vec<ui.Id> = [controls.child("wc_min"), controls.child("wc_cls"), rhs.child("hdr_add_hk")]
+    for i in 0u64..ids.len() {
+        if scene.rect_of(ids[i]) is .Some(r) {
+            buttons.push((r.x - window.w) * scale)
+            buttons.push(r.y * scale)
+            buttons.push((r.x + r.w - window.w) * scale)
+            buttons.push((r.y + r.h) * scale)
+        }
+    }
+    ((bar.y + bar.h) * scale, move buttons)
+}
+
 priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
     let title_st = v.style(ui.Style {
         color: .Some(c_rgb(0xFAFAFAu32))
@@ -209,7 +260,7 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
         "sheet_hdr",
         ui.Box {
             w: .Fill
-            h: .Hug
+            h: .Fixed { pt: 58.0 }
             align: .Center
             justify: .SpaceBetween
             pad: ui.Insets { left: 24.0, top: 10.0, right: 12.0, bottom: 10.0, specified: true }
@@ -219,10 +270,20 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
         v.row("hdr_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
             match state.active_tab {
                 .General => {
-                    v.text("hdr_meta", "Local · Zero cloud", hint_st)
+                    let count = state.config.hotkeys.len()
+                    let badge = v.style(ui.Style { bg: .Some(c_rgb(COL_OK, 0.08)), corners: .Capsule, pad: ui.Insets.xy(11.0, 5.0) })
+                    let status = v.style(ui.Style { color: .Some(c_rgb(COL_OK_TEXT)), font: font_section() })
+                    if count > 0u64 {
+                        v.row("hdr_meta", ui.Box { w: .Hug, h: .Hug, gap: 7.0, style: badge, align: .Center }) { mut v =>
+                            draw_status_dot(mut v, "dot", c_rgb(COL_OK))
+                            v.text("count", if count == 1u64 { "1 shortcut" } else { "$count shortcuts" }, status)
+                        }
+                    } else {
+                        v.text("hdr_meta", "No shortcuts", hint_st)
+                    }
                 }
                 .Hotkeys => {
-                    draw_btn_primary(mut v, state.btn_fx, "hdr_add_hk", "+ Add hotkey", .OpenNewHotkey)
+                    draw_btn_primary(mut v, state.btn_fx, "hdr_add_hk", "Add hotkey", .OpenNewHotkey)
                 }
                 .Convert => {
                     v.row("hdr_paste_hint", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
@@ -231,12 +292,12 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                         draw_micro_keycap(mut v, "hdr_v", "V")
                     }
                 }
-                .About => {
-                    v.text("hdr_ver", "v$APP_VERSION", hint_st)
-                }
+                .About => ()
             }
             let vsep_st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })
-            v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
+            if state.active_tab != .About {
+                v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
+            }
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
                 draw_win_ctrl_btn(mut v, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), false, .WindowMinimize)
                 draw_win_ctrl_btn(mut v, "wc_cls", IconAtlas.get(state.icons, .Close, .Secondary), true, .HideSettings)
@@ -247,48 +308,45 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
 
 priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     let q = state.search_query
-    let ok_title_st = v.style(ui.Style {
-        color: .Some(c_rgb(COL_TEXT))
-        font: font_row_title()
-    })
-    let sub_st = v.style(ui.Style {
-        color: .Some(c_rgb(COL_TEXT_MUTED))
-        font: font_caption()
-    })
-
     let sec_st = v.style(ui.Style { transition: TRANS_UI })
-
-    // Status section (always visible)
-    v.col("sec_status", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: sec_st }) { mut v =>
-        draw_section_heading(mut v, "sh_status", "Status")
-        draw_grouped_card(mut v, "status_card") { mut v =>
-            v.row("st_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 14.0) }) { mut v =>
-                draw_status_dot(mut v, "st_dot", c_rgb(COL_OK))
-                v.col("st_txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("st_title", "Active", ok_title_st)
-                    v.text("st_sub", "Ready anywhere · Press ${primary_hotkey_label(state.config)} to paste as file", sub_st)
-                    if !state.status_toast.is_empty() {
-                        let toast_color = if state.status_toast_error { COL_ERR_TEXT } else { COL_OK_TEXT }
-                        let toast_st = v.style(ui.Style {
-                            color: .Some(c_rgb(toast_color))
-                            font: font_caption()
-                        })
-                        v.row("st_toast_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                            v.text("st_toast", state.status_toast, toast_st)
-                            draw_icon_btn(mut v, "st_toast_x", IconAtlas.get(state.icons, .Close, .Secondary), false, .DismissToast)
+    let compact = v.width() < 820.0
+    let banner = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: c_rgb(0x1C315Bu32), to: c_rgb(0x191F2Du32), vertical: false })
+        border: .Some(c_rgb(0x334972u32))
+        border_w: 1.0
+        radius: 15.0
+        clip_children: true
+    })
+    v.col("sec_status", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        v.stack("status_card", ui.Box { w: .Fill, h: .Fixed { pt: 112.0 }, style: banner }) { mut v =>
+            v.row("st_row", ui.Box { w: .Fill, h: .Fill, gap: if compact { 10.0 } else { 16.0 }, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+                draw_postcards(mut v, state.postcards_tex, if compact { 84.0 } else { 112.0 })
+                v.col("primary", ui.Box { w: .Fill, h: .Hug, gap: 9.0 }) { mut v =>
+                    let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(16.5, FACE_SANS_SEMIBOLD) })
+                    if !state.config.hotkeys.is_empty() {
+                        let b = state.config.hotkeys[0]
+                        v.text("action", action_label(b.action), title)
+                        v.row("edit", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.on_click(.OpenEditHotkey { id: b.id })
+                            draw_binding_keycaps(mut v, "prim_kc", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
+                            draw_icon_tex(mut v, "edit_ic", IconAtlas.get(state.icons, .Edit, .Secondary), 18.0, 14.0)
                         }
+                    } else {
+                        v.text("action", "Paste images as files", title)
+                        draw_btn_secondary(mut v, state.btn_fx, "new", "Set a shortcut", .OpenNewHotkey)
                     }
                 }
                 draw_btn_primary(mut v, state.btn_fx, "st_paste_png", "Paste PNG", .QuickPastePng)
             }
         }
+        draw_settings_notice(state, mut v)
     }
 
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
     if show_auto || show_dur {
-        v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: sec_st }) { mut v =>
+        v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
             draw_section_heading(mut v, "sh_behavior", "Behavior")
             draw_grouped_card(mut v, "behavior_card") { mut v =>
                 let need_sep = false
@@ -298,7 +356,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         "row_auto",
                         IconAtlas.get(state.icons, .Autostart, .Secondary),
                         "Launch with Windows",
-                        "Start hidden in the system tray (--background)",
+                        "Start in the system tray when you sign in.",
                     ) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_auto", state.config.launch_with_windows, .ToggleAutostart)
                     }
@@ -310,8 +368,8 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         mut v,
                         "row_dur",
                         IconAtlas.get(state.icons, .Timer, .Secondary),
-                        "Conversion card time",
-                        "Duration completed cards remain visible (1–15 s)",
+                        "Notification duration",
+                        "How long completed cards stay visible.",
                     ) { mut v =>
                         draw_stepper(
                             mut v,
@@ -328,58 +386,32 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
         }
     }
 
-    // Primary shortcut quick link
-    if matches_search(q, "shortcut hotkey keybinding paste") {
-        v.col("sec_shortcut", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: sec_st }) { mut v =>
-            draw_section_heading(mut v, "sh_shortcut", "Shortcut")
-            draw_grouped_card(mut v, "shortcut_card") { mut v =>
-                draw_setting_row(
-                    mut v,
-                    "row_primary_hk",
-                    IconAtlas.get(state.icons, .Terminal, .Secondary),
-                    "Primary shortcut",
-                    "Manage all global keyboard and mouse bindings",
-                ) { mut v =>
-                    v.row("hk_jump", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        if !state.config.hotkeys.is_empty() {
-                            let b = state.config.hotkeys[0]
-                            draw_binding_keycaps(mut v, "prim_kc", b.mods, b.vk, b.mouse_mask, b.modifiers_only)
-                        } else {
-                            draw_keycap(mut v, "prim_none", "None")
-                        }
-                        draw_icon_btn(mut v, "hk_go", IconAtlas.get(state.icons, .ChevronRight, .Muted), false, .SelectTab { tab: .Hotkeys })
-                    }
-                }
-            }
-        }
-    }
-
     // Configuration grouped card
     let show_exp = matches_search(q, "export json backup save config")
     let show_imp = matches_search(q, "import json restore load config")
     let show_rst = matches_search(q, "reset defaults config clear")
     if show_exp || show_imp || show_rst {
-        v.col("sec_cfg", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: sec_st }) { mut v =>
+        v.col("sec_cfg", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
             draw_section_heading(mut v, "sh_cfg", "Configuration")
             draw_grouped_card(mut v, "cfg_card") { mut v =>
                 let need_sep = false
                 if show_exp {
-                    draw_setting_row(mut v, "row_exp", IconAtlas.get(state.icons, .Export, .Secondary), "Export settings", "Save current configuration to a JSON file") { mut v =>
+                    draw_setting_row(mut v, "row_exp", IconAtlas.get(state.icons, .Export, .Secondary), "Export settings", "Back up preferences and hotkeys to a JSON file.") { mut v =>
                         draw_btn_secondary(mut v, state.btn_fx, "btn_exp", "Export JSON", .RequestExportConfig)
                     }
                     need_sep = true
                 }
                 if show_imp {
                     if need_sep { draw_hairline(mut v, "sep_imp") }
-                    draw_setting_row(mut v, "row_imp", IconAtlas.get(state.icons, .Import, .Secondary), "Import settings", "Load and apply settings from a JSON file") { mut v =>
+                    draw_setting_row(mut v, "row_imp", IconAtlas.get(state.icons, .Import, .Secondary), "Import settings", "Restore a saved JSON backup.") { mut v =>
                         draw_btn_secondary(mut v, state.btn_fx, "btn_imp", "Import JSON", .RequestImportConfig)
                     }
                     need_sep = true
                 }
                 if show_rst {
                     if need_sep { draw_hairline(mut v, "sep_rst") }
-                    draw_setting_row(mut v, "row_rst", IconAtlas.get(state.icons, .Reset, .Secondary), "Reset settings", "Restore defaults and Ctrl + Alt + V binding") { mut v =>
-                        draw_btn_danger(mut v, state.btn_fx, "btn_rst", "Reset...", .OpenResetConfirm)
+                    draw_setting_row(mut v, "row_rst", IconAtlas.get(state.icons, .Reset, .Secondary), "Reset settings", "Restore default preferences and hotkeys.") { mut v =>
+                        draw_btn_danger(mut v, state.btn_fx, "btn_rst", "Reset…", .OpenResetConfirm)
                     }
                 }
             }
@@ -387,13 +419,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
-    let sub_st = v.style(ui.Style {
-        color: .Some(c_rgb(COL_TEXT_MUTED))
-        font: font_caption()
-    })
-    v.text("hk_desc", "Supports modifiers + key, modifiers held ~1s, or modifiers + up to 2 mouse buttons. Alt+Space suppresses the window menu.", sub_st)
-
+priv fn draw_settings_notice(state: view AppState, mut v: ui.View<Msg>) {
     if !state.status_toast.is_empty() {
         let tone = if state.status_toast_error { COL_ERR_TEXT } else { COL_OK_TEXT }
         let toast_st = v.style(ui.Style { color: .Some(c_rgb(tone)), font: font_caption() })
@@ -404,53 +430,73 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
         }
     }
 
-    draw_grouped_card(mut v, "hk_list_card") { mut v =>
-        let shown: u64 = 0u64
-        let i: u64 = 0u64
-        while i < state.config.hotkeys.len() {
-            let b = state.config.hotkeys[i]
-            let label = action_label(b.action)
-            let combo = format_binding_combo(b)
-            if matches_search(state.search_query, "$label $combo") {
-                if shown > 0u64 { draw_hairline(mut v, "hk_sep_$i") }
-                let hint = if b.action is .SelectFormatAndPaste {
-                    "Press again while open to shake active card"
-                } else {
-                    "Global · Single trigger while held"
-                }
-                draw_setting_row(mut v, "hk_row_$i", IconAtlas.get(state.icons, action_icon(b.action), .Secondary), label, hint) { mut v =>
-                    v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        draw_binding_keycaps(mut v, "hk_kc_$i", b.mods, b.vk, b.mouse_mask, b.modifiers_only)
-                        draw_icon_btn(mut v, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), false, .OpenEditHotkey { id: b.id })
-                        draw_icon_btn(mut v, "hk_dl_$i", IconAtlas.get(state.icons, .Trash, .Secondary), true, .DeleteHotkey { id: b.id })
+}
+
+priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
+    let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+    draw_settings_notice(state, mut v)
+    v.col("bindings", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        draw_section_heading(mut v, "global", "Global shortcuts")
+        draw_grouped_card(mut v, "hk_list_card") { mut v =>
+            let shown: u64 = 0u64
+            let i: u64 = 0u64
+            while i < state.config.hotkeys.len() {
+                let b = state.config.hotkeys[i]
+                let label = action_label(b.action)
+                let combo = format_binding_combo(b)
+                if matches_search(state.search_query, "$label $combo") {
+                    if shown > 0u64 { draw_hairline(mut v, "hk_sep_$i") }
+                    let hint = if b.action is .SelectFormatAndPaste {
+                        "Pick a format before pasting."
+                    } else {
+                        "Runs once per press."
                     }
+                    draw_setting_row(mut v, "hk_row_$i", IconAtlas.get(state.icons, action_icon(b.action), .Secondary), label, hint) { mut v =>
+                        v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            draw_binding_keycaps(mut v, "hk_kc_$i", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
+                            draw_icon_btn(mut v, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), false, .OpenEditHotkey { id: b.id })
+                            draw_icon_btn(mut v, "hk_dl_$i", IconAtlas.get(state.icons, .Trash, .Secondary), true, .DeleteHotkey { id: b.id })
+                        }
+                    }
+                    shown += 1u64
                 }
-                shown += 1u64
+                i += 1u64
             }
-            i += 1u64
-        }
-        if shown == 0u64 {
-            v.row("hk_empty_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
-                v.text("hk_empty", "No matching hotkeys configured.", sub_st)
+            if shown == 0u64 {
+                v.row("hk_empty_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+                    v.text("hk_empty", "Use Add hotkey to create a shortcut.", sub_st)
+                }
             }
         }
+    }
+    v.col("ideas", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        draw_section_heading(mut v, "title", "Quick setup")
+        draw_grouped_card(mut v, "presets") { mut v =>
+            let actions: Vec<ActionKind> = [.PasteAsFormat, .PasteAsFile, .SelectFormatAndPaste, .OpenSettings]
+            for idx in 0u64..actions.len() {
+                let kind = actions[idx]
+                let (icon, label, detail) = match kind {
+                    .PasteAsFormat => (UiIcon.Convert, "Paste in a fixed format", "Choose a format once and skip the picker.")
+                    .PasteAsFile => (UiIcon.Explorer, "Paste the original file", "Keep the original encoding.")
+                    .SelectFormatAndPaste => (UiIcon.Mica, "Choose a format each time", "Open the format picker before pasting.")
+                    .OpenSettings => (UiIcon.General, "Open settings", "Bring PicPaster to the foreground.")
+                }
+                if idx > 0u64 { draw_hairline(mut v, "line_$idx") }
+                draw_setting_row(mut v, "preset_$idx", IconAtlas.get(state.icons, icon, .Secondary), label, detail) { mut v =>
+                    draw_btn_secondary(mut v, state.btn_fx, "set", "Set shortcut", .NewHotkeyFor { kind })
+                }
+            }
+        }
+        v.text("hk_desc", "Record a key combination, hold modifiers for a second, or pair modifiers with mouse buttons.", sub_st)
     }
 }
 
 priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
     let conv = state.converter
-    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_page_title() })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
     let mono_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_mono(12.0) })
-    let badge_st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CONTROL))
-        border: .Some(c_glass(COL_BORDER))
-        border_w: 1.0
-        radius: 5.5
-        color: .Some(c_rgb(COL_TEXT_SECONDARY))
-        font: font_mono(11.0)
-        pad: ui.Insets.xy(8.0, 3.0)
-    })
+    let badge_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(11.5) })
     let field_st = v.style(ui.Style {
         bg: .Some(c_glass(COL_CARD_DEEP))
         border: .Some(c_glass(COL_BORDER_STRONG))
@@ -481,16 +527,28 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                     }
                 }
                 v.col("prev_meta", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-                    let name_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, FACE_SANS_SEMIBOLD) })
-                    v.text("src_name", src.stem, name_st)
-                    v.row("meta_badges", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                        v.text("mb_fmt", InputFormat.label(src.input_format), badge_st)
-                        v.text("mb_dim", "${conv.decoded_dims.0}x${conv.decoded_dims.1} px", badge_st)
+                    let font = ui.Font.sized(16.0, FACE_SANS_SEMIBOLD)
+                    let name_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font })
+                    let body_width = v.width() - sidebar_width(v.width()) - 10.0 - 2.0 * content_padding(v.width())
+                    let available = body_width - 28.0 - 196.0 - 16.0
+                    let name = fit_label(mut v, src.stem, font, available)
+                    v.text("src_name", name, name_st)
+                    v.row("meta_badges", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                        let badge = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT, 0.14)), pad: ui.Insets.xy(7.0, 3.0), radius: 5.0 })
+                        let format = v.style(ui.Style { color: .Some(c_rgb(COL_TINT)), font: font_mono(11.0) })
+                        v.row("source", ui.Box { w: .Hug, h: .Hug, style: badge }) { mut v =>
+                            v.text("mb_fmt", InputFormat.label(src.input_format), format)
+                        }
+                        if conv.decoded_dims.0 > 0u32 && conv.decoded_dims.1 > 0u32 {
+                            v.text("mb_dim", "${conv.decoded_dims.0} x ${conv.decoded_dims.1} px", badge_st)
+                            let divider = v.style(ui.Style { bg: .Some(c_rgb(COL_BORDER_STRONG)) })
+                            v.rect("sep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 12.0 }, style: divider })
+                        }
                         v.text("mb_sz", format_bytes_human(src.source_size), badge_st)
                     }
                     v.row("reload_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", "Open file...", .ConverterOpenFile)
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", "Paste new", .ConverterPasteClipboard)
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", "Open file", .ConverterOpenFile)
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", "Paste image", .ConverterPasteClipboard)
                     }
                 }
             }
@@ -498,24 +556,15 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
         // Conversion options card
         v.col("sec_conv_opts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
-            draw_section_heading(mut v, "sh_conv_opts", "Output")
+            draw_section_heading(mut v, "sh_conv_opts", "Output format")
             draw_grouped_card(mut v, "conv_opts_card") { mut v =>
-                draw_setting_row(mut v, "row_out_fmt", IconAtlas.get(state.icons, .Convert, .Secondary), "Format", "Choose target encoding") { mut v =>
-                    let fmts = phase1_output_formats()
-                    v.row("fmt_pills", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-                        let fi: u64 = 0u64
-                        while fi < fmts.len() {
-                            let f = fmts[fi]
-                            let sel = conv.output_format == f
-                            draw_btn_pill_choice(mut v, state.btn_fx, "cfmt_$fi", OutputFormat.label(f), sel, .Regular, .ConverterSetFormat { format: f })
-                            fi += 1u64
-                        }
-                    }
+                v.col("row_out_fmt", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(14.0) }) { mut v =>
+                    draw_output_formats(mut v, "formats", conv.output_format) { format => .ConverterSetFormat { format } }
                 }
 
                 if conv.output_format == .Jpeg {
                     draw_hairline(mut v, "sep_q")
-                    draw_setting_row(mut v, "row_q", IconAtlas.get(state.icons, .Sliders, .Secondary), "Quality", "Lossy JPEG encoder quality (1–100)") { mut v =>
+                    draw_setting_row(mut v, "row_q", IconAtlas.get(state.icons, .Sliders, .Secondary), "Quality", "Higher quality makes a larger file.") { mut v =>
                         v.row("q_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                             draw_smooth_slider(
                                 mut v,
@@ -523,14 +572,14 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                                 conv.quality.to_f32(),
                                 ui.kit.SliderSpec { min: 1.0, max: 100.0, step: 1.0, width: 180.0 },
                             ) { val => .ConverterSetQuality { value: val.to_u8() } }
-                            v.text("q_num", "${conv.quality}%", mono_st)
+                            v.text_box("q_num", "${conv.quality}%", .Fixed { pt: 32.0 }, .Hug, mono_st)
                         }
                     }
                 }
 
                 if conv.output_format == .Png {
                     draw_hairline(mut v, "sep_png")
-                    draw_setting_row(mut v, "row_png", IconAtlas.get(state.icons, .Sliders, .Secondary), "Compression", "Lossless zlib compression level (0–9)") { mut v =>
+                    draw_setting_row(mut v, "row_png", IconAtlas.get(state.icons, .Sliders, .Secondary), "Compression", "Lossless at every level.") { mut v =>
                         v.row("png_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                             draw_smooth_slider(
                                 mut v,
@@ -545,9 +594,9 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
                 if OutputFormat.flattens_alpha(conv.output_format) {
                     draw_hairline(mut v, "sep_bg")
-                    draw_setting_row(mut v, "row_bg", IconAtlas.get(state.icons, .Mica, .Secondary), "Matte background", "Transparency flattens onto this color") { mut v =>
+                    draw_setting_row(mut v, "row_bg", IconAtlas.get(state.icons, .Mica, .Secondary), "Background", "Fills transparent areas.") { mut v =>
                         v.row("bg_rhs", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                            let swatches: Vec<u32> = [0xFFFFFFu32, 0x000000u32, 0x18181Bu32, 0xF4F4F5u32, 0x3F3F46u32]
+                            let swatches: Vec<u32> = [0xFFFFFFu32, 0xDCE2EFu32, 0x78859Au32, 0x18181Bu32, 0x000000u32]
                             let si: u64 = 0u64
                             while si < swatches.len() {
                                 let sw = swatches[si]
@@ -556,9 +605,9 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                                     v.on_click(.ConverterSetBgRgb { rgb: sw })
                                     let sel = ui.clamp01(v.spring("sel", if active { 1.0 } else { 0.0 }, TOKEN_UI))
                                     let sw_st = v.style(ui.Style {
-                                        bg: .Some(c_rgb(sw, 0.88))
-                                        border: .Some(mix_rgb(COL_BORDER_STRONG, COL_PRIMARY_BG, sel))
-                                        border_w: lerpf(1.0, 2.0, sel)
+                                        bg: .Some(c_rgb(sw))
+                                        border: .Some(mix_rgb(COL_BORDER_STRONG, COL_ACCENT, sel))
+                                        border_w: lerpf(1.0, 2.5, sel)
                                         corners: .Capsule
                                     })
                                     v.rect("dot", ui.Box { w: .Fill, h: .Fill, style: sw_st })
@@ -583,16 +632,14 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         }
 
         // Action footer
-        v.row("conv_footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .SpaceBetween, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
+        v.col("conv_footer", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .End, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
             if !conv.status_message.is_empty() {
                 let tone = if conv.status_is_error { COL_ERR_TEXT } else { COL_OK_TEXT }
                 let msg_st = v.style(ui.Style { color: .Some(c_rgb(tone)), font: font_caption() })
-                v.row("cs_row", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.row("cs_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     draw_status_dot(mut v, "cs_dot", c_rgb(if conv.status_is_error { COL_ERR } else { COL_OK }))
                     v.text("cs_txt", conv.status_message, msg_st)
                 }
-            } else {
-                v.spacer("cs_sp", .Fixed { pt: 1.0 }, .Fixed { pt: 1.0 })
             }
             v.row("conv_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 draw_btn_secondary(mut v, state.btn_fx, "btn_copy_file", "Copy as file", .ConverterCopy)
@@ -600,31 +647,22 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
             }
         }
     } else {
-        // Clean empty dropzone card
         let dz_st = v.style(ui.Style {
-            bg: .Some(c_glass(COL_CARD))
-            border: .Some(c_glass(COL_BORDER_STRONG))
+            gradient: .Some(ui.Gradient { from: c_rgb(0x1B2946u32), to: c_rgb(COL_CARD), vertical: true })
+            border: .Some(c_rgb(0x334462u32))
             border_w: 1.0
-            radius: 12.0
-            pad: ui.Insets.all(36.0)
+            radius: 16.0
+            pad: ui.Insets.xy(20.0, 38.0)
         })
-        let icon_well_st = v.style(ui.Style {
-            bg: .Some(c_glass(COL_CONTROL))
-            border: .Some(c_glass(COL_BORDER_STRONG))
-            border_w: 1.0
-            radius: 12.0
-        })
-        v.col("conv_empty", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, justify: .Center, style: dz_st }) { mut v =>
-            v.row("dz_ic_well", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fixed { pt: 48.0 }, align: .Center, justify: .Center, style: icon_well_st }) { mut v =>
-                draw_icon_tex(mut v, "dz_ic", IconAtlas.get(state.icons, .Convert, .Primary), 22.0, 20.0)
-            }
-            v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                v.text("dz_title", "Open an image or paste from clipboard", title_st)
-                v.text("dz_sub", "Supports PNG, JPEG, WebP, BMP, GIF, ICO, and SVG", sub_st)
+        v.col("conv_empty", ui.Box { w: .Fill, h: .Hug, gap: 20.0, align: .Center, style: dz_st }) { mut v =>
+            draw_postcards(mut v, state.postcards_tex, 176.0)
+            v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                v.text("dz_title", "Choose an image to convert", title_st)
+                v.text("dz_sub", "PNG, JPEG, WebP, BMP, GIF, ICO and SVG", sub_st)
             }
             v.row("dz_actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                draw_btn_primary(mut v, state.btn_fx, "dz_open", "Open image...", .ConverterOpenFile)
-                draw_btn_secondary(mut v, state.btn_fx, "dz_paste", "Paste clipboard", .ConverterPasteClipboard)
+                draw_btn_primary(mut v, state.btn_fx, "dz_open", "Open file", .ConverterOpenFile)
+                draw_btn_secondary(mut v, state.btn_fx, "dz_paste", "Paste image", .ConverterPasteClipboard)
             }
             if !conv.status_message.is_empty() {
                 let err_st = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_caption() })
@@ -637,29 +675,44 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
     let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(16.0, FACE_SANS_SEMIBOLD) })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
-    let ver_pill_st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CONTROL))
-        border: .Some(c_glass(COL_BORDER_STRONG))
-        border_w: 1.0
-        radius: 5.5
-        color: .Some(c_rgb(COL_TEXT_SECONDARY))
-        font: font_mono(11.0)
-        pad: ui.Insets.xy(7.0, 2.5)
-    })
-
     draw_grouped_card(mut v, "about_brand_card") { mut v =>
-        v.row("ab_head", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center, pad: ui.Insets.all(18.0) }) { mut v =>
-            draw_brand_mark(mut v, "ab_mark", state.app_icon_tex, 38.0)
-            v.col("ab_titles", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                v.row("ab_name_row", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.row("ab_head", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center, pad: ui.Insets.all(20.0) }) { mut v =>
+            draw_brand_mark(mut v, "ab_mark", state.app_icon_tex, 50.0)
+            v.col("ab_titles", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                v.row("ab_name_row", ui.Box { w: .Hug, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
                     v.text("ab_name", "PicPaster", title_st)
-                    v.text("ab_ver", "v$APP_VERSION", ver_pill_st)
+                    draw_micro_keycap(mut v, "ab_ver", "v$APP_VERSION")
                 }
-                v.text("ab_tag", "Global clipboard image-to-file converter and tray utility for Windows.", sub_st)
+                v.text("ab_tag", "Convert and paste images as files anywhere in Windows.", sub_st)
             }
         }
         draw_hairline(mut v, "ab_s1")
-        draw_setting_row(mut v, "ab_priv", IconAtlas.get(state.icons, .CheckmarkCircle, .Secondary), "Privacy", "100% local processing · Zero cloud uploads or telemetry") { mut _v => () }
+        draw_setting_row(mut v, "ab_priv", IconAtlas.get(state.icons, .CheckmarkCircle, .Secondary), "Local processing", "Your images stay on this device.") { mut _v => () }
+    }
+    v.col("shortcuts", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        draw_section_heading(mut v, "title", "Keyboard shortcuts")
+        draw_grouped_card(mut v, "list") { mut v =>
+            let shortcuts: Vec<(str, str, str)> = [
+                ("Switch settings tabs", "Ctrl", "1–4"),
+                ("Open an image", "Ctrl", "O"),
+                ("Load from clipboard", "Ctrl", "V"),
+                ("Rename a file in the popup", "", "F2"),
+                ("Next format in the picker", "", "Tab"),
+                ("Paste the selected format", "", "Enter"),
+                ("Cancel or dismiss", "", "Esc"),
+            ]
+            let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
+            for i in 0u64..shortcuts.len() {
+                let (text, modifier, key) = shortcuts[i]
+                if i > 0u64 { draw_hairline(mut v, "line_$i") }
+                v.row("row_$i", ui.Box { w: .Fill, h: .Fixed { pt: 41.0 }, pad: ui.Insets.xy(16.0, 0.0), gap: 5.0, align: .Center }) { mut v =>
+                    v.text("label", text, label)
+                    v.spacer("gap", .Fill, .Fill)
+                    if !modifier.is_empty() { draw_keycap(mut v, "mod", modifier) }
+                    draw_keycap(mut v, "key", key, true)
+                }
+            }
+        }
     }
 }
 
@@ -671,7 +724,7 @@ priv fn draw_reset_modal(state: view AppState, mut v: ui.View<Msg>) {
     })
     let modal_st = v.style(ui.Style {
         bg: .Some(c_glass(COL_CARD))
-        border: .Some(c_glass(0x2E2E36u32))
+        border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 14.0
         shadow_blur: 32.0
@@ -683,6 +736,8 @@ priv fn draw_reset_modal(state: view AppState, mut v: ui.View<Msg>) {
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_body() })
 
     v.col("reset_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .CancelResetConfirm)
+        bind_ui_scale_keys(mut v)
         v.col("reset_modal", ui.Box { w: .Fixed { pt: 380.0 }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
             v.text("rm_title", "Reset all settings?", title_st)
             v.text("rm_desc", "This restores default options and resets hotkeys back to Ctrl + Alt + V.", sub_st)
@@ -703,7 +758,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
     })
     let modal_st = v.style(ui.Style {
         bg: .Some(c_glass(COL_CARD))
-        border: .Some(c_glass(0x2E2E36u32))
+        border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 14.0
         shadow_blur: 32.0
@@ -715,6 +770,16 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
 
     v.col("hk_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
+        // The full-window backdrop isolates key bindings from the settings underneath.
+        if !ed.recording {
+            v.key(.Escape, ui.Mods {}, .CloseHotkeyEditor)
+            if shortcut_is_empty(ed) || shortcut_in_use(state) {
+                v.key(.Enter, ui.Mods {}, .ToggleRecordHotkey)
+            } else {
+                v.key(.Enter, ui.Mods {}, .SaveHotkeyEditor)
+            }
+            bind_ui_scale_keys(mut v)
+        }
         v.col("hk_modal", ui.Box { w: .Fixed { pt: 468.0 }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
             let heading = if ed.editing_id is .Some(_) { "Edit hotkey" } else { "Add hotkey" }
             v.text("hkm_title", heading, title_st)
@@ -735,9 +800,12 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                             match ed.record_live {
                                 .Some((mods, vk, mouse)) => draw_binding_keycaps(mut v, "hkm_kc", mods, vk, mouse, vk == 0u16 && mouse == 0u8, true)
                                 .None => {
-                                    v.text("hkm_live", "Press keys, mouse buttons, or hold modifiers for 1s", sub_st)
+                                    v.text("hkm_live", "Press keys or hold modifiers for a second", sub_st)
                                 }
                             }
+                        } else if shortcut_is_empty(ed) {
+                            v.on_click(.ToggleRecordHotkey)
+                            v.text("start", "Press Enter to record a shortcut", sub_st)
                         } else {
                             draw_binding_keycaps(mut v, "hkm_kc", ed.mods, ed.vk, ed.mouse_mask, ed.modifiers_only)
                         }
@@ -745,6 +813,8 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                 }
                 if ed.recording {
                     draw_btn_primary(mut v, state.btn_fx, "hkm_rec_stop", "Stop", .ToggleRecordHotkey)
+                } else if shortcut_is_empty(ed) || shortcut_in_use(state) {
+                    draw_btn_primary(mut v, state.btn_fx, "hkm_rec_start", "Record", .ToggleRecordHotkey)
                 } else {
                     draw_btn_secondary(mut v, state.btn_fx, "hkm_rec_start", "Record", .ToggleRecordHotkey)
                 }
@@ -774,7 +844,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                             let kh = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
                             let ks = ui.clamp01(v.spring("sel", if sel { 1.0 } else { 0.0 }, TOKEN_UI))
                             let kr_st = v.style(ui.Style {
-                                bg: .Some(mix_rgba(mix_rgb(COL_CARD, COL_NAV_HOVER, kh), c_rgb(COL_NAV_ACTIVE), ks))
+                                bg: .Some(mix_rgba(mix_rgb(COL_CARD, COL_CONTROL_HOVER, kh), c_rgb(0x233962u32), ks))
                                 pad: ui.Insets.xy(12.0, 9.0)
                             })
                             let kt_st = v.style(ui.Style {
@@ -797,22 +867,21 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             if ed.action_kind == .PasteAsFormat {
                 v.col("hkm_fmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
                     v.text("hkm_fmt_lbl", "Target format", sub_st)
-                    let fmts = phase1_output_formats()
-                    v.row("hkm_fmts", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-                        let fi: u64 = 0u64
-                        while fi < fmts.len() {
-                            let f = fmts[fi]
-                            let sel = ed.target_format == f
-                            draw_btn_pill_choice(mut v, state.btn_fx, "hkm_f_$fi", OutputFormat.label(f), sel, .Regular, .SetEditorTargetFormat { format: f })
-                            fi += 1u64
-                        }
-                    }
+                    draw_output_formats(mut v, "hkm_fmts", ed.target_format) { format => .SetEditorTargetFormat { format } }
                 }
             }
 
-            v.row("hkm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
+            v.row("hkm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
+                let duplicate = !ed.recording && !shortcut_is_empty(ed) && shortcut_in_use(state)
+                if duplicate {
+                    let error = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_caption() })
+                    v.text("in_use", "Shortcut already in use", error)
+                    v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+                }
                 draw_btn_secondary(mut v, state.btn_fx, "hkm_cancel", "Cancel", .CloseHotkeyEditor)
-                draw_btn_primary(mut v, state.btn_fx, "hkm_save", "Save", .SaveHotkeyEditor)
+                if !ed.recording && !duplicate && !shortcut_is_empty(ed) {
+                    draw_btn_primary(mut v, state.btn_fx, "hkm_save", "Save", .SaveHotkeyEditor)
+                }
             }
         }
     }

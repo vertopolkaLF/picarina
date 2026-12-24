@@ -1,0 +1,184 @@
+namespace picpaster
+
+// Clockwise path along the top, around both right corners and back along the bottom.
+// The normal offsets each strip from the same centerline, even on the arcs.
+@derive(Copy)
+priv struct RimPoint {
+    point: ui.canvas.Pt
+    normal: ui.canvas.Pt
+    ink: ui.Color
+}
+
+priv fn rim_ink(s: f32, t: f32, empty: bool) -> ui.Color {
+    let u = s - 0.09 * t
+    let color = if empty {
+        c_rgb(COL_ERR)
+    } else if u < 0.29 {
+        mix_rgb(0x438AFFu32, 0xFF425Cu32, (u - 0.12) / 0.17)
+    } else if u < 0.43 {
+        mix_rgb(0xFF425Cu32, 0xFFDA32u32, (u - 0.29) / 0.14)
+    } else if u < 0.54 {
+        mix_rgb(0xFFDA32u32, 0x28E78Bu32, (u - 0.43) / 0.11)
+    } else if u < 0.65 {
+        mix_rgb(0x28E78Bu32, 0x2DDDEEu32, (u - 0.54) / 0.11)
+    } else {
+        mix_rgb(0x2DDDEEu32, 0x317EFFu32, (u - 0.65) / 0.10)
+    }
+    // A fast sweep across the top, easing into the bottom midpoint. Shorten
+    // the trail as it slows so the last glint stays near the endpoint.
+    let head = 1.0 - (1.0 - t) * (1.0 - t)
+    let leading = ui.clamp01(1.0 + (head - s) / 0.09)
+    let trailing = ui.clamp01(1.0 - (head - s - 0.08) / (0.50 - 0.31 * t - 0.13 * t * t))
+    let ends = ui.clamp01(s * 45.0) * ui.clamp01((1.0 - s) * 32.0)
+    let fade = ui.clamp01((1.0 - t) / 0.30)
+    color.with_alpha(leading * trailing * ends * fade)
+}
+
+priv fn rim_point(i: u64, w: f32, h: f32, t: f32, empty: bool) -> RimPoint {
+    let r = CARD_RADIUS_PT
+    // Use distance along the actual perimeter so speed stays continuous
+    // across all three arcs and on both short and tall cards.
+    let arc = r * 1.57079633
+    let top = w - 2.0 * r
+    let side = h - 2.0 * r
+    let bottom = top * 0.5
+    let total = 3.0 * arc + top + side + bottom
+    if i >= 8u64 && i <= 24u64 {
+        let d = top * (i - 8u64).to_f32() / 16.0
+        return RimPoint {
+            point: ui.canvas.Pt.new(r + d, 0.0)
+            normal: ui.canvas.Pt.new(0.0, -1.0)
+            ink: rim_ink((arc + d) / total, t, empty)
+        }
+    }
+    if i >= 48u64 {
+        let remaining = bottom * (60u64 - i).to_f32() / 12.0
+        return RimPoint {
+            point: ui.canvas.Pt.new(w * 0.5 + remaining, h)
+            normal: ui.canvas.Pt.new(0.0, 1.0)
+            ink: rim_ink(1.0 - remaining / total, t, empty)
+        }
+    }
+    if i >= 32u64 && i <= 40u64 {
+        let d = side * (i - 32u64).to_f32() / 8.0
+        return RimPoint {
+            point: ui.canvas.Pt.new(w, r + d)
+            normal: ui.canvas.Pt.new(1.0, 0.0)
+            ink: rim_ink((2.0 * arc + top + d) / total, t, empty)
+        }
+    }
+    let (start, turns, distance) = if i < 8u64 {
+        (0u64, -2.0f32, 0.0f32)
+    } else if i < 32u64 {
+        (24u64, -1.0f32, arc + top)
+    } else {
+        (40u64, 0.0f32, 2.0 * arc + top + side)
+    }
+    let f = (i - start).to_f32() / 8.0
+    let angle = (turns + f) * 1.57079633
+    let normal = ui.canvas.Pt.new(std.f32.cos(angle), std.f32.sin(angle))
+    let cx = if i < 8u64 { r } else { w - r }
+    let cy = if i < 32u64 { r } else { h - r }
+    RimPoint {
+        point: ui.canvas.Pt.new(cx + r * normal.x, cy + r * normal.y)
+        normal
+        ink: rim_ink((distance + arc * f) / total, t, empty)
+    }
+}
+
+priv fn rim_offset(p: RimPoint, offset: f32) -> ui.canvas.Pt {
+    // A tiny tangential bias keeps the shared edges off the GPU sample centers,
+    // especially at the 45-degree corners and on fractional display scales.
+    let bias = 0.026
+    p.point.translate(p.normal.x * offset - p.normal.y * bias, p.normal.y * offset + p.normal.x * bias)
+}
+
+// A neutral shadow, denser underneath. Extend just under the surface to
+// cover its antialiased corners.
+fn draw_card_shadow(mut v: ui.View<Msg>, h: f32) {
+    let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
+    let r = CARD_RADIUS_PT
+    let zero = ui.canvas.Pt.new(0.0, 0.0)
+    let black = c_rgb(0x000000u32)
+    let path: [RimPoint; 37] = [RimPoint { point: zero, normal: zero, ink: black }; 37]
+    for corner in 0u64..4u64 {
+        let cx = if corner < 2u64 { w - r } else { r }
+        let cy = if corner == 0u64 || corner == 3u64 { r } else { h - r }
+        for i in 0u64..9u64 {
+            let angle = (corner.to_f32() - 1.0 + i.to_f32() / 8.0) * 1.57079633
+            let n = ui.canvas.Pt.new(std.f32.cos(angle), std.f32.sin(angle))
+            let depth = (1.0 + n.y) * 0.5
+            path[corner * 9u64 + i] = RimPoint {
+                point: ui.canvas.Pt.new(cx + r * n.x, cy + r * n.y)
+                normal: n
+                ink: black.with_alpha(0.32 + 0.34 * depth)
+            }
+        }
+    }
+    path[36u64] = path[0u64]
+    // Keep long strip boundaries away from half-pixel sample centers at 1x.
+    let offsets: [f32; 5] = [-1.0, 2.08, 5.61, 9.61, CARD_INSET_PT - 2.0]
+    let intensity: [f32; 5] = [1.0, 0.76, 0.36, 0.10, 0.0]
+    draw_rim_strips(mut v, "shadow", w, h, path, offsets, intensity)
+}
+
+fn draw_card_light(mut v: ui.View<Msg>, h: f32, t: f32, empty: bool) {
+    let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
+    let path: [RimPoint; 61] = [rim_point(0u64, w, h, t, empty); 61]
+    for i in 1u64..61u64 { path[i] = rim_point(i, w, h, t, empty) }
+    draw_neon(mut v, "rim", w, h, path)
+}
+
+// A bright moving tip with a soft trail, confined to the straight bottom edge.
+// The same falloff as the entrance light keeps the core and halo aligned.
+fn draw_card_signal(mut v: ui.View<Msg>, h: f32, fraction: f32, color: ui.Color) {
+    let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
+    let span = w - 2.0 * CARD_RADIUS_PT
+    // Reserve room for the soft tip even at 100%.
+    let tip = 12.0
+    let x = ui.clamp01(fraction) * (span - tip)
+    let normal = ui.canvas.Pt.new(0.0, 1.0)
+    let path: [RimPoint; 9] = [RimPoint { point: ui.canvas.Pt.new(0.0, h), normal, ink: color }; 9]
+    let positions: [f32; 9] = [0.0, x * 0.15, x * 0.58, x * 0.84, x * 0.97, x, x + tip * 0.2, x + tip * 0.6, x + tip]
+    let intensity: [f32; 9] = [0.0, 0.12, 0.28, 0.55, 0.92, 1.0, 0.74, 0.21, 0.0]
+    for i in 0u64..9u64 {
+        path[i].point.x = CARD_RADIUS_PT + positions[i]
+        path[i].ink = color.with_alpha(intensity[i] * ui.clamp01(x / 8.0))
+    }
+    draw_neon(mut v, "signal", w, h, path)
+}
+
+priv fn draw_neon(mut v: ui.View<Msg>, key: str, w: f32, h: f32, path: [RimPoint]) {
+    let offsets: [f32; 7] = [-5.0, -1.32, -0.56, 0.32, 1.6, 4.59, 8.59]
+    let intensity: [f32; 7] = [0.0, 0.12, 0.95, 0.85, 0.20, 0.055, 0.0]
+    draw_rim_strips(mut v, key, w, h, path, offsets, intensity)
+}
+
+// Each strip stays below the 128 triangles per canvas limit. Adjacent strips
+// use the same path, with antialiasing supplied by the opacity ramp.
+priv fn draw_rim_strips(
+    mut v: ui.View<Msg>, key: str, w: f32, h: f32, path: [RimPoint], offsets: [f32], intensity: [f32],
+) {
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    for j in 0u64..(offsets.len() - 1u64) {
+        v.canvas_static("${key}_$j", ui.Size { w, h }) { mut c =>
+            for i in 1u64..path.len() {
+                let a = path[i - 1u64]
+                let b = path[i]
+                if a.ink.a > 0.0 || b.ink.a > 0.0 {
+                    let a0 = rim_offset(a, offsets[j])
+                    let a1 = rim_offset(a, offsets[j + 1u64])
+                    let b0 = rim_offset(b, offsets[j])
+                    let b1 = rim_offset(b, offsets[j + 1u64])
+                    let ai = a.ink.scale_alpha(intensity[j])
+                    let ao = a.ink.scale_alpha(intensity[j + 1u64])
+                    let bi = b.ink.scale_alpha(intensity[j])
+                    let bo = b.ink.scale_alpha(intensity[j + 1u64])
+                    c.tri(a0, a1, b0, ai, ao, bi, sharp)
+                    c.tri(b0, a1, b1, bi, ao, bo, sharp)
+                }
+            }
+        }
+        v.decorative()
+    }
+}

@@ -170,7 +170,6 @@ fn load_converter_source(mut state: AppState, move src: ImageSource) {
     state.converter.preview_uploaded = false
     state.converter.status_message = ""
     state.converter.status_is_error = false
-    state.active_tab = .Convert
 }
 
 fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs { Win32Sys, std.sys.Fs } {
@@ -301,7 +300,8 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         let cur_stack_pt = if card.stack_y_anim.x >= 0.0 { card.stack_y_anim.x } else { target_stack_pt }
         let dx = shake_offset_x(card.shake_remaining_ms) * ui_sc
         let ox = work_right - (CARD_WIDTH_PT + 16.0 - CARD_INSET_PT) * ui_sc + dx
-        let oy = work_bottom - (cur_stack_pt + h - CARD_INSET_PT) * ui_sc
+        let (_, slide) = card_motion(card)
+        let oy = work_bottom - (cur_stack_pt + h - CARD_INSET_PT - slide) * ui_sc
         sh.window_with(
             .Card { id: card.id },
             card_window_title(card.id),
@@ -347,11 +347,11 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
         let id = state.cards[i].id
         let interactive = state.cards[i].renaming || state.cards[i].status is .ChoosingFormat { .. }
         let restore = !interactive && state.cards[i].return_window != 0u64
-        if state.cards[i].native_ready && !state.cards[i].focus_requested && !restore { continue }
+        if state.cards[i].native_handle != 0u64 && !state.cards[i].focus_requested && !restore { continue }
         if !r.is_open(.Card { id }) { continue }
         let title = std.bytes.of_str(card_window_title(id))
-        if !state.cards[i].native_ready {
-            state.cards[i].native_ready = Win32Sys.setup_card(title.view_of(), CARD_WIDTH_PT.to_u32(), CARD_RADIUS_PT.to_u32(), CARD_INSET_PT.to_u32()) != 0i32
+        if state.cards[i].native_handle == 0u64 {
+            state.cards[i].native_handle = Win32Sys.setup_card(title.view_of(), CARD_WIDTH_PT.to_u32(), CARD_RADIUS_PT.to_u32(), CARD_INSET_PT.to_u32())
         }
         if interactive && state.cards[i].focus_requested {
             if state.cards[i].return_window == 0u64 { state.cards[i].return_window = Win32Sys.foreground() }
@@ -364,9 +364,45 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
     }
 }
 
-fn sync_settings_scroll_metrics(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost } {
+fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt_ms: u64) needs { Win32Sys, ui.WindowHost } {
+    if state.cards.is_empty() { return }
+    // A modal OS drag or a synchronous clipboard read can span many frames.
+    // Never replay that wait as a single animation step.
+    let elapsed = std.num.min<u64>(dt_ms, 50u64)
+    let dirty = false
+    for i in 0u64..state.cards.len() {
+        let flags = Win32Sys.card_input(state.cards[i].native_handle)
+        let hover = (flags & 2u32) != 0u32
+        if (flags & 4u32) != 0u32 { elapsed = 0u64 }
+        if hover != state.cards[i].hovered {
+            state.cards[i].hovered = hover
+            dirty = true
+        }
+    }
+    if tick_cards(mut state, elapsed) { dirty = true }
+    // Inspect the layout from the completed runner turn, after ticking the
+    // older cards. Newly presented cards start at time zero on this turn.
+    for i in 0u64..state.cards.len() {
+        if state.cards[i].height_anim.x >= 0.0 || !state.cards[i].card_icons_uploaded { continue }
+        if (Win32Sys.card_input(state.cards[i].native_handle) & 1u32) == 0u32 { continue }
+        let id = state.cards[i].id
+        let .Some(slot) = r.find_slot(.Card { id }) else { continue }
+        let .Some(lw) = r.take_slot(slot) else { continue }
+        let surface = lw.session.scene.rect_of(ui.key("card_$id").child("surface"))
+        r.restore_slot(slot, move lw)
+        if surface is .Some(_) {
+            present_card(mut state.cards[i])
+            dirty = true
+        }
+    }
+    if dirty { r.invalidate_all() }
+}
+
+fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost, Win32Sys } {
     let .Some(ix) = r.find_slot(.Settings) else { return false }
     let .Some(lw) = r.take_slot(ix) else { return false }
+    let (bottom, buttons) = settings_drag_regions(lw.session.scene, ui_scale_factor(state.config.ui_scale_milli))
+    Win32Sys.set_drag_regions(bottom, buttons.view_of())
     let vp_rect = lw.session.scene.rect_of(settings_content_vp_id())
     let body_rect = lw.session.scene.rect_of(settings_content_body_id())
     r.restore_slot(ix, move lw)
@@ -631,6 +667,7 @@ fn flush_side_effects(
         match req {
             .OpenImage => {
                 if win32_open_file_dialog(DIALOG_IMAGES) is .Some(fp) {
+                    let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
                     let bytes_opt: Option<Vec<u8>> = try {
                         Option<Vec<u8>>.Some(std.sys.Fs.read(fp)?)
                     } catch {
@@ -714,6 +751,7 @@ fn flush_side_effects(
     if state.pending_clipboard_read_for_converter {
         state.pending_clipboard_read_for_converter = false
         dirty = true
+        let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
         if read_clipboard_source(state, win32_unix_secs()) is .Some(src) {
             load_converter_source(mut state, move src)
         } else {
@@ -742,8 +780,6 @@ fn flush_side_effects(
         }
     }
     if r.is_open(.Settings) {
-        let excl: i32 = if state.active_tab == .Hotkeys { 252i32 } else { 118i32 }
-        win32_set_drag_exclude_right(excl)
         let is_max = win32_is_maximized(SETTINGS_TITLE)
         if is_max != state.window_maximized {
             state.window_maximized = is_max
@@ -755,6 +791,7 @@ fn flush_side_effects(
         if icon_rgba.len() == 64u64 * 64u64 * 4u64 {
             let uploaded = ui.ImageId.none()
             let _ = r.with_window(.Settings) { mut win =>
+                state.postcards_tex = upload_postcards(mut win)
                 uploaded = win.upload_image(icon_rgba.view_of(), 64u64, 64u64)
             }
             state.app_icon_tex = uploaded
@@ -823,12 +860,22 @@ fn flush_side_effects(
     let ci: u64 = 0u64
     while ci < state.cards.len() {
         let wid: WinId = .Card { id: state.cards[ci].id }
+        let path = card_drag_path(state.cards[ci])
+        if path != state.cards[ci].drag_path && state.cards[ci].native_handle != 0u64 {
+            let raw = std.bytes.of_str(path)
+            if Win32Sys.card_file(state.cards[ci].native_handle, raw.view_of()) != 0i32 {
+                state.cards[ci].drag_path = move path
+            }
+        }
         if !state.cards[ci].card_icons_uploaded && r.is_open(wid) {
             let _ = r.with_window(wid) { mut win =>
                 state.cards[ci].icon_pencil = upload_card_icon(mut win, .Edit)
                 state.cards[ci].icon_chevron = upload_card_icon(mut win, .ChevronRight)
                 state.cards[ci].icon_left = upload_card_icon(mut win, .ChevronLeft)
                 state.cards[ci].icon_close = upload_card_icon(mut win, .Close)
+                if state.cards[ci].status is .Error { is_no_image: true, .. } {
+                    state.cards[ci].icon_warning = upload_card_icon(mut win, .Warning, COL_ERR_TEXT)
+                }
                 state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT)
             }
             state.cards[ci].card_icons_uploaded = true
@@ -1006,9 +1053,7 @@ pub fn main() -> u8 {
                 if dt_ms > 0u64 {
                     state.last_tick_ns = now_ns
                     state.last_tick_unix = win32_unix_secs()
-                    if tick_cards(mut state, dt_ms) {
-                        runner.invalidate_all()
-                    }
+                    advance_card_frames(mut state, mut runner, dt_ms)
                 }
 
                 // Drain worker results.
@@ -1024,7 +1069,7 @@ pub fn main() -> u8 {
                 }
 
                 let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
-                let scroll_dirty = sync_settings_scroll_metrics(mut state, mut runner)
+                let scroll_dirty = sync_settings_layout(mut state, mut runner)
                 if got_res || eff_dirty || scroll_dirty {
                     runner.invalidate_all()
                 }

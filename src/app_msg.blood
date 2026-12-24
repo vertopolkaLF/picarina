@@ -33,6 +33,7 @@ pub enum Msg {
 
     // Hotkey editor
     OpenNewHotkey
+    NewHotkeyFor { pub kind: ActionKind }
     OpenEditHotkey { pub id: u64 }
     DeleteHotkey { pub id: u64 }
     CloseHotkeyEditor
@@ -65,7 +66,6 @@ pub enum Msg {
     CardRenameInput { pub card_id: u64, pub change: ui.FieldChange }
     CardCommitRename { pub card_id: u64 }
     CardCancelRename { pub card_id: u64 }
-    CardSetHover { pub card_id: u64, pub hovered: bool }
 
     // Neon button press and bottom glow
     BtnPressStart { pub btn_id: u64 }
@@ -179,6 +179,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.pending_open_url = .Some(move url)
         }
         .OpenNewHotkey => open_hotkey_editor_new(mut state)
+        .NewHotkeyFor { kind } => {
+            open_hotkey_editor_new(mut state)
+            state.hk_editor.action_kind = kind
+        }
         .OpenEditHotkey { id } => open_hotkey_editor_edit(mut state, id)
         .DeleteHotkey { id } => delete_hotkey(mut state, id)
         .CloseHotkeyEditor => {
@@ -294,9 +298,6 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .CardCancelRename { card_id } => {
             cancel_card_rename(mut state, card_id)
-        }
-        .CardSetHover { card_id, hovered } => {
-            set_card_hover(mut state, card_id, hovered)
         }
         .BtnPressStart { btn_id } => {
             btn_fx_press_start(mut state.btn_fx, btn_id)
