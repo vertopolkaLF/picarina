@@ -1,0 +1,61 @@
+param([switch]$TestOnly, [switch]$RequireRepo)
+$ErrorActionPreference = 'Stop'
+Push-Location (Split-Path -Parent $PSScriptRoot)
+try {
+$config = Get-Content src/release.blood -Raw
+if ($config -cnotmatch 'APP_VERSION: str = "((?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2})"') { throw 'Invalid version' }
+$version = $Matches[1]
+if ($config -cnotmatch 'RELEASE_REPO: str = "((?:[A-Za-z0-9-]+/[A-Za-z0-9_.-]+)?)"') { throw 'Invalid repository' }
+$repo = $Matches[1]
+if (!$repo) {
+    if ($RequireRepo) { throw 'Set RELEASE_REPO before publishing' }
+    Write-Warning 'Offline build. No GitHub repository configured.'
+}
+$dist = [IO.Directory]::CreateDirectory("$PWD\dist").FullName
+$work = [IO.Directory]::CreateDirectory("$dist\package-$([Guid]::NewGuid().ToString('N'))").FullName
+$payload = "$work\payload"
+[void][IO.Directory]::CreateDirectory("$payload\assets\fonts")
+$csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$refs = @('/r:System.IO.Compression.dll','/r:System.Web.Extensions.dll')
+"internal static class Build { public const string Repo = `"$repo`"; public const string Version = `"$version`"; }" | Set-Content "$work\Build.cs" -Encoding ascii
+& $csc /nologo /platform:x64 /optimize+ @refs "/out:$payload\PicPaster.Update.exe" release\Updater.cs "$work\Build.cs"
+if ($LASTEXITCODE) { throw 'Updater compilation failed' }
+& $csc /nologo /platform:x64 @refs /main:UpdaterTests "/out:$work\Tests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
+if ($LASTEXITCODE) { throw 'Test compilation failed' }
+if ($TestOnly) {
+    & "$work\Tests.exe"
+    if ($LASTEXITCODE) { throw 'Updater tests failed' }
+    & $csc /nologo /platform:x64 @refs /main:TestFeed "/out:$payload\PicPaster.Update.exe" release\Updater.cs release\TestFeed.cs "$work\Build.cs"
+    if ($LASTEXITCODE) { throw 'Test feed compilation failed' }
+    gcc -Wall -Wextra -static release/TestHost.c -o "$payload\picpaster.exe"
+    if ($LASTEXITCODE) { throw 'Test host compilation failed' }
+    & "$payload\picpaster.exe"
+    if ($LASTEXITCODE) { throw "Test host failed ($LASTEXITCODE)" }
+    for ($i=0; $i -lt 100 -and !(Test-Path "$payload\restarted.txt"); $i++) { Start-Sleep -Milliseconds 100 }
+    if (!(Test-Path "$payload\restarted.txt") -or (Get-Content "$payload\release.txt") -ne '1.1.0') { throw 'Restart failed' }
+    Write-Output 'Offline helper handoff and restart passed'
+    return
+}
+$compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
+blood build --release -o "$payload\picpaster.exe"
+if ($LASTEXITCODE) { throw 'Blood build failed' }
+Copy-Item assets/fonts/GoogleSans-*.ttf,assets/fonts/GoogleSans-OFL.txt "$payload\assets\fonts"
+Set-Content "$payload\release.txt" $version -Encoding ascii
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::Open("$work\PicPaster-portable.zip",'Create')
+try {
+    foreach ($file in Get-ChildItem $payload -File -Recurse) {
+        $name = $file.FullName.Substring($payload.Length+1).Replace('\','/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name)
+    }
+} finally { $zip.Dispose() }
+& "$work\Tests.exe" "$work\PicPaster-portable.zip" $version
+if ($LASTEXITCODE) { throw 'Release archive verification failed' }
+& $compiler /Qp "/DVersion=$version" "/DPayload=$payload" release\Setup.iss
+if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+Copy-Item "$work\PicPaster-portable.zip" $dist -Force
+Write-Output "Built v$version in $dist"
+} finally {
+    Pop-Location
+}

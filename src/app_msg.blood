@@ -6,6 +6,13 @@ pub enum WinId {
     Card { pub id: u64 }
 }
 
+@derive(Copy)
+pub enum FormatOwner {
+    Card { pub id: u64 }
+    Converter
+    Hotkey
+}
+
 pub enum Msg {
     Noop
     PollNative
@@ -17,10 +24,14 @@ pub enum Msg {
     SelectTab { pub tab: SettingsTab }
     SettingsScrollBy { pub dy: f32 }
     SettingsScrollTo { pub y: f32 }
+    ScrollFormats { pub owner: FormatOwner, pub x: f32 }
     SetSearchQuery { pub query: str }
     ClearSearch
     QuitApp
     QuickPastePng
+    ToggleAutoUpdate
+    CheckUpdates
+    InstallUpdate
     ToggleAutostart
     AdjustCardDuration { pub delta: i32 }
     RequestExportConfig
@@ -107,10 +118,22 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .SelectTab { tab } => {
             state.active_tab = tab
+            state.converter.format_scroll = .None
             state.confirm_reset_open = false
             btn_fx_press_cancel(mut state.btn_fx, 0u64)
             state.content_scroll_target = 0.0
             cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+        }
+        .ScrollFormats { owner, x } => {
+            match owner {
+                .Card { id } => {
+                    if find_card_index(state, id) is .Some(i) {
+                        state.cards[i].format_scroll = .Some(x)
+                    }
+                }
+                .Converter => state.converter.format_scroll = .Some(x)
+                .Hotkey => state.hk_editor.format_scroll = .Some(x)
+            }
         }
         .SettingsScrollBy { dy } => {
             let max_y = content_max_scroll(state)
@@ -136,6 +159,12 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .QuickPastePng => {
             state.pending_hotkey_action = .Some(.PasteAsFormat { format: .Png })
         }
+        .ToggleAutoUpdate => {
+            state.config.auto_update = !state.config.auto_update
+            state.pending_config_save = true
+        }
+        .CheckUpdates => state.updates.check = true
+        .InstallUpdate => state.updates.install = true
         .ToggleAutostart => {
             let next = !state.config.launch_with_windows
             state.config.launch_with_windows = next
@@ -202,9 +231,11 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .SetEditorActionKind { kind } => {
             state.hk_editor.action_kind = kind
+            state.hk_editor.format_scroll = .None
         }
         .SetEditorTargetFormat { format } => {
             state.hk_editor.target_format = format
+            state.hk_editor.format_scroll = .None
         }
         .SaveHotkeyEditor => save_hotkey_editor(mut state)
         .ConverterOpenFile => {
@@ -215,6 +246,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .ConverterSetFormat { format } => {
             state.converter.output_format = format
+            state.converter.format_scroll = .None
             state.converter.status_message = ""
             state.converter.status_is_error = false
         }

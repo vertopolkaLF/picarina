@@ -1,0 +1,91 @@
+namespace picpaster
+
+pub struct Updates {
+    pub available: str = ""
+    pub status: str = "Update source not configured."
+    pub check: bool = false
+    pub install: bool = false
+    pub busy: bool = false
+    pub downloading: bool = false
+    pub manual: bool = false
+    pub ready: bool = false
+    pub next_check: u64 = 0u64
+    pub next_poll: u64 = 0u64
+    pub auto_pending: bool = false
+}
+
+fn update_idle(state: view AppState) -> bool {
+    state.cards.is_empty() && state.pending_jobs.is_empty() && !state.hk_editor.open && !state.confirm_reset_open
+}
+
+fn update_command(action: i32) -> (i32, str) needs { Win32Sys } {
+    let raw = std.bytes.of_str(APP_VERSION)
+    let buf = alloc_zero_bytes(64u64)
+    let rc = Win32Sys.update_control(action, raw.view_of(), mut buf.items.slice_mut(0u64, buf.len()))
+    if rc > 0i32 { return (rc, bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])) }
+    (rc, "")
+}
+
+// The helper only commits after an explicit acknowledgement from the UI loop.
+fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
+    let now = state.last_tick_unix
+    if state.quit_requested { return false }
+    if RELEASE_REPO.is_empty() {
+        if !state.updates.check { return false }
+        state.updates.check = false
+        state.updates.status = "No GitHub repository configured."
+        return true
+    }
+    if state.updates.busy {
+        state.updates.check = false
+        if state.updates.ready && state.updates.install { state.updates.manual = true }
+        state.updates.install = false
+        if state.updates.downloading && !state.updates.manual && !state.config.auto_update {
+            let _ = update_command(5i32)
+            state.updates.busy = false
+            state.updates.status = "Automatic installation cancelled."
+            return true
+        }
+        if now < state.updates.next_poll { return false }
+        state.updates.next_poll = now + 1u64
+        let (rc, version) = update_command(3i32)
+        if rc == -1i32 { return false }
+        if rc > 0i32 && state.updates.downloading {
+            state.updates.ready = true
+            state.updates.status = if state.updates.manual { "Waiting for active tasks to finish." } else { "Ready. Close settings to install." }
+            if !update_idle(state) || (!state.updates.manual && state.settings_visible) { return true }
+            let (ack, _) = update_command(if state.settings_visible { 4i32 } else { 6i32 })
+            if ack == 0i32 {
+                state.quit_requested = true
+                return true
+            }
+        } else if rc > 0i32 {
+            state.updates.available = version
+            state.updates.auto_pending = true
+            state.updates.status = "A new release is available."
+        } else if rc == 0i32 {
+            state.updates.available = ""
+            state.updates.auto_pending = false
+            state.updates.status = "You're up to date."
+        }
+        if rc < 0i32 || state.updates.downloading {
+            state.updates.status = if state.updates.downloading { "Update failed. Try again." } else { "Check failed. Try again." }
+        }
+        state.updates.busy = false
+        return true
+    }
+    let manual = state.updates.install
+    let install = !state.updates.available.is_empty() && (manual || (state.updates.auto_pending && state.config.auto_update && !state.settings_visible && update_idle(state)))
+    if !install && !state.updates.check && now < state.updates.next_check { return false }
+    state.updates.check = false
+    state.updates.install = false
+    state.updates.ready = false
+    state.updates.manual = manual
+    state.updates.downloading = install
+    state.updates.next_check = now + 21600u64
+    state.updates.auto_pending = false
+    let (rc, _) = update_command(if install { 2i32 } else { 1i32 })
+    state.updates.busy = rc == 0i32
+    state.updates.status = if rc != 0i32 { "Updater unavailable." } else if install { "Downloading and verifying..." } else { "Checking GitHub..." }
+    true
+}

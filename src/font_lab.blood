@@ -1,0 +1,116 @@
+namespace picpaster
+
+// Separate entry point for tools/FontLab.ps1. Share the real views and asset
+// uploads, but never start the tray, global hooks, workers or settings writer.
+fn preview_fonts(defaults: view ui.app.FontSet, sans: str, keys: str) -> ui.app.FontSet {
+    let fonts = ui.app.FontSet.new()
+    for i in 0u64..defaults.items.len() {
+        let original = defaults.items[i]
+        let face = original.face
+        let family = if face == FACE_KEYCAP { keys } else { sans }
+        if family == "-" {
+            fonts.add(face, original.spec, original.weight)
+        } else {
+            fonts.add(face, family, original.weight)
+        }
+    }
+    fonts
+}
+
+priv fn preview_source() -> ImageSource {
+    ImageSource {
+        raw_bytes: []
+        input_format: .Png
+        stem: "Image from Clipboard"
+        came_from_file: false
+        original_ext: "png"
+        source_size: 8192u64
+    }
+}
+
+pub fn font_lab() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, ui.WindowHost, Win32Sys } {
+    let args = std.os.args()
+    if args.len() < 2u64 { return 2u8 }
+    let path = args[args.len() - 1u64].clone()
+    let state = AppState.new(default_config())
+    state.work_area = win32_get_work_area()
+    state.converter.source = .Some(preview_source())
+    state.converter.decoded_dims = (292u32, 316u32)
+    let runner = ui.app.Runner.open<WinId, Msg>()
+    defer runner.close()
+    let defaults = bundled_fonts()
+    runner.set_fonts(preview_fonts(defaults, "-", "-"))
+    runner.set_idle_wait_ms(20u64)
+    let previous = "-\t-\t0"
+    let popup = "0"
+    let last = std.sys.Clock.now()
+    let poll = 0u64
+    while runner.next(mut state, run_shell_spec, draw_window, update_app) {
+        if !state.settings_visible || state.quit_requested { break }
+        let now = std.sys.Clock.now()
+        let dt = (now - last) / 1_000_000u64
+        if dt > 0u64 {
+            advance_card_frames(mut state, mut runner, dt)
+            last = now
+        }
+        if now >= poll {
+            poll = now + 40_000_000u64
+            let request = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+            if request == "quit" { break }
+            if request.is_empty() {
+                let exists = try { std.sys.Fs.exists(path)? } catch { _ => false }
+                if !exists { break }
+            }
+            if request != previous {
+                let parts = request.split("\t")
+                if parts.len() == 3u64 {
+                    runner.set_fonts(preview_fonts(defaults, parts[0], parts[1]))
+                    runner.invalidate_all()
+                    if parts[2] != popup {
+                        popup = parts[2].clone()
+                        open_format_chooser_card(mut state, preview_source(), (292u32, 316u32), .None)
+                        for i in 0u64..state.cards.len() { state.cards[i].focus_requested = false }
+                    }
+                    previous = request.clone()
+                }
+            }
+        }
+        // A preview click must never queue an actual conversion or paste.
+        for i in 0u64..state.pending_jobs.len() {
+            let id = state.pending_jobs[i].card_id
+            dismiss_card(mut state, id)
+        }
+        state.pending_jobs.clear()
+        sync_card_windows(mut state, mut runner)
+        let controls = sync_window_controls(mut state, mut runner)
+        let assets = sync_window_assets(mut state, mut runner)
+        let layout = sync_settings_layout(mut state, mut runner)
+        if controls || assets || layout { runner.invalidate_all() }
+    }
+    0u8
+}
+
+test "font preview preserves role weights, independent keys and bundled defaults" {
+    let defaults = ui.app.FontSet.new()
+    defaults.add(FACE_SANS_REGULAR, "regular.ttf")
+    defaults.add(FACE_SANS_SEMIBOLD, "semibold.ttf", 2u8)
+    defaults.add(FACE_KEYCAP, "keys.ttf", 3u8)
+    let ui_fonts = preview_fonts(defaults, "Segoe UI", "-")
+    assert ui_fonts.len() == 3u64
+    assert ui_fonts.items[0].spec == "Segoe UI" && ui_fonts.items[0].weight == 0u8
+    assert ui_fonts.items[1].spec == "Segoe UI" && ui_fonts.items[1].weight == 2u8
+    assert ui_fonts.items[2].spec == "keys.ttf"
+    let keys = preview_fonts(defaults, "-", "Consolas")
+    assert keys.items[1].spec == "semibold.ttf" && keys.items[1].weight == 2u8
+    assert keys.items[2].spec == "Consolas" && keys.items[2].weight == 3u8
+    let reset = preview_fonts(defaults, "-", "-")
+    assert reset.items[0].spec == "regular.ttf" && reset.items[2].spec == "keys.ttf"
+}
+
+namespace fontlab
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, picpaster.Win32Sys } {
+        picpaster.font_lab()
+    }
+}

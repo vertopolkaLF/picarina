@@ -50,6 +50,10 @@ priv fn content_padding(width: f32) -> f32 {
     if width < 820.0 { 18.0 } else { 24.0 }
 }
 
+priv fn converter_row_width(width: f32) -> f32 {
+    width - sidebar_width(width) - 10.0 - 2.0 * content_padding(width) - 28.0
+}
+
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     let shell_st = v.style(ui.Style {
         bg: .Some(c_rgb(COL_SHELL))
@@ -155,8 +159,39 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
                 v.text("nav_lbl", tab_label(tab), label)
             }
             if hovered {
-                let hint = v.style(ui.Style { color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xE2EEFFu32, selected)), font: font_mono(if compact { 9.5 } else { 10.0 }), text_trim: .Cap })
+                let hint = v.style(ui.Style { color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xE2EEFFu32, selected)), font: font_keycap(if compact { 9.5 } else { 10.0 }), text_trim: .Cap })
                 v.text("shortcut", "Ctrl $number", hint)
+            }
+        }
+    }
+}
+
+priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas) {
+    // Grow towards the version label, keeping the power glyph under the pointer.
+    let hovered = v.hover_within(v.scope_id().child("foot_quit"))
+    let motion = ui.motion.Token { enter: SPRING_UI, exit: ui.motion.Spring { duration: 0.30, bounce: 0.0 } }
+    let open = ui.clamp01(v.spring("quit_width", if hovered { 1.0 } else { 0.0 }, motion))
+    let font = ui.Font.sized(11.5, FACE_SANS_SEMIBOLD)
+    let label_w = std.f32.ceil(v.measure_text("Quit", font))
+    let width = 28.0 + (label_w + 11.0) * open
+    v.stack("foot_quit", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 28.0 } }) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, fx, .QuitApp)
+        if open > 0.002 {
+            let fade = v.style(ui.Style { opacity: open })
+            v.stack("surface", ui.Box { w: .Fill, h: .Fill, style: fade }) { mut v =>
+                draw_pill_surface(mut v, pal_btn_danger(), width - 2.0, 26.0, h, p, fill, true)
+            }
+        }
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v =>
+            // Wait until the word fits so no partial glyphs peek through.
+            let reveal = ui.clamp01((width - 32.0 - label_w) / 7.0)
+            if reveal > 0.002 {
+                let text = v.style(ui.Style { font, color: .Some(c_rgb(0xFFD2CEu32, reveal)) })
+                v.text("label", "Quit", text)
+            }
+            v.row("icon", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                draw_icon_crossfade(mut v, "power", IconAtlas.get(icons, .Power, .Muted),
+                    IconAtlas.get(icons, .Power, .Primary), open, 16.0, 14.0 - p)
             }
         }
     }
@@ -165,7 +200,7 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
 priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     let ver_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT_MUTED))
-        font: font_mono(11.0)
+        font: font_medium(11.0)
     })
 
     let width = sidebar_width(v.width())
@@ -207,6 +242,9 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         }
 
         v.spacer("nav_push", .Fill, .Fill)
+        if !state.updates.available.is_empty() && state.active_tab != .About {
+            draw_btn_primary(mut v, state.btn_fx, "update_badge", "Update available", .SelectTab { tab: .About })
+        }
 
         // Keep the footer aligned with the brand.
         v.row(
@@ -221,7 +259,7 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         ) { mut v =>
             v.text("foot_ver", "v$APP_VERSION", ver_st)
             v.spacer("foot_sp", .Fill, .Fixed { pt: 1.0 })
-            draw_icon_btn(mut v, "foot_quit", IconAtlas.get(state.icons, .Power, .Muted), true, .QuitApp)
+            draw_quit_button(mut v, state.btn_fx, state.icons)
         }
     }
 }
@@ -495,15 +533,15 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
     let conv = state.converter
     let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_page_title() })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
-    let mono_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_mono(12.0) })
-    let badge_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(11.5) })
+    let value_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })
+    let badge_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_medium(11.5) })
     let field_st = v.style(ui.Style {
         bg: .Some(c_glass(COL_CARD_DEEP))
         border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
         radius: 6.0
         color: .Some(c_rgb(COL_TEXT))
-        font: font_mono(11.5)
+        font: font_medium(11.5)
         pad: ui.Insets.xy(8.0, 3.0)
     })
 
@@ -529,13 +567,12 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                 v.col("prev_meta", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
                     let font = ui.Font.sized(16.0, FACE_SANS_SEMIBOLD)
                     let name_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font })
-                    let body_width = v.width() - sidebar_width(v.width()) - 10.0 - 2.0 * content_padding(v.width())
-                    let available = body_width - 28.0 - 196.0 - 16.0
+                    let available = converter_row_width(v.width()) - 196.0 - 16.0
                     let name = fit_label(mut v, src.stem, font, available)
                     v.text("src_name", name, name_st)
                     v.row("meta_badges", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                         let badge = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT, 0.14)), pad: ui.Insets.xy(7.0, 3.0), radius: 5.0 })
-                        let format = v.style(ui.Style { color: .Some(c_rgb(COL_TINT)), font: font_mono(11.0) })
+                        let format = v.style(ui.Style { color: .Some(c_rgb(COL_TINT)), font: font_medium(11.0) })
                         v.row("source", ui.Box { w: .Hug, h: .Hug, style: badge }) { mut v =>
                             v.text("mb_fmt", InputFormat.label(src.input_format), format)
                         }
@@ -559,7 +596,14 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
             draw_section_heading(mut v, "sh_conv_opts", "Output format")
             draw_grouped_card(mut v, "conv_opts_card") { mut v =>
                 v.col("row_out_fmt", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(14.0) }) { mut v =>
-                    draw_output_formats(mut v, "formats", conv.output_format) { format => .ConverterSetFormat { format } }
+                    let rail = FormatRail {
+                        owner: .Converter
+                        width: converter_row_width(v.width())
+                        offset: conv.format_scroll
+                        left: IconAtlas.get(state.icons, .ChevronLeft, .Secondary)
+                        right: IconAtlas.get(state.icons, .ChevronRight, .Secondary)
+                    }
+                    draw_output_formats(mut v, "formats", rail, conv.output_format) { format => .ConverterSetFormat { format } }
                 }
 
                 if conv.output_format == .Jpeg {
@@ -572,7 +616,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                                 conv.quality.to_f32(),
                                 ui.kit.SliderSpec { min: 1.0, max: 100.0, step: 1.0, width: 180.0 },
                             ) { val => .ConverterSetQuality { value: val.to_u8() } }
-                            v.text_box("q_num", "${conv.quality}%", .Fixed { pt: 32.0 }, .Hug, mono_st)
+                            v.text_box("q_num", "${conv.quality}%", .Fixed { pt: 32.0 }, .Hug, value_st)
                         }
                     }
                 }
@@ -587,7 +631,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                                 conv.png_compression.to_f32(),
                                 ui.kit.SliderSpec { min: 0.0, max: 9.0, step: 1.0, width: 180.0 },
                             ) { val => .ConverterSetPngCompression { value: val.to_u8() } }
-                            v.text("png_num", "Level ${conv.png_compression}", mono_st)
+                            v.text("png_num", "Level ${conv.png_compression}", value_st)
                         }
                     }
                 }
@@ -681,13 +725,31 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
             v.col("ab_titles", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
                 v.row("ab_name_row", ui.Box { w: .Hug, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
                     v.text("ab_name", "PicPaster", title_st)
-                    draw_micro_keycap(mut v, "ab_ver", "v$APP_VERSION")
+                    draw_micro_keycap(mut v, "ab_ver", "v$APP_VERSION", false)
                 }
                 v.text("ab_tag", "Convert and paste images as files anywhere in Windows.", sub_st)
             }
         }
         draw_hairline(mut v, "ab_s1")
         draw_setting_row(mut v, "ab_priv", IconAtlas.get(state.icons, .CheckmarkCircle, .Secondary), "Local processing", "Your images stay on this device.") { mut _v => () }
+    }
+    draw_grouped_card(mut v, "updates_card") { mut v =>
+        let caption = if state.updates.available.is_empty() { "Updates" } else { "Version ${state.updates.available} available" }
+        draw_setting_row(mut v, "update_status", IconAtlas.get(state.icons, .About, .Secondary), caption, state.updates.status) { mut v =>
+            if !state.updates.busy {
+                draw_btn_secondary(mut v, state.btn_fx, "check_updates", "Check for updates", .CheckUpdates)
+            }
+        }
+        if !state.updates.available.is_empty() && (!state.updates.busy || (state.updates.ready && !state.updates.manual)) {
+            draw_hairline(mut v, "sep_install")
+            draw_setting_row(mut v, "install_update", IconAtlas.get(state.icons, .Import, .Secondary), "Install update", "PicPaster will restart.") { mut v =>
+                draw_btn_primary(mut v, state.btn_fx, "update_now", "Update now", .InstallUpdate)
+            }
+        }
+        draw_hairline(mut v, "sep_update")
+        draw_setting_row(mut v, "update_auto", IconAtlas.get(state.icons, .Autostart, .Secondary), "Automatic updates", "Install in the tray. Checks always stay on.") { mut v =>
+            draw_pill_switch(mut v, state.btn_fx, "sw_updates", state.config.auto_update, .ToggleAutoUpdate)
+        }
     }
     v.col("shortcuts", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
         draw_section_heading(mut v, "title", "Keyboard shortcuts")
@@ -751,6 +813,9 @@ priv fn draw_reset_modal(state: view AppState, mut v: ui.View<Msg>) {
 
 priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
     let ed = state.hk_editor
+    let modal_width = 468.0
+    let modal_pad = 20.0
+    let inner_width = modal_width - 2.0 * modal_pad
     let backdrop_st = v.style(ui.Style {
         bg: .Some(c_rgb(0x000000u32, 0.68))
         overlay: true
@@ -764,7 +829,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
         shadow_blur: 32.0
         shadow_dy: 10.0
         shadow_alpha: 0.60
-        pad: ui.Insets.all(20.0)
+        pad: ui.Insets.all(modal_pad)
     })
     let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, FACE_SANS_SEMIBOLD) })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
@@ -780,7 +845,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             }
             bind_ui_scale_keys(mut v)
         }
-        v.col("hk_modal", ui.Box { w: .Fixed { pt: 468.0 }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
+        v.col("hk_modal", ui.Box { w: .Fixed { pt: modal_width }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
             let heading = if ed.editing_id is .Some(_) { "Edit hotkey" } else { "Add hotkey" }
             v.text("hkm_title", heading, title_st)
 
@@ -826,7 +891,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                 let fill_st = v.style(ui.Style { bg: .Some(c_glass(COL_PRIMARY_BG)), corners: .Capsule })
                 v.row("hkm_hold_rail", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: rail_st }) { mut v =>
                     let hold_r = ui.clamp01(v.spring("hold_r", ratio, TOKEN_UI))
-                    v.rect("hkm_hold_fill", ui.Box { w: .Fixed { pt: 428.0 * hold_r }, h: .Fill, style: fill_st })
+                    v.rect("hkm_hold_fill", ui.Box { w: .Fixed { pt: inner_width * hold_r }, h: .Fill, style: fill_st })
                 }
             }
 
@@ -867,7 +932,14 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             if ed.action_kind == .PasteAsFormat {
                 v.col("hkm_fmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
                     v.text("hkm_fmt_lbl", "Target format", sub_st)
-                    draw_output_formats(mut v, "hkm_fmts", ed.target_format) { format => .SetEditorTargetFormat { format } }
+                    let rail = FormatRail {
+                        owner: .Hotkey
+                        width: inner_width
+                        offset: ed.format_scroll
+                        left: IconAtlas.get(state.icons, .ChevronLeft, .Secondary)
+                        right: IconAtlas.get(state.icons, .ChevronRight, .Secondary)
+                    }
+                    draw_output_formats(mut v, "hkm_fmts", rail, ed.target_format) { format => .SetEditorTargetFormat { format } }
                 }
             }
 

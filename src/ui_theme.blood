@@ -53,7 +53,8 @@ pub fn font_row_title() -> ui.Font { ui.Font.sized(13.5, FACE_SANS_SEMIBOLD) }
 pub fn font_body() -> ui.Font { ui.Font.sized(12.5, FACE_SANS_REGULAR) }
 pub fn font_caption() -> ui.Font { ui.Font.sized(12.0, FACE_SANS_REGULAR) }
 pub fn font_micro() -> ui.Font { ui.Font.sized(10.5, FACE_SANS_MEDIUM) }
-pub fn font_mono(pt: f32) -> ui.Font { ui.Font.sized(pt, FACE_MEDEO_MONO) }
+pub fn font_medium(pt: f32) -> ui.Font { ui.Font.sized(pt, FACE_SANS_MEDIUM) }
+pub fn font_keycap(pt: f32) -> ui.Font { ui.Font.sized(pt, FACE_KEYCAP) }
 pub fn font_button() -> ui.Font { ui.Font.sized(12.0, FACE_SANS_MEDIUM) }
 
 // Fit the original aspect ratio, even if the thumbnail texture was rounded to whole pixels.
@@ -105,7 +106,7 @@ pub fn draw_status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
 
 /// Short, rounded key faces with a soft pool of light along the lower edge.
 pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str, accent: bool = false, light: f32 = 0.0, compact: bool = false) {
-    let font = font_mono(if compact { 10.5 } else { 11.5 })
+    let font = font_keycap(if compact { 10.5 } else { 11.5 })
     let pad = if compact { 10.0 } else { 15.0 }
     let w = std.num.max<f32>(26.0, std.f32.ceil(v.measure_text(label, font)) + pad)
     let top = if accent { mix_rgb(0x2C477Du32, 0x365BA0u32, light) } else { mix_rgb(0x30323Bu32, 0x393B46u32, light) }
@@ -141,7 +142,7 @@ pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str, accent: bool = fal
 }
 
 /// Emits a tiny keycap hint chip for compact footers.
-pub fn draw_micro_keycap(mut v: ui.View<Msg>, key: str, label: str) {
+pub fn draw_micro_keycap(mut v: ui.View<Msg>, key: str, label: str, is_key: bool = true) {
     let face = v.style(ui.Style {
         bg: .Some(c_rgb(0xCCD9EEu32, 0.028))
         border: .Some(c_rgb(0xD4E5FFu32, 0.085))
@@ -149,7 +150,7 @@ pub fn draw_micro_keycap(mut v: ui.View<Msg>, key: str, label: str) {
         radius: 5.0
         pad: ui.Insets.xy(5.0, 0.0)
     })
-    let txt = v.style(ui.Style { color: .Some(c_rgb(0xDEE6F6u32)), font: font_mono(10.5), text_trim: .Cap })
+    let txt = v.style(ui.Style { color: .Some(c_rgb(0xDEE6F6u32)), font: if is_key { font_keycap(10.5) } else { font_medium(10.5) }, text_trim: .Cap })
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 19.0 }, align: .Center, justify: .Center, style: face }) { mut v =>
         v.text("label", label, txt)
     }
@@ -166,8 +167,8 @@ pub fn draw_binding_keycaps(mut v: ui.View<Msg>, key: str, mods: u8, vk: u16, mo
             gradient: .Some(ui.Gradient { from: c_rgb(0x07080Du32), to: c_rgb(0x101117u32), vertical: true })
             border: .Some(c_rgb(0x30323Bu32))
             border_w: 1.0
-            radius: 9.0
-            pad: ui.Insets.all(3.0)
+            radius: 11.0
+            pad: ui.Insets.all(5.0)
         }
     } else { ui.Style {} })
     v.row(key, ui.Box { w: .Hug, h: .Hug, gap, align: .Center, style: well }) { mut v =>
@@ -591,7 +592,7 @@ priv fn draw_neon_pill_core(
     icon: ui.ImageId = ui.ImageId { raw: 0u32 },
 ) {
     let key_gap = if shortcut.is_empty() { 0.0 } else { 7.0 }
-    let key_w = if shortcut.is_empty() { 0.0 } else { v.measure_text(shortcut, font_mono(10.5)) + 10.0 }
+    let key_w = if shortcut.is_empty() { 0.0 } else { v.measure_text(shortcut, font_keycap(10.5)) + 10.0 }
     let text_w = v.measure_text(label, metrics.font) + key_w + key_gap
     let pill_w = std.num.max<f32>(std.f32.ceil(text_w) + metrics.pad_x * 2.0 + 2.0, metrics.min_w)
     let outer_w = pill_w + 2.0
@@ -773,7 +774,7 @@ pub fn draw_stepper(
     let pal = pal_btn_secondary()
     let val_st = v.style(ui.Style {
         color: .Some(c_rgb(pal.txt_idle))
-        font: font_mono(12.2)
+        font: font_medium(12.2)
     })
     v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 } }) { mut v =>
         let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
@@ -975,7 +976,6 @@ pub fn draw_setting_row(
     let title_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT))
         font: font_row_title()
-        text_trim: .Cap
     })
     let sub_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT_MUTED))
@@ -996,8 +996,7 @@ pub fn draw_setting_row(
     if !v.is_probe || ui.engine.probe_enter(v) {
         draw_icon_tile(mut v, "icon", icon_tex)
         v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-            // The caption keeps its natural line height for wrapping. Trim the title's leading.
-            v.text_box("title", title, .Fill, .Fixed { pt: 12.5 }, title_st)
+            v.text_box("title", title, .Fill, .Hug, title_st)
             if !subtitle.is_empty() {
                 v.text("sub", subtitle, sub_st)
             }
@@ -1072,61 +1071,199 @@ fn fit_label(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32) -> str {
     "$prefix…"
 }
 
-fn draw_format_selector(mut v: ui.View<Msg>, key: str, selected: u64, allow_file: bool, disabled: bool, height: f32, select: |u64| -> Msg) {
+priv fn draw_format_pill(mut v: ui.View<Msg>, start: f32, width: f32, total: f32, height: f32, hot: bool, disabled: bool) {
+    // The leading edge travels a little faster, stretching the same pill in
+    // either direction. Both springs can retarget in flight on key repeat.
+    let quick = ui.motion.Spring { duration: 0.15, bounce: 0.0 }
+    let lead = v.spring("lead", start, ui.motion.Token { enter: quick, exit: quick })
+    let x = v.spring("left", start, TOKEN_UI)
+    let size = v.spring("width", width, TOKEN_UI)
+    let stretch = std.num.clamp<f32>(lead - x, -size * 0.22, size * 0.22)
+    let left = std.num.max<f32>(0.0, x + std.num.min<f32>(stretch, 0.0))
+    let right = std.num.min<f32>(total, x + size + std.num.max<f32>(stretch, 0.0))
+    let cols: [ui.GridTrack; 3] = [ui.GridTrack.fr(left), ui.GridTrack.fr(right - left), ui.GridTrack.fr(total - right)]
+    let hover = ui.clamp01(v.spring("pill_hover", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
     let pal = pal_btn_primary()
-    let rail = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CARD_DEEP))
-        border: .Some(c_rgb(COL_BORDER_FLOAT))
+    let face = v.style(ui.Style {
+        gradient: .Some(ui.Gradient {
+            from: mix_rgb(pal.bg_top_idle, pal.bg_top_hov, hover)
+            to: mix_rgb(pal.bg_bot_idle, pal.bg_bot_hov, hover)
+            vertical: true
+        })
+        border: .Some(c_rgb(pal.rim_idle))
         border_w: 1.0
-        pad: ui.Insets.all(3.0)
         corners: .Capsule
+        opacity: if disabled { 0.42 } else { 1.0 }
     })
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: height }, gap: 2.0, style: rail }) { mut v =>
-        for idx in 0u64..chooser_option_count(allow_file) {
-            v.stack("opt_$idx", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                if !disabled { v.on_click(select(idx)) }
-                let hot = !disabled && v.hover_within(v.scope_id())
-                let hover = ui.clamp01(v.spring("hover", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
-                let sel = ui.clamp01(v.spring("selected", if idx == selected { 1.0 } else { 0.0 }, TOKEN_UI))
-                let idle = mix_rgb(COL_CARD_DEEP, COL_CONTROL_HOVER, hover)
-                let strength = if disabled { sel * 0.42 } else { sel }
-                let face = v.style(ui.Style {
-                    gradient: .Some(ui.Gradient {
-                        from: mix_rgba(idle, mix_rgb(pal.bg_top_idle, pal.bg_top_hov, hover), strength)
-                        to: mix_rgba(idle, mix_rgb(pal.bg_bot_idle, pal.bg_bot_hov, hover), strength)
-                        vertical: true
-                    })
-                    border: .Some(c_rgb(pal.rim_idle, strength))
-                    border_w: 1.0
-                    corners: .Capsule
-                })
-                let label = v.style(ui.Style {
-                    color: .Some(mix_rgb(if disabled { COL_TEXT_MUTED } else { COL_TEXT_SECONDARY }, 0xFFFFFFu32, std.num.max<f32>(hover, strength)))
-                    font: font_mono(if height > 32.0 { 12.0 } else { 11.0 })
-                    text_trim: .Cap
-                })
-                v.row("face", ui.Box { w: .Fill, h: .Fill, style: face, align: .Center, justify: .Center }) { mut v =>
-                    v.text("label", chooser_option_label(allow_file, idx), label)
-                }
-                if strength > 0.01 {
-                    v.row("rim", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                        v.canvas_static("glow", ui.Size { w: 2.0, h: 2.0 }) { mut c =>
-                            let span = if height > 32.0 { 17.0 } else { 10.0 }
-                            paint_radial_fan(mut c, 1.0, 1.0, span, 4.5, pal.bloom_rgb, strength * 0.42, 1u64)
-                            paint_radial_fan(mut c, 1.0, 1.5, span, 1.2, pal.lip_rgb, strength * 0.76, 1u64)
-                        }
-                    }
-                }
+    v.grid("slide", ui.Box.fill(), cols) { mut v =>
+        v.decorative()
+        v.spacer("before", .Fill, .Fill)
+        v.row("pill", ui.Box { h: .Fixed { pt: height }, align: .End, justify: .Center, style: face }) { mut v =>
+            v.canvas_static("glow", ui.Size { w: 2.0, h: 2.0 }) { mut c =>
+                let span = if height > 26.0 { 17.0 } else { 10.0 }
+                paint_radial_fan(mut c, 1.0, 1.0, span, 4.5, pal.bloom_rgb, 0.42, 1u64)
+                paint_radial_fan(mut c, 1.0, 1.5, span, 1.2, pal.lip_rgb, 0.76, 1u64)
             }
         }
     }
 }
 
-fn draw_output_formats(mut v: ui.View<Msg>, key: str, current: OutputFormat, select: |OutputFormat| -> Msg) {
+@derive(Copy)
+struct FormatRail {
+    owner: FormatOwner
+    width: f32
+    offset: Option<f32> = .None
+    left: ui.ImageId = ui.ImageId.none()
+    right: ui.ImageId = ui.ImageId.none()
+}
+
+fn format_labels(formats: view Vec<OutputFormat>, allow_file: bool) -> Vec<str> {
+    let labels: Vec<str> = Vec.with_capacity(formats.len() + 1u64)
+    if allow_file { labels.push("File") }
+    for i in 0u64..formats.len() { labels.push(OutputFormat.label(formats[i])) }
+    labels
+}
+
+priv fn draw_format_arrow(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, size: f32, enabled: bool, move msg: Msg) {
+    v.stack(key, ui.Box.fixed(size, size)) { mut v =>
+        if enabled { v.on_click(move msg) }
+        let hot = enabled && v.hover_within(v.scope_id())
+        let hover = ui.clamp01(v.spring("hover", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
+        let face = v.style(ui.Style {
+            bg: .Some(c_rgb(COL_CONTROL_HOVER, hover))
+            opacity: if enabled { 1.0 } else { 0.32 }
+            corners: .Capsule
+        })
+        v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center, style: face }) { mut v =>
+            draw_icon_tex(mut v, "icon", tex, 16.0, 14.0)
+        }
+    }
+}
+
+priv struct FormatMetrics {
+    font: ui.Font
+    height: f32
+    widths: Vec<f32>
+    start: f32 = 0.0
+    total: f32 = 0.0
+}
+
+priv fn draw_format_track(
+    mut v: ui.View<Msg>, labels: [str], metrics: view FormatMetrics, selected: u64, disabled: bool,
+    offset: f32, viewport: f32, select: |u64| -> Msg,
+) {
+    let widths = metrics.widths.view_of()
+    let active = v.scope_id().child("choices").child("opt_$selected")
+    let hot = !disabled && v.hover_within(active)
+    draw_format_pill(mut v, metrics.start, widths[selected], metrics.total, metrics.height, hot, disabled)
+    // Collapse the offscreen prefix and suffix into empty grid tracks. Only
+    // visible labels need controls, springs and input handlers.
+    let first = 0u64
+    let prefix: f32 = 0.0
+    while first < widths.len() && prefix + widths[first] <= offset {
+        prefix += widths[first]
+        first += 1u64
+    }
+    let tracks: Vec<ui.GridTrack> = [ui.GridTrack.fr(prefix)]
+    let end = first
+    let x = prefix
+    while end < widths.len() && x < offset + viewport {
+        tracks.push(ui.GridTrack.fr(widths[end]))
+        x += widths[end]
+        end += 1u64
+    }
+    tracks.push(ui.GridTrack.fr(std.num.max<f32>(0.0, metrics.total - x)))
+    v.grid("choices", ui.Box.fill(), tracks.view_of()) { mut v =>
+        v.spacer("prefix", .Fill, .Fill)
+        for idx in first..end {
+            v.row("opt_$idx", ui.Box { h: .Fixed { pt: metrics.height }, align: .Center, justify: .Center }) { mut v =>
+                if !disabled { v.on_click(select(idx)) }
+                let lit = idx == selected || (!disabled && v.hover_within(v.scope_id()))
+                let strength = ui.clamp01(v.spring("lit", if lit { 1.0 } else { 0.0 }, TOKEN_UI))
+                let label = v.style(ui.Style {
+                    color: .Some(mix_rgb(if disabled { COL_TEXT_MUTED } else { COL_TEXT_SECONDARY }, 0xFFFFFFu32, if disabled { strength * 0.42 } else { strength }))
+                    font: metrics.font
+                    text_trim: .Cap
+                })
+                v.text("label", labels[idx], label)
+            }
+        }
+    }
+}
+
+fn draw_format_selector(mut v: ui.View<Msg>, key: str, rail: FormatRail, labels: [str], selected: u64, disabled: bool, select: |u64| -> Msg) {
+    if selected >= labels.len() { return }
+    let inset = 3.0
+    let compact = rail.owner is .Card { .. }
+    let height = if compact { 32.0 } else { 38.0 }
+    let inner_h = height - 2.0 * inset
+    let font = font_medium(if compact { 11.0 } else { 12.0 })
+    let metrics = FormatMetrics { font, height: inner_h, widths: Vec.with_capacity(labels.len()) }
+    for idx in 0u64..labels.len() {
+        let width = std.num.max<f32>(44.0, v.measure_text(labels[idx], font) + inner_h - 4.0)
+        if idx == selected { metrics.start = metrics.total }
+        metrics.total += width
+        metrics.widths.push(width)
+    }
+    let total = metrics.total
+    let style = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD_DEEP))
+        border: .Some(c_rgb(COL_BORDER_FLOAT))
+        border_w: 1.0
+        pad: ui.Insets.all(inset)
+        corners: .Capsule
+    })
+    let box = ui.Box { w: .Fill, h: .Fixed { pt: height }, style }
+    let available = rail.width - 2.0 * inset
+    if total <= available {
+        v.stack(key, box) { mut v =>
+            draw_format_track(mut v, labels, metrics, selected, disabled, 0.0, total, select)
+        }
+        return
+    }
+
+    let viewport = std.num.max<f32>(1.0, available - 2.0 * inner_h)
+    let limit = total - viewport
+    let center = metrics.start + (metrics.widths[selected] - viewport) * 0.5
+    let target = std.num.clamp(rail.offset ?? center, 0.0, limit)
+    let page = viewport * 0.75
+    let owner = rail.owner
+    v.row(key, box) { mut v =>
+        let offset = std.num.clamp(v.spring("scroll", target, TOKEN_UI), 0.0, limit)
+        draw_format_arrow(mut v, "prev", rail.left, inner_h, !disabled && target > 0.0,
+            .ScrollFormats { owner, x: std.num.max<f32>(0.0, target - page) })
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("viewport", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+            // End alignment moves both the pill and the clickable labels by -offset.
+            v.row("offset", ui.Box { w: .Fixed { pt: total - offset }, h: .Fill, justify: .End }) { mut v =>
+                v.stack("track", ui.Box.fixed(total, inner_h)) { mut v =>
+                    draw_format_track(mut v, labels, metrics, selected, disabled, offset, viewport, select)
+                }
+            }
+        }
+        draw_format_arrow(mut v, "next", rail.right, inner_h, !disabled && target < limit,
+            .ScrollFormats { owner, x: std.num.min<f32>(limit, target + page) })
+    }
+    if !disabled {
+        v.on_input { move ev =>
+            match ev.kind {
+                .Wheel { dx, dy, precise } => {
+                    let delta = if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { dy }
+                    let step = if precise { delta } else { delta * 2.4 }
+                    .Send(.ScrollFormats { owner, x: std.num.clamp(target + step, 0.0, limit) })
+                }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+fn draw_output_formats(mut v: ui.View<Msg>, key: str, rail: FormatRail, current: OutputFormat, select: |OutputFormat| -> Msg) {
     let formats = phase1_output_formats()
     let active = 0u64
     for i in 0u64..formats.len() {
         if formats[i] == current { active = i }
     }
-    draw_format_selector(mut v, key, active, false, false, 38.0) { i => select(formats[i]) }
+    let labels = format_labels(formats, false)
+    draw_format_selector(mut v, key, rail, labels.view_of(), active, false) { i => select(formats[i]) }
 }

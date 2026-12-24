@@ -33,6 +33,7 @@ extern "C" {
 #define PP_DIR_TEMP      2
 
 int32_t pp_win_try_become_primary(void);
+int32_t pp_win_update_control(int32_t action, const uint8_t *version, size_t len, uint8_t *result, size_t cap);
 int32_t pp_win_send_ipc(const uint8_t *msg, size_t len);
 int32_t pp_win_init(void);
 int32_t pp_win_shutdown(void);

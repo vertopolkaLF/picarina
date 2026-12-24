@@ -4,7 +4,6 @@ namespace picpaster
 // Side effects (Win32, Fs, worker channel, GPU texture uploads/releases) are emitted as
 // pending intents drained by `main()` after every `Runner.next` turn.
 
-pub const APP_VERSION: str = "0.1.0"
 pub const SETTINGS_TITLE: str = "PicPaster Settings"
 // The OS window includes a transparent gutter. Stack distances use the painted height.
 pub const CARD_INSET_PT: f32 = 16.0
@@ -83,10 +82,13 @@ pub struct ProgressCard {
     pub hovered: bool = false
     pub remaining_ms: u64 = 0u64
     pub entrance_ms: u64 = 0u64
+    pub progress_anim: ui.motion.Value = ui.motion.Value { x: 0.0, v: 0.0, to: 0.0 }
+    pub result_light: ResultLight = ResultLight {}
     pub exit_ms: Option<u64> = .None
     pub manual_exit: bool = false
     pub height_anim: ui.motion.Value = ui.motion.Value { x: -1.0, v: 0.0, to: -1.0 }
     pub picker_exit: Option<PickerExit> = .None
+    pub format_scroll: Option<f32> = .None
     pub shake_remaining_ms: u64 = 0u64
     pub stack_y_anim: ui.motion.Value = ui.motion.Value { x: -1.0, v: 0.0, to: -1.0 }
     pub should_paste: bool = true
@@ -107,6 +109,7 @@ pub struct ManualConverterState {
     pub preview_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub preview_uploaded: bool = false
     pub output_format: OutputFormat = .Png
+    pub format_scroll: Option<f32> = .None
     pub quality: u8 = 90u8
     pub png_compression: u8 = 6u8
     pub bg_hex: str = "#FFFFFF"
@@ -124,6 +127,7 @@ pub struct HotkeyEditorState {
     pub modifiers_only: bool = false
     pub action_kind: ActionKind = .SelectFormatAndPaste
     pub target_format: OutputFormat = .Png
+    pub format_scroll: Option<f32> = .None
     pub recording: bool = false
     pub record_hold_ms: u64 = 0u64
     pub record_live: Option<(u8, u16, u8)> = .None
@@ -184,6 +188,7 @@ pub struct AppState {
     pub converter: ManualConverterState
     pub hk_editor: HotkeyEditorState
     pub btn_fx: BtnFxState
+    pub updates: Updates = Updates {}
     pub quit_requested: bool = false
     pub last_tick_ns: u64 = 0u64
     pub last_tick_unix: u64 = 0u64
@@ -585,6 +590,7 @@ pub fn move_chooser_selection(mut state: AppState, card_id: u64, delta: i64) {
     } else {
         (sel_idx + 1u64) % count
     }
+    state.cards[ix].format_scroll = .None
     state.cards[ix].status = .ChoosingFormat { selected_idx: next_idx, allow_file_option: allow_file }
 }
 
@@ -739,6 +745,8 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
         }
         .Cancelled { card_id } => {
             let .Some(ix) = find_card_index(state, card_id) else { return }
+            // A worker acknowledgement must not restart the local cancellation.
+            if state.cards[ix].status is .Cancelled { return }
             state.cards[ix].status = .Cancelled
             state.cards[ix].remaining_ms = CANCEL_DURATION_MS
         }
@@ -809,6 +817,7 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
             any_active = true
             state.cards[i].entrance_ms += std.num.min<u64>(CARD_LIGHT_MS - state.cards[i].entrance_ms, dt_ms)
         }
+        if advance_card_signal(mut state.cards[i], dt_ms) { any_active = true }
         let counts_down = match state.cards[i].status {
             .Done { .. } | .Error { .. } | .Cancelled => true
             .ChoosingFormat { .. } | .Running { .. } => false
@@ -860,7 +869,7 @@ pub fn has_any_animation(state: view AppState) -> bool {
         if state.cards[i].height_anim.x < 0.0 || ui.motion.moving(state.cards[i].height_anim) { return true }
         if state.cards[i].exit_ms is .Some(_) {
             if state.cards[i].manual_exit || !state.cards[i].hovered { return true }
-        } else if state.cards[i].entrance_ms < CARD_LIGHT_MS { return true }
+        } else if state.cards[i].entrance_ms < CARD_LIGHT_MS || result_light_active(state.cards[i]) { return true }
         if state.cards[i].shake_remaining_ms > 0u64 { return true }
         if state.cards[i].stack_y_anim.x >= 0.0 && ui.motion.moving(state.cards[i].stack_y_anim) { return true }
         if state.cards[i].status is .Running { .. } { return true }

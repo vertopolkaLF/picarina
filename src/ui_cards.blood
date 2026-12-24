@@ -74,7 +74,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
         radius: 9.0
         clip_children: true
     })
-    let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(10.5), transition: TRANS_UI, fade_enter: true })
+    let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_medium(10.5), transition: TRANS_UI, fade_enter: true })
     let src = if card.src_format_label.is_empty() { "IMG" } else { card.src_format_label.clone() }
     v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, gap: 12.0, align: .Center }) { mut v =>
         v.col("thumb_wrap", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fill, align: .Center, justify: .Center, style: well }) { mut v =>
@@ -184,7 +184,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, card: view ProgressCard) {
     let card_id = card.id
     let accent = card_accent(card.status)
     let status = v.style(ui.Style { color: .Some(c_rgb(accent)), font: font_section() })
-    let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_mono(10.5) })
+    let meta = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_medium(10.5) })
     v.row("result", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center, style: v.style(card_row_motion(0.56)) }) { mut v =>
         v.on_click(.CardClickBody { card_id })
         match card.status {
@@ -278,7 +278,15 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                 let style = v.style(ui.Style { opacity })
                 v.col("picker", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style }) { mut v =>
                     let exiting = card.picker_exit is .Some(_)
-                    draw_format_selector(mut v, "fmt_row", p.selected, p.allow_file, card.renaming, 32.0) { idx =>
+                    let rail = FormatRail {
+                        owner: .Card { id: card_id }
+                        width: CARD_WIDTH_PT - 2.0 * (CARD_INSET_PT + CARD_PAD_X_PT)
+                        offset: card.format_scroll
+                        left: card.icon_left
+                        right: card.icon_chevron
+                    }
+                    let labels = format_labels(phase1_output_formats(), p.allow_file)
+                    draw_format_selector(mut v, "fmt_row", rail, labels.view_of(), p.selected, card.renaming) { idx =>
                         if exiting { Msg.Noop } else { Msg.CardSelectOption { card_id, idx } }
                     }
                     draw_card_actions(mut v, state.btn_fx, card)
@@ -291,15 +299,26 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                 draw_card_result(mut v, card)
             }
         }
-        if card.entrance_ms > 0u64 && card.entrance_ms < CARD_LIGHT_MS {
-            draw_card_light(mut v, card_surface_height(card), card.entrance_ms.to_f32() / CARD_LIGHT_MS.to_f32(), empty)
+        let h = card_surface_height(card)
+        let light = card.result_light
+        let finished = card.status is .Done { .. } | .Cancelled
+        // A fast result may arrive before the first visible frame. Only fade
+        // out an entrance that has actually had time to start.
+        let entrance = if !finished { 1.0 } else if light.age_ms >= card.entrance_ms {
+            0.0
+        } else { 1.0 - ui.clamp01(light.age_ms.to_f32() / 90.0) }
+        if entrance > 0.0 && card.entrance_ms > 0u64 && card.entrance_ms < CARD_LIGHT_MS {
+            draw_card_light(mut v, h, card.entrance_ms.to_f32() / CARD_LIGHT_MS.to_f32(), empty, entrance)
         }
-        if card_progress_target(card.status) is .Some(target) {
-            // Keep the same spring through completion. The dismissal clock
-            // never controls the length or color of the conversion signal.
-            let pct = ui.clamp01(v.spring("progress", target, TOKEN_UI))
+        let join: f32 = 0.0
+        if finished && light.elapsed_ms > 0u64 && light.elapsed_ms < light.duration_ms {
+            let t = light.elapsed_ms.to_f32() / light.duration_ms.to_f32()
+            join = draw_result_light(mut v, h, t, card.status is .Done { .. }, c_rgb(accent))
+        }
+        if card_progress_target(card.status) is .Some(_) {
+            let pct = ui.clamp01(card.progress_anim.x)
             let color = mix_rgb(COL_ACCENT, accent, ui.clamp01((pct - 0.96) / 0.04))
-            draw_card_signal(mut v, card_surface_height(card), pct, color)
+            draw_card_signal(mut v, h, pct, color, join)
         }
     }
 }

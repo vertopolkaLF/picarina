@@ -67,3 +67,12 @@ test "pack_hotkeys_for_win32 emits 16-byte records" {
     assert packed[11] == 1u8
     assert packed[12] == 0x56u8
 }
+
+test "auto installation defaults on for legacy configs and preserves opt out" {
+    let cfg = import_config_json("{\"schema_version\":1,\"hotkeys\":[]}")?
+    assert cfg.auto_update
+    cfg.auto_update = false
+    let saved = export_config_json(clone_config(cfg))
+    let decoded = import_config_json(saved)?
+    assert !decoded.auto_update
+}

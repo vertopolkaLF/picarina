@@ -21,17 +21,24 @@ priv fn rim_fade(x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn rim_sweep(t: f32) -> RimSweep {
+fn rim_sweep(t: f32, connected: bool = false) -> RimSweep {
     // Blend cubic and quadratic ease-out. The last few pixels keep moving
-    // while the light fades back into the upper-left corner.
+    // while the light fades at the end of its path.
     let left = 1.0 - t
     let head = 1.0 - left * left * (0.2 + 0.8 * left)
+    let trail = 0.08 + 0.31 * left
     RimSweep {
         head
         opacity: rim_fade(t / 0.08) * rim_fade(left / 0.28)
-        trail: std.num.min<f32>(head + 0.03, 0.08 + 0.31 * left)
+        trail: if connected { trail } else { std.num.min<f32>(head + 0.03, trail) }
         tint_shift: 0.09 * t
     }
+}
+
+priv fn rim_intensity(s: f32, sweep: RimSweep) -> f32 {
+    let gap = sweep.head - s
+    let intensity = if gap < 0.0 { rim_fade(1.0 + gap / 0.055) } else { rim_fade(1.0 - gap / sweep.trail) }
+    intensity * rim_fade((1.0 - s) / 0.032) * sweep.opacity
 }
 
 priv fn rim_ink(s: f32, sweep: RimSweep, empty: bool) -> ui.Color {
@@ -49,22 +56,24 @@ priv fn rim_ink(s: f32, sweep: RimSweep, empty: bool) -> ui.Color {
     } else {
         mix_rgb(0x2DDDEEu32, 0x438AFFu32, (u - 0.65) / 0.10)
     }
-    // Signed distance around the loop keeps both sides of the seam identical.
-    let delta = sweep.head - s
-    let gap = if delta > 0.5 { delta - 1.0 } else if delta < -0.5 { delta + 1.0 } else { delta }
-    let intensity = if gap < 0.0 { rim_fade(1.0 + gap / 0.055) } else { rim_fade(1.0 - gap / sweep.trail) }
-    color.with_alpha(intensity * sweep.opacity)
+    color.with_alpha(rim_intensity(s, sweep) * rim_fade(s / 0.024))
 }
 
-// Each half starts at a corner and traverses two arcs and two straight edges.
-// Rotate the first half by 180 degrees to trace the bottom and left edges.
-fn rim_point(i: u64, w: f32, h: f32, sweep: RimSweep, empty: bool) -> RimPoint {
+priv const CARD_ARC_PT: f32 = CARD_RADIUS_PT * 1.57079633
+
+priv fn rim_half_length(w: f32, h: f32) -> f32 {
+    2.0 * CARD_ARC_PT + (w - 2.0 * CARD_RADIUS_PT) + (h - 2.0 * CARD_RADIUS_PT)
+}
+
+// Trace the upper-left arc, top and right edges, then rotate the first
+// 24 segments to finish at the bottom-left tangent before the turn.
+priv fn rim_geometry(i: u64, w: f32, h: f32) -> (ui.canvas.Pt, ui.canvas.Pt, f32) {
     let r = CARD_RADIUS_PT
-    let arc = r * 1.57079633
+    let arc = CARD_ARC_PT
     let top = w - 2.0 * r
     let side = h - 2.0 * r
-    let half = 2.0 * arc + top + side
-    let j = i % 40u64
+    let bottom = i >= 40u64
+    let j = if bottom { i - 40u64 } else { i }
     let (point, normal, distance) = if j >= 8u64 && j <= 24u64 {
         let d = top * (j - 8u64).to_f32() / 16.0
         (ui.canvas.Pt.new(r + d, 0.0), ui.canvas.Pt.new(0.0, -1.0), arc + d)
@@ -82,12 +91,29 @@ fn rim_point(i: u64, w: f32, h: f32, sweep: RimSweep, empty: bool) -> RimPoint {
         let n = ui.canvas.Pt.new(std.f32.cos(angle), std.f32.sin(angle))
         (ui.canvas.Pt.new(cx + r * n.x, r + r * n.y), n, base + arc * f)
     }
-    let opposite = i >= 40u64 && i < 80u64
-    let s = distance / (2.0 * half) + (if opposite { 0.5 } else { 0.0 })
+    if bottom {
+        return (ui.canvas.Pt.new(w - point.x, h - point.y), ui.canvas.Pt.new(-normal.x, -normal.y), rim_half_length(w, h) + distance)
+    }
+    (point, normal, distance)
+}
+
+fn rim_point(i: u64, w: f32, h: f32, sweep: RimSweep, empty: bool) -> RimPoint {
+    let (point, normal, distance) = rim_geometry(i, w, h)
+    let total = rim_half_length(w, h) + (CARD_ARC_PT + (w - 2.0 * CARD_RADIUS_PT))
+    RimPoint { point, normal, ink: rim_ink(distance / total, sweep, empty) }
+}
+
+// Follow the right side backwards from the bottom tangent to the far end
+// of the top edge. Mirror both the point and the halo normal for cancellation.
+fn result_point(i: u64, w: f32, h: f32, sweep: RimSweep, success: bool, color: ui.Color) -> RimPoint {
+    let (point, normal, distance) = rim_geometry(48u64 - i, w, h)
+    let length = rim_half_length(w, h)
+    let s = ui.clamp01(1.0 - (distance - CARD_ARC_PT) / length)
+    let join = if success { 1.0 } else { rim_fade(s / 0.024) }
     RimPoint {
-        point: if opposite { ui.canvas.Pt.new(w - point.x, h - point.y) } else { point }
-        normal: if opposite { ui.canvas.Pt.new(-normal.x, -normal.y) } else { normal }
-        ink: rim_ink(s, sweep, empty)
+        point: if success { point } else { ui.canvas.Pt.new(w - point.x, point.y) }
+        normal: if success { normal } else { ui.canvas.Pt.new(-normal.x, normal.y) }
+        ink: color.with_alpha(rim_intensity(s, sweep) * join)
     }
 }
 
@@ -127,18 +153,27 @@ fn draw_card_shadow(mut v: ui.View<Msg>, h: f32) {
     draw_rim_strips(mut v, "shadow", w, h, path, offsets, intensity)
 }
 
-fn draw_card_light(mut v: ui.View<Msg>, h: f32, t: f32, empty: bool) {
+fn draw_card_light(mut v: ui.View<Msg>, h: f32, t: f32, empty: bool, opacity: f32) {
     let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
     let sweep = rim_sweep(t)
-    // Less than half the loop is lit at once. Transparent segments are skipped.
-    let path: [RimPoint; 81] = [rim_point(0u64, w, h, sweep, empty); 81]
-    for i in 1u64..80u64 { path[i] = rim_point(i, w, h, sweep, empty) }
+    sweep.opacity *= opacity
+    let path: [RimPoint; 65] = [rim_point(0u64, w, h, sweep, empty); 65]
+    for i in 1u64..65u64 { path[i] = rim_point(i, w, h, sweep, empty) }
     draw_neon(mut v, "rim", w, h, path)
+}
+
+fn draw_result_light(mut v: ui.View<Msg>, h: f32, t: f32, success: bool, color: ui.Color) -> f32 {
+    let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
+    let sweep = rim_sweep(t, success)
+    let path: [RimPoint; 41] = [result_point(0u64, w, h, sweep, success, color); 41]
+    for i in 1u64..41u64 { path[i] = result_point(i, w, h, sweep, success, color) }
+    draw_neon(mut v, "result", w, h, path)
+    path[0u64].ink.a
 }
 
 // A bright moving tip with a soft trail, confined to the straight bottom edge.
 // The same falloff as the entrance light keeps the core and halo aligned.
-fn draw_card_signal(mut v: ui.View<Msg>, h: f32, fraction: f32, color: ui.Color) {
+fn draw_card_signal(mut v: ui.View<Msg>, h: f32, fraction: f32, color: ui.Color, join: f32) {
     let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
     let span = w - 2.0 * CARD_RADIUS_PT
     // Reserve room for the soft tip even at 100%.
@@ -147,7 +182,7 @@ fn draw_card_signal(mut v: ui.View<Msg>, h: f32, fraction: f32, color: ui.Color)
     let normal = ui.canvas.Pt.new(0.0, 1.0)
     let path: [RimPoint; 9] = [RimPoint { point: ui.canvas.Pt.new(0.0, h), normal, ink: color }; 9]
     let positions: [f32; 9] = [0.0, x * 0.15, x * 0.58, x * 0.84, x * 0.97, x, x + tip * 0.2, x + tip * 0.6, x + tip]
-    let intensity: [f32; 9] = [0.0, 0.12, 0.28, 0.55, 0.92, 1.0, 0.74, 0.21, 0.0]
+    let intensity: [f32; 9] = [0.0, 0.12, 0.28, 0.55, 0.92, 1.0, lerpf(0.74, 1.0, join), lerpf(0.21, 1.0, join), join]
     for i in 0u64..9u64 {
         path[i].point.x = CARD_RADIUS_PT + positions[i]
         path[i].ink = color.with_alpha(intensity[i] * ui.clamp01(x / 8.0))

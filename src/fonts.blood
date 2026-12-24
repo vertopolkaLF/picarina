@@ -1,14 +1,13 @@
 namespace picpaster
 
-// Bundled Medeo faces live in app-registered slots. The UI host refuses to
+// Bundled Google Sans faces live in app-registered slots. The UI host refuses to
 // rebind built-in slots 0..=6, which otherwise stay on Segoe UI / Cascadia Mono.
 
 pub const FACE_SANS_REGULAR: u8 = ui.FACE_USER
 pub const FACE_SANS_MEDIUM: u8 = 17u8
 pub const FACE_SANS_SEMIBOLD: u8 = 18u8
 pub const FACE_SANS_BOLD: u8 = 19u8
-pub const FACE_SANS_LIGHT: u8 = 20u8
-pub const FACE_MEDEO_MONO: u8 = 21u8
+pub const FACE_KEYCAP: u8 = 21u8
 
 priv fn win_parent_dir(path: str) -> str {
     let n = path.len()
@@ -56,23 +55,28 @@ priv fn find_bundled_font(file_name: str) -> Option<str> needs { Win32Sys, std.s
 }
 
 priv fn register_face_from_bundle(
-    mut runner: ui.app.Runner<WinId, Msg>,
+    mut fonts: ui.app.FontSet,
     face: u8,
     file_name: str,
-    family_fallback: str,
-) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
+    weight: u8,
+) needs { Win32Sys, std.sys.Fs } {
     match find_bundled_font(file_name) {
-        .Some(path) => runner.font(face, path, 0u8)
-        .None => runner.font(face, family_fallback, 0u8)
+        .Some(path) => fonts.add(face, path, weight)
+        .None => fonts.add(face, "Google Sans", weight)
     }
 }
 
-/// Registers bundled Medeo Sans / Medeo Mono files so the UI does not depend on OS font installs.
+/// Registers bundled Google Sans files so the UI does not depend on OS font installs.
+fn bundled_fonts() -> ui.app.FontSet needs { Win32Sys, std.sys.Fs } {
+    let fonts = ui.app.FontSet.new()
+    register_face_from_bundle(mut fonts, FACE_SANS_REGULAR, "GoogleSans-Regular.ttf", 0u8)
+    register_face_from_bundle(mut fonts, FACE_SANS_MEDIUM, "GoogleSans-Medium.ttf", 1u8)
+    register_face_from_bundle(mut fonts, FACE_SANS_SEMIBOLD, "GoogleSans-SemiBold.ttf", 2u8)
+    register_face_from_bundle(mut fonts, FACE_SANS_BOLD, "GoogleSans-Bold.ttf", 3u8)
+    register_face_from_bundle(mut fonts, FACE_KEYCAP, "GoogleSans-Bold.ttf", 3u8)
+    fonts
+}
+
 pub fn register_app_fonts(mut runner: ui.app.Runner<WinId, Msg>) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
-    register_face_from_bundle(mut runner, FACE_SANS_REGULAR, "MedeoSans-Regular.ttf", "Medeo Sans")
-    register_face_from_bundle(mut runner, FACE_SANS_MEDIUM, "MedeoSans-Medium.ttf", "Medeo Sans Medium")
-    register_face_from_bundle(mut runner, FACE_SANS_SEMIBOLD, "MedeoSans-SemiBold.ttf", "Medeo Sans SemiBold")
-    register_face_from_bundle(mut runner, FACE_SANS_BOLD, "MedeoSans-Bold.ttf", "Medeo Sans Bold")
-    register_face_from_bundle(mut runner, FACE_SANS_LIGHT, "MedeoSans-Light.ttf", "Medeo Sans Light")
-    register_face_from_bundle(mut runner, FACE_MEDEO_MONO, "MedeoMono-Regular.ttf", "Medeo Mono")
+    runner.set_fonts(bundled_fonts())
 }

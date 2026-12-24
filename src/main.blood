@@ -531,6 +531,12 @@ fn flush_side_effects(
                 state.pending_focus_settings = true
             }
             .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+            .TrayUpdates => {
+                state.settings_visible = true
+                state.pending_focus_settings = true
+                let _ = r.send(mut state, .Settings, .SelectTab { tab: .About }, update_app)
+                state.updates.check = state.updates.available.is_empty()
+            }
             .TrayExit => state.quit_requested = true
             .HotkeyFired { binding_id } => {
                 let i: u64 = 0u64
@@ -620,26 +626,8 @@ fn flush_side_effects(
         state.pending_focus_settings = false
         let _ = win32_focus_window_by_title(SETTINGS_TITLE)
     }
-    if state.pending_window_drag {
-        state.pending_window_drag = false
-        let _ = win32_start_drag(SETTINGS_TITLE)
-    }
-    if state.pending_window_minimize {
-        state.pending_window_minimize = false
-        let _ = win32_minimize(SETTINGS_TITLE)
-    }
-    if state.pending_window_toggle_max {
-        state.pending_window_toggle_max = false
-        let _ = win32_toggle_maximize(SETTINGS_TITLE)
-        state.window_maximized = win32_is_maximized(SETTINGS_TITLE)
-        dirty = true
-    }
-    if apply_ui_scale(mut state, mut r) {
-        dirty = true
-    }
-    if state.pending_ui_scale {
-        state.pending_ui_scale = false
-    }
+    if sync_window_controls(mut state, mut r) { dirty = true }
+
     let clip_opt = std.mem.replace(mut state.pending_clip_write, .None)
     if clip_opt is .Some(path) {
         let _ = win32_clipboard_write_file(path)
@@ -779,6 +767,36 @@ fn flush_side_effects(
     }
 
     // 7. Apply frameless subclass, upload real app icon, release stale textures, and upload previews.
+    sync_window_assets(mut state, mut r) || dirty
+}
+
+fn sync_window_controls(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
+    let dirty = false
+    if state.pending_window_drag {
+        state.pending_window_drag = false
+        let _ = win32_start_drag(SETTINGS_TITLE)
+    }
+    if state.pending_window_minimize {
+        state.pending_window_minimize = false
+        let _ = win32_minimize(SETTINGS_TITLE)
+    }
+    if state.pending_window_toggle_max {
+        state.pending_window_toggle_max = false
+        let _ = win32_toggle_maximize(SETTINGS_TITLE)
+        state.window_maximized = win32_is_maximized(SETTINGS_TITLE)
+        dirty = true
+    }
+    if apply_ui_scale(mut state, mut r) {
+        dirty = true
+    }
+    if state.pending_ui_scale {
+        state.pending_ui_scale = false
+    }
+    dirty
+}
+
+fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
+    let dirty = false
     if r.is_open(.Settings) && !state.settings_frameless_applied {
         if win32_setup_frameless(SETTINGS_TITLE) {
             state.settings_frameless_applied = true
@@ -931,7 +949,8 @@ priv fn pop_first_rename(mut items: Vec<RenameIntent>) -> Option<RenameIntent> {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
-        let cli = parse_cli_args(std.os.args().view_of())
+        let args = std.os.args()
+        let cli = parse_cli_args(args.view_of())
 
         // Single-instance check: forward CLI action to the live primary instance if one exists.
         if !win32_try_become_primary() {
@@ -974,6 +993,13 @@ pub fn main() -> u8 {
         let _ = win32_set_hotkeys(cfg)
 
         let state = AppState.new(move cfg)
+        let _ = update_command(0i32)
+        for arg in args {
+            if arg == "--update-failed" {
+                state.updates.status = "Installation failed. Retry later."
+                state.updates.next_check = win32_unix_secs() + 21600u64
+            }
+        }
         state.config_path = move config_path
         state.temp_dir = win32_get_known_dir(DIR_TEMP)
         state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
@@ -1076,7 +1102,8 @@ pub fn main() -> u8 {
 
                 let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
                 let scroll_dirty = sync_settings_layout(mut state, mut runner)
-                if got_res || eff_dirty || scroll_dirty {
+                let update_dirty = tick_updates(mut state)
+                if got_res || eff_dirty || scroll_dirty || update_dirty {
                     runner.invalidate_all()
                 }
                 if state.quit_requested {

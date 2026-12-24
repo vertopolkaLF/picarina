@@ -137,6 +137,135 @@ test "popup mounts hidden until native setup and texture upload finish" {
     assert st.cards[0].entrance_ms == 16u64
 }
 
+test "popup light races along the rim, slows and fades out" {
+    let start = rim_sweep(0.0)
+    let fast = rim_sweep(0.25)
+    let mid = rim_sweep(0.5)
+    let slow = rim_sweep(0.75)
+    let end = rim_sweep(1.0)
+    assert start.head == 0.0 && end.head == 1.0
+    assert fast.head > 0.5 && mid.head > 0.8 && slow.head > 0.96
+    assert fast.head > mid.head - fast.head
+    assert mid.head - fast.head > slow.head - mid.head
+    assert slow.head - mid.head > end.head - slow.head
+    assert fast.trail > mid.trail && mid.trail > slow.trail
+    assert start.opacity == 0.0 && end.opacity == 0.0
+    assert rim_sweep(0.04).opacity > 0.4 && rim_sweep(0.04).opacity < 0.6
+    assert fast.opacity == 1.0 && mid.opacity == 1.0
+    assert rim_sweep(0.86).opacity > 0.4 && rim_sweep(0.86).opacity < 0.6
+}
+
+test "popup light fades out before turning up the left edge on short and tall cards" {
+    let w = CARD_WIDTH_PT - 2.0 * CARD_INSET_PT
+    let heights: [f32; 3] = [74.0, 108.0, 158.0]
+    for h in heights {
+        let sweep = rim_sweep(0.8)
+        let start = rim_point(0u64, w, h, sweep, false)
+        let end = rim_point(64u64, w, h, sweep, false)
+        assert start.ink.a == 0.0 && end.ink.a == 0.0
+        assert end.point.x == CARD_RADIUS_PT && end.point.y == h
+        assert rim_point(63u64, w, h, sweep, false).ink.a > 0.5
+        assert rim_point(16u64, w, h, sweep, false).point.y == 0.0
+        assert rim_point(36u64, w, h, sweep, false).point.x == w
+        assert rim_point(56u64, w, h, sweep, false).point.y == h
+        for i in 48u64..65u64 {
+            let p = rim_point(i, w, h, sweep, false)
+            assert p.point.y == h && p.point.x >= CARD_RADIUS_PT
+        }
+    }
+}
+
+test "success and cancellation lights climb opposite sides and cross the top" {
+    let w = CARD_WIDTH_PT - 2.0 * CARD_INSET_PT
+    let h = 108.0
+    let ok = c_rgb(COL_OK_TEXT)
+    let warn = c_rgb(COL_WARN_TEXT)
+    let sweep = rim_sweep(0.06, true)
+    let start = result_point(0u64, w, h, sweep, true, ok)
+    assert start.point.x == w - CARD_RADIUS_PT && start.point.y == h
+    assert start.ink.a > 0.2
+    let cancel = result_point(0u64, w, h, sweep, false, warn)
+    assert cancel.point.x == CARD_RADIUS_PT && cancel.point.y == h
+    assert cancel.ink.a == 0.0
+    for i in 0u64..41u64 {
+        let a = result_point(i, w, h, sweep, true, ok)
+        let b = result_point(i, w, h, sweep, false, warn)
+        assert std.f32.abs(a.point.x + b.point.x - w) < 0.01
+        assert a.point.y == b.point.y && a.normal.x == -b.normal.x
+        if i >= 8u64 && i <= 16u64 { assert a.point.x == w && b.point.x == 0.0 }
+        if i >= 24u64 { assert a.point.y == 0.0 }
+    }
+    let finish = result_point(40u64, w, h, rim_sweep(0.9), true, ok)
+    assert finish.point.x == CARD_RADIUS_PT && finish.ink.a == 0.0
+}
+
+test "instant success connects to the filled signal once, even during hover" {
+    let st = AppState.new(default_config())
+    st.cards.push(ProgressCard {
+        id: 1u64
+        status: .Done { target_label: "PNG", output_path: "clip.png", output_size: 120u64 }
+        remaining_ms: 3000u64
+        hovered: true
+    })
+    let _ = tick_cards(mut st, 2000u64)
+    assert st.cards[0].result_light.age_ms == 0u64
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let root = ui.key("card_1")
+    for i in 1u64..21u64 {
+        let _ = tick_cards(mut st, 16u64)
+        let full = st.cards[0].progress_anim.x == 1.0
+        assert (st.cards[0].result_light.elapsed_ms > 0u64) == full
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+        assert scene.rect_of(root.child("rim_0")) is .None
+        assert scene.rect_of(root.child("signal_0")) is .Some(_)
+        assert (scene.rect_of(root.child("result_0")) is .Some(_)) == full
+    }
+    assert st.cards[0].progress_anim.x == 1.0
+    let _ = tick_cards(mut st, CARD_LIGHT_MS - 320u64)
+    assert has_any_animation(st)
+    let _ = tick_cards(mut st, 500u64)
+    assert !has_any_animation(st) && st.cards[0].remaining_ms == 3000u64
+    assert st.cards[0].result_light.elapsed_ms == CARD_LIGHT_MS
+}
+
+test "one second success leaves room for both the progress tip and the top sweep" {
+    let st = AppState.new(default_config())
+    st.cards.push(ProgressCard {
+        id: 1u64
+        status: .Running { target_label: "PNG", progress: 0.55 }
+    })
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, 1500u64)
+    st.cards[0].status = .Done { target_label: "PNG", output_path: "clip.png", output_size: 120u64 }
+    st.cards[0].remaining_ms = 1000u64
+    let _ = tick_cards(mut st, 16u64)
+    assert st.cards[0].progress_anim.x > 0.55 && st.cards[0].progress_anim.x < 1.0
+    assert st.cards[0].result_light.elapsed_ms == 0u64 && has_any_animation(st)
+    for i in 1u64..51u64 { let _ = tick_cards(mut st, 16u64) }
+    assert st.cards[0].result_light.duration_ms > 500u64 && result_light_active(st.cards[0])
+    let _ = tick_cards(mut st, 4u64)
+    assert !result_light_active(st.cards[0]) && st.cards[0].exit_ms is .Some(0u64)
+}
+
+test "cancellation finishes its sweep before dismissal without restarting on acknowledgement" {
+    let st = AppState.new(default_config())
+    start_paste_job(mut st, make_sample_png_src(false), .None, (2u32, 2u32), .None, 42u64)
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, CARD_LIGHT_MS)
+    cancel_card(mut st, 1u64)
+    let _ = tick_cards(mut st, 120u64)
+    apply_worker_result(mut st, .Cancelled { card_id: 1u64 })
+    assert st.cards[0].remaining_ms == CANCEL_DURATION_MS - 120u64
+    assert st.cards[0].result_light.elapsed_ms == 120u64 && has_any_animation(st)
+    let _ = tick_cards(mut st, CANCEL_DURATION_MS - CARD_EXIT_MS - 120u64)
+    assert !result_light_active(st.cards[0]) && st.cards[0].exit_ms is .Some(0u64)
+    let _ = tick_cards(mut st, CARD_EXIT_MS)
+    assert st.cards.is_empty()
+}
+
 test "popup keeps its shadow after the entrance light fades without moving the surface" {
     let st = AppState.new(default_config())
     open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
@@ -291,6 +420,115 @@ test "card keyboard edits the selected name, returns to formats and pastes once"
     assert st.cards[0].status is .Cancelled
 }
 
+// Repeat real labels to exercise long lists without advertising extra codecs.
+priv fn long_format_view(st: view AppState, mut v: ui.View<Msg>) {
+    let card = st.cards[0]
+    let .ChoosingFormat { selected_idx, .. } = card.status else { return }
+    let formats = phase1_output_formats()
+    let labels: Vec<str> = []
+    for i in 0u64..30u64 { labels.push(OutputFormat.label(formats[i % formats.len()])) }
+    let rail = FormatRail { owner: .Card { id: card.id }, width: v.width(), offset: card.format_scroll }
+    v.stack("parent", ui.Box.fill()) { mut v =>
+        v.key(.Right, ui.Mods {}, .CardMoveSelection { card_id: card.id, delta: 1i64 })
+        draw_format_selector(mut v, "formats", rail, labels.view_of(), selected_idx, false) { i =>
+            .CardSelectOption { card_id: card.id, idx: i % formats.len() }
+        }
+    }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Wheel { dy, .. } => .Send(.SettingsScrollBy { dy })
+            _ => .Pass
+        }
+    }
+}
+
+priv fn long_format_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.Input) {
+    scene.input_with(mut st, input, |s, mut v| long_format_view(s, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => long_format_view(s, mut v) }
+}
+
+test "long format rail scrolls independently and keyboard selection reveals the pill" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(true), (2u32, 2u32), .None)
+    st.content_body_h = 1200.0
+    st.content_viewport_h = 480.0
+    let scene = ui.Scene.open<Msg>(512u64, 356.0, 80.0)
+    let rail = ui.key("parent").child("formats")
+    let vp = rail.child("viewport")
+    let track = vp.child("offset").child("track")
+    let choices = track.child("choices")
+    long_format_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
+    let .Some(bounds) = scene.rect_of(vp) else { assert false; return }
+    let .Some(first) = scene.rect_of(choices.child("opt_0")) else { assert false; return }
+    assert std.f32.abs(first.x - bounds.x) < 0.1 && first.w >= 43.99
+    assert scene.rect_of(choices.child("opt_29")) is .None
+    long_format_input(mut scene, mut st, .Wheel { x: 60.0, y: 14.0, dy: 24.0 })
+    assert (st.cards[0].format_scroll ?? 0.0) > 0.0 && st.content_scroll_target == 0.0
+    assert st.pending_jobs.is_empty() && st.cards[0].status is .ChoosingFormat { selected_idx: 0u64, .. }
+    long_format_input(mut scene, mut st, .Wheel { x: 80.0, y: 15.0, dx: 4000.0, dy: 0.0, precise: true })
+    long_format_input(mut scene, mut st, .Tick { now_ns: 601_000_000u64 })
+    let .Some(last) = scene.rect_of(choices.child("opt_29")) else { assert false; return }
+    assert std.f32.abs(last.x + last.w - bounds.x - bounds.w) < 0.1
+    assert scene.rect_of(choices.child("opt_0")) is .None
+    long_format_input(mut scene, mut st, .Key { key: .Right })
+    long_format_input(mut scene, mut st, .Tick { now_ns: 1_201_000_000u64 })
+    let .Some(selected) = scene.rect_of(choices.child("opt_1")) else { assert false; return }
+    let .Some(pill) = scene.rect_of(track.child("slide").child("pill")) else { assert false; return }
+    assert std.f32.abs(pill.x - selected.x) < 0.1 && selected.x >= bounds.x
+    assert st.cards[0].format_scroll is .None
+    let .Some(next) = scene.rect_of(rail.child("next")) else { assert false; return }
+    long_format_input(mut scene, mut st, .Down { x: next.x + 8.0, y: 16.0 })
+    long_format_input(mut scene, mut st, .Up { x: next.x + 8.0, y: 16.0 })
+    assert (st.cards[0].format_scroll ?? 0.0) > 0.0 && st.pending_jobs.is_empty()
+    long_format_input(mut scene, mut st, .Wheel { x: 120.0, y: 16.0, dy: 4000.0 })
+    long_format_input(mut scene, mut st, .Tick { now_ns: 1_801_000_000u64 })
+    let x = last.x + last.w * 0.5
+    long_format_input(mut scene, mut st, .Down { x, y: 16.0 })
+    long_format_input(mut scene, mut st, .Up { x, y: 16.0 })
+    assert st.pending_jobs.len() == 1u64 && st.pending_jobs[0].target == .Some(.Ico)
+}
+
+test "one format pill moves, stretches and retargets while labels stay still" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(true), (2u32, 2u32), .None)
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let rail = ui.key("card_1").child("surface").child("picker").child("fmt_row")
+    let pill = rail.child("slide").child("pill")
+    let choices = rail.child("choices")
+    card_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
+    let .Some(png) = scene.rect_of(choices.child("opt_0")) else { assert false; return }
+    let .Some(jpeg) = scene.rect_of(choices.child("opt_1")) else { assert false; return }
+    let .Some(first) = scene.rect_of(pill) else { assert false; return }
+    assert std.f32.abs(first.x - png.x) < 0.1 && std.f32.abs(first.w - png.w) < 0.1
+    assert jpeg.w > png.w
+    card_input(mut scene, mut st, .Key { key: .Right })
+    card_input(mut scene, mut st, .Tick { now_ns: 41_000_000u64 })
+    let .Some(moving) = scene.rect_of(pill) else { assert false; return }
+    assert moving.x > first.x && moving.x < jpeg.x && moving.w > first.w
+    card_input(mut scene, mut st, .Key { key: .Right })
+    card_input(mut scene, mut st, .Tick { now_ns: 81_000_000u64 })
+    card_input(mut scene, mut st, .Key { key: .Left })
+    card_input(mut scene, mut st, .Tick { now_ns: 650_000_000u64 })
+    let .Some(landed) = scene.rect_of(pill) else { assert false; return }
+    assert std.f32.abs(landed.x - jpeg.x) < 0.1 && std.f32.abs(landed.w - jpeg.w) < 0.1
+    let .Some(still) = scene.rect_of(choices.child("opt_1")) else { assert false; return }
+    assert still.x == jpeg.x && still.w == jpeg.w
+
+    // Clicking ahead of the moving pill still confirms the label under the pointer.
+    card_input(mut scene, mut st, .Key { key: .Left })
+    card_input(mut scene, mut st, .Tick { now_ns: 690_000_000u64 })
+    let .Some(ico) = scene.rect_of(choices.child("opt_5")) else { assert false; return }
+    let x = ico.x + ico.w * 0.5
+    let y = ico.y + ico.h * 0.5
+    card_input(mut scene, mut st, .Down { x, y })
+    card_input(mut scene, mut st, .Up { x, y })
+    assert st.pending_jobs.len() == 1u64 && st.pending_jobs[0].target == .Some(.Ico)
+}
+
 test "card fits seven formats, keycaps and long names without shifting the controls" {
     let st = AppState.new(default_config())
     let src = make_sample_png_src(false)
@@ -305,11 +543,11 @@ test "card fits seven formats, keycaps and long names without shifting the contr
     let .Some(name) = scene.rect_of(title.child("stem_txt")) else { assert false; return }
     let .Some(edit) = scene.rect_of(title.child("rename")) else { assert false; return }
     assert name.x + name.w <= edit.x && edit.x + edit.w <= CARD_WIDTH_PT - 12.0
-    let rail = surface.child("picker").child("fmt_row")
+    let rail = surface.child("picker").child("fmt_row").child("choices")
     let right = 0.0
     for idx in 0u64..7u64 {
         let .Some(opt) = scene.rect_of(rail.child("opt_$idx")) else { assert false; return }
-        let .Some(label) = scene.rect_of(rail.child("opt_$idx").child("face").child("label")) else { assert false; return }
+        let .Some(label) = scene.rect_of(rail.child("opt_$idx").child("label")) else { assert false; return }
         assert opt.x >= right && opt.w >= 44.0
         assert label.x >= opt.x && label.x + label.w <= opt.x + opt.w
         right = opt.x + opt.w
@@ -816,7 +1054,7 @@ test "compact converter keeps every output format on the same row and selects th
     let .Some(box) = scene.rect_of(rail) else { assert false; return }
     let formats = phase1_output_formats()
     for i in 0u64..formats.len() {
-        let .Some(option) = scene.rect_of(rail.child("opt_$i")) else { assert false; return }
+        let .Some(option) = scene.rect_of(rail.child("choices").child("opt_$i")) else { assert false; return }
         assert option.x >= box.x && option.x + option.w <= box.x + box.w
         assert option.y >= box.y && option.y + option.h <= box.y + box.h
         let x = option.x + option.w * 0.5
@@ -883,6 +1121,34 @@ test "settings drag spans the header and excludes only visible buttons at zoom" 
         assert height == bottom && hotkeys.len() == 12u64
         assert hotkeys[10] < hotkeys[0]
     }
+}
+
+test "sidebar power hover expands to the left and allows dragging out to cancel" {
+    let st = AppState.new(default_config())
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let id = ui.key("settings_root").child("layout").child("sidebar").child("sidebar_footer").child("foot_quit")
+    let .Some(r) = scene.rect_of(id) else { assert false; return }
+    let x = r.x + r.w * 0.5
+    let y = r.y + r.h * 0.5
+    settings_input(mut scene, mut st, .Move { x, y })
+    settings_input(mut scene, mut st, .Down { x, y })
+    for i in 1u64..20u64 {
+        settings_input(mut scene, mut st, .Tick { now_ns: i * 16_000_000u64 })
+    }
+    let .Some(pressed) = scene.rect_of(id) else { assert false; return }
+    assert pressed.w > r.w && pressed.y == r.y && pressed.h == r.h
+    assert std.f32.abs(pressed.x + pressed.w - r.x - r.w) < 0.01
+    let .Some(label) = scene.rect_of(id.child("face").child("label")) else { assert false; return }
+    assert label.x > pressed.x
+    settings_input(mut scene, mut st, .Move { x: pressed.x - 20.0, y })
+    settings_input(mut scene, mut st, .Up { x: pressed.x - 20.0, y })
+    assert !st.quit_requested
+    settings_input(mut scene, mut st, .Move { x, y })
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.quit_requested && btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
 }
 
 test "compact sidebar keeps shortcut hints inside the tab and routes a click once" {

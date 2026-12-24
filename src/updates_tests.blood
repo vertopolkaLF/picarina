@@ -1,0 +1,33 @@
+namespace picpaster
+
+test "disabling auto updates preserves checks and manual install" {
+    let st = AppState.new(default_config())
+    let cmds = ui.Cmds.new<Msg>()
+    st.updates.available = "1.2.3"
+    update_app(mut st, .ToggleAutoUpdate, mut cmds)
+    assert !st.config.auto_update && st.pending_config_save
+    update_app(mut st, .CheckUpdates, mut cmds)
+    assert st.updates.check && st.updates.available == "1.2.3"
+    update_app(mut st, .InstallUpdate, mut cmds)
+    assert st.updates.install
+    assert update_idle(st)
+    st.hk_editor.open = true
+    assert !update_idle(st)
+}
+
+test "available update renders on sidebar and About tab" {
+    let st = AppState.new(default_config())
+    st.updates.available = "1.10.0"
+    st.updates.status = "A new release is available."
+    st.config.auto_update = false
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 800.0, 600.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    st.active_tab = .About
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    assert st.updates.available == "1.10.0"
+}

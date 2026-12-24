@@ -9,6 +9,8 @@
 #include <shlguid.h>
 #include <dwmapi.h>
 #include <stdbool.h>
+#include <wchar.h>
+#include "updates.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -573,10 +575,11 @@ static void show_tray_menu(HWND hwnd) {
     if (!menu) {
         return;
     }
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, L"PicPaster v0.1.0");
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, update_title);
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_PASTE_PNG, L"Paste as PNG");
     AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
+    AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, update_available ? L"Update available..." : L"Check for updates...");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_EXIT, L"Exit");
 
@@ -601,6 +604,9 @@ static void show_tray_menu(HWND hwnd) {
             break;
         case PP_MENU_OPEN_SETTINGS:
             push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
+            break;
+        case PP_MENU_CHECK_UPDATES:
+            push_event(PP_EV_TRAY_CHECK_UPDATES, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
             break;
         case PP_MENU_EXIT:
             push_event(PP_EV_TRAY_EXIT, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);

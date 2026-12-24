@@ -162,6 +162,42 @@ pub const CARD_LIGHT_MS: u64 = 1260u64
 pub const CARD_EXIT_MS: u64 = 180u64
 pub const PICKER_FADE_MS: u64 = 90u64
 
+@derive(Copy)
+pub struct ResultLight {
+    pub age_ms: u64 = 0u64
+    pub elapsed_ms: u64 = 0u64
+    pub duration_ms: u64 = 0u64
+}
+
+fn result_light_active(card: view ProgressCard) -> bool {
+    let light = card.result_light
+    (card.status is .Done { .. } | .Cancelled) && (light.duration_ms == 0u64 || light.elapsed_ms < light.duration_ms)
+}
+
+// Advance the bottom edge and the result sweep on one clock. The sweep starts
+// when the moving tip actually lands, even if the worker finished before paint.
+fn advance_card_signal(mut card: ProgressCard, dt_ms: u64) -> bool {
+    let filling = false
+    if card_progress_target(card.status) is .Some(target) {
+        ui.motion.retarget(mut card.progress_anim, target)
+        filling = ui.motion.advance(mut card.progress_anim, SPRING_UI, dt_ms.to_f32() / 1000.0, 0.005)
+    }
+    if !result_light_active(card) { return filling }
+    let light = card.result_light
+    light.age_ms += dt_ms
+    if !filling {
+        if light.duration_ms == 0u64 {
+            // Fit short notifications without tying animation progress to the
+            // dismissal timer, which can pause on hover or during rename.
+            let budget = std.num.max<u64>(card.remaining_ms, CARD_EXIT_MS + 1u64) - CARD_EXIT_MS
+            light.duration_ms = std.num.min<u64>(CARD_LIGHT_MS, budget)
+        }
+        light.elapsed_ms += std.num.min<u64>(dt_ms, light.duration_ms - light.elapsed_ms)
+    }
+    card.result_light = light
+    true
+}
+
 fn card_motion(card: view ProgressCard) -> (f32, f32) {
     let t = ui.clamp01(card.entrance_ms.to_f32() / 300.0)
     let left = 1.0 - t

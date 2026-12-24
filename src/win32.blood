@@ -13,6 +13,7 @@ pub shareable extern service Win32Sys {
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
     fn wait_keys_released(timeout_ms: u32) -> i32 = "pp_win_wait_keys_released"
     fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
+    fn update_control(action: i32, version: [u8], mut result: [u8]) -> i32 = "pp_win_update_control"
     fn get_autostart() -> i32 = "pp_win_get_autostart"
     fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
     fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"
@@ -65,6 +66,7 @@ pub enum NativeEvent {
     None
     TrayOpenSettings
     TrayPastePng
+    TrayUpdates
     TrayExit
     HotkeyFired { pub binding_id: u64 }
     IpcCommand { pub payload: str }
@@ -151,6 +153,7 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
     if kind == 0u64 { return .None }
     if kind == 1u64 { return .TrayOpenSettings }
     if kind == 2u64 { return .TrayPastePng }
+    if kind == 3u64 { return .TrayUpdates }
     if kind == 4u64 { return .TrayExit }
     if kind == 5u64 { return .HotkeyFired { binding_id: meta[1] } }
     if kind == 6u64 {
