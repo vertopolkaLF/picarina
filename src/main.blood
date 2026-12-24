@@ -288,14 +288,21 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
 
     let work_right = state.work_area.left + state.work_area.width
     let work_bottom = state.work_area.top + state.work_area.height
-    let stack_y: f32 = 16.0
+    // The host sizes a window as logical_pt * monitor_dpi * ui_scale, while the work area is in
+    // dpi-normalized points. Anchor math must therefore use the ui-scaled extent, otherwise cards
+    // grow past the right/bottom edge when a custom UI scale is set.
+    let ui_sc = ui_scale_factor(state.config.ui_scale_milli)
+    let edge_margin: f32 = 16.0 * ui_sc
+    let card_gap: f32 = 10.0 * ui_sc
+    let stack_y: f32 = edge_margin
     let i: u64 = 0u64
     while i < state.cards.len() {
         let card = state.cards[i]
         let h = card_window_height(card)
-        let dx = shake_offset_x(card.shake_remaining_ms)
-        let ox = work_right - CARD_WIDTH_PT - 16.0 + dx
-        let oy = work_bottom - stack_y - h
+        let h_eff = h * ui_sc
+        let dx = shake_offset_x(card.shake_remaining_ms) * ui_sc
+        let ox = work_right - CARD_WIDTH_PT * ui_sc - edge_margin + dx
+        let oy = work_bottom - stack_y - h_eff
         let focus: ui.PanelFocus = if card_needs_focus(card) { .Activating } else { .NonActivating }
         sh.window_with(
             .Card { id: card.id },
@@ -311,7 +318,7 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                 theme: .Dark
             },
         )
-        stack_y += h + 10.0
+        stack_y += h_eff + card_gap
         i += 1u64
     }
 
