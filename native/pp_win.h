@@ -54,6 +54,7 @@ int32_t pp_win_get_work_area(int32_t *xywh_dpi, size_t cap);
 uint32_t pp_win_get_win_build(void);
 int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len);
 uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset);
+void pp_win_reveal_card(uint64_t handle);
 uint32_t pp_win_card_input(uint64_t handle);
 int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len);
 uint64_t pp_win_foreground(void);

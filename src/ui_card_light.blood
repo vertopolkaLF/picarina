@@ -1,16 +1,41 @@
 namespace picpaster
 
-// Clockwise path along the top, around both right corners and back along the bottom.
 // The normal offsets each strip from the same centerline, even on the arcs.
 @derive(Copy)
-priv struct RimPoint {
+struct RimPoint {
     point: ui.canvas.Pt
     normal: ui.canvas.Pt
     ink: ui.Color
 }
 
-priv fn rim_ink(s: f32, t: f32, empty: bool) -> ui.Color {
-    let u = s - 0.09 * t
+@derive(Copy)
+struct RimSweep {
+    head: f32
+    opacity: f32
+    trail: f32
+    tint_shift: f32
+}
+
+priv fn rim_fade(x: f32) -> f32 {
+    let t = ui.clamp01(x)
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn rim_sweep(t: f32) -> RimSweep {
+    // Blend cubic and quadratic ease-out. The last few pixels keep moving
+    // while the light fades back into the upper-left corner.
+    let left = 1.0 - t
+    let head = 1.0 - left * left * (0.2 + 0.8 * left)
+    RimSweep {
+        head
+        opacity: rim_fade(t / 0.08) * rim_fade(left / 0.28)
+        trail: std.num.min<f32>(head + 0.03, 0.08 + 0.31 * left)
+        tint_shift: 0.09 * t
+    }
+}
+
+priv fn rim_ink(s: f32, sweep: RimSweep, empty: bool) -> ui.Color {
+    let u = s - sweep.tint_shift
     let color = if empty {
         c_rgb(COL_ERR)
     } else if u < 0.29 {
@@ -22,67 +47,47 @@ priv fn rim_ink(s: f32, t: f32, empty: bool) -> ui.Color {
     } else if u < 0.65 {
         mix_rgb(0x28E78Bu32, 0x2DDDEEu32, (u - 0.54) / 0.11)
     } else {
-        mix_rgb(0x2DDDEEu32, 0x317EFFu32, (u - 0.65) / 0.10)
+        mix_rgb(0x2DDDEEu32, 0x438AFFu32, (u - 0.65) / 0.10)
     }
-    // A fast sweep across the top, easing into the bottom midpoint. Shorten
-    // the trail as it slows so the last glint stays near the endpoint.
-    let head = 1.0 - (1.0 - t) * (1.0 - t)
-    let leading = ui.clamp01(1.0 + (head - s) / 0.09)
-    let trailing = ui.clamp01(1.0 - (head - s - 0.08) / (0.50 - 0.31 * t - 0.13 * t * t))
-    let ends = ui.clamp01(s * 45.0) * ui.clamp01((1.0 - s) * 32.0)
-    let fade = ui.clamp01((1.0 - t) / 0.30)
-    color.with_alpha(leading * trailing * ends * fade)
+    // Signed distance around the loop keeps both sides of the seam identical.
+    let delta = sweep.head - s
+    let gap = if delta > 0.5 { delta - 1.0 } else if delta < -0.5 { delta + 1.0 } else { delta }
+    let intensity = if gap < 0.0 { rim_fade(1.0 + gap / 0.055) } else { rim_fade(1.0 - gap / sweep.trail) }
+    color.with_alpha(intensity * sweep.opacity)
 }
 
-priv fn rim_point(i: u64, w: f32, h: f32, t: f32, empty: bool) -> RimPoint {
+// Each half starts at a corner and traverses two arcs and two straight edges.
+// Rotate the first half by 180 degrees to trace the bottom and left edges.
+fn rim_point(i: u64, w: f32, h: f32, sweep: RimSweep, empty: bool) -> RimPoint {
     let r = CARD_RADIUS_PT
-    // Use distance along the actual perimeter so speed stays continuous
-    // across all three arcs and on both short and tall cards.
     let arc = r * 1.57079633
     let top = w - 2.0 * r
     let side = h - 2.0 * r
-    let bottom = top * 0.5
-    let total = 3.0 * arc + top + side + bottom
-    if i >= 8u64 && i <= 24u64 {
-        let d = top * (i - 8u64).to_f32() / 16.0
-        return RimPoint {
-            point: ui.canvas.Pt.new(r + d, 0.0)
-            normal: ui.canvas.Pt.new(0.0, -1.0)
-            ink: rim_ink((arc + d) / total, t, empty)
-        }
-    }
-    if i >= 48u64 {
-        let remaining = bottom * (60u64 - i).to_f32() / 12.0
-        return RimPoint {
-            point: ui.canvas.Pt.new(w * 0.5 + remaining, h)
-            normal: ui.canvas.Pt.new(0.0, 1.0)
-            ink: rim_ink(1.0 - remaining / total, t, empty)
-        }
-    }
-    if i >= 32u64 && i <= 40u64 {
-        let d = side * (i - 32u64).to_f32() / 8.0
-        return RimPoint {
-            point: ui.canvas.Pt.new(w, r + d)
-            normal: ui.canvas.Pt.new(1.0, 0.0)
-            ink: rim_ink((2.0 * arc + top + d) / total, t, empty)
-        }
-    }
-    let (start, turns, distance) = if i < 8u64 {
-        (0u64, -2.0f32, 0.0f32)
-    } else if i < 32u64 {
-        (24u64, -1.0f32, arc + top)
+    let half = 2.0 * arc + top + side
+    let j = i % 40u64
+    let (point, normal, distance) = if j >= 8u64 && j <= 24u64 {
+        let d = top * (j - 8u64).to_f32() / 16.0
+        (ui.canvas.Pt.new(r + d, 0.0), ui.canvas.Pt.new(0.0, -1.0), arc + d)
+    } else if j >= 32u64 {
+        let d = side * (j - 32u64).to_f32() / 8.0
+        (ui.canvas.Pt.new(w, r + d), ui.canvas.Pt.new(1.0, 0.0), 2.0 * arc + top + d)
     } else {
-        (40u64, 0.0f32, 2.0 * arc + top + side)
+        let (start, turns, cx, base) = if j < 8u64 {
+            (0u64, -2.0f32, r, 0.0f32)
+        } else {
+            (24u64, -1.0f32, w - r, arc + top)
+        }
+        let f = (j - start).to_f32() / 8.0
+        let angle = (turns + f) * 1.57079633
+        let n = ui.canvas.Pt.new(std.f32.cos(angle), std.f32.sin(angle))
+        (ui.canvas.Pt.new(cx + r * n.x, r + r * n.y), n, base + arc * f)
     }
-    let f = (i - start).to_f32() / 8.0
-    let angle = (turns + f) * 1.57079633
-    let normal = ui.canvas.Pt.new(std.f32.cos(angle), std.f32.sin(angle))
-    let cx = if i < 8u64 { r } else { w - r }
-    let cy = if i < 32u64 { r } else { h - r }
+    let opposite = i >= 40u64 && i < 80u64
+    let s = distance / (2.0 * half) + (if opposite { 0.5 } else { 0.0 })
     RimPoint {
-        point: ui.canvas.Pt.new(cx + r * normal.x, cy + r * normal.y)
-        normal
-        ink: rim_ink((distance + arc * f) / total, t, empty)
+        point: if opposite { ui.canvas.Pt.new(w - point.x, h - point.y) } else { point }
+        normal: if opposite { ui.canvas.Pt.new(-normal.x, -normal.y) } else { normal }
+        ink: rim_ink(s, sweep, empty)
     }
 }
 
@@ -124,8 +129,10 @@ fn draw_card_shadow(mut v: ui.View<Msg>, h: f32) {
 
 fn draw_card_light(mut v: ui.View<Msg>, h: f32, t: f32, empty: bool) {
     let w = CARD_WIDTH_PT - CARD_INSET_PT * 2.0
-    let path: [RimPoint; 61] = [rim_point(0u64, w, h, t, empty); 61]
-    for i in 1u64..61u64 { path[i] = rim_point(i, w, h, t, empty) }
+    let sweep = rim_sweep(t)
+    // Less than half the loop is lit at once. Transparent segments are skipped.
+    let path: [RimPoint; 81] = [rim_point(0u64, w, h, sweep, empty); 81]
+    for i in 1u64..80u64 { path[i] = rim_point(i, w, h, sweep, empty) }
     draw_neon(mut v, "rim", w, h, path)
 }
 

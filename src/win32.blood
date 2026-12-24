@@ -20,6 +20,7 @@ pub shareable extern service Win32Sys {
     fn get_win_build() -> u32 = "pp_win_get_win_build"
     fn focus_window_by_title(title_utf8: [u8]) -> i32 = "pp_win_focus_window_by_title"
     fn setup_card(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_card"
+    fn reveal_card(handle: u64) = "pp_win_reveal_card"
     fn card_input(handle: u64) -> u32 = "pp_win_card_input"
     fn card_file(handle: u64, path: [u8]) -> i32 = "pp_win_card_file"
     fn foreground() -> u64 = "pp_win_foreground"

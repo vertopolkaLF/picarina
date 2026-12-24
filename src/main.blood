@@ -313,7 +313,9 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                     // explicitly once the chooser or editor has actually been mounted.
                     focus: .NoKey
                     close: .Hide
-                    visible: true
+                    // Windows shows a new panel before applying its origin and
+                    // backdrop. Mount it hidden for the native setup turn.
+                    visible: card.native_handle != 0u64 && card.card_icons_uploaded
                 }
                 theme: .Dark
             },
@@ -354,6 +356,8 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
             state.cards[i].native_handle = Win32Sys.setup_card(title.view_of(), CARD_WIDTH_PT.to_u32(), CARD_RADIUS_PT.to_u32(), CARD_INSET_PT.to_u32())
         }
         if interactive && state.cards[i].focus_requested {
+            // Keep the request until the first submitted frame is revealed.
+            if state.cards[i].height_anim.x < 0.0 { continue }
             if state.cards[i].return_window == 0u64 { state.cards[i].return_window = Win32Sys.foreground() }
             let _ = Win32Sys.card_focus(title.view_of(), state.cards[i].return_window, 1i32)
         } else if restore {
@@ -389,8 +393,10 @@ fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt
         let .Some(slot) = r.find_slot(.Card { id }) else { continue }
         let .Some(lw) = r.take_slot(slot) else { continue }
         let surface = lw.session.scene.rect_of(ui.key("card_$id").child("surface"))
+        let submitted = !lw.sh.has_pending_submit()
         r.restore_slot(slot, move lw)
-        if surface is .Some(_) {
+        if submitted && surface is .Some(_) {
+            Win32Sys.reveal_card(state.cards[i].native_handle)
             present_card(mut state.cards[i])
             dirty = true
         }

@@ -1624,9 +1624,20 @@ uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uin
     DWORD_PTR geometry = MAKELONG(radius, inset);
     if (!hwnd || !SetWindowSubclass(hwnd, card_proc, width, geometry)) return 0;
     SetPropW(hwnd, L"PicPaster.Card", (HANDLE)(uintptr_t)1);
+    // The host skips presents while hidden. Cloaking lets it submit the first
+    // frame after ShowWindow without exposing an uninitialized swap chain.
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
     clear_card_backdrop(hwnd);
     round_card(hwnd, width, geometry);
     return (uint64_t)(uintptr_t)hwnd;
+}
+
+void pp_win_reveal_card(uint64_t handle) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd || !GetPropW(hwnd, L"PicPaster.Card")) return;
+    BOOL cloak = FALSE;
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
 }
 
 int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len) {

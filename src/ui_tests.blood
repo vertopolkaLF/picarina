@@ -112,6 +112,31 @@ test "portrait converter preview and landscape card preserve aspect ratio and ce
     assert std.f32.abs(image_rect.y + image_rect.h * 0.5 - box.y - box.h * 0.5) < 0.5
 }
 
+priv fn first_panel_visible(st: AppState) -> bool {
+    let shell = ui.app.Shell.new<WinId, Msg>()
+    run_shell_spec(st, mut shell)
+    let .FloatingPanel { visible, .. } = shell.items[1].spec.kind else { assert false; return false }
+    visible
+}
+
+test "popup mounts hidden until native setup and texture upload finish" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
+    assert !first_panel_visible(st)
+    st.cards[0].card_icons_uploaded = true
+    assert !first_panel_visible(st)
+    st.cards[0].card_icons_uploaded = false
+    st.cards[0].native_handle = 1u64
+    assert !first_panel_visible(st)
+    st.cards[0].card_icons_uploaded = true
+    assert first_panel_visible(st)
+    let _ = tick_cards(mut st, 1000u64)
+    assert st.cards[0].focus_requested && st.cards[0].entrance_ms == 0u64
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, 16u64)
+    assert st.cards[0].entrance_ms == 16u64
+}
+
 test "popup keeps its shadow after the entrance light fades without moving the surface" {
     let st = AppState.new(default_config())
     open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
