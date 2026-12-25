@@ -9,8 +9,13 @@ typedef struct {
     uint32_t *pixels;
 } ShotSurface;
 
+typedef enum { SHOT_QUIET, SHOT_HINT, SHOT_SHORTCUTS } ShotHelp;
+
 typedef struct {
-    ShotSurface original, shaded;
+    ShotSurface original, shaded, frame;
+    HRGN dirty;
+    uint32_t *lens_pixels;
+    HPEN guides;
     int x, y, w, h;
     POINT anchor, pointer;
     bool pressed, dragging, closing, whole;
@@ -20,6 +25,7 @@ typedef struct {
     ShotProbe *probe;
     unsigned level;
     bool level_locked, probe_queued;
+    ShotHelp help;
     HFONT font;
 } Screenshot;
 
@@ -59,6 +65,11 @@ static void shot_free(Screenshot *s) {
     if (s->original.bitmap) DeleteObject(s->original.bitmap);
     if (s->shaded.dc) DeleteDC(s->shaded.dc);
     if (s->shaded.bitmap) DeleteObject(s->shaded.bitmap);
+    if (s->frame.dc) DeleteDC(s->frame.dc);
+    if (s->frame.bitmap) DeleteObject(s->frame.bitmap);
+    if (s->dirty) DeleteObject(s->dirty);
+    if (s->guides) DeleteObject(s->guides);
+    free(s->lens_pixels);
     if (s->font) DeleteObject(s->font);
     free(s);
 }
@@ -160,17 +171,62 @@ static RECT shot_selection(const Screenshot *s) {
     return r;
 }
 
-enum { SHOT_PROBE_TIMER = 1 };
+enum { SHOT_PROBE_TIMER = 1, SHOT_HINT_TIMER, SHOT_CELLS = 17, SHOT_MAX_ZOOM = 21 };
+
+// Keep an odd number of pixels per cell so its center is unambiguous.
+static int shot_zoom(RECT m) {
+    int side = m.bottom - m.top;
+    if (m.right - m.left < side) side = m.right - m.left;
+    int scale = (side / 96) | 1;
+    return scale < 5 ? 5 : scale > SHOT_MAX_ZOOM ? SHOT_MAX_ZOOM : scale;
+}
+
+// Do not repaint every monitor just to move a pair of one-pixel lines.
+static void shot_dirty_pointer(HWND hwnd, const Screenshot *s, RECT monitor, int u) {
+    int x = s->pointer.x, y = s->pointer.y;
+    // Include the readout and the clearance around small targets.
+    int pad = SHOT_CELLS * shot_zoom(monitor) + 17*u;
+    if (pad < 32*u) pad = 32*u;
+    RECT lens = {x-pad, y-pad, x+pad, y+pad};
+    RECT row = {0, y, s->w, y+1}, column = {x, 0, x+1, s->h};
+    InvalidateRect(hwnd, &lens, FALSE);
+    InvalidateRect(hwnd, &row, FALSE);
+    InvalidateRect(hwnd, &column, FALSE);
+}
+
+// The anchor stays fixed during a drag. Only two bands change between
+// successive rectangles, including when the pointer crosses the anchor.
+static void shot_dirty_drag(HWND hwnd, POINT from, POINT to, int width, int height) {
+    RECT x = {from.x < to.x ? from.x : to.x, 0, from.x > to.x ? from.x : to.x, height};
+    RECT y = {0, from.y < to.y ? from.y : to.y, width, from.y > to.y ? from.y : to.y};
+    InflateRect(&x, 2, 0);
+    InflateRect(&y, 0, 2);
+    InvalidateRect(hwnd, &x, FALSE);
+    InvalidateRect(hwnd, &y, FALSE);
+}
+
+static int shot_help_height(ShotHelp help, int u) {
+    return help == SHOT_SHORTCUTS ? 18*u : help == SHOT_HINT ? 5*u : 0;
+}
 
 static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
     RECT before = shot_selection(s), monitor = shot_monitor(s);
     bool same_monitor = PtInRect(&monitor, p);
-    int help_edge = monitor.top + 11 * MulDiv(8, GetDpiForWindow(hwnd), 96);
-    bool move_help = (p.y < help_edge) != (s->pointer.y < help_edge);
+    int u = MulDiv(8, GetDpiForWindow(hwnd), 96);
+    int help_edge = monitor.top + shot_help_height(s->help, u) + 4*u;
+    bool move_help = s->help != SHOT_QUIET && (p.y < help_edge) != (s->pointer.y < help_edge);
+    POINT previous = s->pointer;
+    if (same_monitor) shot_dirty_pointer(hwnd, s, monitor, u);
     s->pointer = p;
     if (s->pressed) {
+        bool was_dragging = s->dragging;
         if (abs(p.x - s->anchor.x) >= 3 || abs(p.y - s->anchor.y) >= 3) s->dragging = true;
-        if (s->dragging) InvalidateRect(hwnd, NULL, FALSE);
+        if (s->dragging) s->help = SHOT_QUIET;
+        if (s->dragging != was_dragging || !same_monitor || move_help) InvalidateRect(hwnd, NULL, FALSE);
+        else {
+            shot_dirty_pointer(hwnd, s, monitor, u);
+            if (s->dragging) shot_dirty_drag(hwnd, previous, p, s->w, s->h);
+        }
         return;
     }
     POINT physical = {s->x + p.x, s->y + p.y};
@@ -189,6 +245,7 @@ static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
     }
     RECT after = shot_selection(s);
     if (!same_monitor || move_help || !EqualRect(&before, &after)) InvalidateRect(hwnd, NULL, FALSE);
+    else shot_dirty_pointer(hwnd, s, monitor, u);
     // Sample the latest position at most once per interval, even during
     // continuous mouse motion. A known leaf cannot reveal a deeper control.
     if (s->probe && s->native.count && !s->level_locked && !s->probe_queued &&
@@ -246,92 +303,64 @@ static void shot_text(HDC dc, RECT r, const wchar_t *text, COLORREF color) {
     DrawTextW(dc, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
 
-// A single row of keycaps on the current monitor. Move it out of the way
-// near the top edge, and shed the secondary shortcuts on narrow screens.
+// Only the brief startup hint and the on-demand shortcut list sit away
+// from the pointer. Leave the rest of the screen clear while aiming.
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
-    static const struct { const wchar_t *key, *action; } hints[] = {
-        {L"Click", L"Copy"}, {L"Drag", L"Area"}, {L"Shift", L"Window"},
-        {L"Wheel", L"Level"}, {L"Esc", L"Cancel"}, {L"Space", L"Monitor"}, {L"Enter", L"All screens"}
+    if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
+    static const struct { const wchar_t *key, *action; } keys[] = {
+        {L"Click", L"Copy target"}, {L"Space", L"This monitor"},
+        {L"Drag", L"Select area"}, {L"Enter", L"All screens"},
+        {L"Wheel", L"Change level"}, {L"Esc", L"Cancel"},
+        {L"Shift", L"Whole window"}, {L"F1", L"Hide shortcuts"}
     };
-    int width = u, count = 0, keys[ARRAYSIZE(hints)], labels[ARRAYSIZE(hints)];
-    for (int i = 0; i < (int)ARRAYSIZE(hints); ++i) {
-        keys[i] = shot_width(dc, hints[i].key) + 2*u;
-        labels[i] = shot_width(dc, hints[i].action);
-        int add = keys[i] + labels[i] + 3*u;
-        if (width + add > m.right - m.left - 4*u) break;
-        width += add;
-        ++count;
-    }
-    if (!count) return (RECT){0};
+    const wchar_t *tip = L"Click to copy or drag to select";
+    const wchar_t *more = L"F1  Shortcuts";
+    int height = shot_help_height(s->help, u);
+    int width = s->help == SHOT_HINT ? shot_width(dc, tip) + shot_width(dc, more) + 8*u : 48*u;
+    if (width > m.right - m.left || height + 6*u > m.bottom - m.top) return (RECT){0};
     int x = (m.left + m.right - width) / 2;
-    int y = s->pointer.y < m.top + 11*u ? m.bottom - 9*u : m.top + 3*u;
-    RECT strip = {x, y, x + width, y + 6*u};
-    shot_box(dc, strip, 2*u, RGB(19, 24, 37), RGB(69, 82, 108));
-    x += u + u/2;
-    for (int i = 0; i < count; ++i) {
-        bool active = (i == 2 && s->whole) || (i == 3 && s->level_locked);
-        RECT key = {x, y+u, x + keys[i], y+5*u};
-        shot_box(dc, key, u, active ? RGB(46, 105, 208) : RGB(37, 47, 68),
-                 active ? RGB(126, 183, 255) : RGB(63, 77, 101));
-        shot_text(dc, key, hints[i].key, RGB(239, 245, 255));
-        x += keys[i] + u;
-        shot_text(dc, (RECT){x, y, x + labels[i], y + 6*u}, hints[i].action, RGB(180, 200, 228));
-        x += labels[i] + 2*u;
+    int y = s->pointer.y < m.top + height + 4*u ? m.bottom - height - 2*u : m.top + 2*u;
+    RECT panel = {x, y, x + width, y + height};
+    shot_box(dc, panel, u, RGB(24, 27, 34), RGB(68, 73, 84));
+    if (s->help == SHOT_HINT) {
+        int split = x + shot_width(dc, tip) + 4*u;
+        shot_text(dc, (RECT){x, y, split, panel.bottom}, tip, RGB(241, 243, 247));
+        SetDCBrushColor(dc, RGB(72, 77, 86));
+        RECT line = {split, y+3*u/2, split+1, panel.bottom-3*u/2};
+        FillRect(dc, &line, GetStockObject(DC_BRUSH));
+        shot_text(dc, (RECT){split, y, panel.right, panel.bottom}, more, RGB(187, 196, 211));
+    } else {
+        for (int i = 0; i < (int)ARRAYSIZE(keys); ++i) {
+            int left = x + 2*u + (i % 2) * width/2, top = y + u + (i / 2)*4*u;
+            RECT key = {left, top+u/2, left+7*u, top+7*u/2};
+            shot_box(dc, key, u/2, RGB(39, 44, 54), RGB(59, 65, 78));
+            shot_text(dc, key, keys[i].key, RGB(239, 242, 248));
+            RECT action = {key.right + u, top, left + 21*u, top + 4*u};
+            SetTextColor(dc, RGB(203, 211, 224));
+            DrawTextW(dc, keys[i].action, -1, &action, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        }
     }
-    return strip;
+    return panel;
 }
 
-static void shot_frame(HDC dc, const Screenshot *s, RECT r, RECT m, RECT strip, int u) {
-    const COLORREF blue = RGB(84, 162, 255);
-    RECT edge = r;
-    InflateRect(&edge, 2, 2);
-    SetDCBrushColor(dc, RGB(15, 44, 85));
-    FrameRect(dc, &edge, GetStockObject(DC_BRUSH));
-    InflateRect(&edge, -1, -1);
-    SetDCBrushColor(dc, blue);
-    FrameRect(dc, &edge, GetStockObject(DC_BRUSH));
+static void shot_frame(HDC dc, RECT r) {
+    // Keep the accent inside the target so a maximized window still has
+    // a visible edge, with one dark pixel outside it for contrast.
+    InflateRect(&r, 1, 1);
+    SetDCBrushColor(dc, RGB(47, 33, 22));
     FrameRect(dc, &r, GetStockObject(DC_BRUSH));
-    for (int i = 0; i < 4; ++i) {
-        int x = i & 1 ? r.right-1 : r.left, y = i & 2 ? r.bottom-1 : r.top;
-        int d = u/2;
-        shot_box(dc, (RECT){x-d, y-d, x+d+1, y+d+1}, d, RGB(248, 251, 255), RGB(45, 124, 230));
-    }
-    wchar_t dimensions[48];
-    swprintf(dimensions, ARRAYSIZE(dimensions), L"%ld x %ld px", r.right-r.left, r.bottom-r.top);
-    const wchar_t *label = shot_label(s);
-    int left = shot_width(dc, label) + 3*u;
-    int width = left + shot_width(dc, dimensions) + 3*u, height = 4*u;
-    int x = r.left, y = r.top - height - u;
-    if (s->dragging) { x = s->pointer.x + 2*u; y = s->pointer.y + 2*u; }
-    else if (y < m.top + u) y = r.bottom + u;
-    if (x + width > m.right - u) x = m.right - width - u;
-    if (x < m.left + u) x = m.left + u;
-    if (y + height > m.bottom - u) y = m.bottom - height - 2*u;
-    RECT badge = {x, y, x + width, y + height};
-    RECT safe = badge;
-    InflateRect(&safe, u, u);
-    if (PtInRect(&safe, s->pointer)) OffsetRect(&badge, 0, s->pointer.y < m.top + 8*u ? 7*u : -7*u);
-    RECT overlap;
-    if (IntersectRect(&overlap, &badge, &strip)) {
-        int below = r.bottom + u;
-        int top = strip.top > (m.top + m.bottom)/2 ? strip.top - height - u :
-            (below + height < m.bottom ? below : m.bottom - height - 2*u);
-        OffsetRect(&badge, 0, top - badge.top);
-    }
-    shot_box(dc, badge, u, RGB(16, 27, 47), RGB(77, 139, 221));
-    RECT tag = badge;
-    tag.right = x + left;
-    shot_text(dc, tag, label, RGB(126, 192, 255));
-    SetDCBrushColor(dc, RGB(56, 84, 120));
-    RECT divider = {tag.right, badge.top + u, tag.right+1, badge.bottom - u};
-    FillRect(dc, &divider, GetStockObject(DC_BRUSH));
-    badge.left = tag.right;
-    shot_text(dc, badge, dimensions, RGB(248, 250, 255));
+    InflateRect(&r, -1, -1);
+    SetDCBrushColor(dc, RGB(255, 157, 75));
+    FrameRect(dc, &r, GetStockObject(DC_BRUSH));
 }
 
-static void shot_paint(HWND hwnd, const Screenshot *s) {
-    PAINTSTRUCT ps;
-    HDC dc = BeginPaint(hwnd, &ps);
+#include "screenshot_loupe.h"
+
+// Restore the frozen pixels and compose all decorations offscreen. In
+// particular, the lens, its outline and the readout must appear together.
+static void shot_compose(HWND hwnd, const Screenshot *s, HRGN dirty) {
+    HDC dc = s->frame.dc;
+    SelectClipRgn(dc, dirty);
     RECT r = shot_selection(s);
     bool selected = !IsRectEmpty(&r);
     if (selected) {
@@ -339,17 +368,34 @@ static void shot_paint(HWND hwnd, const Screenshot *s) {
         ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
     }
     BitBlt(dc, 0, 0, s->w, s->h, s->shaded.dc, 0, 0, SRCCOPY);
-    SelectClipRgn(dc, NULL);
+    if (selected) SelectClipRgn(dc, dirty);
     int unit = MulDiv(8, GetDpiForWindow(hwnd), 96);
     RECT monitor = shot_monitor(s);
     HGDIOBJ old = SelectObject(dc, s->font);
     SelectObject(dc, GetStockObject(DC_BRUSH));
     SelectObject(dc, GetStockObject(DC_PEN));
     SetBkMode(dc, TRANSPARENT);
-    RECT strip = s->dragging ? (RECT){0} : shot_help(dc, s, monitor, unit);
-    if (!IsRectEmpty(&strip)) ExcludeClipRect(dc, strip.left, strip.top, strip.right, strip.bottom);
-    if (selected) shot_frame(dc, s, r, monitor, strip, unit);
+    shot_guides(dc, s);
+    if (selected) shot_frame(dc, r);
+    RECT help = shot_help(dc, s, monitor, unit);
+    shot_loupe(dc, s, monitor, help, r, unit);
     SelectObject(dc, old);
+    SelectClipRgn(dc, NULL);
+}
+
+static void shot_paint(HWND hwnd, const Screenshot *s) {
+    // BeginPaint validates the update region. Save it first: the two guides
+    // alone can give a few dirty lines a desktop-sized bounding rectangle.
+    int region = GetUpdateRgn(hwnd, s->dirty, FALSE);
+    PAINTSTRUCT ps;
+    HDC window = BeginPaint(hwnd, &ps);
+    RECT r = ps.rcPaint;
+    if (window && !IsRectEmpty(&r)) {
+        shot_compose(hwnd, s, region > NULLREGION ? s->dirty : NULL);
+        // The window DC retains the system clip for this single presentation.
+        BitBlt(window, r.left, r.top, r.right-r.left, r.bottom-r.top,
+               s->frame.dc, r.left, r.top, SRCCOPY);
+    }
     EndPaint(hwnd, &ps);
 }
 
@@ -373,6 +419,14 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
     switch (msg) {
     case WM_TIMER:
+        if (wp == SHOT_HINT_TIMER) {
+            KillTimer(hwnd, SHOT_HINT_TIMER);
+            if (s->help == SHOT_HINT) {
+                s->help = SHOT_QUIET;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+            return 0;
+        }
         if (wp == SHOT_PROBE_TIMER) {
             KillTimer(hwnd, SHOT_PROBE_TIMER);
             s->probe_queued = false;
@@ -425,6 +479,14 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+        if (wp == VK_F1) {
+            if (!s->pressed && !(lp & (1L << 30))) {
+                KillTimer(hwnd, SHOT_HINT_TIMER);
+                s->help = s->help == SHOT_SHORTCUTS ? SHOT_QUIET : SHOT_SHORTCUTS;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+            return 0;
+        }
         if (wp == VK_SHIFT && !s->whole && !s->pressed) {
             s->whole = true;
             InvalidateRect(hwnd, NULL, FALSE);
@@ -488,7 +550,12 @@ int32_t pp_win_screenshot(int32_t desktop) {
     HDC screen = GetDC(NULL);
     ok = ok && screen && shot_surface(&s->original, screen, s->w, s->h) &&
          BitBlt(s->original.dc, 0, 0, s->w, s->h, screen, s->x, s->y, SRCCOPY | CAPTUREBLT) &&
-         GdiFlush() && (desktop || shot_surface(&s->shaded, screen, s->w, s->h));
+         GdiFlush();
+    if (ok && !desktop) {
+        s->dirty = CreateRectRgn(0, 0, 0, 0);
+        ok = s->dirty && shot_surface(&s->shaded, screen, s->w, s->h) &&
+             shot_surface(&s->frame, screen, s->w, s->h);
+    }
     if (screen) ReleaseDC(NULL, screen);
     EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, FALSE);
     if (ok && !desktop) EnumWindows(shot_window, (LPARAM)&s->windows);
@@ -508,9 +575,11 @@ int32_t pp_win_screenshot(int32_t desktop) {
     }
     for (int i = 0; i < s->w * s->h; ++i)
         s->shaded.pixels[i] = ((s->original.pixels[i] >> 1) & 0x007f7f7fu) + 0x00050912u;
-    s->font = CreateFontW(-MulDiv(14, GetDpiForWindow(hwnd), 96), 0, 0, 0, FW_SEMIBOLD, FALSE,
+    shot_init_loupe(s);
+    s->font = CreateFontW(-MulDiv(13, GetDpiForWindow(hwnd), 96), 0, 0, 0, FW_MEDIUM, FALSE,
         FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)s);
+    if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
     s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);
     ShowWindow(hwnd, SW_SHOW);

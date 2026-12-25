@@ -9,11 +9,29 @@
 
 static HGLOBAL copied;
 static bool busy;
+static HDC paint_dc;
+static unsigned presents;
+static POINT rim, caption;
+static bool check_frame, complete;
+
+static HDC test_begin_paint(HWND hwnd, PAINTSTRUCT *ps) {
+    paint_dc = BeginPaint(hwnd, ps);
+    return paint_dc;
+}
+
 static BOOL synthetic_blit(HDC dst, int x, int y, int w, int h, HDC src, int sx, int sy, DWORD op) {
+    if (check_frame && dst == paint_dc) {
+        ++presents;
+        // Inspect what is sent to the window at the instant of presentation.
+        // Checking after EndPaint would miss intermediate, half-drawn frames.
+        complete = GetPixel(src, sx + rim.x - x, sy + rim.y - y) == RGB(255, 255, 255) &&
+                   GetPixel(src, sx + caption.x - x, sy + caption.y - y) == RGB(24, 27, 34);
+    }
     if (!(op & CAPTUREBLT)) return BitBlt(dst, x, y, w, h, src, sx, sy, op);
     return PatBlt(dst, 0, 0, w, h, BLACKNESS) &&
         SetPixelV(dst, 8, 9, RGB(11, 22, 33)) && SetPixelV(dst, 10, 10, RGB(44, 55, 66));
 }
+#define BeginPaint test_begin_paint
 #define BitBlt synthetic_blit
 #define OpenClipboard(hwnd) ((hwnd) != NULL && !busy)
 #define EmptyClipboard() (copied == NULL)
@@ -37,6 +55,104 @@ static bool wait_for_probe(HWND hwnd) {
         MsgWaitForMultipleObjects(0, NULL, FALSE, 20, QS_ALLINPUT);
     }
     return false;
+}
+
+static int test_loupe(void) {
+    RECT monitor = {1920, 360, 4480, 1800}, empty = {0};
+    POINT corners[] = {{1920, 360}, {4479, 360}, {1920, 1799}, {4479, 1799}};
+    for (unsigned i = 0; i < ARRAYSIZE(corners); ++i) {
+        RECT lens = shot_loupe_bounds(corners[i], monitor, empty, empty, 10), clipped;
+        CHECK(IntersectRect(&clipped, &monitor, &lens) && EqualRect(&clipped, &lens));
+        CHECK(!PtInRect(&lens, corners[i]));
+        CHECK(lens.right - lens.left == SHOT_CELLS * shot_zoom(monitor));
+    }
+    RECT button = {1920, 360, 2140, 420}, overlap;
+    RECT lens = shot_loupe_bounds(corners[0], monitor, empty, button, 10);
+    CHECK(!IsRectEmpty(&lens) && !IntersectRect(&overlap, &lens, &button));
+    // Both columns would be too narrow for a full readout at high DPI.
+    RECT narrow = {0, 0, 600, 1080};
+    POINT center = {300, 540};
+    lens = shot_loupe_bounds(center, narrow, empty, narrow, 16);
+    CHECK(!IsRectEmpty(&lens) && !PtInRect(&lens, center));
+    CHECK(lens.left >= 0 && lens.right <= narrow.right);
+
+    // Render the guides and lens into an offscreen DIB. The test pattern is
+    // asymmetric so mirroring, sampling a neighbor or reading the overlay fails.
+    Screenshot *s = calloc(1, sizeof(*s));
+    CHECK(s);
+    s->w = 960; s->h = 720; s->x = -960; s->y = -100;
+    s->pointer = (POINT){250, 180};
+    CHECK(shot_surface(&s->original, NULL, s->w, s->h));
+    CHECK(shot_surface(&s->shaded, NULL, s->w, s->h));
+    shot_init_loupe(s);
+    CHECK(s->guides && s->lens_pixels);
+    int pos = s->pointer.y * s->w + s->pointer.x;
+    s->original.pixels[pos] = 0x273cab;
+    s->original.pixels[pos - s->w + 1] = 0xc13264;
+    HDC dc = s->shaded.dc;
+    SelectObject(dc, GetStockObject(DC_PEN));
+    SelectObject(dc, GetStockObject(DC_BRUSH));
+    SetBkMode(dc, TRANSPARENT);
+    shot_guides(dc, s);
+    bool row = false, column = false;
+    for (int i = 0; i < 40; ++i) {
+        if (GetPixel(dc, i, s->pointer.y) == RGB(255, 126, 40)) row = true;
+        if (GetPixel(dc, s->pointer.x, i) == RGB(255, 126, 40)) column = true;
+    }
+    CHECK(row && column);
+    monitor = (RECT){0, 0, s->w, s->h};
+    shot_loupe(dc, s, monitor, empty, empty, 8);
+    lens = shot_loupe_bounds(s->pointer, monitor, empty, empty, 8);
+    int scale = shot_zoom(monitor);
+    int d = SHOT_CELLS * scale;
+    int x = lens.left + (lens.right - lens.left - d)/2 + d/2, y = lens.top + d/2;
+    CHECK(GetPixel(dc, s->pointer.x, s->pointer.y) == RGB(0, 0, 0));
+    CHECK(GetPixel(dc, x, y) == RGB(39, 60, 171));
+    CHECK(GetPixel(dc, x + scale, y - scale) == RGB(193, 50, 100));
+    CHECK(GetPixel(dc, x + scale/2, y) == RGB(255, 255, 255));
+    CHECK(s->original.pixels[pos] == 0x273cab);
+    s->pointer = (POINT){0, 0};
+    shot_loupe_pixels(s, scale);
+    CHECK(s->lens_pixels[SHOT_CELLS * scale + 1] == 0x171d29);
+    shot_free(s);
+    return 0;
+}
+
+static int check_motion_frame(HWND hwnd, LPARAM point, bool dragging) {
+    SendMessageW(hwnd, WM_MOUSEMOVE, dragging ? MK_LBUTTON : 0, point);
+    Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(s && s->help == SHOT_QUIET && s->dragging == dragging);
+    RECT monitor = shot_monitor(s);
+    int u = MulDiv(8, GetDpiForWindow(hwnd), 96);
+    RECT box = shot_loupe_bounds(s->pointer, monitor, (RECT){0}, shot_selection(s), u);
+    CHECK(!IsRectEmpty(&box));
+    int scale = shot_zoom(monitor), d = SHOT_CELLS * scale;
+    int center = box.left + (box.right - box.left - d)/2 + d/2;
+    rim = (POINT){center + scale/2, box.top + d/2};
+    caption = (POINT){center, box.top + d + u + 2};
+    presents = 0;
+    complete = false;
+    check_frame = true;
+    UpdateWindow(hwnd);
+    check_frame = false;
+    CHECK(presents == 1 && complete);
+    return 0;
+}
+
+// Any old crosshair, lens or selection pixels left by a partial repaint
+// will differ from a fresh render of the very same state.
+static int check_clean_frame(HWND hwnd) {
+    Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    size_t bytes = (size_t)s->w * s->h * sizeof(uint32_t);
+    void *partial = malloc(bytes);
+    CHECK(partial && GdiFlush());
+    memcpy(partial, s->frame.pixels, bytes);
+    shot_compose(hwnd, s, NULL);
+    CHECK(GdiFlush());
+    bool identical = !memcmp(partial, s->frame.pixels, bytes);
+    free(partial);
+    CHECK(identical);
+    return 0;
 }
 
 static int test_window_selection(void) {
@@ -65,6 +181,16 @@ static int test_window_selection(void) {
     HWND hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(s->help == SHOT_HINT);
+    SendMessageW(hwnd, WM_TIMER, SHOT_HINT_TIMER, 0);
+    CHECK(s->help == SHOT_QUIET);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 1L << 30);
+    SendMessageW(hwnd, WM_TIMER, SHOT_HINT_TIMER, 0);
+    CHECK(s->help == SHOT_SHORTCUTS && !copied);
+    UpdateWindow(hwnd);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
+    CHECK(s->help == SHOT_QUIET);
     RECT target;
     CHECK(GetWindowRect(button, &target));
     OffsetRect(&target, -s->x, -s->y);
@@ -73,6 +199,10 @@ static int test_window_selection(void) {
     CHECK(s->path.window == panel && s->path.count == 3);
     RECT r = shot_selection(s);
     CHECK(EqualRect(&r, &target));
+    UpdateWindow(hwnd);
+    for (int i = 1; i <= 16; ++i) CHECK(!check_motion_frame(hwnd, point + i, false));
+    CHECK(!check_clean_frame(hwnd));
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
     SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
     r = shot_selection(s);
     CHECK(r.right - r.left == 300 && r.bottom - r.top == 160);
@@ -110,8 +240,15 @@ static int test_window_selection(void) {
     CHECK(pp_win_screenshot(0));
     hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
     SendMessageW(hwnd, WM_LBUTTONDOWN, 0, point);
-    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(target.left + 50, target.top + 30));
+    CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left + 50, target.top + 30), true));
+    CHECK(((Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA))->help == SHOT_QUIET);
+    CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left + 520, target.top + 350), true));
+    CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left + 485, target.top + 340), true));
+    CHECK(!check_clean_frame(hwnd));
+    CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left - 30, target.top - 60), true));
+    CHECK(!check_clean_frame(hwnd));
     SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(target.left + 50, target.top + 30));
     CHECK(copied && shot_result.width == 40 && shot_result.height == 20);
     copied = GlobalFree(copied);
@@ -132,6 +269,7 @@ int main(void) {
     CHECK(!clipped.left && !clipped.top && clipped.right == 20 && clipped.bottom == 10);
     RECT edges = shot_area((POINT){0, 0}, (POINT){19, 9}, 20, 10);
     CHECK(EqualRect(&clipped, &edges));
+    CHECK(!test_loupe());
     CHECK(!test_window_selection());
 
     CHECK(pp_win_screenshot(0));
@@ -185,6 +323,6 @@ int main(void) {
     copied = GlobalFree(copied);
     busy = true;
     CHECK(pp_win_screenshot(1) && !copied && shot_poll(meta, NULL, 0) == 0 && meta[0] == PP_EV_SHOT_FAILED);
-    puts("Screenshot overlay, DIB, thumbnail, cancel and clipboard tests passed");
+    puts("Screenshot loupe, guides, window targeting, DIB, thumbnail, cancel and clipboard tests passed");
     return 0;
 }
