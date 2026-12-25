@@ -293,7 +293,7 @@ static int shot_width(HDC dc, const wchar_t *text) {
 
 static void shot_text(HDC dc, HFONT font, RECT r, const wchar_t *text, uint32_t color, UINT align) {
     SelectObject(dc, font);
-    SetTextColor(dc, shot_color(color));
+    SetTextColor(dc, native_color(color));
     DrawTextW(dc, text, -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
 
@@ -311,7 +311,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
         {L"Shift", L"Whole window"}, {L"F1", L"Hide shortcuts"}
     };
     const ShotStyle *ui = &s->ui;
-    const ShotPalette *p = &ui->palette;
+    const NativePalette *p = &ui->palette;
     bool compact = s->help == SHOT_HINT;
     const ShotPanel *panel = compact ? &ui->hint : &ui->shortcuts;
     int w = panel->w, h = panel->h;
@@ -333,7 +333,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
         shot_text(dc, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, L"Shortcuts", p->secondary, DT_LEFT);
     } else {
         shot_text(dc, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, L"Capture shortcuts", p->text, DT_LEFT);
-        SetDCBrushColor(dc, shot_color(p->rim));
+        SetDCBrushColor(dc, native_color(p->rim));
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
         FillRect(dc, &divider, GetStockObject(DC_BRUSH));
         for (int i = 0; i < (int)ARRAYSIZE(keys); ++i) {
@@ -346,12 +346,12 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     return (RECT){x, y, x+w, y+h};
 }
 
-static void shot_frame(HDC dc, RECT r, const ShotPalette *p) {
+static void shot_frame(HDC dc, RECT r, const NativePalette *p) {
     InflateRect(&r, 1, 1);
-    SetDCBrushColor(dc, shot_color(p->deep));
+    SetDCBrushColor(dc, native_color(p->deep));
     FrameRect(dc, &r, GetStockObject(DC_BRUSH));
     InflateRect(&r, -1, -1);
-    SetDCBrushColor(dc, shot_color(p->accent));
+    SetDCBrushColor(dc, native_color(p->accent));
     FrameRect(dc, &r, GetStockObject(DC_BRUSH));
 }
 
@@ -534,7 +534,7 @@ static BOOL CALLBACK shot_cloak_card(HWND hwnd, LPARAM hide) {
 
 int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
                           const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len) {
-    if (!desktop && (!theme || count != sizeof(ShotPalette)/sizeof(*theme))) return 0;
+    if (!desktop && (!theme || count != sizeof(NativePalette)/sizeof(*theme))) return 0;
     static const wchar_t name[] = L"PicarinaScreenshot";
     WNDCLASSW wc = { .lpfnWndProc = shot_proc, .hInstance = GetModuleHandleW(NULL),
                      .hCursor = LoadCursorW(NULL, IDC_CROSS), .lpszClassName = name };

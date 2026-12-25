@@ -299,12 +299,14 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
             pic->h = next->h;
             next->bar.dpi = pic->bar.dpi;
             next->bar.font = pic->bar.font;
+            next->bar.strong = pic->bar.strong;
             pic->bar = next->bar;
             start_gif(hwnd, pic);
             schedule_ocr(hwnd, pic);
             pic->scale = pic->dx = pic->dy = 0;
             pic->tools.sampled = false;
             pic->tools.notice = NULL;
+            toolbar_layout(hwnd, pic);
             pic->title = title;
             SetWindowTextW(hwnd, title);
             // Fast scrolling may outrun the thumbnail queue. Seed the
@@ -324,7 +326,7 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
 }
 
 static void draw_gallery(HDC dc, RECT strip, const Picture *pic) {
-    const COLORREF base = RGB(23, 24, 29);
+    const COLORREF base = native_color(viewer_theme.deep);
     HBRUSH brush = GetStockObject(DC_BRUSH);
     SetDCBrushColor(dc, base);
     FillRect(dc, &strip, brush);
@@ -337,7 +339,7 @@ static void draw_gallery(HDC dc, RECT strip, const Picture *pic) {
     SetBrushOrgEx(dc, 0, 0, NULL);
     int middle = (strip.top + strip.bottom) / 2;
     int step = dp(pic, 86), radius = strip_radius(strip, pic);
-    int tw = dp(pic, 78), th = dp(pic, 58), gap = dp(pic, 3);
+    int tw = dp(pic, 76), th = dp(pic, 58), gap = dp(pic, 2);
     int first = gallery.wanted - radius, last = gallery.wanted + radius;
     if (first < 0) first = 0;
     if (last >= gallery.total) last = gallery.total ? gallery.total - 1 : 0;
@@ -348,10 +350,10 @@ static void draw_gallery(HDC dc, RECT strip, const Picture *pic) {
         RECT tile = {left, top, left + tw, top + th};
         if (!RectVisible(dc, &tile)) continue;
         if (index == gallery.wanted || index == gallery.hover) {
-            SetDCBrushColor(dc, index == gallery.wanted ? RGB(120, 168, 255) : RGB(94, 108, 132));
-            RoundRect(dc, left - gap, top - gap, tile.right + gap, tile.bottom + gap, dp(pic, 12), dp(pic, 12));
+            SetDCBrushColor(dc, native_color(index == gallery.wanted ? viewer_theme.accent : viewer_theme.muted));
+            RoundRect(dc, left - gap, top - gap, tile.right + gap, tile.bottom + gap, dp(pic, 16), dp(pic, 16));
         }
-        int corner = dp(pic, 9);
+        int corner = dp(pic, 12);
         HRGN mask = CreateRoundRectRgn(left, top, tile.right + 1, tile.bottom + 1, corner, corner);
         int clip = SaveDC(dc);
         ExtSelectClipRgn(dc, mask, RGN_AND);
@@ -366,9 +368,9 @@ static void draw_gallery(HDC dc, RECT strip, const Picture *pic) {
             StretchDIBits(dc, left, top, tw, th, (thumb->w - w) / 2, 0, w, h,
                           thumb->pixels + 4 * thumb->w * ((thumb->h - h) / 2), &info, DIB_RGB_COLORS, SRCCOPY);
         } else {
-            SetDCBrushColor(dc, RGB(40, 43, 51));
+            SetDCBrushColor(dc, native_color(viewer_theme.card));
             FillRect(dc, &tile, brush);
-            SetTextColor(dc, RGB(160, 171, 193));
+            SetTextColor(dc, native_color(viewer_theme.muted));
             const wchar_t *ext = wcsrchr(gallery.files[index].path, L'.');
             if (ext) DrawTextW(dc, ext + 1, -1, &tile, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
         }
@@ -377,7 +379,8 @@ static void draw_gallery(HDC dc, RECT strip, const Picture *pic) {
     for (int i = 0; i < 2; ++i) {
         int x = i ? strip.right - dp(pic, 23) : dp(pic, 23);
         bool enabled = i ? gallery.wanted + 1 < gallery.total : gallery.wanted > 0;
-        COLORREF color = !enabled ? RGB(76, 82, 94) : gallery.hover == -2 - i ? RGB(144, 190, 255) : RGB(196, 203, 220);
+        COLORREF color = native_color(!enabled ? viewer_theme.key_rim :
+                                     gallery.hover == -2 - i ? viewer_theme.tint : viewer_theme.secondary);
         draw_mask(dc, i ? icon_right_fill : icon_left_fill, x, middle, dp(pic, 22), color, base);
     }
 }

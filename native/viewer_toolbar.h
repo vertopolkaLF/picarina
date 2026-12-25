@@ -70,16 +70,22 @@ static bool sample_pixel(const Picture *pic, RECT area, POINT point, DWORD *bgra
     return true;
 }
 
+static void toolbar_layout(HWND hwnd, Picture *pic);
+
 static bool sample_at(HWND hwnd, Picture *pic, POINT point) {
     if (pic->inspect.mode == PICK_MEAN || pic->pin.active) return false;
     DWORD value;
     if (!sample_pixel(pic, image_area(hwnd, pic), point, &value)) return false;
     Toolbar *t = &pic->tools;
     if (!t->sampled || t->bgra != value) {
+        bool first = !t->sampled;
         t->bgra = value;
         t->sampled = true;
         t->notice = NULL;
-        viewer_redraw(hwnd, pic, &t->bounds[TOOL_SAMPLE]);
+        if (first) {
+            toolbar_layout(hwnd, pic);
+            redraw_toolbar(hwnd, pic);
+        } else viewer_redraw(hwnd, pic, &t->bounds[TOOL_SAMPLE]);
     }
     return true;
 }
@@ -113,8 +119,6 @@ static void copy_sample(HWND hwnd, Picture *pic) {
     color_text(pic->tools.bgra, pic->tools.format, value);
     copy_text(hwnd, pic, value);
 }
-
-static void toolbar_layout(HWND hwnd, Picture *pic);
 
 static void choose_color_format(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
@@ -189,6 +193,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
         rotate_gif(pic);
         rotate_ocr(hwnd, pic);
         pic->tools.sampled = false;
+        toolbar_layout(hwnd, pic);
         redraw_toolbar(hwnd, pic);
         pic->scale = pic->dx = pic->dy = 0;
         break;
@@ -220,10 +225,34 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
 
 static int dp(const Picture *pic, int n) { return MulDiv(n, pic->bar.dpi, 96); }
 
+static const wchar_t *sample_prompt(const Picture *pic) {
+    return pic->inspect.mode ? L"Click to copy" : L"Hover over image";
+}
+
+// Measure once per format, DPI or switch between prompt and sample. Reserve
+// full digit slots so sampling different pixels never moves a click target.
+static SIZE color_widths(const Picture *pic) {
+    static const wchar_t *const columns[COLOR_COUNT] = {
+        L"#DDDDDD", L"#DDDDDDDD", L"rgb(000, 000, 000)", L"rgba(000, 000, 000, 0.000)",
+        L"hsl(000, 000%, 000%)", L"oklch(000.00% 0.0000 000.00)"
+    };
+    const Toolbar *t = &pic->tools;
+    HDC dc = CreateCompatibleDC(NULL);
+    if (!dc) return (SIZE){dp(pic, 120), dp(pic, 76)};
+    HGDIOBJ old = SelectObject(dc, pic->bar.font ? pic->bar.font : GetStockObject(DEFAULT_GUI_FONT));
+    int sample = text_width(dc, t->sampled ? columns[t->format] : sample_prompt(pic));
+    if (t->sampled) sample += dp(pic, 18) + dp(pic, 8);
+    if (pic->bar.strong) SelectObject(dc, pic->bar.strong);
+    int format = text_width(dc, color_names[t->format]) + dp(pic, 6) + dp(pic, 16);
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    return (SIZE){sample + 2*dp(pic, 10), format + 2*dp(pic, 10)};
+}
+
 static void toolbar_layout(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
     RECT area = image_area(hwnd, pic);
-    int pad = dp(pic, 10), y = dp(pic, 6), bottom = area.top - y;
+    int pad = dp(pic, 12), y = dp(pic, 6), bottom = area.top - y;
     int right = area.right - pad;
     SetRectEmpty(&t->bounds[TOOL_CLOSE]);
     if (pic->fullscreen) {
@@ -232,22 +261,20 @@ static void toolbar_layout(HWND hwnd, Picture *pic) {
     }
     t->bounds[TOOL_SCREEN] = (RECT){right - dp(pic, 34), y, right, bottom};
     right -= dp(pic, 44);
-    static const int widths[COLOR_COUNT] = {125, 132, 159, 205, 173, 258};
-    int sample_width = dp(pic, widths[t->format]);
-    int pick = right - dp(pic, 76) - sample_width - dp(pic, 38);
-    if (pick < pad) {
-        sample_width -= pad - pick;
-        pick = pad;
-    }
+    SIZE widths = color_widths(pic);
+    int split = right - widths.cy;
+    int pick = split - widths.cx - dp(pic, 38);
+    t->compact_color = pick < pad;
+    if (t->compact_color) pick = pad;
     t->bounds[TOOL_PICK] = (RECT){pick, y, pick + dp(pic, 34), bottom};
-    t->bounds[TOOL_FORMAT] = (RECT){right - dp(pic, 76), y, right, bottom};
-    t->bounds[TOOL_SAMPLE] = (RECT){right - dp(pic, 76) - sample_width, y, right - dp(pic, 76), bottom};
+    t->bounds[TOOL_FORMAT] = (RECT){split, y, right, bottom};
+    t->bounds[TOOL_SAMPLE] = (RECT){pick + dp(pic, 38), y, split, bottom};
     int x = pad;
     for (Tool i = TOOL_OUT; i <= TOOL_QR; ++i) {
-        if (i == TOOL_FIT) x += dp(pic, 12);
-        int end = x + dp(pic, i == TOOL_ACTUAL ? 58 : 34);
+        if (i == TOOL_FIT || i == TOOL_PIN) x += dp(pic, 8);
+        int end = x + dp(pic, i == TOOL_ACTUAL ? 52 : 34);
         t->bounds[i] = end + pad <= pick ? (RECT){x, y, end, bottom} : (RECT){0};
-        x = end + dp(pic, 3);
+        x = end + dp(pic, 4);
     }
     if (t->tips) {
         for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
@@ -255,6 +282,23 @@ static void toolbar_layout(HWND hwnd, Picture *pic) {
             SendMessageW(t->tips, TTM_NEWTOOLRECTW, 0, (LPARAM)&info);
         }
     }
+}
+
+static RECT viewer_title_box(const Picture *pic, RECT row) {
+    const Toolbar *t = &pic->tools;
+    int gap = dp(pic, 12);
+    row.left = gap;
+    for (Tool i = TOOL_OUT; i <= TOOL_QR; ++i)
+        if (!IsRectEmpty(&t->bounds[i])) row.left = t->bounds[i].right + gap;
+    int center = row.right / 2;
+    row.right = t->bounds[TOOL_PICK].left - gap;
+    // Center the filename on the image when both sides have room.
+    int half = view_min(center - row.left, row.right - center);
+    if (half >= dp(pic, 60)) {
+        row.left = center - half;
+        row.right = center + half;
+    }
+    return row;
 }
 
 static Tool tool_at(const Toolbar *t, POINT point) {
@@ -299,7 +343,9 @@ static void draw_mask(HDC dc, const BYTE *mask, int cx, int cy, int size, COLORR
 
 static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     const Toolbar *t = &pic->tools;
-    const COLORREF base = RGB(28, 29, 34), text = RGB(218, 224, 235);
+    const NativePalette *p = &viewer_theme;
+    const COLORREF base = native_color(p->floating), text = native_color(p->text);
+    const COLORREF face = native_color(p->key_bottom), well = native_color(p->deep);
     const BYTE *masks[TOOL_COUNT] = {[TOOL_OUT] = icon_zoom_out_fill, [TOOL_IN] = icon_zoom_in_fill,
         [TOOL_FIT] = icon_fullscreen_fill, [TOOL_ROTATE] = icon_clockwise_fill, [TOOL_PICK] = icon_color_picker_fill,
         [TOOL_PIN] = icon_pin_fill, [TOOL_RULER] = icon_ruler_fill, [TOOL_QR] = icon_qrcode_fill,
@@ -318,7 +364,7 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     SelectObject(dc, GetStockObject(NULL_PEN));
     SetDCBrushColor(dc, base);
     FillRect(dc, &row, brush);
-    SetDCBrushColor(dc, RGB(49, 51, 59));
+    SetDCBrushColor(dc, native_color(p->rim));
     RECT line = {0, row.bottom - 1, row.right, row.bottom};
     FillRect(dc, &line, brush);
     SetStretchBltMode(dc, HALFTONE);
@@ -326,56 +372,95 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     SetBkMode(dc, TRANSPARENT);
     if (pic->bar.font) SelectObject(dc, pic->bar.font);
     const int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    int mid = row.bottom / 2, radius = dp(pic, 12);
+    int mid = row.bottom / 2, radius = dp(pic, 16);
     if (pic->fullscreen) {
-        RECT name = {dp(pic, 355), 0, t->bounds[TOOL_PICK].left - dp(pic, 12), row.bottom};
-        if (name.right - name.left > dp(pic, 110)) {
-            SetTextColor(dc, RGB(195, 202, 218));
+        RECT name = viewer_title_box(pic, row);
+        if (name.right - name.left >= dp(pic, 90)) {
+            SetTextColor(dc, native_color(p->secondary));
+            if (pic->bar.strong) SelectObject(dc, pic->bar.strong);
             DrawTextW(dc, pic->title, -1, &name, flags | DT_CENTER | DT_END_ELLIPSIS);
         }
     }
-    if (t->bounds[TOOL_FIT].right) {
-        int x = (t->bounds[TOOL_IN].right + t->bounds[TOOL_FIT].left) / 2;
-        RECT separator = {x, mid - dp(pic, 9), x + 1, mid + dp(pic, 9)};
-        SetDCBrushColor(dc, RGB(63, 67, 78));
-        FillRect(dc, &separator, brush);
+    // Use the hit rectangles for the group edges, even when the last few
+    // tools have collapsed into the format menu.
+    static const Tool groups[][2] = {{TOOL_OUT, TOOL_IN}, {TOOL_FIT, TOOL_ROTATE},
+                                      {TOOL_PIN, TOOL_QR}, {TOOL_SAMPLE, TOOL_FORMAT}};
+    for (unsigned g = 0; g < ARRAYSIZE(groups); ++g) {
+        RECT group = {0};
+        for (Tool j = groups[g][0]; j <= groups[g][1]; ++j)
+            UnionRect(&group, &group, &t->bounds[j]);
+        if (IsRectEmpty(&group) || !RectVisible(target, &group)) continue;
+        SetDCBrushColor(dc, native_color(p->rim));
+        RoundRect(dc, group.left, group.top, group.right, group.bottom, radius, radius);
+        InflateRect(&group, -1, -1);
+        SetDCBrushColor(dc, groups[g][0] == TOOL_SAMPLE ? well : face);
+        RoundRect(dc, group.left, group.top, group.right, group.bottom, radius-2, radius-2);
     }
+    int split = t->bounds[TOOL_FORMAT].left;
+    RECT divider = {split, mid-dp(pic, 9), split+1, mid+dp(pic, 9)};
+    SetDCBrushColor(dc, native_color(p->rim));
+    FillRect(dc, &divider, brush);
     for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
         RECT box = t->bounds[i];
         if (IsRectEmpty(&box) || !RectVisible(target, &box)) continue;
-        COLORREF fg = text, bg = base;
-        if (i == TOOL_FORMAT) bg = RGB(40, 43, 51);
-        if (t->hot == i) bg = RGB(51, 55, 65);
-        if (t->pressed == i) bg = RGB(60, 68, 83);
+        COLORREF normal = i <= TOOL_QR ? face : i == TOOL_SAMPLE || i == TOOL_FORMAT ? well : base;
+        COLORREF fg = text, bg = normal;
+        if (t->hot == i) bg = native_color(p->key_top);
+        if (t->pressed == i) bg = native_color(p->key_rim);
         if ((i == TOOL_PICK && pic->inspect.mode >= PICK_PIXEL && pic->inspect.mode <= CONTRAST) ||
             (i == TOOL_RULER && pic->inspect.mode == RULER) ||
-            (i == TOOL_QR && pic->inspect.mode == SCAN_QR)) { fg = RGB(155, 199, 255); bg = RGB(40, 59, 90); }
-        if (bg != base) {
-            SetDCBrushColor(dc, bg);
-            RoundRect(dc, box.left, box.top, box.right, box.bottom, radius, radius);
+            (i == TOOL_QR && pic->inspect.mode == SCAN_QR)) {
+            fg = native_color(p->tint);
+            bg = native_color(p->tile_top);
         }
+        if (bg != normal) {
+            SetDCBrushColor(dc, bg);
+            int inset = normal == base ? 0 : dp(pic, 2);
+            RoundRect(dc, box.left+inset, box.top+inset, box.right-inset, box.bottom-inset, radius, radius);
+        }
+        HFONT font = i == TOOL_SAMPLE ? pic->bar.font : pic->bar.strong;
+        if (font) SelectObject(dc, font);
         SetTextColor(dc, fg);
         if (masks[i]) {
             draw_mask(dc, masks[i], (box.left + box.right) / 2, mid, dp(pic, 20), fg, bg);
         } else if (i == TOOL_ACTUAL) {
             DrawTextW(dc, L"100%", -1, &box, flags | DT_CENTER);
         } else if (i == TOOL_FORMAT) {
-            draw_mask(dc, icon_down_small_fill, box.right - dp(pic, 14), mid, dp(pic, 16), fg, bg);
-            box.right -= dp(pic, 17);
-            DrawTextW(dc, color_names[t->format], -1, &box, flags | DT_CENTER);
+            int icon = dp(pic, 16);
+            box.left += dp(pic, 10);
+            box.right -= dp(pic, 10);
+            draw_mask(dc, icon_down_small_fill, box.right - icon/2, mid, icon, native_color(p->secondary), bg);
+            box.right -= icon + dp(pic, 6);
+            DrawTextW(dc, color_names[t->format], -1, &box, flags | DT_LEFT);
         } else {
             wchar_t label[64];
-            int x = box.left + dp(pic, 8), s = dp(pic, 9);
-            if (t->sampled) {
-                SetDCBrushColor(dc, RGB(92, 98, 110));
-                RoundRect(dc, x - 1, mid - s - 1, x + s * 2 + 1, mid + s + 1, s, s);
-                SetDCBrushColor(dc, RGB(t->bgra >> 16, t->bgra >> 8, t->bgra));
-                RoundRect(dc, x, mid - s, x + s * 2, mid + s, s, s);
+            const wchar_t *value = sample_prompt(pic);
+            if (t->notice) value = t->notice;
+            else if (t->sampled) {
                 color_text(t->bgra, t->format, label);
-            } else SetTextColor(dc, RGB(161, 171, 190));
-            box.left = x + (t->sampled ? 3 * s : 0);
-            const wchar_t *value = t->notice ? t->notice : t->sampled ? label :
-                                   pic->inspect.mode ? L"Click to copy" : L"Hover over image";
+                value = label;
+                // In tight spaces the adjacent selector already names the
+                // color space. Copying still uses the complete CSS value.
+                if (t->compact_color && t->format >= COLOR_RGB) {
+                    wchar_t *open = wcschr(label, L'('), *close = wcsrchr(label, L')');
+                    if (open && close && open < close) { value = open + 1; *close = 0; }
+                }
+            }
+            int side = dp(pic, 18), gap = dp(pic, 8), pad = dp(pic, 10);
+            int available = box.right-box.left, content = text_width(dc, value);
+            bool swatch = t->sampled && !t->notice && !t->compact_color;
+            if (swatch) content += side + gap;
+            if (available < content + 2*pad) pad = dp(pic, 5);
+            box.left += view_max(pad, (box.right-box.left-content)/2);
+            box.right -= pad;
+            if (swatch) {
+                int x = box.left, y = mid-side/2, corner = dp(pic, 9);
+                SetDCBrushColor(dc, native_color(p->key_rim));
+                RoundRect(dc, x-1, y-1, x+side+1, y+side+1, corner, corner);
+                SetDCBrushColor(dc, RGB(t->bgra >> 16, t->bgra >> 8, t->bgra));
+                RoundRect(dc, x, y, x+side, y+side, corner, corner);
+                box.left += side + gap;
+            } else SetTextColor(dc, native_color(t->notice ? p->tint : p->muted));
             DrawTextW(dc, value, -1, &box, flags | DT_END_ELLIPSIS);
         }
     }

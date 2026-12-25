@@ -11,16 +11,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include "ui_theme.h"
 
 #define CANVAS RGB(20, 20, 23)
 #define MAX_PIXELS (64u * 1024u * 1024u)
+
+static NativePalette viewer_theme;
+static NativeFonts viewer_fonts;
+
+void pp_win_viewer_theme(const uint32_t *theme, size_t count, const uint8_t *fonts, size_t fonts_len) {
+    if (!theme || count != sizeof(viewer_theme)/sizeof(*theme)) return;
+    memcpy(&viewer_theme, theme, sizeof(viewer_theme));
+    native_load_fonts(&viewer_fonts, fonts, fonts_len);
+}
 
 typedef struct {
     wchar_t format[20], dimensions[40], size[32], ratio[24];
     const wchar_t *ocr, *playback;
     bool transparent;
     UINT dpi;
-    HFONT font;
+    HFONT font, strong;
 } StatusBar;
 
 typedef enum {
@@ -53,7 +63,7 @@ typedef struct {
     Tool hot, pressed;
     HWND tips;
     DWORD format;
-    bool sampled, tracking;
+    bool sampled, tracking, compact_color;
     DWORD bgra;
     const wchar_t *notice;
 } Toolbar;
@@ -138,12 +148,18 @@ static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) 
     }
 }
 
-static void status_dpi(StatusBar *bar, UINT dpi) {
+static void release_status_fonts(StatusBar *bar) {
     if (bar->font) DeleteObject(bar->font);
+    if (bar->strong) DeleteObject(bar->strong);
+    bar->font = bar->strong = NULL;
+}
+
+static void status_dpi(StatusBar *bar, UINT dpi) {
+    release_status_fonts(bar);
     bar->dpi = dpi;
-    bar->font = CreateFontW(-MulDiv(13, dpi, 96), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
-                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    int u = MulDiv(8, dpi, 96);
+    bar->font = native_font(u, 25, FW_MEDIUM, viewer_fonts.files[0][0] ? L"Google Sans Medium" : L"Segoe UI");
+    bar->strong = native_font(u, 26, FW_SEMIBOLD, viewer_fonts.files[1][0] ? L"Google Sans SemiBold" : L"Segoe UI");
 }
 
 // Paint and input must use the same origin and bounds at every DPI.
@@ -200,13 +216,14 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     if (!RectVisible(dc, &row)) return;
     int saved = SaveDC(dc);
     HBRUSH brush = GetStockObject(DC_BRUSH);
-    COLORREF base = RGB(28, 29, 34);
-    SetDCBrushColor(dc, RGB(49, 51, 59));
+    COLORREF base = native_color(viewer_theme.floating);
+    SetDCBrushColor(dc, native_color(viewer_theme.rim));
     RECT line = {0, row.top, row.right, row.top + 1};
     FillRect(dc, &line, brush);
     SelectObject(dc, bar->font ? bar->font : GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(dc, TRANSPARENT);
-    int gap = MulDiv(14, bar->dpi, 96);
+    int pad = MulDiv(12, bar->dpi, 96);
+    int gap = MulDiv(10, bar->dpi, 96);
     int mid = (row.top + row.bottom) / 2;
     int tick = MulDiv(6, bar->dpi, 96);
     int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
@@ -220,8 +237,8 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
         int len = (int)wcslen(zoom);
         GetTextExtentPoint32W(dc, zoom, len, &size);
         SetBkColor(dc, base);
-        SetTextColor(dc, RGB(196, 209, 232));
-        ExtTextOutW(dc, slot.right - gap - size.cx, mid - size.cy / 2,
+        SetTextColor(dc, native_color(viewer_theme.tint));
+        ExtTextOutW(dc, slot.right - pad - size.cx, mid - size.cy / 2,
                     ETO_OPAQUE | ETO_CLIPPED, &slot, zoom, len, NULL);
     }
     row.right = slot.left;
@@ -232,7 +249,7 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     }
     SetDCBrushColor(dc, base);
     FillRect(dc, &row, brush);
-    row.left += gap;
+    row.left += pad;
     int dimensions = text_width(dc, bar->dimensions);
     int badge = text_width(dc, bar->format) + 2 * tick;
     if (*bar->format && row.right - row.left >= badge + gap + dimensions) {
@@ -242,15 +259,15 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
         SetDCBrushColor(dc, RGB(39, 55, 82));
         RoundRect(dc, row.left, mid - h, row.left + badge, mid + h, tick * 2, tick * 2);
         RECT label = {row.left, row.top, row.left + badge, row.bottom};
-        SetTextColor(dc, RGB(160, 198, 255));
+        SetTextColor(dc, native_color(viewer_theme.tint));
         DrawTextW(dc, bar->format, -1, &label, flags | DT_CENTER);
         row.left += badge + gap;
     }
-    SetTextColor(dc, RGB(236, 237, 241));
+    SetTextColor(dc, native_color(viewer_theme.text));
     DrawTextW(dc, bar->dimensions, -1, &row, flags | DT_END_ELLIPSIS);
     row.left += dimensions;
-    SetTextColor(dc, RGB(183, 190, 205));
-    SetDCBrushColor(dc, RGB(66, 70, 82));
+    SetTextColor(dc, native_color(viewer_theme.secondary));
+    SetDCBrushColor(dc, native_color(viewer_theme.rim));
     const wchar_t *fields[] = {bar->playback ? bar->playback : L"", bar->size, bar->ratio,
                                 bar->transparent ? L"Transparency" : L"",
                                 bar->ocr ? bar->ocr : L""};
@@ -766,7 +783,8 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ocr.anchor.word = -1;
         if (gallery.wake) pp_win_gallery_stop();
         release_overlay(&pic->overlay);
-        if (pic->bar.font) DeleteObject(pic->bar.font);
+        release_status_fonts(&pic->bar);
+        native_unload_fonts(&viewer_fonts);
         RemovePropW(hwnd, L"Picarina.FirstPaint");
         PostQuitMessage(0);
         return 0;

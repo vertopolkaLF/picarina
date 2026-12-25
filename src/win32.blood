@@ -2,6 +2,7 @@ namespace picarina
 
 /// Thin safe Blood wrapper over native/pp_win.c (zero std.Unsafe, zero C callbacks).
 pub shareable extern service Win32Sys {
+    fn viewer_theme(theme: [u32], fonts: [u8]) = "pp_win_viewer_theme"
     fn view_file(path: [u8]) -> i32 = "pp_win_view_file"
     fn gallery_init() -> i32 = "pp_win_gallery_init"
     fn gallery_next(mut path: [u8]) -> i32 = "pp_win_gallery_next"
@@ -234,9 +235,8 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
     .None
 }
 
-// Keep the order in sync with ShotPalette. The capture window paints in
-// its own DIB, but uses the settings tile, popup colors and keycap faces.
-fn screenshot_palette(scale: u32) -> Vec<u32> {
+// NativePalette is shared by the screenshot overlay and standalone viewer.
+fn native_palette(scale: u32) -> Vec<u32> {
     let tile = tile_palette(.CaptureArea)
     [scale, CARD_RADIUS_PT.to_u32(), COL_CARD, COL_CARD_FLOAT, COL_CARD_DEEP,
         COL_BORDER_FLOAT, COL_ACCENT, COL_TINT, COL_TEXT, COL_TEXT_SECONDARY, COL_TEXT_MUTED,
@@ -245,7 +245,7 @@ fn screenshot_palette(scale: u32) -> Vec<u32> {
 }
 
 fn win32_screenshot(desktop: bool, scale: u32) -> bool needs { Win32Sys, std.sys.Fs } {
-    let theme = screenshot_palette(scale)
+    let theme = native_palette(scale)
     let icon: Vec<u8> = []
     let fonts: Vec<u8> = []
     if !desktop {

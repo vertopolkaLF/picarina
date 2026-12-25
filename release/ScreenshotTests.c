@@ -39,13 +39,7 @@ static BOOL synthetic_blit(HDC dst, int x, int y, int w, int h, HDC src, int sx,
 #define CloseClipboard() ((void)0)
 #include "../native/screenshot.h"
 
-// Match the packed Blood theme, including the user's UI scale.
-static const uint32_t theme[] = {
-    1000, 14, 0x1A1D25, 0x15181F, 0x0E1016, 0x383E4B, 0x78A8FF, 0xB5D2FF,
-    0xF4F4F5, 0xB0B8C9, 0x949DB0, 0x30323B, 0x1C1D24, 0x41434D, 0xDFE1EA,
-    0x1B2D4A, 0x162134, 0x32486A, 0x4589E8, 0xADCBF5
-};
-static_assert(sizeof(theme) == sizeof(ShotPalette));
+#include "NativeTheme.h"
 static uint8_t font_path[4096], test_icon[48*48*4];
 static size_t font_len;
 static int capture(int desktop) {
@@ -86,7 +80,7 @@ static int test_style(void) {
         CHECK(shot_init_style(&ui, 96, test_icon, sizeof(test_icon), font_path, font_len));
         CHECK(ui.unit == MulDiv(8, scales[i], 1000));
         CHECK(ui.tile.w == 4*ui.unit && ui.keycap.h == 3*ui.unit);
-        CHECK(GetPixel(ui.tile.image.dc, ui.tile.w/2, ui.tile.h/2) == shot_color(ui.palette.glyph));
+        CHECK(GetPixel(ui.tile.image.dc, ui.tile.w/2, ui.tile.h/2) == native_color(ui.palette.glyph));
         HDC dc = ui.hint.image.dc;
         HGDIOBJ old = SelectObject(dc, ui.title);
         wchar_t face[64];
@@ -159,8 +153,8 @@ static int test_loupe(void) {
     shot_guides(dc, s);
     bool row = false, column = false;
     for (int i = 0; i < 40; ++i) {
-        if (GetPixel(dc, i, s->pointer.y) == shot_color(s->ui.palette.accent)) row = true;
-        if (GetPixel(dc, s->pointer.x, i) == shot_color(s->ui.palette.accent)) column = true;
+        if (GetPixel(dc, i, s->pointer.y) == native_color(s->ui.palette.accent)) row = true;
+        if (GetPixel(dc, s->pointer.x, i) == native_color(s->ui.palette.accent)) column = true;
     }
     CHECK(row && column);
     monitor = (RECT){0, 0, s->w, s->h};

@@ -1,7 +1,7 @@
 namespace picarina
 
-test "capture overlay shares the popup palette, settings glyph and scale" {
-    let colors = screenshot_palette(1250u32)
+test "viewer and capture overlay share the popup palette, settings glyph and scale" {
+    let colors = native_palette(1250u32)
     assert colors.len() == 20u64 && colors[0] == 1250u32
     assert colors[1] == CARD_RADIUS_PT.to_u32()
     assert colors[2] == COL_CARD && colors[3] == COL_CARD_FLOAT

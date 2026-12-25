@@ -3,7 +3,7 @@
 static void shot_init_loupe(Screenshot *s) {
     const size_t side = SHOT_CELLS * SHOT_MAX_ZOOM;
     s->lens_pixels = malloc(side * side * sizeof(*s->lens_pixels));
-    LOGBRUSH brush = {BS_SOLID, shot_color(s->ui.palette.accent), 0};
+    LOGBRUSH brush = {BS_SOLID, native_color(s->ui.palette.accent), 0};
     DWORD pattern[] = {2, 2};
     s->guides = ExtCreatePen(PS_COSMETIC | PS_USERSTYLE, 1, &brush, ARRAYSIZE(pattern), pattern);
 }
@@ -73,7 +73,7 @@ static void shot_loupe_pixels(const Screenshot *s, int scale) {
             uint32_t c = x >= 0 && x < s->w && y >= 0 && y < s->h
                 ? s->original.pixels[y * s->w + x] & 0xffffffu : s->ui.palette.deep;
             if ((row == mid) != (col == mid)) {
-                c = shot_mix(c, s->ui.palette.accent, .32f);
+                c = native_mix(c, s->ui.palette.accent, .32f);
             }
             uint32_t grid = c - ((c >> 3) & 0x1f1f1fu);
             for (int i = 0; i < scale; ++i) {
@@ -143,7 +143,7 @@ static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT targ
     SetDIBitsToDevice(dc, x, y, d, d, 0, 0, 0, d, s->lens_pixels, &info, DIB_RGB_COLORS);
     HBRUSH brush = GetStockObject(DC_BRUSH);
     const ShotStyle *ui = &s->ui;
-    const ShotPalette *p = &ui->palette;
+    const NativePalette *p = &ui->palette;
     DeleteObject(circle);
 
     int start = (d - scale) / 2;
@@ -151,7 +151,7 @@ static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT targ
     SetDCBrushColor(dc, RGB(255, 255, 255));
     FrameRect(dc, &pixel, brush);
     InflateRect(&pixel, 1, 1);
-    SetDCBrushColor(dc, shot_color(p->deep));
+    SetDCBrushColor(dc, native_color(p->deep));
     FrameRect(dc, &pixel, brush);
     RestoreDC(dc, saved);
     shot_lens_rim(dc, &s->ui, x, y, d);
@@ -162,7 +162,7 @@ static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT targ
     if (selected && panel->w != width) {
         ShotPanel resized = {0};
         if (!shot_panel(&resized, width, 7*u, p->radius*u/8.f, 2*u,
-                        shot_mix(p->card, p->accent, .034f), p->floating, p->rim, p->accent)) {
+                        native_mix(p->card, p->accent, .034f), p->floating, p->rim, p->accent)) {
             shot_release_surface(&resized.image);
             return;
         }

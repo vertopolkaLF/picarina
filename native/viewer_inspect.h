@@ -84,6 +84,7 @@ static void inspect_mode(HWND hwnd, Picture *pic, InspectMode mode) {
     *i = (Inspector){.mode = mode};
     pic->tools.sampled = false;
     pic->tools.notice = NULL;
+    toolbar_layout(hwnd, pic);
     if (mode == SCAN_QR) start_qr(hwnd, pic);
     POINT p;
     if (GetCursorPos(&p) && ScreenToClient(hwnd, &p)) {
@@ -210,6 +211,7 @@ static void end_average(HWND hwnd, Picture *pic, POINT point) {
     ReleaseCapture();
     pic->tools.bgra = mean_color(pic, i->span);
     pic->tools.sampled = true;
+    toolbar_layout(hwnd, pic);
     color_text(pic->tools.bgra, pic->tools.format, i->result);
     copy_sample(hwnd, pic);
     viewer_redraw(hwnd, pic, NULL);
@@ -230,7 +232,7 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
     int cx = project_edge(x, i->cursor.x + .5), cy = project_edge(y, i->cursor.y + .5);
     SelectObject(dc, GetStockObject(NULL_BRUSH));
     for (int width = 3; width >= 1; width -= 2) {
-        HPEN pen = CreatePen(PS_SOLID, dp(pic, width), width == 3 ? RGB(18,28,44) : RGB(91,219,255));
+        HPEN pen = CreatePen(PS_SOLID, dp(pic, width), native_color(width == 3 ? viewer_theme.deep : viewer_theme.accent));
         HGDIOBJ old = SelectObject(dc, pen);
         if (i->mode == RULER) {
             int d = dp(pic, 5);
@@ -245,12 +247,13 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
     // Place the readout inside the image, clear of the sampled row and column.
     wchar_t size[64];
     swprintf(size, 64, L"%ld x %ld px", i->span.right-i->span.left, i->span.bottom-i->span.top);
-    SelectObject(dc, pic->bar.font);
-    int gap = dp(pic, 10), w = text_width(dc, size) + 2*gap, h = dp(pic, 26);
+    SelectObject(dc, pic->bar.strong);
+    int gap = dp(pic, 12), w = text_width(dc, size) + 2*gap, h = dp(pic, 30);
     int left = view_max(0, x.pos), top = view_max(area.top, y.pos);
     int right = view_min(area.right, x.pos+x.length), bottom = view_min(area.bottom, y.pos+y.length);
     wchar_t sensitivity[48];
     swprintf(sensitivity, 48, L"Sensitivity %d/%d", pic->ruler_level, RULER_LEVELS);
+    SelectObject(dc, pic->bar.font);
     int expanded = view_max(w, text_width(dc, sensitivity) + 2*gap);
     bool details = i->show_sensitivity && expanded+gap <= view_max(right-cx, cx-left) &&
                    h+dp(pic, 20)+gap <= view_max(bottom-cy, cy-top);
@@ -265,68 +268,114 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
         RECT box = {bx, by, bx+w, by+h};
         SelectObject(dc, GetStockObject(DC_BRUSH));
         SelectObject(dc, GetStockObject(NULL_PEN));
-        SetDCBrushColor(dc, RGB(25,40,58));
-        RoundRect(dc, bx, by, bx+w, by+h, gap, gap);
+        int corner = dp(pic, 18);
+        SetDCBrushColor(dc, native_color(viewer_theme.tile_rim));
+        RoundRect(dc, bx, by, bx+w, by+h, corner, corner);
+        SetDCBrushColor(dc, native_color(viewer_theme.floating));
+        RoundRect(dc, bx+1, by+1, bx+w-1, by+h-1, corner-2, corner-2);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(177,232,255));
+        SelectObject(dc, pic->bar.strong);
+        SetTextColor(dc, native_color(viewer_theme.tint));
         UINT flags = DT_SINGLELINE | DT_CENTER | DT_VCENTER;
-        box.bottom = by + dp(pic, 26);
+        box.bottom = by + dp(pic, 30);
         DrawTextW(dc, size, -1, &box, flags);
         if (details) {
             box.top += dp(pic, 20);
             box.bottom = by+h;
-            SetTextColor(dc, RGB(216,225,239));
+            SelectObject(dc, pic->bar.font);
+            SetTextColor(dc, native_color(viewer_theme.secondary));
             DrawTextW(dc, sensitivity, -1, &box, flags);
         }
     }
     RestoreDC(dc, saved);
 }
 
+typedef struct { const wchar_t *key, *action; } InspectHint;
+
+// Measure whole key/action pairs. Keep the primary action and Esc on small
+// windows instead of cutting a shortcut in half.
+static void inspector_keys(HDC dc, RECT row, const Picture *pic, const InspectHint *hints, int count) {
+    int widths[4], keys[4], pad = dp(pic, 7), gap = dp(pic, 16), total = 0;
+    for (int k = 0; k < count; ++k) {
+        SelectObject(dc, pic->bar.strong);
+        keys[k] = text_width(dc, hints[k].key) + 2*pad;
+        SelectObject(dc, pic->bar.font);
+        widths[k] = keys[k] + pad + text_width(dc, hints[k].action);
+        total += widths[k] + (k ? gap : 0);
+    }
+    int keep = count-1;
+    while (keep && total > row.right-row.left) total -= widths[--keep] + gap;
+    int x = (row.left + row.right - total)/2, mid = (row.top + row.bottom)/2;
+    int half = dp(pic, 11), corner = dp(pic, 12);
+    int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+    SelectObject(dc, GetStockObject(DC_BRUSH));
+    SelectObject(dc, GetStockObject(NULL_PEN));
+    for (int k = 0; k < count; ++k) {
+        if (k >= keep && k != count-1) continue;
+        RECT key = {x, mid-half, x+keys[k], mid+half};
+        SetDCBrushColor(dc, native_color(viewer_theme.key_rim));
+        RoundRect(dc, key.left, key.top, key.right, key.bottom, corner, corner);
+        SetDCBrushColor(dc, native_color(viewer_theme.key_top));
+        RoundRect(dc, key.left+1, key.top+1, key.right-1, key.bottom-1, corner-2, corner-2);
+        SelectObject(dc, pic->bar.strong);
+        SetTextColor(dc, native_color(viewer_theme.key_text));
+        DrawTextW(dc, hints[k].key, -1, &key, flags | DT_CENTER);
+        RECT action = {key.right+pad, row.top, x+widths[k], row.bottom};
+        SelectObject(dc, pic->bar.font);
+        SetTextColor(dc, native_color(viewer_theme.secondary));
+        DrawTextW(dc, hints[k].action, -1, &action, flags);
+        x += widths[k]+gap;
+    }
+}
+
 static void paint_inspector(HDC dc, RECT r, const Picture *pic) {
     const Inspector *i = &pic->inspect;
-    const wchar_t *value = i->result, *hint = L"Click to copy    /    Esc to exit";
+    const wchar_t *value = i->result;
+    InspectHint hints[4];
+    int count = 0;
     wchar_t label[128];
     switch (i->mode) {
     case SCAN_QR:
         value = qr.value ? qr.value : qr.busy ? L"Reading QR codes..." :
                 qr.result && qr.result->count < 0 ? L"QR reader unavailable" : L"No QR code found";
         if (qr.value) {
-            swprintf(label, 128, L"QR %d of %d    /    Click here to copy%ls    /    Esc to exit",
-                     qr.index+1, qr.result->count, qr.result->count > 1 ? L"    /    Q for next" : L"");
-            hint = label;
-        } else hint = L"Esc to exit";
+            swprintf(label, ARRAYSIZE(label), L"Copy QR %d of %d", qr.index+1, qr.result->count);
+            hints[count++] = (InspectHint){L"Click", label};
+            if (qr.result->count > 1) hints[count++] = (InspectHint){L"Q", L"Next code"};
+        }
         break;
     case RULER:
-        swprintf(label, 128, L"%ls      Sensitivity %d/%d",
+        swprintf(label, ARRAYSIZE(label), L"%ls    Sensitivity %d/%d",
                  i->valid ? i->result : L"Hover over a gap", pic->ruler_level, RULER_LEVELS);
         value = label;
-        hint = i->locked ? L"Shift+wheel to adjust    /    Click to unlock    /    Ctrl+C to copy    /    Esc to exit" :
-                           L"Shift+wheel to adjust    /    Click to lock    /    Ctrl+C to copy    /    Esc to exit";
+        hints[count++] = (InspectHint){L"Click", i->locked ? L"Unlock" : L"Lock"};
+        hints[count++] = (InspectHint){L"Shift + wheel", L"Adjust"};
+        hints[count++] = (InspectHint){L"Ctrl+C", L"Copy"};
         break;
     case PICK_MEAN:
         if (!i->valid) value = L"Average color";
-        hint = L"Drag an area to copy its average color    /    Esc to exit";
+        hints[count++] = (InspectHint){L"Drag", L"Copy area average"};
         break;
     case CONTRAST:
         if (!i->valid) value = L"WCAG contrast";
-        hint = i->locked ? L"Click second color to copy result    /    Esc to exit" :
-                           L"Click first color    /    Esc to exit";
+        hints[count++] = (InspectHint){L"Click", i->locked ? L"Copy contrast" : L"Pick first color"};
         break;
-    case PICK_TEXT: value = L"Text color near the pointer"; break;
-    default: value = L"Pixel color    /    Right-click eyedropper for more tools";
+    default:
+        value = i->mode == PICK_TEXT ? L"Text color near the pointer" : L"Pixel color";
+        hints[count++] = (InspectHint){L"Click", L"Copy"};
+        hints[count++] = (InspectHint){L"Right-click", L"Eyedropper options"};
     }
+    hints[count++] = (InspectHint){L"Esc", L"Exit"};
     int saved = SaveDC(dc);
-    SetDCBrushColor(dc, RGB(28,29,34));
+    SetDCBrushColor(dc, native_color(viewer_theme.card));
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
     SetBkMode(dc, TRANSPARENT);
-    SelectObject(dc, pic->bar.font);
-    InflateRect(&r, -dp(pic, 12), -dp(pic, 10));
+    SelectObject(dc, pic->bar.strong);
+    InflateRect(&r, -dp(pic, 12), -dp(pic, 13));
     RECT title = r;
     title.bottom = r.top = (r.top + r.bottom)/2;
-    UINT flags = DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
-    SetTextColor(dc, RGB(156,205,255));
-    DrawTextW(dc, value, -1, &title, flags);
-    SetTextColor(dc, RGB(190,196,208));
-    DrawTextW(dc, hint, -1, &r, flags);
+    SetTextColor(dc, native_color(viewer_theme.tint));
+    DrawTextW(dc, value, -1, &title, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    inspector_keys(dc, r, pic, hints, count);
     RestoreDC(dc, saved);
 }

@@ -11,8 +11,55 @@ static BOOL ctrl;
 #define CloseClipboard() ((void)0)
 #include "../native/viewer.c"
 #include "../native/codecs.h"
+#include "NativeTheme.h"
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Viewer test failed at line %d\n", __LINE__); return 1; } } while (0)
 #include <stdio.h>
+
+static int test_toolbar_layout(void) {
+    HWND hwnd = CreateWindowExW(0, L"STATIC", NULL, WS_POPUP, 0, 0, 960, 640,
+                                NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(hwnd && !IsWindowVisible(hwnd));
+    Picture pic = {.w = 1, .h = 1, .pixels = (BYTE[4]){0}, .title = L"layout.png"};
+    Toolbar *t = &pic.tools;
+    const int widths[] = {354, 370, 480, 620, 740, 960, 1920};
+    const int dpis[] = {96, 120, 144, 192};
+    for (unsigned j = 0; j < ARRAYSIZE(dpis); ++j) {
+        status_dpi(&pic.bar, dpis[j]);
+        for (unsigned k = 0; k < ARRAYSIZE(widths); ++k) {
+            int width = dp(&pic, widths[k]);
+            CHECK(SetWindowPos(hwnd, NULL, 0, 0, width, 520, SWP_NOACTIVATE | SWP_NOZORDER));
+            for (int state = 0; state < 4; ++state) {
+                pic.fullscreen = (state & 1) != 0;
+                t->sampled = (state & 2) != 0;
+                for (int fmt = 0; fmt < COLOR_COUNT; ++fmt) {
+                    t->format = fmt;
+                    toolbar_layout(hwnd, &pic);
+                    int right = dp(&pic, 12);
+                    for (Tool tool = TOOL_OUT; tool < TOOL_COUNT; ++tool) {
+                        RECT b = t->bounds[tool];
+                        if (IsRectEmpty(&b)) continue;
+                        CHECK(b.left >= right && b.bottom == dp(&pic, 46) - b.top);
+                        CHECK(tool_at(t, (POINT){(b.left+b.right)/2, (b.top+b.bottom)/2}) == tool);
+                        right = b.right;
+                    }
+                    CHECK(right == width-dp(&pic, 12));
+                    CHECK(!IsRectEmpty(&t->bounds[TOOL_SAMPLE]));
+                    CHECK(t->bounds[TOOL_SAMPLE].right == t->bounds[TOOL_FORMAT].left);
+                    if (widths[k] >= 960) {
+                        CHECK(!t->compact_color && !IsRectEmpty(&t->bounds[TOOL_QR]));
+                        RECT title = viewer_title_box(&pic, (RECT){0, 0, width, dp(&pic, 46)});
+                        CHECK(title.left >= t->bounds[TOOL_QR].right + dp(&pic, 12));
+                        CHECK(title.right <= t->bounds[TOOL_PICK].left - dp(&pic, 12));
+                        if (widths[k] == 1920) CHECK(title.left + title.right == width);
+                    }
+                }
+            }
+        }
+    }
+    release_status_fonts(&pic.bar);
+    DestroyWindow(hwnd);
+    return 0;
+}
 
 // Inspect the very first composition, before the message pump, tooltip
 // creation or folder worker can make a second paint hide a regression.
@@ -52,7 +99,7 @@ static int test_first_frame(void) {
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);
-    DeleteObject(pic.bar.font);
+    release_status_fonts(&pic.bar);
     free(pic.pixels);
     free(gallery.preview.pixels);
     gallery.preview = (Thumbnail){0};
@@ -356,6 +403,8 @@ static int test_overlay_input(void) {
 }
 
 int main(void) {
+    pp_win_viewer_theme(theme, ARRAYSIZE(theme), (const uint8_t *)"assets\\fonts", 12);
+    CHECK(test_toolbar_layout() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x"};
     CHECK(layout_word(&(OcrJob){0}, &joined, NULL));
     CHECK(joined.letters == 3 && joined.cuts[1].offset == 2 && joined.cuts[2].offset == 4);

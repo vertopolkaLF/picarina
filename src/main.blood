@@ -1252,7 +1252,7 @@ pub fn main() -> u8 {
         }
         let cli = parse_cli_args(args.view_of())
         // Explorer already launched this process. Paint here, without a tray
-        // round trip, config sync, UI session, fonts or conversion workers.
+        // round trip, config sync, UI session or conversion workers.
         if cli is .ViewFile { path } {
             if Win32Sys.gallery_init() == 0i32 { return view_file(path) }
             let result = 1u8

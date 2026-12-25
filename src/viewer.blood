@@ -29,6 +29,10 @@ fn gallery_worker() needs { Win32Sys, std.sys.Fs } {
 }
 
 fn view_file(path: str) -> u8 needs { Win32Sys, std.sys.Fs } {
+    // The standalone viewer uses the monitor DPI and does not load tray state.
+    let theme = native_palette(1000u32)
+    let fonts = std.bytes.of_str(bundled_font_dir())
+    Win32Sys.viewer_theme(theme.view_of(), fonts.view_of())
     let name = std.bytes.of_str(path)
     // Native decoding writes directly into the display buffer. Use Picarina's
     // codecs for formats missing from Windows, including SVG and JPEG XL.

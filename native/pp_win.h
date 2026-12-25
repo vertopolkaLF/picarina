@@ -47,6 +47,7 @@ extern "C" {
 int32_t pp_win_try_become_primary(void);
 int32_t pp_win_viewer_registration(int32_t action);
 int32_t pp_win_view_file(const uint8_t *path, size_t len);
+void pp_win_viewer_theme(const uint32_t *theme, size_t count, const uint8_t *fonts, size_t fonts_len);
 int32_t pp_win_gallery_init(void);
 void pp_win_gallery_stop(void);
 void pp_win_gallery_close(void);
