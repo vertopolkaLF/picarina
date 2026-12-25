@@ -231,6 +231,7 @@ pub struct AppState {
     pub confirm_reset_open: bool = false
     pub status_toast: str = ""
     pub status_toast_error: bool = false
+    pub toast_deadline_ns: u64 = 0u64
     pub cards: Vec<ProgressCard> = []
     pub next_card_id: u64 = 1u64
     pub origin_cache: OriginCache
@@ -425,6 +426,18 @@ priv fn find_card_index(state: view AppState, card_id: u64) -> Option<u64> {
 pub fn push_toast(mut state: AppState, msg: str, is_error: bool) {
     state.status_toast = msg.clone()
     state.status_toast_error = is_error
+    state.toast_deadline_ns = 0u64
+}
+
+fn tick_toast(mut state: AppState, now_ns: u64) -> bool {
+    if state.status_toast.is_empty() { return false }
+    if state.toast_deadline_ns == 0u64 {
+        state.toast_deadline_ns = now_ns + 4_000_000_000u64
+    }
+    if now_ns < state.toast_deadline_ns { return false }
+    state.status_toast = ""
+    state.status_toast_error = false
+    true
 }
 
 /// Shows `"No image in clipboard"`, deduplicating and shaking an existing identical error card.

@@ -1286,6 +1286,8 @@ pub fn main() -> u8 {
                     advance_card_frames(mut state, mut runner, dt_ms)
                 }
 
+                let toast_expired = tick_toast(mut state, now_ns)
+
                 // Drain worker results.
                 let got_res = false
                 loop {
@@ -1305,7 +1307,7 @@ pub fn main() -> u8 {
                 let scroll_dirty = sync_settings_layout(mut state, mut runner)
                 sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
                 let update_dirty = tick_updates(mut state)
-                if got_res || eff_dirty || scroll_dirty || update_dirty {
+                if toast_expired || got_res || eff_dirty || scroll_dirty || update_dirty {
                     runner.invalidate_all()
                 }
                 if state.quit_requested || session_idle(state) {

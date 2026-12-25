@@ -1421,6 +1421,20 @@ test "compact sidebar keeps shortcut hints inside the tab and routes a click onc
     }
 }
 
+test "sidebar notices restart their timeout and expire once" {
+    let st = AppState.new(default_config())
+    push_toast(mut st, "Hotkey saved", false)
+    assert !tick_toast(mut st, 0u64)
+    assert !tick_toast(mut st, 3_000_000_000u64)
+    push_toast(mut st, "Invalid config JSON", true)
+    assert !tick_toast(mut st, 3_000_000_000u64)
+    assert !tick_toast(mut st, 6_999_999_999u64)
+    assert st.status_toast == "Invalid config JSON" && st.status_toast_error
+    assert tick_toast(mut st, 7_000_000_000u64)
+    assert st.status_toast.is_empty() && !st.status_toast_error
+    assert !tick_toast(mut st, 8_000_000_000u64)
+}
+
 test "sidebar notice wraps above the footer and can be dismissed" {
     let st = AppState.new(default_config())
     st.active_tab = .Hotkeys
