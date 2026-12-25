@@ -1,27 +1,30 @@
-﻿<p align="center"><img src="assets/app-128.png" width="96" alt=""></p>
+<p align="center"><img src="assets/app-128.png" width="96" alt=""></p>
 <h1 align="center">Picarina</h1>
-<p align="center">Вставляйте изображения из буфера обмена как файлы в Windows.</p>
+<p align="center">Paste images from your clipboard directly into a folder on Windows.</p>
+<p align="center">
+  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-Setup.exe"><b>Download for Windows x64</b></a> ·
+  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-portable.zip">Portable ZIP</a> ·
+  <a href="https://github.com/vertopolkaLF/picarina/releases">Release history</a>
+</p>
 
-**Проект в активной разработке.** Публичных сборок пока нет. [Инструкция по сборке для Windows x64](release/README.md).
+## Save your first image
 
-## Первая вставка
+1. Install Picarina or extract the entire portable ZIP to a writable folder. Launch `picarina.exe`.
+2. Copy an image or take a screenshot.
+3. Open the destination folder in File Explorer, press **Ctrl + Alt + V**, and choose a format. Picarina saves the image in that folder.
 
-1. Соберите Picarina и запустите `dist/picarina.exe`.
-2. Скопируйте изображение или сделайте снимок экрана.
-3. Откройте папку в Проводнике, нажмите **Ctrl + Alt + V** и выберите формат. Picarina вставит изображение как файл.
+You can change the shortcut in Settings or assign a separate shortcut to your favorite format to skip the picker.
 
-Горячие клавиши можно менять в настройках. Чтобы сразу вставлять в любимом формате, назначьте ему отдельное сочетание.
+## Convert existing files
 
-## Конвертация файлов
+- **In File Explorer**, right-click an image and choose **Convert with Picarina**. On Windows 11, you may need to select **Show more options** first.
+- **For a batch**, drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
+- **For repeated exports**, save your settings as a preset.
 
-- **В Проводнике** выберите «Convert with Picarina» в контекстном меню файла. В Windows 11 команда может находиться в разделе «Показать дополнительные параметры».
-- **Для целой папки снимков** перетащите выбранные файлы в окно Picarina и нажмите **Convert**. Копии появятся рядом с оригиналами. Если имя занято, Picarina добавит суффикс.
-- **Для повторяющихся задач** сохраните параметры экспорта в пресет.
+Picarina reads and writes PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL. It can also convert SVG files to raster images. All image processing runs locally.
 
-Picarina читает и записывает PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF и JPEG XL. SVG можно открыть и преобразовать в растровый формат. Обработка изображений происходит локально.
+## Development
 
-## Разработка
+[Build, test, and release Picarina](release/README.md) · [Report an issue](https://github.com/vertopolkaLF/picarina/issues/new)
 
-[Сборка, тесты и публикация](release/README.md) · [Сообщить об ошибке](https://github.com/vertopolkaLF/picarina/issues/new)
-
-В отчёте об ошибке укажите версию Picarina, версию Windows, исходный и целевой форматы и шаги для воспроизведения.
+When reporting a bug, include your Picarina and Windows versions, the input and output formats, and the steps to reproduce it.

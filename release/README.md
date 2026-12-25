@@ -1,12 +1,14 @@
-# Выпуск Picarina для Windows x64
+# Releasing Picarina for Windows x64
 
-В `src/release.blood` задаются версия `APP_VERSION` в формате `1.2.3` и публичный репозиторий `RELEASE_REPO` в формате `vertopolkaLF/picarina`. Пустая строка отключает обращения к GitHub. Такую сборку для первого подключения к каналу придётся заменить вручную. При переезде канала сначала выпустите в старом репозитории версию с новым адресом.
+Set `APP_VERSION` (for example, `1.2.3`) and `RELEASE_REPO` (`vertopolkaLF/picarina`) in `src/release.blood`. An empty repository name disables GitHub requests. Users of an offline build must install a connected build manually to start receiving updates. To move the update channel, publish a build that points to the new repository in the old repository first.
 
-## Сборка и проверка
+## Build and test
 
-Нужны Blood с зависимостями проекта, Windows PowerShell, .NET Framework 4.8 и Inno Setup 6 с поддержкой x64compatible. Для тестового процесса нужен также MinGW-w64 GCC в PATH.
+Install Blood and the project dependencies, Windows PowerShell, .NET Framework 4.8, and Inno Setup 6 with `x64compatible` support. The test host also needs MinGW-w64 GCC on `PATH`.
 
-Для сборки модуля кодеков нужны Rust stable для x86_64-pc-windows-msvc, Visual Studio с инструментами C++, CMake, Ninja, NASM и Perl. Если Perl отсутствует в PATH, скрипт ищет его в Git for Windows. Скрипт `tools/Codecs.ps1` собирает зависимости из `codecs/Cargo.lock`. Готовая сборка содержит `picarina_codecs.dll` и `Codecs-LICENSES.txt` рядом с EXE. Сохраняйте эти файлы при переносе приложения.
+The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools, CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
+
+Run these commands from the repository root.
 
 ```powershell
 blood test
@@ -14,50 +16,52 @@ blood test
 .\tools\Release.ps1 -RequireRepo
 ```
 
-Для локальной сборки без адреса запустите последнюю команду без `-RequireRepo`. Упаковочный скрипт дополнительно собирает помощник, проверяет архив тем же кодом, который его распакует, и создаёт установщик. Тестовый режим работает без сети, подменяет загрузку в отдельном тестовом процессе и проверяет замену файлов, откат, временный ключ HKCU и фоновый перезапуск.
+For a local build with an empty repository name, omit `-RequireRepo`. The packaging script builds the update helper, verifies the ZIP with the updater's own extraction code, and creates the installer. The offline tests simulate a download in a separate process and check file replacement, rollback, registry updates under a temporary HKCU key, and background restart.
 
-## Меню Проводника
+## File Explorer integration
 
-Установщик предлагает добавить «Convert with Picarina» для текущего пользователя. В любой сборке переключатель находится в General, в группе Behavior под названием File Explorer menu. В Windows 11 классическое меню открывается через «Показать дополнительные параметры».
+The installer offers to add **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
 
-Подменю предлагает PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF и JPEG XL (JXL). Открыть можно любой из этих форматов, а также SVG. Результат сохраняется рядом с исходным файлом. При совпадении имён Picarina добавляет суффикс к имени копии.
+The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JXL) output. Picarina can open all of these formats plus SVG. It saves copies beside the originals and adds a suffix if a name is taken.
 
-Для нескольких выделенных файлов Проводник вызывает команду отдельно для каждого. Для большой подборки перетащите файлы в основное окно Picarina или выберите их через Open files. Вкладка Convert покажет число файлов и начало списка. Выберите формат и нажмите Convert. Приложение обрабатывает файлы по одному и сохраняет копии рядом с оригиналами. Если файл не читается, очередь продолжает работу. Кнопка Stop after this file останавливает обработку после текущего файла.
+File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Convert** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
 
-Для AVIF можно задать качество. TIFF и JXL сохраняют пиксели без потерь после преобразования в RGBA8. Новые кодеки обрабатывают одно изображение до 67 108 864 пикселей. Для записи JXL нужны ширина и высота не меньше двух пикселей.
+AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, and JXL codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
 
-Перед перемещением или удалением переносной версии выключите меню. Для автоматизации доступны команды `picarina.exe --register-explorer-menu` и `picarina.exe --unregister-explorer-menu`.
+Disable the menu before moving or deleting a portable copy. For automation, use `picarina.exe --register-explorer-menu` and `picarina.exe --unregister-explorer-menu`.
 
-## Сборка и проверка расхода памяти
+## Build and measure memory use
 
-Для сборки без установщика используйте `tools/Build.ps1`. Этот же скрипт вызывается из `Release.ps1`. Он проверяет версии из `package.lock`, копирует зависимости во временную рабочую область под `dist` и подключает `native/software.c` к Windows-хосту Blood UI. Общий кеш пакетов остаётся прежним. Прямая команда `blood build --release` собирает контрольный вариант со штатным Direct3D 12. Для него отдельно запустите `tools/Codecs.ps1 -Destination dist`, указав каталог с EXE.
+Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and integrates `native/software.c` into the Blood UI Windows host. The shared package cache stays unchanged.
 
-Разметка и события остаются в Blood UI, текст рисует DirectWrite. Окно настроек выводится через GDI, а полупрозрачные карточки через `UpdateLayeredWindow`. Реализован набор операций, используемый Picarina. Для новых элементов с эффектами стекла, сложными пунктирными контурами или экспортом PNG из безоконного режима проверьте поддержку в программном рендерере.
+For a reference build with the stock Direct3D 12 renderer, run `blood build --release`. Run `tools/Codecs.ps1 -Destination dist` separately, replacing `dist` with the directory containing the executable if needed.
 
-Трей держит системные обработчики и очередь команд. Отдельный процесс того же EXE открывает окна и выполняет конвертацию. Когда закрыто последнее окно и завершены все задания, этот процесс выходит. При необходимости исходники для повторной вставки и ручного конвертера хранятся в двух временных файлах с эксклюзивным доступом, защитой через `CryptProtectMemory` и автоматическим удалением при закрытии дескрипторов.
+Blood UI handles layout and events. DirectWrite draws text, GDI presents the settings window, and `UpdateLayeredWindow` presents translucent cards. The software renderer implements the operations Picarina uses. Check renderer support before adding glass effects, complex dashed outlines, or headless PNG export.
 
-Для замера нужны Windows x64, Python x64, pywin32, psutil и Pillow. Тест запускается при закрытом Picarina и пустом `RELEASE_REPO`. Он использует временный профиль и отдельный неактивный рабочий стол Windows.
+The tray process owns the system hooks and command queue. A separate instance of the same executable opens windows and converts images. It exits once the last window closes and all jobs finish. When needed, Picarina keeps the original images for repeat pastes and manual conversion in two temporary files with exclusive access and `CryptProtectMemory` protection. Windows deletes the files when their handles close.
+
+The benchmark requires Windows x64, Python x64, pywin32, psutil, and Pillow. Close Picarina and set `RELEASE_REPO` to an empty string before building. The benchmark uses a temporary profile and a separate, inactive Windows desktop.
 
 ```powershell
 .\tools\Build.ps1
 python tools/Benchmark.py dist/picarina.exe --cycles 2 --seconds 30
 ```
 
-Тест суммирует рабочие наборы трея и его дочерних процессов. Общие страницы могут учитываться дважды. CPU выражен в процентах от всей машины. Замер конвертации охватывает показ уведомления до его закрытия. Пики по выборкам могут пропустить короткие выделения памяти. Тест завершается ошибкой, если в покое остаётся дочерний процесс или рабочий набор превышает 20 МиБ.
+The benchmark sums the working sets of the tray process and its children, so shared pages may count twice. It reports CPU usage as a percentage of total system capacity. Conversion measurements include the time the notification remains visible. Sampling can miss brief memory spikes. The benchmark fails if a child process remains idle or the idle working set exceeds 20 MiB.
 
-## GitHub Releases
+## Publish on GitHub
 
-1. Увеличьте версию и соберите оба файла из одной ревизии. Для чистой сборки в репозитории также должны быть шрифты Google Sans и их лицензия из assets/fonts.
-2. Создайте черновик релиза с тегом `v1.2.3` для версии `1.2.3`. Приложите `dist/Picarina-Setup.exe` и `dist/Picarina-portable.zip` с этими точными именами.
-3. Опубликуйте стабильный релиз как Latest. Проверьте, что публичный запрос `GET https://api.github.com/repos/vertopolkaLF/picarina/releases/latest` вернул нужный тег, URL и поле `digest` вида `sha256:…` у ZIP. Исходные архивы GitHub не подходят.
-4. Проверьте на предыдущей подключённой сборке отдельно установку и распакованную копию. С выключенной автоустановкой проверьте уведомление и ручную кнопку, с включённой закройте настройки в трей. В Windows проверьте версию установленной копии после обоих сценариев.
+1. Update the version and build both assets from the same commit. A clean build requires the Google Sans fonts and their license in `assets/fonts`.
+2. Create a draft release with a matching tag such as `v1.2.3` for version `1.2.3`. Attach `dist/Picarina-Setup.exe` and `dist/Picarina-portable.zip` using those exact filenames.
+3. Publish a stable release and mark it as **Latest**. Check the [public releases API](https://api.github.com/repos/vertopolkaLF/picarina/releases/latest) for the expected tag, ZIP download URL, and a ZIP `digest` of the form `sha256:…`. GitHub's automatic source archives cannot be used for updates.
+4. When a previous connected release is available, test upgrades from both an installed copy and an extracted portable copy. With automatic installation off, check the notification and manual update button. With it on, close Settings to the tray. Check the installed version in Windows after both scenarios.
 
-## Как это работает
+## How updates work
 
-Проверка выполняется при старте и каждые шесть часов. В About можно проверить версию сразу и отключить автоматическую установку. Уведомление остаётся в боковой панели и меню трея. Приложение ждёт завершения работы с карточками и закрытия настроек перед автоматическим перезапуском.
+Picarina checks for updates at startup and every six hours. In **About**, you can check immediately or disable automatic installation. Update notices remain in the sidebar and tray menu. Before restarting automatically, Picarina waits for conversions to finish and for the cards and Settings to close.
 
-Установщик работает для текущего пользователя в локальной папке Programs. Помощник меняет DisplayVersion в `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Picarina_is1` только при совпадении InstallLocation с каталогом приложения. Для portable нужна папка с правом записи. Настройки в AppData, посторонние файлы и деинсталлятор не входят в заменяемый набор.
+The installer uses the current user's local Programs folder. The helper changes `DisplayVersion` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Picarina_is1` only when `InstallLocation` matches the app directory. Portable copies need a writable folder. Updates leave AppData settings, unrelated files, and the uninstaller intact.
 
-Модель доверия опирается на GitHub и права публикации релизов. SHA-256 проверяет соответствие загрузки данным GitHub. Отдельной подписи издателя нет. При смене имени продукта сохраните совместимость со старыми именами архива, файлов и AppId либо предусмотрите переходный релиз. Набор файлов ZIP фиксирован в Updater.Files, поэтому изменения формата нужно заранее поддержать в предыдущей версии.
+Updates rely on GitHub and the repository's release permissions. SHA-256 verifies that the download matches GitHub's digest. There is no separate publisher signature. When renaming the product, keep the archive name, filenames, and AppId compatible or publish a transitional release. The ZIP contents are fixed in `Updater.Files`. Ship support for any new archive layout before using it.
 
-Временные файлы создаются рядом с приложением. При ошибке замены или запуска помощник пытается вернуть файлы и версию реестра. После аварии во время замены проверьте каталог .update-*/previous. Внезапное отключение питания и ошибки уже запущенной новой версии автоматическим откатом не покрываются.
+The helper creates temporary files next to the app. If replacement or launch fails, it tries to restore the files and registry version. After a crash during replacement, inspect `.update-*/previous`. Automatic rollback does not cover power loss or errors after the new version starts.
