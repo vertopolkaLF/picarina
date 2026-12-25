@@ -4,8 +4,8 @@ namespace picpaster
 pub const COL_ACCENT: u32 = 0x78A8FFu32
 pub const COL_TINT: u32 = 0xB5D2FFu32
 pub const COL_SHELL: u32 = 0x0D0F14u32
-pub const COL_SHEET: u32 = 0x12141Au32
-pub const COL_SHEET_BORDER: u32 = 0x282B35u32
+pub const COL_SHEET: u32 = 0x161920u32
+pub const COL_SHEET_BORDER: u32 = 0x343F56u32
 pub const COL_CARD: u32 = 0x1A1D25u32
 pub const COL_CARD_FLOAT: u32 = 0x15181Fu32
 pub const COL_CARD_DEEP: u32 = 0x0E1016u32
@@ -88,10 +88,12 @@ pub fn bind_ui_scale_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 45u32 }, cmd_shift, .AdjustUiScale { delta: -100i32 })
 }
 
-/// Emits a full-width 1pt hairline divider for grouped cards and headers.
-pub fn draw_hairline(mut v: ui.View<Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })
-    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+/// Align dividers with row labels, leaving the icon gutter clear.
+pub fn draw_hairline(mut v: ui.View<Msg>, key: str, left: f32 = 60.0) {
+    let pad = ui.Insets { left, top: 0.0, right: 16.0, bottom: 0.0, specified: true }
+    v.row(key, ui.Box { h: .Fixed { pt: 1.0 }, pad }) { mut v =>
+        v.rect("rule", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c_rgb(0xFFFFFFu32, 0.024)) }) })
+    }
 }
 
 /// Emits an 8x8 circular status indicator dot.
@@ -999,37 +1001,57 @@ pub fn draw_smooth_slider(
 /// Section caption above a grouped settings card.
 pub fn draw_section_heading(mut v: ui.View<Msg>, key: str, title: str) {
     let st = v.style(ui.Style {
-        color: .Some(c_rgb(0xBDC6D8u32))
-        font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD)
+        color: .Some(c_rgb(0xE6E9F2u32))
+        font: ui.Font.sized(13.5, FACE_SANS_SEMIBOLD)
     })
     v.text(key, title, st)
 }
 
-/// Rounded carbon grouped card with zero inner padding so hairlines run edge-to-edge.
+/// The bottom light follows the actual end of the group, including wrapped rows.
 @inline
 pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CARD))
-        border: .Some(c_glass(COL_BORDER))
+        gradient: .Some(ui.Gradient { from: c_rgb(0x0F1219u32), to: c_rgb(0x10141Du32), vertical: true })
+        border: .Some(c_rgb(0x050810u32))
         border_w: 1.0
-        radius: 13.0
+        radius: 12.0
         clip_children: true
         transition: TRANS_UI
     })
     let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, style: st })
     defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
+    if !v.is_probe || ui.engine.probe_enter(v) {
+        let w = settings_group_width(v.width())
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 7.0), fill: c_rgb(0u32, 0.09) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 4.0), fill: c_rgb(0u32, 0.14) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 2.0), fill: c_rgb(0u32, 0.24) })
+        body(mut v)
+        v.canvas_static("edge", ui.Size { w, h: 2.0 }) { mut c =>
+            let mid = w * 0.5
+            paint_radial_fan(mut c, mid, 5.0, w * 0.48, 24.0, 0x397AFFu32, 0.085 * EDGE_LIGHT, 1u64)
+            paint_radial_fan(mut c, mid, 1.0, w * 0.43, 7.5, 0x386BFDu32, 0.28 * EDGE_LIGHT, 1u64)
+            paint_feathered_lip(mut c, mid, 0.5, w * 0.40, 1.0, 0xA4C9FFu32, 0.61 * EDGE_LIGHT, 1.0)
+        }
+        v.decorative()
+    }
 }
 
-pub fn draw_icon_tile(mut v: ui.View<Msg>, key: str, icon: ui.ImageId) {
+pub fn draw_icon_tile(mut v: ui.View<Msg>, key: str, atlas: view IconAtlas, icon: UiIcon) {
+    let pal = tile_palette(icon)
     let tile = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: c_rgb(0x2A303Du32), to: c_rgb(0x212631u32), vertical: true })
-        border: .Some(c_rgb(0x363E4Du32))
+        gradient: .Some(ui.Gradient { from: c_rgb(pal.top), to: c_rgb(pal.bottom), vertical: true })
+        border: .Some(c_rgb(pal.rim))
         border_w: 1.0
         radius: 9.0
+        clip_children: true
     })
-    v.row(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: tile, align: .Center, justify: .Center }) { mut v =>
-        draw_icon_tex(mut v, "glyph", icon, 18.0, 17.0)
+    v.stack(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: tile }) { mut v =>
+        v.canvas_static("glow", ui.Size { w: 32.0, h: 32.0 }) { mut c =>
+            paint_radial_fan(mut c, 16.0, 36.5, 27.0, 21.0, pal.glow, 0.25 * EDGE_LIGHT, 1u64)
+        }
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            draw_icon_tex(mut v, "glyph", IconAtlas.get(atlas, icon, .Tile), 18.0, 17.0)
+        }
     }
 }
 
@@ -1038,7 +1060,8 @@ pub fn draw_icon_tile(mut v: ui.View<Msg>, key: str, icon: ui.ImageId) {
 pub fn draw_setting_row(
     mut v: ui.View<Msg>,
     key: str,
-    icon_tex: ui.ImageId,
+    atlas: view IconAtlas,
+    icon: UiIcon,
     title: str,
     subtitle: str,
     right: |mut ui.View<Msg>| -> (),
@@ -1064,7 +1087,7 @@ pub fn draw_setting_row(
     )
     defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) {
-        draw_icon_tile(mut v, "icon", icon_tex)
+        draw_icon_tile(mut v, "icon", atlas, icon)
         v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
             v.text_box("title", title, .Fill, .Hug, title_st)
             if !subtitle.is_empty() {

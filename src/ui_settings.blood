@@ -41,8 +41,12 @@ priv fn content_padding(width: f32) -> f32 {
     if width < 820.0 { 18.0 } else { 24.0 }
 }
 
+fn settings_group_width(width: f32) -> f32 {
+    width - sidebar_width(width) - 10.0 - 2.0 * content_padding(width)
+}
+
 priv fn converter_row_width(width: f32) -> f32 {
-    width - sidebar_width(width) - 10.0 - 2.0 * content_padding(width) - 28.0
+    settings_group_width(width) - 28.0
 }
 
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
@@ -53,7 +57,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     })
     let inset = ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 14.0, specified: true }
     let sheet_st = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_SHEET, 0.68))
+        gradient: .Some(ui.Gradient { from: c_rgb(0x20232Bu32), to: c_rgb(COL_SHEET), vertical: true })
         border: .Some(c_glass(COL_SHEET_BORDER))
         border_w: 1.0
         radius: 14.0
@@ -77,10 +81,11 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
         v.row("layout", ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
             draw_sidebar(state, mut v)
 
-            // Inset rounded content sheet (Hex layout)
+            // The light stays fixed to the window as the content scrolls.
             v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
+                draw_sheet_light(mut v)
                 draw_sheet_header(state, mut v)
-                draw_hairline(mut v, "hdr_div")
+                v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0x080A10u32, 0.55)) }) })
 
                 v.col("content_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                     v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 22.0, pad: ui.Insets.all(content_padding(v.width())) }) { mut v =>
@@ -310,10 +315,10 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
         "sheet_hdr",
         ui.Box {
             w: .Fill
-            h: .Fixed { pt: 58.0 }
+            h: .Fixed { pt: 57.0 }
             align: .Center
             justify: .SpaceBetween
-            pad: ui.Insets { left: 24.0, top: 10.0, right: 12.0, bottom: 10.0, specified: true }
+            pad: ui.Insets { left: content_padding(v.width()), top: 10.0, right: 12.0, bottom: 10.0, specified: true }
         },
     ) { mut v =>
         v.text("page_title", tab_label(state.active_tab), title_st)
@@ -406,7 +411,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     draw_setting_row(
                         mut v,
                         "row_auto",
-                        IconAtlas.get(state.icons, .Autostart, .Secondary),
+                        state.icons, .Autostart,
                         "Launch with Windows",
                         "Start in the system tray when you sign in.",
                     ) { mut v =>
@@ -416,7 +421,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 }
                 if show_menu {
                     if need_sep { draw_hairline(mut v, "sep_explorer") }
-                    draw_setting_row(mut v, "row_explorer", IconAtlas.get(state.icons, .Explorer, .Secondary),
+                    draw_setting_row(mut v, "row_explorer", state.icons, .Explorer,
                         "File Explorer menu", "Show “Convert with PicPaster” on images.") { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_explorer", state.explorer_menu_enabled, .ToggleExplorerMenu)
                     }
@@ -424,7 +429,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 }
                 if show_picker {
                     if need_sep { draw_hairline(mut v, "sep_picker") }
-                    draw_setting_row(mut v, "row_picker", IconAtlas.get(state.icons, .Hotkeys, .Secondary),
+                    draw_setting_row(mut v, "row_picker", state.icons, .Hotkeys,
                         "Choose format without taking focus", "Use arrows and Enter to paste into the active app.") { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_picker", state.config.background_chooser, .ToggleBackgroundChooser)
                     }
@@ -435,7 +440,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     draw_setting_row(
                         mut v,
                         "row_dur",
-                        IconAtlas.get(state.icons, .Timer, .Secondary),
+                        state.icons, .Timer,
                         "Notification duration",
                         "How long completed cards stay visible.",
                     ) { mut v =>
@@ -464,21 +469,21 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
             draw_grouped_card(mut v, "cfg_card") { mut v =>
                 let need_sep = false
                 if show_exp {
-                    draw_setting_row(mut v, "row_exp", IconAtlas.get(state.icons, .Export, .Secondary), "Export settings", "Back up preferences and hotkeys to a JSON file.") { mut v =>
+                    draw_setting_row(mut v, "row_exp", state.icons, .Export, "Export settings", "Back up preferences and hotkeys to a JSON file.") { mut v =>
                         draw_btn_secondary(mut v, state.btn_fx, "btn_exp", "Export JSON", .RequestExportConfig)
                     }
                     need_sep = true
                 }
                 if show_imp {
                     if need_sep { draw_hairline(mut v, "sep_imp") }
-                    draw_setting_row(mut v, "row_imp", IconAtlas.get(state.icons, .Import, .Secondary), "Import settings", "Restore a saved JSON backup.") { mut v =>
+                    draw_setting_row(mut v, "row_imp", state.icons, .Import, "Import settings", "Restore a saved JSON backup.") { mut v =>
                         draw_btn_secondary(mut v, state.btn_fx, "btn_imp", "Import JSON", .RequestImportConfig)
                     }
                     need_sep = true
                 }
                 if show_rst {
                     if need_sep { draw_hairline(mut v, "sep_rst") }
-                    draw_setting_row(mut v, "row_rst", IconAtlas.get(state.icons, .Reset, .Secondary), "Reset settings", "Restore default preferences and hotkeys.") { mut v =>
+                    draw_setting_row(mut v, "row_rst", state.icons, .Reset, "Reset settings", "Restore default preferences and hotkeys.") { mut v =>
                         draw_btn_danger(mut v, state.btn_fx, "btn_rst", "Reset…", .OpenResetConfirm)
                     }
                 }
@@ -519,7 +524,7 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                     } else {
                         "Runs once per press."
                     }
-                    draw_setting_row(mut v, "hk_row_$i", IconAtlas.get(state.icons, action_icon(b.action), .Secondary), label, hint) { mut v =>
+                    draw_setting_row(mut v, "hk_row_$i", state.icons, action_icon(b.action), label, hint) { mut v =>
                         v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             draw_binding_keycaps(mut v, "hk_kc_$i", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
                             draw_icon_btn(mut v, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), false, .OpenEditHotkey { id: b.id })
@@ -550,7 +555,7 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                     .OpenSettings => (UiIcon.General, "Open settings", "Bring PicPaster to the foreground.")
                 }
                 if idx > 0u64 { draw_hairline(mut v, "line_$idx") }
-                draw_setting_row(mut v, "preset_$idx", IconAtlas.get(state.icons, icon, .Secondary), label, detail) { mut v =>
+                draw_setting_row(mut v, "preset_$idx", state.icons, icon, label, detail) { mut v =>
                     draw_btn_secondary(mut v, state.btn_fx, "set", "Set shortcut", .NewHotkeyFor { kind })
                 }
             }
@@ -688,7 +693,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
                 if conv.output_format == .Jpeg || conv.output_format == .Avif {
                     draw_hairline(mut v, "sep_q")
-                    draw_setting_row(mut v, "row_q", IconAtlas.get(state.icons, .Sliders, .Secondary), "Quality", "Higher quality makes a larger file.") { mut v =>
+                    draw_setting_row(mut v, "row_q", state.icons, .Sliders, "Quality", "Higher quality makes a larger file.") { mut v =>
                         v.row("q_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                             draw_smooth_slider(
                                 mut v,
@@ -703,7 +708,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
                 if conv.output_format == .Png {
                     draw_hairline(mut v, "sep_png")
-                    draw_setting_row(mut v, "row_png", IconAtlas.get(state.icons, .Sliders, .Secondary), "Compression", "Lossless at every level.") { mut v =>
+                    draw_setting_row(mut v, "row_png", state.icons, .Sliders, "Compression", "Lossless at every level.") { mut v =>
                         v.row("png_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                             draw_smooth_slider(
                                 mut v,
@@ -718,7 +723,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
                 if OutputFormat.flattens_alpha(conv.output_format) {
                     draw_hairline(mut v, "sep_bg")
-                    draw_setting_row(mut v, "row_bg", IconAtlas.get(state.icons, .Mica, .Secondary), "Background", "Fills transparent areas.") { mut v =>
+                    draw_setting_row(mut v, "row_bg", state.icons, .Mica, "Background", "Fills transparent areas.") { mut v =>
                         v.row("bg_rhs", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                             let swatches: Vec<u32> = [0xFFFFFFu32, 0xDCE2EFu32, 0x78859Au32, 0x18181Bu32, 0x000000u32]
                             let si: u64 = 0u64
@@ -750,7 +755,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
                 if conv.output_format == .Ico {
                     draw_hairline(mut v, "sep_ico")
-                    draw_setting_row(mut v, "row_ico", IconAtlas.get(state.icons, .About, .Secondary), "Icon dimensions", "Output is automatically resized to 256 x 256 (Lanczos)") { mut _v => () }
+                    draw_setting_row(mut v, "row_ico", state.icons, .About, "Icon dimensions", "Output is automatically resized to 256 x 256 (Lanczos)") { mut _v => () }
                 }
             }
         }
@@ -816,23 +821,23 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
             }
         }
         draw_hairline(mut v, "ab_s1")
-        draw_setting_row(mut v, "ab_priv", IconAtlas.get(state.icons, .CheckmarkCircle, .Secondary), "Local processing", "Your images stay on this device.") { mut _v => () }
+        draw_setting_row(mut v, "ab_priv", state.icons, .CheckmarkCircle, "Local processing", "Your images stay on this device.") { mut _v => () }
     }
     draw_grouped_card(mut v, "updates_card") { mut v =>
         let caption = if state.updates.available.is_empty() { "Updates" } else { "Version ${state.updates.available} available" }
-        draw_setting_row(mut v, "update_status", IconAtlas.get(state.icons, .About, .Secondary), caption, state.updates.status) { mut v =>
+        draw_setting_row(mut v, "update_status", state.icons, .About, caption, state.updates.status) { mut v =>
             if !state.updates.busy {
                 draw_btn_secondary(mut v, state.btn_fx, "check_updates", "Check for updates", .CheckUpdates)
             }
         }
         if !state.updates.available.is_empty() && (!state.updates.busy || (state.updates.ready && !state.updates.manual)) {
             draw_hairline(mut v, "sep_install")
-            draw_setting_row(mut v, "install_update", IconAtlas.get(state.icons, .Import, .Secondary), "Install update", "PicPaster will restart.") { mut v =>
+            draw_setting_row(mut v, "install_update", state.icons, .Import, "Install update", "PicPaster will restart.") { mut v =>
                 draw_btn_primary(mut v, state.btn_fx, "update_now", "Update now", .InstallUpdate)
             }
         }
         draw_hairline(mut v, "sep_update")
-        draw_setting_row(mut v, "update_auto", IconAtlas.get(state.icons, .Autostart, .Secondary), "Automatic updates", "Install in the tray. Checks always stay on.") { mut v =>
+        draw_setting_row(mut v, "update_auto", state.icons, .Autostart, "Automatic updates", "Install in the tray. Checks always stay on.") { mut v =>
             draw_pill_switch(mut v, state.btn_fx, "sw_updates", state.config.auto_update, .ToggleAutoUpdate)
         }
     }
@@ -851,7 +856,7 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
             let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
             for i in 0u64..shortcuts.len() {
                 let (text, modifier, key) = shortcuts[i]
-                if i > 0u64 { draw_hairline(mut v, "line_$i") }
+                if i > 0u64 { draw_hairline(mut v, "line_$i", 16.0) }
                 v.row("row_$i", ui.Box { w: .Fill, h: .Fixed { pt: 41.0 }, pad: ui.Insets.xy(16.0, 0.0), gap: 5.0, align: .Center }) { mut v =>
                     v.text("label", text, label)
                     v.spacer("gap", .Fill, .Fill)

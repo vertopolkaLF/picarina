@@ -962,7 +962,7 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
     }
     if r.is_open(.Settings) && !IconAtlas.is_loaded(state.icons) {
         let icons = all_ui_icons()
-        let tones: Vec<IconTone> = [.Primary, .Secondary, .Muted]
+        let tones = icon_tones()
         let uploaded_list: Vec<ui.ImageId> = Vec.with_capacity(UI_ICON_COUNT * ICON_TONE_COUNT)
         let _ = r.with_window(.Settings) { mut win =>
             let ii: u64 = 0u64
@@ -972,7 +972,7 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
                 while ti < tones.len() {
                     let tid = match mask_opt {
                         .Some(mask) => {
-                            let rgba = tint_icon_rgba(mask, IconTone.rgb(tones[ti]))
+                            let rgba = tint_icon_rgba(mask, IconTone.rgb(tones[ti], icons[ii]))
                             win.upload_image(rgba.view_of(), mask.w.to_u64(), mask.h.to_u64())
                         }
                         .None => ui.ImageId.none()

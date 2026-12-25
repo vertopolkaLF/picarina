@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicPaster · Пять подложек для Hotkeys</title>
+<style>
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-Regular.ttf');font-weight:400}
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-Medium.ttf');font-weight:500}
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-SemiBold.ttf');font-weight:600}
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-Bold.ttf');font-weight:700}
+:root {color-scheme:light dark}
+* {box-sizing:border-box}
+body {margin:0;color:var(--foreground,#e1e4ec);font:500 13px PicSans,system-ui,sans-serif}
+@media (prefers-color-scheme:light) {body {color:var(--foreground,#242935)}}
+main {width:100%;max-width:850px;margin:auto}
+nav {display:flex;gap:5px;align-items:center;margin-bottom:10px}
+nav button {
+  font:inherit;cursor:pointer;flex:1;display:flex;align-items:center;justify-content:center;
+  gap:7px;height:36px;white-space:nowrap;border:1px solid transparent;
+  color:inherit;background:transparent;border-radius:10px;padding:0 5px;
+}
+nav button:last-child {margin-left:6px;border-color:var(--border,#838ca450)}
+nav button:hover {background:#879ac51c}
+nav button:focus-visible {outline:2px solid #698fe8;outline-offset:1px}
+nav button[aria-pressed=true] {background:#638fff1c;border-color:#719bfd9c}
+nav svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.45;opacity:.7}
+nav button[aria-pressed=true] svg {color:#79a9ff;opacity:1}
+.shell {
+  color:#f4f4f5;padding:12px;border-radius:var(--radius,16px);
+  background:radial-gradient(77% 80% at 0 100%,#142e5d,transparent 78%),
+             radial-gradient(76% 86% at 100% 9%,#19245b,transparent 77%),#0d0f14;
+  box-shadow:inset 0 0 0 1px #ffffff0c;container-type:inline-size;
+}
+.sheet {
+  position:relative;isolation:isolate;overflow:hidden;border-radius:14px;
+  background:#12141aae;--rim:#282b35;--rule:#292d38;
+}
+.sheet::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  padding:1px;background:var(--rim);
+  mask:linear-gradient(black,black) content-box,linear-gradient(black,black);
+  mask-composite:exclude;
+}
+.sheet header,.row,.keys,.badge,.action,h2 {display:flex;align-items:center}
+.sheet header {height:59px;padding:0 12px 0 24px;position:relative;gap:2px}
+.sheet header::after {content:"";position:absolute;inset:auto 0 0;height:1px;background:var(--rule)}
+h1 {margin:0 auto 0 0;font-size:20px;font-weight:600;letter-spacing:-.35px;color:#fafafa}
+.divider {width:1px;height:14px;background:#b6c8ff22;margin:0 8px}
+.pill {
+  display:grid;place-items:center;flex:none;
+  height:32px;min-width:101px;padding:0 15px;font-size:12px;color:#e9eaf0;
+  background:linear-gradient(#292e3b,#20242e);border-radius:30px;
+  box-shadow:inset 0 0 0 1px #343842,0 2px 4px #0003;
+}
+.primary {
+  height:34px;color:white;font-size:12.5px;position:relative;
+  background:linear-gradient(#497ff1,#2451ba);
+  box-shadow:inset 0 0 0 1px #639cff,inset 0 1px 0 #bed6ff,0 3px 7px #0003;
+}
+.primary::after {
+  content:"";position:absolute;width:85%;height:1px;bottom:0;
+  background:linear-gradient(90deg,transparent,#deefff,transparent);box-shadow:0 0 7px #5794ff;
+}
+.action {justify-content:center;width:28px;height:28px;color:#b0b8c9;border-radius:50%}
+.action svg {width:14px;height:14px}
+header .action svg {width:12px;height:12px}
+.content {padding:24px}
+section+section {margin-top:22px}
+h2 {font-size:12.5px;font-weight:500;line-height:16px;margin:0 0 10px;color:#c0c8da}
+.group {border-radius:13px;overflow:hidden;background:#1a1d25;box-shadow:inset 0 0 0 1px #2b303c}
+.row {min-height:68px;gap:12px;padding:10px 17px 10px 16px}
+[data-style="0"] .row+.row {border-top:1px solid #292d38;min-height:69px}
+.badge {
+  width:32px;height:32px;flex:none;justify-content:center;
+  background:linear-gradient(#2a303c,#212732);color:#b0b8c9;
+  box-shadow:inset 0 0 0 1px #353d4d;border-radius:9px;
+}
+.badge svg {width:17px;height:17px}
+.label {flex:1;line-height:17px;font-size:13.5px;font-weight:600}
+.label small,footer {display:block;font-weight:400;color:#99a3b8;font-size:12px;line-height:16px}
+.label small {margin-top:3px}
+.keys {
+  gap:5px;padding:5px;border-radius:11px;background:#0c0d12;
+  box-shadow:inset 0 0 0 1px #30323c;margin-right:-4px;
+}
+kbd {
+  font:700 11.5px/24px PicSans,sans-serif;min-width:26px;
+  padding:0 7.5px;text-align:center;color:#dedfe5;border-radius:6px;
+  background:linear-gradient(#30323b,#1c1d24);box-shadow:inset 0 0 0 1px #41434d,0 1px 3px #0007;
+}
+kbd:last-child {
+  color:white;box-shadow:inset 0 0 0 1px #4769a4,0 1px 3px #0007;
+  background:radial-gradient(ellipse 65% 46% at 50% 105%,#6494d8,transparent 70%),linear-gradient(#2c477d,#192e58);
+}
+.action+.action {margin-left:-4px}
+header .action+.action {margin-left:0}
+footer {margin-top:10px}
+/* Shared window chrome. Style 0 keeps the existing panel for comparison. */
+.shell:not([data-style="0"]) {
+  --rim:transparent;--rule:transparent;
+  --surface:linear-gradient(#20232b,#1c1f26);
+  --elevation:inset 0 1px 0 #ffffff0c,inset 0 0 0 1px #ffffff08,
+              0 1px 2px #0005,0 6px 16px #0002;
+  --gutter:clamp(16px,4.25%,32px);
+  --dim:#a1a9b9;
+  --stroke:#ffffff12;
+  padding:0;
+  background:#101115;
+  border-radius:17px;
+  overflow:hidden;
+}
+:where(.shell:not([data-style="0"])) .sheet {
+  --rim:linear-gradient(150deg,#ffffff22,#ffffff0b 64%);
+  --rule:transparent;
+  background:transparent;border-radius:17px;
+}
+:where(.shell:not([data-style="0"])) .sheet header {
+  height:80px;padding:0 calc(var(--gutter) - 8px) 0 var(--gutter);
+}
+:where(.shell:not([data-style="0"])) .content {padding:8px var(--gutter) 22px}
+:where(.shell:not([data-style="0"])) .label {font-size:14px}
+:where(.shell:not([data-style="0"])) .label small {font-size:12.5px}
+:where(.shell:not([data-style="0"])) h1 {font-size:24px;letter-spacing:-.75px}
+:where(.shell:not([data-style="0"])) h2 {
+  color:#c6cbd6;line-height:18px;margin-bottom:10px;font-size:13px;letter-spacing:.02px;
+}
+:where(.shell:not([data-style="0"])) section+section {margin-top:26px}
+:where(.shell:not([data-style="0"])) .group {
+  border-radius:15px;background:var(--surface);box-shadow:var(--elevation);
+}
+:where(.shell:not([data-style="0"])) .row {
+  min-height:70px;position:relative;border:0;
+}
+:where(.shell:not([data-style="0"])) .row+.row::before {
+  content:"";position:absolute;inset:0 17px auto 60px;height:1px;background:var(--stroke);
+}
+:where(.shell:not([data-style="0"])) .badge {
+  background:linear-gradient(#ffffff10,#ffffff07);color:#bec6d6;
+  box-shadow:inset 0 0 0 1px #ffffff0c,inset 0 1px 0 #ffffff08;
+}
+:where(.shell:not([data-style="0"])) .binding .badge {
+  background:linear-gradient(#5488ed36,#4372cc22);color:#9dc1ff;
+  box-shadow:inset 0 0 0 1px #8dbaff1c,inset 0 1px 0 #ffffff0b;
+}
+:where(.shell:not([data-style="0"])) .pill:not(.primary) {
+  background:linear-gradient(#ffffff13,#ffffff09);
+  box-shadow:inset 0 0 0 1px #ffffff0f,inset 0 1px 0 #ffffff0b,0 2px 4px #0002;
+}
+:where(.shell:not([data-style="0"])) .primary {
+  box-shadow:inset 0 0 0 1px #73a8ff,inset 0 2px 0 #b9d3ff30,0 2px 5px #0005,0 4px 22px #2876fc30;
+}
+:where(.shell:not([data-style="0"])) .label small {color:var(--dim)}
+:where(.shell:not([data-style="0"])) footer {margin-top:15px;color:var(--dim)}
+
+/* 1. One uninterrupted plane. Only the groups cast a shadow. */
+.shell[data-style="1"] {
+  background:radial-gradient(ellipse 60% 46% at 92% -16%,#2c436f,transparent),
+             radial-gradient(ellipse 58% 28% at 3% 42%,#152137,transparent),
+             linear-gradient(165deg,#16181e,#0e0f13 64%);
+  --surface:linear-gradient(118deg,#22252d,#1c1e25 72%);
+}
+.shell[data-style="1"] .sheet {--rim:linear-gradient(#ffffff13,#ffffff07)}
+.shell[data-style="1"] .group::before {
+  content:"";display:block;height:1px;margin-bottom:-1px;
+  background:linear-gradient(90deg,transparent,#ffffff12 15%,transparent 75%);
+}
+.shell[data-style="1"] section:first-child .group {
+  background:linear-gradient(115deg,#232a38,#1c1f27 62%);
+}
+.shell[data-style="1"] section:first-child .group::before {
+  background:linear-gradient(90deg,transparent,#95beff52 12%,transparent 64%);
+}
+
+/* 2. A single piece of frosted glass, with darker translucent wells. */
+.shell[data-style="2"] {
+  padding:10px;
+  background:radial-gradient(ellipse 75% 68% at 100% -8%,#4775bd,transparent 90%),
+             radial-gradient(ellipse 70% 78% at -9% 94%,#2c4771,transparent 81%),#0d111b;
+  --surface:linear-gradient(115deg,#141925ac,#0c111c94);
+  --elevation:inset 0 1px 2px #0003,0 1px 0 #ffffff12,0 0 0 1px #060d1b52;
+  --dim:#b4bfd3;
+  --stroke:#c5d8ff1c;
+}
+.shell[data-style="2"] .sheet {
+  --rim:linear-gradient(156deg,#ffffff4d,#ffffff13 38%,#afcaff30 82%,#ffffff19);
+  background:linear-gradient(128deg,#b0c8ef20,#dde9ff0e 48%,#788ebb15),#10152242;
+  box-shadow:0 4px 14px #02071238;
+  border-radius:12px;
+}
+.shell[data-style="2"] .sheet header {height:69px}
+.shell[data-style="2"] .content {padding-bottom:18px}
+.shell[data-style="2"] h2 {color:#e2eafd}
+.shell[data-style="2"] section+section {margin-top:21px}
+.shell[data-style="2"] .keys {background:#06091699}
+.shell[data-style="2"] .group {border-radius:12px}
+
+/* 3. The toolbar and labels share the outside surface. */
+.shell[data-style="3"] {
+  background:linear-gradient(165deg,#24262c,#18191e 55%);
+  --surface:linear-gradient(#111216,#121318);
+  --elevation:inset 0 2px 4px #0005,inset 0 0 0 1px #07080b,0 1px 0 #ffffff12;
+}
+.shell[data-style="3"] .sheet {
+  --rule:#0007;--rim:linear-gradient(#ffffff1f,#ffffff07);
+}
+.shell[data-style="3"] .sheet header {
+  height:64px;background:linear-gradient(#ffffff04,#00000008);
+  box-shadow:0 1px 0 #ffffff0c;
+}
+.shell[data-style="3"] h1 {font-size:21px}
+.shell[data-style="3"] .content {padding-top:22px}
+.shell[data-style="3"] .group {border-radius:11px}
+.shell[data-style="3"] h2 {color:#eef0f5;font-size:14px}
+.shell[data-style="3"] .row+.row::before {left:16px}
+.shell[data-style="3"] .badge {box-shadow:none;background:none}
+.shell[data-style="3"] .row {gap:8px;padding-left:12px}
+.shell[data-style="3"] .badge svg {width:19px;height:19px}
+
+/* 4. Separate existing bindings from optional presets. */
+.shell[data-style="4"] {
+  background:linear-gradient(145deg,#182234,#11151e 44%,#10131a);
+  --surface:linear-gradient(105deg,#272e3b,#20252f);
+}
+.shell[data-style="4"] .content {padding:4px 0 0}
+.shell[data-style="4"] section {padding:0 var(--gutter)}
+.shell[data-style="4"] h2 {font-size:14px;color:#e5e8ef}
+.shell[data-style="4"] .group {box-shadow:none;background:none;overflow:visible}
+.shell[data-style="4"] .binding {
+  background:var(--surface);box-shadow:var(--elevation);border-radius:13px;min-height:65px;
+}
+.shell[data-style="4"] .binding+.binding {margin-top:8px}
+.shell[data-style="4"] .binding+.binding::before {display:none}
+.shell[data-style="4"] section+section {
+  padding-block:21px 18px;background:#191b21;box-shadow:inset 0 1px 0 #ffffff0e;
+}
+.shell[data-style="4"] section+section h2 {margin-bottom:4px}
+.shell[data-style="4"] .row:not(.binding) {padding-inline:0;min-height:68px}
+.shell[data-style="4"] .row:not(.binding)::before {left:44px;right:0}
+.shell[data-style="4"] footer {padding-top:14px;margin-top:3px;border-top:1px solid var(--stroke)}
+
+/* 5. Keep assigned bindings in a list and compare presets in pairs. */
+.shell[data-style="5"] {
+  background:linear-gradient(170deg,#1b1e25,#101116 48%);
+  --surface:linear-gradient(142deg,#23262e,#1b1d24);
+}
+.shell[data-style="5"] h2 {font-size:14px;color:#eceef5}
+.shell[data-style="5"] .content {padding-top:4px}
+.shell[data-style="5"] section+section {margin-top:22px}
+.shell[data-style="5"] section:first-child .group {
+  background:linear-gradient(112deg,#24314a,#1c2230 66%);
+  box-shadow:inset 0 0 0 1px #89aeff22,inset 0 1px 0 #cce8ff12,0 4px 10px #0002;
+}
+@container(min-width:570px) {
+  .shell[data-style="5"] section+section .group {
+    display:grid;grid-template-columns:1fr 1fr;gap:10px;
+    background:none;box-shadow:none;overflow:visible;
+  }
+  .shell[data-style="5"] .row:not(.binding) {
+    display:grid;grid-template-columns:1fr auto;align-content:space-between;
+    gap:14px;padding:18px;border-radius:14px;min-height:136px;
+    background:var(--surface);box-shadow:var(--elevation);
+  }
+  .shell[data-style="5"] .row:not(.binding)::before {display:none}
+  .shell[data-style="5"] .row:not(.binding) .label {grid-area:2 / 1 / 3 / -1}
+  .shell[data-style="5"] .row:not(.binding) .pill {min-width:0;height:28px;padding:0 12px}
+}
+@container(min-width:600px) {
+  .shell:not([data-style="0"]):not([data-style="2"]) .sheet {min-height:643px}
+}
+@media(max-width:610px){
+  nav {display:grid;grid-template-columns:repeat(3,1fr)}
+  nav button:last-child {margin:0}
+  .shell {padding:7px}
+}
+@container(max-width:560px){
+  .content {padding:19px 14px}
+  .sheet header {padding:0 7px 0 14px}
+  .row {padding:12px;gap:9px}
+  .binding {display:grid;grid-template-columns:32px 1fr 28px 28px}
+  .binding .label {grid-column:2/-1}
+  .keys {grid-column:2;justify-self:start}
+  .shell:not([data-style="0"]) .row+.row::before {left:12px;right:12px}
+  .shell:not([data-style="0"]) h1 {font-size:21px}
+  .primary,.pill {min-width:0;padding:0 11px}
+
+}
+@container(max-width:335px){
+  .divider {margin:0 2px}
+  .badge {display:none}
+  .binding {grid-template-columns:1fr 28px 28px}
+  .binding .label {grid-column:1/-1}
+  .keys {grid-column:1}
+}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Подложка">
+  <button aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="5" rx="2"/><rect x="2" y="11" width="16" height="6" rx="2"/></svg>Без рамки</button>
+  <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6 10l4-4M6 14l8-8"/></svg>Стекло</button>
+  <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="2.5" width="16" height="15" rx="3"/><path d="M2 8h16"/></svg>Врезка</button>
+  <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="6" rx="2"/><path d="M2 12h16M2 16h16"/></svg>Секции</button>
+  <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="6" rx="2"/><rect x="2" y="11" width="6.5" height="7" rx="2"/><rect x="11.5" y="11" width="6.5" height="7" rx="2"/></svg>Сетка</button>
+  <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4v5h5M3 9a7 7 0 1 1 1 5"/></svg>Было</button>
+</nav>
+<div class="shell" data-style="1" lang="en">
+  <div class="sheet">
+    <header>
+      <h1>Hotkeys</h1>
+      <span class="pill primary">Add hotkey</span>
+      <span class="divider"></span>
+      <span class="action"><svg><use href="#Minus"/></svg></span>
+      <span class="action"><svg><use href="#Close"/></svg></span>
+    </header>
+    <div class="content">
+      <section>
+        <h2>Global shortcuts</h2>
+        <div class="group">
+          <div class="row binding">
+            <span class="badge"><svg><use href="#Mica"/></svg></span>
+            <div class="label">Select format and paste<small>Pick a format before pasting.</small></div>
+            <span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>V</kbd></span>
+            <span class="action"><svg><use href="#Edit"/></svg></span>
+            <span class="action"><svg><use href="#Trash"/></svg></span>
+          </div>
+          <div class="row binding">
+            <span class="badge"><svg><use href="#Convert"/></svg></span>
+            <div class="label">Paste as WebP<small>Runs once per press.</small></div>
+            <span class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>/</kbd></span>
+            <span class="action"><svg><use href="#Edit"/></svg></span>
+            <span class="action"><svg><use href="#Trash"/></svg></span>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Quick setup</h2>
+        <div class="group">
+          <div class="row">
+            <span class="badge"><svg><use href="#Convert"/></svg></span>
+            <div class="label">Paste in a fixed format<small>Choose a format once and skip the picker.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+          <div class="row">
+            <span class="badge"><svg><use href="#Explorer"/></svg></span>
+            <div class="label">Paste the original file<small>Keep the original encoding.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+          <div class="row">
+            <span class="badge"><svg><use href="#Mica"/></svg></span>
+            <div class="label">Choose a format each time<small>Open the format picker before pasting.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+          <div class="row">
+            <span class="badge"><svg><use href="#General"/></svg></span>
+            <div class="label">Open settings<small>Bring PicPaster to the foreground.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+        </div>
+        <footer>Record a key combination, hold modifiers for a second, or pair modifiers with mouse buttons.</footer>
+      </section>
+    </div>
+  </div>
+</div>
+</main>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="Mica" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5c.5 0 .9.3 1 .8l1.6 5.1c.2.6.6 1 1.2 1.2l5.1 1.6a1.1 1.1 0 0 1 0 2.1l-5.1 1.6a2 2 0 0 0-1.2 1.2L13 21.2a1.1 1.1 0 0 1-2.1 0l-1.6-5.1a2 2 0 0 0-1.2-1.2L3 13.3a1.1 1.1 0 0 1 0-2.1l5.1-1.6a2 2 0 0 0 1.2-1.2L11 3.3c.1-.5.5-.8 1-.8z"/></symbol>
+  <symbol id="Convert" viewBox="0 0 24 24"><path fill="currentColor" d="M16.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 0 1-1.7-.7V7H4a1 1 0 1 1 0-2h12V3a1 1 0 0 1 .3-.7zM7.7 21.7a1 1 0 0 1-1.4 0l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.7.7v2h12a1 1 0 1 1 0 2H8v2a1 1 0 0 1-.3.7z"/></symbol>
+  <symbol id="Explorer" viewBox="0 0 24 24"><path fill="currentColor" d="M4.5 4.5h4.2c.6 0 1.1.2 1.5.7L11.6 7h7.9a2.5 2.5 0 0 1 2.5 2.5V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2.5 2.5 0 0 1 2.5-2.5z"/></symbol>
+  <symbol id="General" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M13 1.9a2 2 0 0 1 2 1.7l.2 1a7 7 0 0 1 1.7 1l1-.4a2 2 0 0 1 2.4.9l1 1.7a2 2 0 0 1-.5 2.5l-.8.7a7 7 0 0 1 0 2l.8.7a2 2 0 0 1 .5 2.5l-1 1.7a2 2 0 0 1-2.4.9l-1-.4a7 7 0 0 1-1.7 1l-.2 1a2 2 0 0 1-2 1.7h-2a2 2 0 0 1-2-1.7l-.2-1a7 7 0 0 1-1.7-1l-1 .4a2 2 0 0 1-2.4-.9l-1-1.7a2 2 0 0 1 .5-2.5l.8-.7a7 7 0 0 1 0-2l-.8-.7a2 2 0 0 1-.5-2.5l1-1.7a2 2 0 0 1 2.4-.9l1 .4a7 7 0 0 1 1.7-1l.2-1a2 2 0 0 1 2-1.7h2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></symbol>
+  <symbol id="Close" viewBox="0 0 24 24"><path fill="currentColor" d="M6.3 6.3a1.2 1.2 0 0 1 1.7 0L12 10.3l4-4a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4 4a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4 4a1.2 1.2 0 1 1-1.7-1.7l4-4-4-4a1.2 1.2 0 0 1 0-1.7z"/></symbol>
+  <symbol id="Minus" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="3" rx="1.5" fill="currentColor"/></symbol>
+  <symbol id="Edit" viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 3.1a2.6 2.6 0 0 1 3.7 3.7l-1.5 1.5-3.7-3.7 1.5-1.5zM13.6 6l3.7 3.7L8.2 18.8l-4.5.8.8-4.5L13.6 6z"/></symbol>
+  <symbol id="Trash" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M10 3h4a2 2 0 0 1 2 2v1h4a1 1 0 1 1 0 2h-1.2l-.9 10.6A2.5 2.5 0 0 1 15.4 21H8.6a2.5 2.5 0 0 1-2.5-2.4L5.2 8H4a1 1 0 1 1 0-2h4V5a2 2 0 0 1 2-2zm0 3h4V5h-4v1z"/></symbol>
+</svg>
+<script>
+const shell = document.querySelector('.shell');
+const controls = [...document.querySelectorAll('nav button')];
+function selectStyle(index) {
+  shell.dataset.style = index;
+  controls.forEach((button,i) => button.setAttribute('aria-pressed', (i+1)%6 === index));
+}
+controls.forEach((button,i) => {
+  const index = (i+1)%6;
+  button.title = button.textContent + ' (' + index + ')';
+  button.setAttribute('aria-keyshortcuts',index);
+  button.addEventListener('click', () => selectStyle(index));
+});
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  if (/^[0-5]$/.test(event.key)) selectStyle(Number(event.key));
+});
+if (/^#[0-5]$/.test(location.hash)) selectStyle(Number(location.hash[1]));
+
+</script>
+</body>
+</html>

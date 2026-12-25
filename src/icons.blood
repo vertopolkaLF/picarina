@@ -7,28 +7,53 @@ namespace picpaster
 
 pub const ICON_RASTER_PX: u64 = 48u64
 pub const UI_ICON_COUNT: u64 = 30u64
-pub const ICON_TONE_COUNT: u64 = 3u64
+pub const ICON_TONE_COUNT: u64 = 4u64
 
 @derive(Copy, Eq, Show)
 pub enum IconTone {
     Primary
     Secondary
     Muted
+    Tile
 }
+
+pub fn icon_tones() -> Vec<IconTone> { [.Primary, .Secondary, .Muted, .Tile] }
 
 pub fn IconTone.index(tone: IconTone) -> u64 {
     match tone {
         .Primary => 0u64
         .Secondary => 1u64
         .Muted => 2u64
+        .Tile => 3u64
     }
 }
 
-pub fn IconTone.rgb(tone: IconTone) -> u32 {
+pub fn IconTone.rgb(tone: IconTone, icon: UiIcon) -> u32 {
     match tone {
         .Primary => COL_TEXT
         .Secondary => COL_TEXT_SECONDARY
         .Muted => COL_TEXT_MUTED
+        .Tile => tile_palette(icon).glyph
+    }
+}
+
+// Keep category colours exclusive to the setting rows. The same glyph may also
+// be used as a neutral action button or in the sidebar.
+@derive(Copy)
+pub struct TilePalette {
+    glyph: u32
+    top: u32
+    bottom: u32
+    rim: u32
+    glow: u32
+}
+
+pub fn tile_palette(icon: UiIcon) -> TilePalette {
+    match icon {
+        .Mica | .Hotkeys => TilePalette { glyph: 0xBFAAF8u32, top: 0x241D4Cu32, bottom: 0x1A1835u32, rim: 0x3E336Cu32, glow: 0x6D3EEFu32 }
+        .Explorer | .Timer => TilePalette { glyph: 0xF8D8AAu32, top: 0x403325u32, bottom: 0x282422u32, rim: 0x635039u32, glow: 0xEFA53Eu32 }
+        .General | .Sliders | .Reset => TilePalette { glyph: 0xC7D2DBu32, top: 0x28313Du32, bottom: 0x1C222Eu32, rim: 0x434D59u32, glow: 0x7F99ADu32 }
+        _ => TilePalette { glyph: 0xADCBF5u32, top: 0x1B2D4Au32, bottom: 0x162134u32, rim: 0x32486Au32, glow: 0x4589E8u32 }
     }
 }
 
@@ -211,7 +236,7 @@ pub fn tint_icon_rgba(mask: view RgbaImage, rgb: u32) -> Vec<u8> {
 
 pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<RgbaImage> {
     let .Some(mask) = render_icon_mask(icon, px) else { return .None }
-    let pixels = tint_icon_rgba(mask, IconTone.rgb(tone))
+    let pixels = tint_icon_rgba(mask, IconTone.rgb(tone, icon))
     .Some(RgbaImage { w: mask.w, h: mask.h, pixels: move pixels })
 }
 

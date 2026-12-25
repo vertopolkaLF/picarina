@@ -53,13 +53,14 @@ test "tint_icon_rgba applies exact RGB channels and preserves alpha" {
         assert false
         return
     }
-    let tones: Vec<IconTone> = [.Primary, .Secondary, .Muted]
+    let tones = icon_tones()
     assert mask.pixels.len() == ICON_RASTER_PX * ICON_RASTER_PX * 4u64
     assert tones.len() == ICON_TONE_COUNT
     let ti: u64 = 0u64
     while ti < tones.len() {
         let tone = tones[ti]
-        let rgb = IconTone.rgb(tone)
+        assert IconTone.index(tone) == ti
+        let rgb = IconTone.rgb(tone, .Checkmark)
         let er = ((rgb >> 16u32) & 0xFFu32).to_u8()
         let eg = ((rgb >> 8u32) & 0xFFu32).to_u8()
         let eb = (rgb & 0xFFu32).to_u8()

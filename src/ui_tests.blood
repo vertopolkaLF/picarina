@@ -1295,6 +1295,24 @@ test "progress slider maps the complete track and responds to keyboard navigatio
     assert st.converter.quality == 100u8
 }
 
+test "recess lighting tracks both hotkey groups at compact and regular widths" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Hotkeys
+    let sh = ui.FakeShell {}
+    let body = settings_content_body_id()
+    let groups = [body.child("bindings").child("hk_list_card"), body.child("ideas").child("presets")]
+    for width in [740.0f32, 900.0] {
+        let scene = ui.Scene.open<Msg>(1024u64, width, 640.0)
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        for id in groups {
+            let .Some(group) = scene.rect_of(id) else { assert false; return }
+            let .Some(edge) = scene.rect_of(id.child("edge")) else { assert false; return }
+            assert std.f32.abs(group.w - edge.w) < 0.1
+            assert std.f32.abs(group.y + group.h - edge.y - edge.h) < 0.1
+        }
+    }
+}
+
 test "settings drag spans the header and excludes only visible buttons at zoom" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}

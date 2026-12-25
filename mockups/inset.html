@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicPaster · Врезка в окне настроек</title>
+<style>
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-Regular.ttf');font-weight:400}
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-Medium.ttf');font-weight:500}
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-SemiBold.ttf');font-weight:600}
+@font-face{font-family:PicSans;src:url('../assets/fonts/GoogleSans-Bold.ttf');font-weight:700}
+:root {color-scheme:light dark}
+* {box-sizing:border-box}
+body {margin:0;color:var(--foreground,#e1e4ec);font:500 13px PicSans,system-ui,sans-serif}
+@media (prefers-color-scheme:light) {body {color:var(--foreground,#242935)}}
+main {max-width:900px;margin:0 auto}
+button,select,input {color:inherit;font:inherit;cursor:pointer}
+button,select {border:1px solid transparent;background:transparent;border-radius:9px}
+button:focus-visible,select:focus-visible,input:focus-visible {outline:2px solid #609aff;outline-offset:2px}
+button:hover,select:hover {background:#879ac518}
+button:disabled,input:disabled,select:disabled {cursor:default;opacity:.48}
+nav {display:flex;gap:4px;margin:0 0 12px}
+nav button {
+  display:flex;gap:7px;align-items:center;justify-content:center;
+  flex:1;padding:0 5px;height:36px;white-space:nowrap;
+}
+nav button::before {
+  content:"";width:15px;height:15px;flex:none;border-radius:5px;
+  background:var(--sample);box-shadow:inset 0 0 0 1px #ffffff26,0 1px 2px #0002;
+}
+nav button:nth-child(1) {--sample:linear-gradient(135deg,#53565f,#191b23 72%)}
+nav button:nth-child(2) {--sample:linear-gradient(#484e5a,#141922 68%,#6eafff 94%)}
+nav button:nth-child(3) {--sample:linear-gradient(135deg,#80b0ff,#27395a 64%)}
+nav button:nth-child(4) {--sample:linear-gradient(#161820 43%,#5c6375 47%,#282a34 56%,#15181f 60%)}
+nav button:nth-child(5) {--sample:linear-gradient(#396ec3 10%,#172f5a 45%,#1c1f26 50%)}
+nav button:last-child {border-color:var(--border,#838ca450);margin-left:8px}
+nav button:last-child::before {display:none}
+nav button[aria-pressed=true] {background:#638fff1c;border-color:#719bfd9c}
+.options,.field {display:flex;align-items:center}
+.options {gap:20px;justify-content:space-between;margin:13px 0 3px;font-size:12px}
+.field {gap:9px}
+.field label {opacity:.78}
+.field select,#reset {height:32px;box-shadow:inset 0 0 0 1px #80879d45;background-color:#838ca40e}
+select {padding:0 6px}
+option {color:CanvasText;background:Canvas}
+.lighting {flex:1;min-width:0}
+.lighting input {flex:1;min-width:0;accent-color:#6599ff;margin:0}
+output {font-variant-numeric:tabular-nums;min-width:35px;text-align:right}
+#reset {display:grid;place-items:center;width:32px;flex:none}
+#reset svg {width:16px;height:16px}
+@media(max-width:625px) {
+  nav {display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+  nav button:last-child {margin:0}
+  .options {display:grid;grid-template-columns:auto auto 32px;gap:8px;margin-top:8px}
+  .lighting {grid-row:1;grid-column:1/4}
+  .field:not(.lighting) {display:grid;gap:3px}
+  .field select {width:100%}
+  #reset {align-self:end}
+}
+@media(max-width:360px){
+  .options {gap:5px;font-size:11px}
+  nav button {font-size:12px;gap:5px}
+  select {padding:0 1px}
+}
+
+/* Native window dimensions and sidebar, independent of the panel finish. */
+.stage {width:100%;overflow:hidden}
+.shell {
+  display:grid;grid-template-columns:190px 1fr;
+  width:900px;height:640px;margin-inline:auto;padding:10px 10px 14px 0;
+  color:#f4f4f5;border-radius:11px;overflow:hidden;
+  --ambient:1;
+  background:radial-gradient(ellipse 74% 78% at -7% 86%,rgb(33 69 137 / calc(.58 * var(--ambient))),transparent 94%),
+    radial-gradient(ellipse 48% 38% at 16% 104%,rgb(22 116 199 / calc(.137 * var(--ambient))),transparent),
+    radial-gradient(ellipse 66% 71% at 112% 10%,rgb(33 54 164 / calc(.49 * var(--ambient))),transparent),#0d0f14;
+  box-shadow:inset 0 0 0 1px #ffffff0c;
+  --pad:24px;--side:14px;
+}
+.shell.compact {width:740px;grid-template-columns:164px 1fr;--pad:18px;--side:10px}
+aside {display:flex;flex-direction:column;padding:10px var(--side) 0}
+.brand,.tab,.version {display:flex;align-items:center;gap:10px}
+.brand {font-size:16px;font-weight:700;padding:6px 10px 26px}
+.brand img {border-radius:6px}
+.tab {height:40px;padding:0 15px;color:#b0b8c9;border-radius:30px;font-size:13px}
+.tab+.tab {margin-top:5px}
+.tab svg {width:18px;height:18px}
+.tab small {margin-left:auto;font-weight:700;font-size:10px;color:#c1d7ff;opacity:0}
+.tab:hover small {opacity:1}
+.tab:not(.primary):hover {background:#457ef127;color:white}
+.compact .tab {gap:7px;padding-inline:13px}
+.version {font-size:11px;color:#949db0;margin-top:auto;padding-left:10px;justify-content:space-between}
+.version svg {width:28px;height:28px;padding:7px}
+.sheet {
+  position:relative;isolation:isolate;overflow:hidden;border-radius:14px;
+  background:#12141aae;--rim:#282b35;--rule:#292d38;
+}
+.sheet::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  padding:1px;background:var(--rim);
+  mask:linear-gradient(black,black) content-box,linear-gradient(black,black);
+  mask-composite:exclude;
+}
+.sheet header,.row,.keys,.badge,.action,h2 {display:flex;align-items:center}
+.sheet header {height:59px;padding:0 12px 0 var(--pad);position:relative;gap:2px}
+.sheet header::after {content:"";position:absolute;inset:auto 0 0;height:1px;background:var(--rule)}
+h1 {margin:0 auto 0 0;font-size:20px;font-weight:600;letter-spacing:-.35px;color:#fafafa}
+.divider {width:1px;height:14px;background:#b6c8ff22;margin:0 8px}
+.pill {
+  display:grid;place-items:center;flex:none;
+  height:32px;min-width:101px;padding:0 15px;font-size:12px;color:#e9eaf0;
+  background:linear-gradient(#292e3b,#20242e);border-radius:30px;
+  box-shadow:inset 0 0 0 1px #343842,0 2px 4px #0003;
+}
+.primary {
+  height:34px;color:white;font-size:12.5px;position:relative;
+  background:linear-gradient(#497ff1,#2451ba);
+  box-shadow:inset 0 0 0 1px #639cff,inset 0 1px 0 #bed6ff,0 3px 7px #0003;
+}
+.tab.primary {height:40px;font-size:13px;font-weight:600}
+.primary::after {
+  content:"";position:absolute;width:78%;height:1px;bottom:0;left:11%;
+  background:linear-gradient(90deg,transparent,#deefff,transparent);box-shadow:0 0 7px #5794ff;
+}
+.action {justify-content:center;width:28px;height:28px;color:#b0b8c9;border-radius:50%}
+.action svg {width:14px;height:14px}
+header .action svg {width:12px;height:12px}
+.content {padding:23px var(--pad) 0}
+section+section {margin-top:22px}
+h2 {font-size:12.5px;font-weight:500;line-height:16px;margin:0 0 10px;color:#c0c8da}
+.group {border-radius:13px;overflow:hidden;background:#1a1d25;box-shadow:inset 0 0 0 1px #2b303c}
+.row {min-height:68px;gap:12px;padding:10px 17px 10px 16px}
+.row+.row {border-top:1px solid #292d38;min-height:69px}
+.badge {
+  width:32px;height:32px;flex:none;justify-content:center;
+  background:linear-gradient(#2a303c,#212732);color:#b0b8c9;
+  box-shadow:inset 0 0 0 1px #353d4d;border-radius:9px;
+}
+.badge svg {width:17px;height:17px}
+.label {flex:1;line-height:17px;font-size:13.5px;font-weight:600}
+.label small,footer {display:block;font-weight:400;color:#99a3b8;font-size:12px;line-height:16px}
+.label small {margin-top:3px}
+.keys {
+  gap:5px;padding:5px;border-radius:11px;background:#0c0d12;
+  box-shadow:inset 0 0 0 1px #30323c;margin-right:-4px;
+}
+kbd {
+  font:700 11.5px/24px PicSans,sans-serif;min-width:26px;
+  padding:0 7.5px;text-align:center;color:#dedfe5;border-radius:6px;
+  background:linear-gradient(#30323b,#1c1d24);box-shadow:inset 0 0 0 1px #41434d,0 1px 3px #0007;
+}
+kbd:last-child {
+  color:white;box-shadow:inset 0 0 0 1px #4769a4,0 1px 3px #0007;
+  background:radial-gradient(ellipse 65% 46% at 50% 105%,#6494d8,transparent 70%),linear-gradient(#2c477d,#192e58);
+}
+.action+.action {margin-left:-4px}
+header .action+.action {margin-left:0}
+footer {margin-top:10px}
+/* Recessed groups. --l changes the reflected light, keeping type and keys intact. */
+.shell {--l:.9}
+.shell:not([data-style="0"]) .sheet {
+  --rim:linear-gradient(150deg,#ffffff24,#ffffff09 50%,#ffffff12);
+  --rule:linear-gradient(90deg,#0005,#0007,#0005);
+  --recess:inset 0 0 0 1px #08090dc9,inset 0 2px 5px #0005,0 1px 0 #ffffff14;
+  --well:linear-gradient(180deg,#111318,#13151b);
+  background:var(--material);
+  box-shadow:0 2px 7px #03040947;
+}
+.shell:not([data-style="0"]) .sheet::before {
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:var(--light);opacity:calc(var(--l) * .66);
+}
+.shell:not([data-style="0"]) header {
+  background:linear-gradient(#ffffff03,#00000008);
+  box-shadow:0 1px 0 #ffffff0b;
+}
+.shell:not([data-style="0"]) h2 {font-size:13.5px;color:#e6e9f2;font-weight:600}
+.shell:not([data-style="0"]) .group {
+  position:relative;background:var(--well);box-shadow:var(--recess);border-radius:12px;
+}
+.shell:not([data-style="0"]) .row+.row {border:0;position:relative}
+.shell:not([data-style="0"]) .row+.row::before {
+  content:"";position:absolute;inset:0 16px auto;height:1px;background:#ffffff12;
+}
+.shell:not([data-style="0"]) .label small {color:#a0a9bd}
+.shell:not([data-style="0"]) footer {color:#aab2c3}
+.compact .content {padding-top:18px}
+.compact .row {padding-inline:14px;gap:10px}
+.compact .label small {font-size:11.8px}
+.compact footer {font-size:11.6px}
+.compact .action {width:26px}
+.compact section+section {margin-top:19px}
+
+/* 1. Graphite with a broad neutral reflection across the top. */
+[data-style="1"] {
+  --material:linear-gradient(165deg,#24262c,#191a20 60%);
+  --light:radial-gradient(ellipse 86% 54% at 16% -13%,#8996b194,transparent),
+          radial-gradient(ellipse 54% 48% at 95% 108%,#44659d76,transparent);
+}
+[data-style="1"] .sheet .group {border-radius:11px}
+
+/* 2. Dark bevels. Each recess catches the blue spill along its lower lip. */
+.shell[data-style="2"] {
+  --ambient:.85;
+  --material:linear-gradient(140deg,#20232b,#161920 78%);
+  --light:radial-gradient(ellipse 65% 45% at 74% -14%,#6488d093,transparent),
+          radial-gradient(ellipse 75% 18% at 40% 42%,#324c8557,transparent),
+          radial-gradient(ellipse 80% 16% at 50% 98%,#324e8e57,transparent);
+}
+.shell[data-style="2"] .sheet {
+  --well:linear-gradient(175deg,#0f1219,#10141d);
+  --recess:inset 0 0 0 1px #050810,inset 0 3px 8px #0008,0 1px 0 #a3c6ff38;
+  --rim:linear-gradient(150deg,#899dcb47,#54658430 62%,#6b8bc457);
+}
+[data-style="2"] .group::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse 48% 28px at 50% 103%,#397aff4f,transparent);
+  opacity:calc(var(--l) * .65);
+}
+[data-style="2"] section {position:relative}
+[data-style="2"] section::after {
+  content:"";position:absolute;inset:auto 6% -8px;height:15px;pointer-events:none;
+  background:linear-gradient(90deg,transparent 4%,#729cff 35%,#d2eaff 50%,#6996ff 65%,transparent 96%) center/100% 1px no-repeat,
+    radial-gradient(ellipse 49% 50%,#386bfd99,transparent);
+  opacity:calc(var(--l) * .66);
+}
+[data-style="2"] .sheet .row+.row::before {left:60px}
+
+/* 3. Borrow light from the active tab and the primary button. */
+[data-style="3"] {
+  --material:linear-gradient(140deg,#1e2531ea,#161b25e8 62%);
+  --light:radial-gradient(ellipse 53% 56% at -8% 25%,#487fda,transparent 89%),
+          radial-gradient(ellipse 63% 43% at 90% -10%,#567fd7,transparent),
+          radial-gradient(ellipse 60% 55% at 35% 124%,#355698,transparent);
+}
+.shell[data-style="3"] .sheet {
+  --well:linear-gradient(100deg,#090e19a6,#0d111bbe);
+  --rim:linear-gradient(111deg,#a7cfff80,#e3efff22 39%,#98b6f260);
+  --recess:inset 0 2px 6px #03091155,inset 0 0 0 1px #050a144d,0 1px 0 #ddefff29;
+  --rule:transparent;
+}
+.shell[data-style="3"] header {background:none;box-shadow:none}
+.shell[data-style="3"] .label small,.shell[data-style="3"] footer {color:#b6c2d8}
+.shell[data-style="3"] .group {border-radius:15px}
+
+/* 4. Six individual slots, with thin bridges of satin graphite between them. */
+[data-style="4"] {
+  --material:linear-gradient(135deg,#272930,#1e2026 66%);
+  --light:linear-gradient(160deg,#888e9d77,transparent 42%,#59657f36);
+}
+.shell[data-style="4"] .group {
+  display:grid;gap:6px;background:transparent;box-shadow:none;overflow:visible;
+}
+.shell[data-style="4"] .row {
+  min-height:64px;border-radius:10px;background:linear-gradient(108deg,#14161b,#16181e);
+  box-shadow:inset 0 1px 4px #0006,inset 0 0 0 1px #030509a8,0 1px 0 #ffffff1c;
+}
+.shell[data-style="4"] .row+.row::before {display:none}
+.shell[data-style="4"] .sheet header {background:#0001}
+
+/* 5. A single lit recess for active shortcuts, a quiet second tier below. */
+[data-style="5"] {
+  --material:linear-gradient(160deg,#1f222b,#191b21 64%);
+  --light:radial-gradient(ellipse 84% 60% at 30% -12%,#315997a1,transparent),
+          radial-gradient(ellipse 42% 55% at 112% 12%,#517cd59e,transparent);
+}
+.shell[data-style="5"] .sheet {--rule:transparent}
+.shell[data-style="5"] header {box-shadow:none;background:none}
+.shell[data-style="5"] .content {padding-top:10px}
+.shell[data-style="5"] section:first-child {
+  background:radial-gradient(ellipse 77% 145% at 0 0,rgb(49 108 209 / calc(.33 * var(--l))),transparent),
+             linear-gradient(105deg,#111925,#10151f);
+  border-radius:13px;box-shadow:inset 0 0 0 1px #060c16,inset 0 3px 7px #0006,0 1px 0 #87adff40;
+}
+.shell[data-style="5"] section:first-child h2 {
+  padding:15px 16px 0;margin:0;color:#adccff;font-size:13px;
+}
+.shell[data-style="5"] section:first-child .group {background:none;box-shadow:none}
+.shell[data-style="5"] section+section {margin-top:20px}
+.shell[data-style="5"] section+section h2 {margin-left:2px}
+.shell[data-style="5"] .binding .label small {color:#a7b6cc}
+.shell[data-style="5"] .row+.row::before {left:60px}
+
+/* Icon treatments can be tried on every new surface. */
+[data-icons="bare"] .badge {background:none;box-shadow:none;color:#bdc5d5}
+[data-icons="bare"] .binding .badge {color:#a9caff}
+[data-icons="bare"] .badge svg {width:19px;height:19px}
+[data-icons="lit"] .badge,[data-icons="tint"] .badge {
+  --tone:215 78%;
+  color:hsl(var(--tone) 82%);
+  background:radial-gradient(ellipse 85% 65% at 50% 114%,hsl(var(--tone) 59% / calc(.55 * var(--l))),transparent),
+             linear-gradient(165deg,hsl(var(--tone) 55% / .2),hsl(var(--tone) 50% / .09)),#151923;
+  box-shadow:inset 0 0 0 1px hsl(var(--tone) 73% / .23),inset 0 1px 0 #ffffff12,0 2px 4px #0003;
+}
+[data-icons="lit"] .badge svg {filter:drop-shadow(0 0 4px rgb(97 158 255 / calc(.38 * var(--l))))}
+[data-icons="lit"] .binding .badge {color:#c0daff;--tone:218 95%}
+[data-icons="tint"] .badge:has([href="#Mica"]) {--tone:256 85%}
+[data-icons="tint"] .badge:has([href="#Explorer"]) {--tone:35 85%}
+[data-icons="tint"] .badge:has([href="#General"]) {--tone:207 22%}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Материал панели">
+  <button aria-pressed="false">Графит</button>
+  <button aria-pressed="true">Кромка</button>
+  <button aria-pressed="false">Стекло</button>
+  <button aria-pressed="false">Рельеф</button>
+  <button aria-pressed="false">Акцент</button>
+  <button aria-pressed="false">Было</button>
+</nav>
+<div class="stage">
+<div class="shell" data-style="2" data-icons="tint" lang="en">
+  <aside>
+    <div class="brand"><img src="../assets/app-64.png" alt="" width="28" height="28">PicPaster</div>
+    <div class="tab"><svg><use href="#General"/></svg>General<small>Ctrl 1</small></div>
+    <div class="tab primary"><svg><use href="#Hotkeys"/></svg>Hotkeys<small>Ctrl 2</small></div>
+    <div class="tab"><svg><use href="#Convert"/></svg>Convert<small>Ctrl 3</small></div>
+    <div class="tab"><svg><use href="#About"/></svg>About<small>Ctrl 4</small></div>
+    <div class="version">v0.1.0<svg><use href="#Power"/></svg></div>
+  </aside>
+  <div class="sheet">
+    <header>
+      <h1>Hotkeys</h1>
+      <span class="pill primary">Add hotkey</span>
+      <span class="divider"></span>
+      <span class="action"><svg><use href="#Minus"/></svg></span>
+      <span class="action"><svg><use href="#Close"/></svg></span>
+    </header>
+    <div class="content">
+      <section>
+        <h2>Global shortcuts</h2>
+        <div class="group">
+          <div class="row binding">
+            <span class="badge"><svg><use href="#Mica"/></svg></span>
+            <div class="label">Select format and paste<small>Pick a format before pasting.</small></div>
+            <span class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>V</kbd></span>
+            <span class="action"><svg><use href="#Edit"/></svg></span>
+            <span class="action"><svg><use href="#Trash"/></svg></span>
+          </div>
+          <div class="row binding">
+            <span class="badge"><svg><use href="#Convert"/></svg></span>
+            <div class="label">Paste as WebP<small>Runs once per press.</small></div>
+            <span class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>/</kbd></span>
+            <span class="action"><svg><use href="#Edit"/></svg></span>
+            <span class="action"><svg><use href="#Trash"/></svg></span>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Quick setup</h2>
+        <div class="group">
+          <div class="row">
+            <span class="badge"><svg><use href="#Convert"/></svg></span>
+            <div class="label">Paste in a fixed format<small>Choose a format once and skip the picker.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+          <div class="row">
+            <span class="badge"><svg><use href="#Explorer"/></svg></span>
+            <div class="label">Paste the original file<small>Keep the original encoding.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+          <div class="row">
+            <span class="badge"><svg><use href="#Mica"/></svg></span>
+            <div class="label">Choose a format each time<small>Open the format picker before pasting.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+          <div class="row">
+            <span class="badge"><svg><use href="#General"/></svg></span>
+            <div class="label">Open settings<small>Bring PicPaster to the foreground.</small></div>
+            <span class="pill">Set shortcut</span>
+          </div>
+        </div>
+      </section>
+      <footer>Record a key combination, hold modifiers for a second, or pair modifiers with mouse buttons.</footer>
+    </div>
+  </div>
+</div>
+</div>
+<div class="options">
+  <div class="field">
+    <label for="icons">Иконки</label>
+    <select id="icons">
+      <option value="classic">Серые</option>
+      <option value="lit">С подсветкой</option>
+      <option value="bare">Без плашек</option>
+      <option value="tint" selected>Цветные</option>
+    </select>
+  </div>
+  <div class="field lighting">
+    <label for="light">Свет</label>
+    <input id="light" type="range" min="0" max="150" value="90" step="5">
+    <output for="light">90%</output>
+  </div>
+  <div class="field">
+    <label for="size">Окно</label>
+    <select id="size">
+      <option value="900">900 × 640</option>
+      <option value="740">740 × 640</option>
+    </select>
+  </div>
+  <button id="reset" title="Сбросить свет и иконки" aria-label="Сбросить свет и иконки">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M4 4v6h6M4 10a8.2 8.2 0 1 1 .7 6"/>
+    </svg>
+  </button>
+</div>
+</main>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="Mica" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5c.5 0 .9.3 1 .8l1.6 5.1c.2.6.6 1 1.2 1.2l5.1 1.6a1.1 1.1 0 0 1 0 2.1l-5.1 1.6a2 2 0 0 0-1.2 1.2L13 21.2a1.1 1.1 0 0 1-2.1 0l-1.6-5.1a2 2 0 0 0-1.2-1.2L3 13.3a1.1 1.1 0 0 1 0-2.1l5.1-1.6a2 2 0 0 0 1.2-1.2L11 3.3c.1-.5.5-.8 1-.8z"/></symbol>
+  <symbol id="Convert" viewBox="0 0 24 24"><path fill="currentColor" d="M16.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 0 1-1.7-.7V7H4a1 1 0 1 1 0-2h12V3a1 1 0 0 1 .3-.7zM7.7 21.7a1 1 0 0 1-1.4 0l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.7.7v2h12a1 1 0 1 1 0 2H8v2a1 1 0 0 1-.3.7z"/></symbol>
+  <symbol id="Explorer" viewBox="0 0 24 24"><path fill="currentColor" d="M4.5 4.5h4.2c.6 0 1.1.2 1.5.7L11.6 7h7.9a2.5 2.5 0 0 1 2.5 2.5V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2.5 2.5 0 0 1 2.5-2.5z"/></symbol>
+  <symbol id="General" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M13 1.9a2 2 0 0 1 2 1.7l.2 1a7 7 0 0 1 1.7 1l1-.4a2 2 0 0 1 2.4.9l1 1.7a2 2 0 0 1-.5 2.5l-.8.7a7 7 0 0 1 0 2l.8.7a2 2 0 0 1 .5 2.5l-1 1.7a2 2 0 0 1-2.4.9l-1-.4a7 7 0 0 1-1.7 1l-.2 1a2 2 0 0 1-2 1.7h-2a2 2 0 0 1-2-1.7l-.2-1a7 7 0 0 1-1.7-1l-1 .4a2 2 0 0 1-2.4-.9l-1-1.7a2 2 0 0 1 .5-2.5l.8-.7a7 7 0 0 1 0-2l-.8-.7a2 2 0 0 1-.5-2.5l1-1.7a2 2 0 0 1 2.4-.9l1 .4a7 7 0 0 1 1.7-1l.2-1a2 2 0 0 1 2-1.7h2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></symbol>
+  <symbol id="Close" viewBox="0 0 24 24"><path fill="currentColor" d="M6.3 6.3a1.2 1.2 0 0 1 1.7 0L12 10.3l4-4a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4 4a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4 4a1.2 1.2 0 1 1-1.7-1.7l4-4-4-4a1.2 1.2 0 0 1 0-1.7z"/></symbol>
+  <symbol id="Minus" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="3" rx="1.5" fill="currentColor"/></symbol>
+  <symbol id="Edit" viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 3.1a2.6 2.6 0 0 1 3.7 3.7l-1.5 1.5-3.7-3.7 1.5-1.5zM13.6 6l3.7 3.7L8.2 18.8l-4.5.8.8-4.5L13.6 6z"/></symbol>
+  <symbol id="Trash" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M10 3h4a2 2 0 0 1 2 2v1h4a1 1 0 1 1 0 2h-1.2l-.9 10.6A2.5 2.5 0 0 1 15.4 21H8.6a2.5 2.5 0 0 1-2.5-2.4L5.2 8H4a1 1 0 1 1 0-2h4V5a2 2 0 0 1 2-2zm0 3h4V5h-4v1z"/></symbol>
+  <symbol id="Hotkeys" viewBox="0 0 24 24"><path fill="currentColor" d="M13.6 2.2a1 1 0 0 1 .7.9L13.5 10H19a1 1 0 0 1 .8 1.6l-8.4 10.2a1 1 0 0 1-1.8-.8l.8-6.9H5a1 1 0 0 1-.8-1.6l8.4-10.2a1 1 0 0 1 1-.1z"/></symbol>
+  <symbol id="Power" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5a1.2 1.2 0 0 1 1.2 1.2v7.6a1.2 1.2 0 1 1-2.4 0V3.7A1.2 1.2 0 0 1 12 2.5zm5.8 3.2a1.2 1.2 0 0 1 1.7.1 9 9 0 1 1-15 0 1.2 1.2 0 1 1 1.9 1.5 6.6 6.6 0 1 0 11.2 0 1.2 1.2 0 0 1 .2-1.6z"/></symbol>
+  <symbol id="About" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 8.5a1 1 0 0 0-1 1v4.2a1 1 0 1 0 2 0V12a1 1 0 0 0-1-1zm0-3.7a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></symbol>
+</svg>
+<script>
+const shell = document.querySelector('.shell');
+const stage = document.querySelector('.stage');
+const tabs = [...document.querySelectorAll('nav button')];
+const icons = document.querySelector('#icons');
+const light = document.querySelector('#light');
+const value = document.querySelector('output');
+const size = document.querySelector('#size');
+const reset = document.querySelector('#reset');
+const presets = [
+  {icons:'classic',light:0},
+  {icons:'classic',light:65},
+  {icons:'tint',light:90},
+  {icons:'bare',light:90},
+  {icons:'tint',light:85},
+  {icons:'lit',light:110}
+];
+const settings = presets.map(p => ({...p}));
+let current = 2;
+
+function fitWindow() {
+  const width = Number(size.value);
+  shell.classList.toggle('compact',width === 740);
+  shell.style.zoom = Math.min(1,stage.getBoundingClientRect().width / width);
+}
+function applyFinish() {
+  const p = settings[current];
+  shell.dataset.icons = p.icons;
+  shell.style.setProperty('--l',p.light / 100);
+  icons.value = p.icons;
+  light.value = p.light;
+  value.textContent = p.light + '%';
+  for (const control of [icons,light,reset]) control.disabled = current === 0;
+}
+function selectStyle(index) {
+  current = index;
+  shell.dataset.style = index;
+  tabs.forEach((button,i) => button.setAttribute('aria-pressed', (i+1)%6 === index));
+  applyFinish();
+}
+tabs.forEach((button,i) => {
+  const index = (i+1)%6;
+  button.title = button.textContent + ' (' + index + ')';
+  button.setAttribute('aria-keyshortcuts',index);
+  button.addEventListener('click',() => selectStyle(index));
+});
+icons.addEventListener('change',() => {
+  settings[current].icons = icons.value;
+  applyFinish();
+});
+light.addEventListener('input',() => {
+  settings[current].light = Number(light.value);
+  applyFinish();
+});
+reset.addEventListener('click',() => {
+  settings[current] = {...presets[current]};
+  applyFinish();
+});
+document.addEventListener('keydown',event => {
+  if (event.altKey || event.metaKey || event.shiftKey || event.ctrlKey ||
+      event.target.matches('select,input')) return;
+  if (/^[0-5]$/.test(event.key)) selectStyle(Number(event.key));
+});
+size.addEventListener('change',fitWindow);
+new ResizeObserver(fitWindow).observe(stage);
+fitWindow();
+selectStyle(/^#[0-5]$/.test(location.hash) ? Number(location.hash[1]) : current);
+</script>
+</body>
+</html>
