@@ -1,0 +1,48 @@
+namespace picpaster
+
+// Keep the full-resolution staging buffer out of the application model.
+struct SettingsBackdrop {
+    pixels: buf<u8> = std.buf.new<u8>()
+    width: u32 = 0u32
+    height: u32 = 0u32
+    scale: f32 = 0.0
+    last_ms: u64 = 0u64
+    phase_ms: u32 = 0u32
+}
+
+fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, now: u64) needs { Win32Sys, ui.WindowHost } {
+    if !state.settings_visible { return }
+    // The slow wave changes by less than one pixel per tick at normal sizes.
+    if now < bg.last_ms + 80u64 { return }
+    let elapsed = std.num.min<u64>(now - bg.last_ms, 160u64)
+    bg.last_ms = now
+    let motion = Win32Sys.settings_motion()
+    if motion == 0i32 { return }
+    let .Some(ix) = r.find_slot(.Settings) else { return }
+    let .Some(slot) = r.take_slot(ix) else { return }
+    let root = slot.session.scene.rect_of(ui.key("settings_root"))
+    let px = slot.sh.pixel_size()
+    let changed = false
+    if root is .Some(bounds) && bounds.w > 0.0 && px.w > 0u32 && px.h > 0u32 && px.byte_len() <= 67108864u64 {
+        let scale = px.w.to_f32() / bounds.w
+        let resized = px.w != bg.width || px.h != bg.height || bg.scale != scale
+        if motion == 2i32 || resized || state.background_tex.raw == 0u32 {
+            if motion == 2i32 { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
+            let n = px.byte_len()
+            if bg.pixels.len() < n { bg.pixels = std.buf.filled<u8>(n, 0u8) }
+            let ok = Win32Sys.background(mut bg.pixels.slice_u8_mut(0u64, n), px.w, px.h, scale, sidebar_width(bounds.w), SHEET_GAP, bg.phase_ms)
+            if ok != 0i32 {
+                let tex = slot.sh.replace_image(state.background_tex, bg.pixels.slice_u8(0u64, n), px.w.to_u64(), px.h.to_u64())
+                if tex.raw != 0u32 {
+                    state.background_tex = tex
+                    bg.width = px.w
+                    bg.height = px.h
+                    bg.scale = scale
+                    changed = true
+                }
+            }
+        }
+    }
+    r.restore_slot(ix, move slot)
+    if changed { r.invalidate(.Settings) }
+}

@@ -4,8 +4,7 @@ namespace picpaster
 pub const COL_ACCENT: u32 = 0x78A8FFu32
 pub const COL_TINT: u32 = 0xB5D2FFu32
 pub const COL_SHELL: u32 = 0x0D0F14u32
-pub const COL_SHEET: u32 = 0x161920u32
-pub const COL_SHEET_BORDER: u32 = 0x343F56u32
+pub const COL_SHEET_BORDER: u32 = 0x3B3B46u32
 pub const COL_CARD: u32 = 0x1A1D25u32
 pub const COL_CARD_FLOAT: u32 = 0x15181Fu32
 pub const COL_CARD_DEEP: u32 = 0x0E1016u32
@@ -692,6 +691,8 @@ priv fn draw_neon_pill_core(
 }
 
 // Shared finish for action buttons and the selected sidebar tab.
+const PILL_INSET: f32 = 1.0
+
 priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: f32, cur_h: f32,
     h: f32, p: f32, fill: f32, show_halo: bool) {
     let top_col = eval_palette_color(base_pal.bg_top_idle, base_pal.bg_top_hov, base_pal.bg_top_prs, h, p)
@@ -727,7 +728,7 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
         shadow_alpha: lerpf(lerpf(0.36, 0.44, h), 0.24, p)
     })
     let stage_st = v.style(ui.Style {
-        pad: ui.Insets { left: 1.0, right: 1.0, top: 1.0, bottom: 1.0, specified: true }
+        pad: ui.Insets.all(PILL_INSET)
     })
     // Only a pill has a straight bottom edge for the horizontal highlight.
     let span = (cur_w - cur_h) * 0.5

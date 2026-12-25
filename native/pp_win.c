@@ -2057,6 +2057,14 @@ static HWND settings_hwnd_or_find(void) {
 
 int32_t pp_win_sync_settings_client_size(void);
 
+int32_t pp_win_settings_motion(void) {
+    HWND hwnd = settings_hwnd_or_find();
+    if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return 0;
+    BOOL enabled = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
+    return enabled ? 2 : 1;
+}
+
 int32_t pp_win_get_settings_client_size(int32_t *wh, size_t cap) {
     HWND hwnd = settings_hwnd_or_find();
     RECT cr;

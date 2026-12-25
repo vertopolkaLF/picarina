@@ -37,29 +37,4 @@ fn draw_postcards(mut v: ui.View<Msg>, tex: ui.ImageId, w: f32) {
     }
 }
 
-// Keep ambient and edge lighting independent of the primary button palette.
-const WINDOW_LIGHT: f32 = 0.85
 const EDGE_LIGHT: f32 = 0.90
-
-fn draw_window_light(mut v: ui.View<Msg>) {
-    let w = v.width()
-    let h = v.height()
-    v.canvas_static("ambient", ui.Size { w, h }) { mut c =>
-        paint_double_radial_glow(mut c, -w * 0.08, h * 0.86, w * 0.80, h * 0.78, 0x346CF7u32, 0.084 * WINDOW_LIGHT, 0.128 * WINDOW_LIGHT)
-        paint_radial_fan(mut c, w * 0.16, h * 1.04, w * 0.50, h * 0.36, 0x28A2FFu32, 0.044 * WINDOW_LIGHT, 1u64)
-        paint_double_radial_glow(mut c, w * 1.12, h * 0.10, w * 0.68, h * 0.71, 0x3F61F2u32, 0.068 * WINDOW_LIGHT, 0.096 * WINDOW_LIGHT)
-    }
-    v.decorative()
-}
-
-// One point of header chrome anchors the reflections inside the sheet clip.
-fn draw_sheet_light(mut v: ui.View<Msg>) {
-    let w = v.width() - sidebar_width(v.width()) - 10.0
-    let h = v.height() - 24.0
-    v.canvas_static("sheet_light", ui.Size { w, h: 1.0 }) { mut c =>
-        paint_radial_fan(mut c, w * 0.74, -h * 0.14, w * 0.65, h * 0.45, 0x6488D0u32, 0.10 * EDGE_LIGHT, 1u64)
-        paint_radial_fan(mut c, w * 0.40, h * 0.42, w * 0.75, h * 0.18, 0x324C85u32, 0.12 * EDGE_LIGHT, 1u64)
-        paint_radial_fan(mut c, w * 0.50, h * 0.98, w * 0.80, h * 0.16, 0x324E8Eu32, 0.12 * EDGE_LIGHT, 1u64)
-    }
-    v.decorative()
-}

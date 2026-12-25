@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PicPaster · Фон окна</title>
+<style>
+@font-face{font-family:Pic;src:url('../assets/fonts/GoogleSans-Regular.ttf');font-weight:400}
+@font-face{font-family:Pic;src:url('../assets/fonts/GoogleSans-Medium.ttf');font-weight:500}
+@font-face{font-family:Pic;src:url('../assets/fonts/GoogleSans-SemiBold.ttf');font-weight:600}
+@font-face{font-family:Pic;src:url('../assets/fonts/GoogleSans-Bold.ttf');font-weight:700}
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,CanvasText);font:14px var(--font-sans,system-ui,sans-serif)}
+main{max-width:1080px;margin:auto}
+nav,button,.caption{display:flex;align-items:center}
+nav{gap:5px;margin-bottom:10px;flex-wrap:wrap}
+button{cursor:pointer;gap:7px;color:inherit;background:transparent;font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--border,#8885);padding:6px 10px}
+button[aria-pressed=true],button:hover{background:var(--secondary,#80808025);border-color:var(--muted-foreground,#888a)}
+button:focus-visible{outline:2px solid var(--ring,#77a4ee)}
+button svg{width:15px;height:15px}
+#compare{margin-left:auto;font-size:12px}
+.caption{gap:10px;font-size:15px;font-weight:600}
+.num{font:500 12px var(--font-mono,monospace);color:var(--muted-foreground,GrayText)}
+[hidden]{display:none!important}
+.stage{width:100%;aspect-ratio:900/640;overflow:hidden;position:relative}
+.window{position:absolute;left:0;top:0;transform-origin:0 0;width:900px;height:640px;overflow:hidden;isolation:isolate;
+ display:grid;grid-template-columns:190px 1fr;padding:10px 10px 14px 0;
+ font:500 13.25px/1 Pic,system-ui,sans-serif;color:#f4f4f5;background:#151619;border-radius:8px;user-select:none;font-synthesis:none}
+.window::after,.sheet::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff13}
+canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+aside{padding:0 15px;display:flex;flex-direction:column}
+.brand,.tab,.foot,.header,.row,.cell,.pill,.badge,.round{display:flex;align-items:center}
+.brand{height:80px;gap:10px;padding-left:9px;font-size:16px;font-weight:700}
+.brand img{width:28px;height:28px}
+.tab{height:38px;gap:10px;padding-left:14px;border-radius:26px;color:#b0b8c9;margin-bottom:7px}
+.brand + .tab{margin-top:1px}
+.tab svg{width:18px;height:18px}
+.foot{margin-top:auto;color:#949db0;padding:0 8px 0 9px;font-size:11px;justify-content:space-between;height:28px}
+.foot svg{width:14px;height:14px}
+.sheet{position:relative;overflow:hidden;border-radius:14px;background:linear-gradient(180deg,#22242b,#1b1d23 78%,#1a1c22);box-shadow:0 6px 17px #0003,0 2px 4px #0002}
+.sheet::after{box-shadow:inset 0 0 0 1px #393c45,inset 0 2px 0 #ffffff05}
+.header{height:59px;padding:0 11px 0 24px;gap:2px;box-shadow:inset 0 -1px #080a108c}
+.title{font-size:20px;font-weight:600;color:#fafafa;margin-right:auto}
+.pill,.badge,.round{justify-content:center;flex:none}
+.pill{height:32px;border-radius:26px;font-size:12px;padding:0 16px;background:linear-gradient(#292e3b,#20242e);color:#e9eaf0;box-shadow:inset 0 0 0 1px #343842,0 2px 4px #0003}
+.primary{background:linear-gradient(#497ff1,#2451ba);box-shadow:inset 0 0 0 1px #639cff,inset 0 1px 0 #bed6ff,0 3px 7px #0003;position:relative;color:white}
+.primary::after{content:"";position:absolute;height:1px;left:15%;right:15%;bottom:0;background:linear-gradient(90deg,transparent,#deefff,transparent);box-shadow:0 1px 6px #5697ff88}
+.header .primary{height:35px;min-width:102px;margin-right:20px;font-size:12.5px}
+.round{width:28px;height:28px;color:#b0b8c9}
+.round svg{width:12px;height:12px}
+.content{padding:24px}
+.subtitle{font-size:13.5px;line-height:17px;font-weight:500;color:#e4e7ee;margin-bottom:22px}
+.card{border-radius:12px;background:linear-gradient(#111317,#13151a);box-shadow:inset 0 0 0 1px #07080b,inset 0 3px 6px #0005;overflow:hidden;margin-bottom:22px}
+.row{height:70px;padding:0 17px 2px 16px;gap:10px}
+.badge{width:32px;height:32px;border-radius:9px;margin-right:2px;background:radial-gradient(ellipse 70% 52% at 50% 100%,#254471,transparent),linear-gradient(#1b2d47,#18273e);color:#a7c9f4;box-shadow:inset 0 0 0 1px #314766}
+.badge svg{width:17px;height:17px}
+.folder{color:#fcd9a6;background:radial-gradient(ellipse 78% 53% at 50% 105%,#79542c,transparent),#382f25;box-shadow:inset 0 0 0 1px #624a32}
+.delete{color:#ffa099;background:#241a1c;box-shadow:inset 0 0 0 1px #543032;border-radius:50%;margin:0}
+.copy{flex:1;font-size:13.5px;line-height:17px;font-weight:500}
+.copy small{display:block;font-size:12px;font-weight:400;color:#949db0;margin-top:3px;line-height:16px}
+.formats{display:grid;grid-template-columns:repeat(3,1fr);padding:0 14px;column-gap:20px;position:relative}
+.cell{height:41px;justify-content:space-between;font-size:12.25px;font-weight:500}
+.cell:nth-child(3n+1)::before{content:"";position:absolute;left:60px;right:16px;height:1px;margin-top:-41px;background:#ffffff20}
+.cell:last-child{grid-column:1/-1;height:42px}
+.toggle{width:36px;height:20px;border-radius:18px;box-shadow:inset 0 0 0 1px #39d5a1,inset 0 1px 4px #0be7a355;background:radial-gradient(ellipse 70% 46% at 50% 108%,#94ffcc,transparent),linear-gradient(#158a58,#126743);padding:3px;display:flex;justify-content:flex-end}
+.toggle::after{content:"";width:14px;height:14px;border-radius:50%;background:linear-gradient(#fff,#d5ffe9);box-shadow:0 1px 3px #0006}
+.off{background:linear-gradient(#2a2a31,#191a21);box-shadow:inset 0 0 0 1px #3b4252;justify-content:flex-start}
+.off::after{background:linear-gradient(#fff,#d8dce6)}
+.original canvas{visibility:hidden}
+.original{background:radial-gradient(ellipse 74% 80% at -7% 86%,#1d3b88ad,transparent),radial-gradient(ellipse 48% 38% at 16% 104%,#1674c72b,transparent),radial-gradient(ellipse 56% 71% at 112% 10%,#2136a47d,transparent),#0d0f14}
+.original .sheet{box-shadow:none;background:radial-gradient(ellipse 65% 45% at 74% -14%,#6488d035,transparent),radial-gradient(ellipse 75% 18% at 40% 42%,#324c8530,transparent),radial-gradient(ellipse 80% 16% at 50% 98%,#324e8e33,transparent),linear-gradient(#20232b,#161920)}
+.original .sheet::after{box-shadow:inset 0 0 0 1px #343f56}
+@media(max-width:450px){.caption{font-size:13px;gap:6px}button{padding:5px 7px}#compare{gap:4px;font-size:11px}}
+</style>
+</head>
+<body data-start="0">
+<main>
+<nav aria-label="Варианты фона">
+<div class="caption" hidden><span class="num"></span><span id="name"></span></div>
+<button id="compare" aria-pressed="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><rect x="2.2" y="3.5" width="15.6" height="13" rx="2.6"/><path d="M10 1v18"/><path d="M10 4h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5z" stroke="none" fill="currentColor" opacity=".28"/></svg><span>Оригинал</span></button>
+</nav>
+<div class="stage">
+<div class="window" lang="en">
+<canvas width="1800" height="1280" aria-hidden="true"></canvas>
+<aside>
+<div class="brand"><img src="../assets/app-64.png" alt="">PicPaster</div>
+<div class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M13 1.9a2 2 0 0 1 2 1.7l.2 1a7 7 0 0 1 1.7 1l1-.4a2 2 0 0 1 2.4.9l1 1.7a2 2 0 0 1-.5 2.5l-.8.7a7 7 0 0 1 0 2l.8.7a2 2 0 0 1 .5 2.5l-1 1.7a2 2 0 0 1-2.4.9l-1-.4a7 7 0 0 1-1.7 1l-.2 1a2 2 0 0 1-2 1.7h-2a2 2 0 0 1-2-1.7l-.2-1a7 7 0 0 1-1.7-1l-1 .4a2 2 0 0 1-2.4-.9l-1-1.7a2 2 0 0 1 .5-2.5l.8-.7a7 7 0 0 1 0-2l-.8-.7a2 2 0 0 1-.5-2.5l1-1.7a2 2 0 0 1 2.4-.9l1 .4a7 7 0 0 1 1.7-1l.2-1a2 2 0 0 1 2-1.7h2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>General</div>
+<div class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.6 2.2a1 1 0 0 1 .7.9L13.5 10H19a1 1 0 0 1 .8 1.6l-8.4 10.2a1 1 0 0 1-1.8-.8l.8-6.9H5a1 1 0 0 1-.8-1.6l8.4-10.2a1 1 0 0 1 1-.1z"/></svg>Hotkeys</div>
+<div class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 0 1-1.7-.7V7H4a1 1 0 1 1 0-2h12V3a1 1 0 0 1 .3-.7zM7.7 21.7a1 1 0 0 1-1.4 0l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.7.7v2h12a1 1 0 1 1 0 2H8v2a1 1 0 0 1-.3.7z"/></svg>Convert</div>
+<div class="tab primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.8" width="18" height="2.4" rx="1.2" fill="currentColor"/><rect x="3" y="10.8" width="18" height="2.4" rx="1.2" fill="currentColor"/><rect x="3" y="16.8" width="18" height="2.4" rx="1.2" fill="currentColor"/><circle cx="15" cy="6" r="3" fill="currentColor"/><circle cx="9" cy="12" r="3" fill="currentColor"/><circle cx="15" cy="18" r="3" fill="currentColor"/></svg>Presets</div>
+<div class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 8.5a1 1 0 0 0-1 1v4.2a1 1 0 1 0 2 0V12a1 1 0 0 0-1-1zm0-3.7a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>About</div>
+<div class="foot">v0.1.0<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5a1.2 1.2 0 0 1 1.2 1.2v7.6a1.2 1.2 0 1 1-2.4 0V3.7A1.2 1.2 0 0 1 12 2.5zm5.8 3.2a1.2 1.2 0 0 1 1.7.1 9 9 0 1 1-15 0 1.2 1.2 0 1 1 1.9 1.5 6.6 6.6 0 1 0 11.2 0 1.2 1.2 0 0 1 .2-1.6z"/></svg></div>
+</aside>
+<div class="sheet">
+<div class="header"><div class="title">Presets</div><div class="pill primary">New preset</div><div class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="3" rx="1.5" fill="currentColor"/></svg></div><div class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.3 6.3a1.2 1.2 0 0 1 1.7 0L12 10.3l4-4a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4 4a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4 4a1.2 1.2 0 1 1-1.7-1.7l4-4-4-4a1.2 1.2 0 0 1 0-1.7z"/></svg></div></div>
+<div class="content">
+<div class="subtitle">Saved presets</div>
+<div class="card"><div class="row">
+<div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.3 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 0 1-1.7-.7V7H4a1 1 0 1 1 0-2h12V3a1 1 0 0 1 .3-.7zM7.7 21.7a1 1 0 0 1-1.4 0l-3-3a1 1 0 0 1 0-1.4l3-3a1 1 0 0 1 1.7.7v2h12a1 1 0 1 1 0 2H8v2a1 1 0 0 1-.3.7z"/></svg></div><div class="copy">Web<small>WebP</small></div>
+<div class="pill">Edit</div><div class="pill">Set shortcut</div><div class="badge delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M9 2h6a2 2 0 0 1 2 2v1h4a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2h4V4a2 2 0 0 1 2-2zm0 3h6V4H9zM4 9h16l-1 11a2.2 2.2 0 0 1-2.2 2H7.2A2.2 2.2 0 0 1 5 20zm4 2v8h2v-8zm6 0v8h2v-8z"/></svg></div>
+</div></div>
+<div class="subtitle">File Explorer</div>
+<div class="card">
+<div class="row" style="height:68px"><div class="badge folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4.5 4.5h4.2c.6 0 1.1.2 1.5.7L11.6 7h7.9a2.5 2.5 0 0 1 2.5 2.5V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2.5 2.5 0 0 1 2.5-2.5z"/></svg></div>
+<div class="copy">Convert with PicPaster<small>Choose which items appear when you right-click an image.</small></div>
+<div class="toggle"></div></div>
+<div class="formats"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<script>
+const $ = selector => document.querySelector(selector);
+const stage = $('.stage'), frame = $('.window'), nav = $('nav'), compare = $('#compare');
+function scaleWindow() {frame.style.transform = 'scale(' + stage.getBoundingClientRect().width / 900 + ')'}
+scaleWindow();
+new ResizeObserver(scaleWindow).observe(stage);
+for(const format of ['PNG','JPEG','WebP','BMP','GIF','ICO','AVIF','TIFF','JXL','Preset: Web']){
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  cell.textContent = format;
+  cell.appendChild(document.createElement('div')).className = format.startsWith('Preset') ? 'toggle off' : 'toggle';
+  $('.formats').append(cell);
+}
+const canvas = $('canvas'), ctx = canvas.getContext('2d',{willReadFrequently:true});
+ctx.scale(2,2);
+function gradient(x,y,u,v,...colors){
+  const fill = ctx.createLinearGradient(x,y,u,v);
+  colors.forEach((color,i)=>fill.addColorStop(i/(colors.length-1),color));
+  return fill;
+}
+function base(fill){
+  ctx.fillStyle=fill;
+  ctx.fillRect(0,0,900,640);
+}
+function grain(strength){
+  let seed=4187;
+  const pixels=ctx.getImageData(0,0,1800,1280), data=pixels.data;
+  for(let i=0;i<data.length;i+=4){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const n=(seed/4294967296-.5)*strength;
+    data[i]+=n; data[i+1]+=n; data[i+2]+=n;
+  }
+  ctx.putImageData(pixels,0,0);
+}
+function graphite(){
+  base(gradient(0,0,190,600,'#1c1d20','#17181b','#151619'));
+  grain(13);
+}
+function contours(){
+  base(gradient(0,0,100,630,'#1d1a19','#1c1919','#211e1c'));
+  ctx.strokeStyle=gradient(0,308,0,631,'#e5bf9200','#e5bf9216','#e5bf921e','#e5bf9200');
+  ctx.lineWidth=.9;
+  for(let n=-8;n<37;n++){
+    const y=370+n*8.7;
+    ctx.beginPath();
+    ctx.moveTo(-30,y+67);
+    ctx.bezierCurveTo(48+n*1.6,y+59,32+n*2.5,y-41,99+n*1.6,y-41);
+    ctx.bezierCurveTo(166+n,y-41,148+n*2.2,y+6,240+n*3,y-43);
+    ctx.stroke();
+  }
+  grain(8);
+}
+function paper(){
+  base(gradient(0,0,0,630,'#151b1b','#151c1c','#18201f'));
+  for(let i=0;i<4;i++){
+    ctx.save();
+    ctx.translate(118-i*59,341+i*48);
+    ctx.rotate((24-i*15)*Math.PI/180);
+    ctx.beginPath();
+    ctx.roundRect(0,0,370,390,31);
+    ctx.fillStyle=gradient(0,0,80,240,['#24312f','#283834','#293b37','#263632'][i],'#1b2625','#151b1c');
+    ctx.shadowColor='#040c0e66';ctx.shadowBlur=32;ctx.shadowOffsetY=6;ctx.fill();
+    ctx.shadowColor='transparent';
+    ctx.strokeStyle=gradient(0,0,120,140,'#b7efdb25','#b7efdb00');ctx.lineWidth=1;ctx.stroke();
+    ctx.restore();
+  }
+  grain(8);
+}
+function halftone(){
+  base(gradient(0,0,0,640,'#1c191f','#1c191f','#221d27'));
+  ctx.fillStyle='#c1a6d1';
+  for(let y=305;y<620;y+=7){
+    for(let x=2;x<210;x+=7){
+      const t=(y-456-50*Math.sin(x*.021+.8))/72;
+      const wave=Math.exp(-t*t)*Math.sin((y-305)/315*Math.PI);
+      const k=wave*(.61+.39*Math.cos(t*3.6+x*.013));
+      ctx.globalAlpha=.04+.21*k;
+      const size=1+3.3*k;
+      ctx.fillRect(x-size/2,y-size/2,size,size);
+    }
+  }
+  ctx.globalAlpha=1;
+  grain(7);
+}
+function landscape(){
+  base(gradient(0,275,0,640,'#16191d','#1e2227','#30373c','#1c2025'));
+  ctx.fillStyle='#b4bec32e';ctx.beginPath();ctx.arc(59,392,17,0,Math.PI*2);ctx.fill();
+  const hills=[
+    'M-5 429 Q24 414 52 425 T103 419 C144 393 146 416 220 380',
+    'M-5 410 Q29 413 63 439 T121 455 C156 451 175 428 220 422',
+    'M-5 498 Q38 490 70 468 C115 433 134 469 220 413',
+    'M-5 458 Q21 460 64 492 T135 507 Q167 503 220 489',
+    'M-5 561 Q44 552 98 528 C159 501 148 488 220 471',
+    'M-5 521 Q49 527 100 555 T220 543'
+  ];
+  hills.forEach((path,i)=>{
+    const y=[397,410,435,464,476,524][i];
+    ctx.fillStyle=gradient(0,y,0,y+120,['#30373d','#282f35','#232a30','#1e242a','#191f25','#15191e'][i],['#3c444a','#353e44','#31383d','#2b3237','#242a2f','#16191d'][i]);
+    ctx.fill(new Path2D(path+' H905 V650 H-5 Z'));
+  });
+  base(gradient(185,0,460,0,'#16191d00','#16191d'));
+  grain(9);
+}
+const designs=[['Матовый графит',graphite],['Тёплый рельеф',contours],['Слои кальки',paper],['Пиксельная волна',halftone],['Горы в тумане',landscape]];
+const start=Number(document.body.dataset.start);
+const buttons=[];
+function original(on){
+  frame.classList.toggle('original',on);
+  compare.setAttribute('aria-pressed',String(on));
+  compare.querySelector('span').textContent=on?'К макету':'Оригинал';
+}
+compare.onclick=()=>original(!frame.classList.contains('original'));
+function show(i){
+  original(false);
+  designs[i][1]();
+  buttons.forEach((b,index)=>b.setAttribute('aria-pressed',String(i===index)));
+}
+if(start){
+  $('.caption').hidden=false;
+  $('.num').textContent=String(start).padStart(2,'0');
+  $('#name').textContent=designs[start-1][0];
+}else{
+  designs.forEach(([name],i)=>{
+    const b=document.createElement('button');
+    b.textContent=name;
+    b.onclick=()=>show(i);
+    nav.insertBefore(b,compare);
+    buttons.push(b);
+  });
+}
+show(Math.max(start-1,0));
+</script>
+</body>
+</html>

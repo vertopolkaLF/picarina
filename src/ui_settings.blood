@@ -35,6 +35,8 @@ priv fn matches_search(query: str, haystack: str) -> bool {
     ascii_lower(haystack).contains(q)
 }
 
+const SHEET_GAP: f32 = 10.0
+
 priv fn sidebar_width(width: f32) -> f32 {
     if width < 820.0 { 164.0 } else { 190.0 }
 }
@@ -44,7 +46,7 @@ priv fn content_padding(width: f32) -> f32 {
 }
 
 fn settings_group_width(width: f32) -> f32 {
-    width - sidebar_width(width) - 10.0 - 2.0 * content_padding(width)
+    width - sidebar_width(width) - SHEET_GAP - 2.0 * content_padding(width)
 }
 
 priv fn converter_row_width(width: f32) -> f32 {
@@ -57,9 +59,9 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
         border: .Some(c_rgb(0x1F1F24u32))
         border_w: 1.0
     })
-    let inset = ui.Insets { left: 0.0, top: 10.0, right: 10.0, bottom: 14.0, specified: true }
+    let inset = ui.Insets { left: 0.0, top: SHEET_GAP, right: SHEET_GAP, bottom: SHEET_GAP, specified: true }
     let sheet_st = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: c_rgb(0x20232Bu32), to: c_rgb(COL_SHEET), vertical: true })
+        gradient: .Some(ui.Gradient { from: c_rgb(0x353842u32, 0.26), to: c_rgb(0x282B34u32, 0.26), vertical: true })
         border: .Some(c_glass(COL_SHEET_BORDER))
         border_w: 1.0
         radius: 14.0
@@ -86,13 +88,15 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             bind_ui_scale_keys(mut v)
         }
 
-        draw_window_light(mut v)
+        if state.background_tex.raw != 0u32 {
+            v.image("backdrop", ui.Size { w: v.width(), h: v.height() }, state.background_tex)
+            v.decorative()
+        }
         v.row("layout", ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
             draw_sidebar(state, mut v)
 
             // The light stays fixed to the window as the content scrolls.
             v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
-                draw_sheet_light(mut v)
                 draw_sheet_header(state, mut v)
                 v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0x080A10u32, 0.55)) }) })
 
@@ -234,7 +238,8 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     })
 
     let width = sidebar_width(v.width())
-    let side_pad = if v.width() < 820.0 { 10.0 } else { 14.0 }
+    // Measure the gap from the visible pill, inset one point inside its hit box.
+    let side_pad = SHEET_GAP - PILL_INSET
     v.col(
         "sidebar",
         ui.Box {

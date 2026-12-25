@@ -220,6 +220,7 @@ pub struct AppState {
     pub window_maximized: bool = false
     pub app_icon_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub postcards_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub background_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub app_icon_uploaded: bool = false
     pub icons: IconAtlas
     pub active_tab: SettingsTab = .General

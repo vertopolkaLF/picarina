@@ -85,6 +85,9 @@ int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_is_maximized(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_get_settings_client_size(int32_t *wh, size_t cap);
+int32_t pp_win_settings_motion(void);
+int32_t pp_win_background(uint8_t *rgba, size_t cap, uint32_t width, uint32_t height,
+                          float scale, float sidebar, float margin, uint32_t phase_ms);
 int32_t pp_win_set_settings_window_size(int32_t w, int32_t h);
 int32_t pp_win_sync_settings_client_size(void);
 int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap);

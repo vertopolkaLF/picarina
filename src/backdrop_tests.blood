@@ -1,0 +1,64 @@
+namespace picpaster
+
+test "settings backdrop fills the window without shifting either layout" {
+    let st = AppState.new(default_config())
+    st.background_tex = ui.ImageId { raw: 1u32 }
+    for w in [740.0f32, 900.0f32] {
+        let sh = ui.FakeShell {}
+        let scene = ui.Scene.open<Msg>(1024u64, w, 640.0)
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let root = ui.key("settings_root")
+        let .Some(bg) = scene.rect_of(root.child("backdrop")) else { assert false; return }
+        let .Some(sheet) = scene.rect_of(root.child("layout").child("sheet")) else { assert false; return }
+        assert bg.x == 0.0 && bg.y == 0.0 && bg.w == w && bg.h == 640.0
+        let active = root.child("layout").child("sidebar").child("nav").child("nav_0").child("active")
+        let .Some(pill) = scene.rect_of(active.child("pill_stage").child("pill")) else { assert false; return }
+        assert sheet.x == sidebar_width(w) && sheet.y == 10.0
+        assert bg.w - sheet.x - sheet.w == sheet.y
+        assert bg.h - sheet.y - sheet.h == sheet.y
+        assert pill.x == sheet.y && sheet.x - pill.x - pill.w == sheet.y
+    }
+}
+
+test "sidebar dimming fades out before the sheet on both layouts" {
+    provide { Win32Sys } {
+        let n = 256u64 * 120u64 * 4u64
+        let pixels = std.buf.filled<u8>(n, 0u8)
+        for side in [164.0f32, 190.0f32] {
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 256u32, 120u32, 1.0, side, SHEET_GAP, 0u32) == 1i32
+            // Rank zero recurs every 16 physical pixels in the exposed top strip.
+            let previous = pixels.get(0u64)
+            assert previous < 46u8
+            for cell in 1u64..15u64 {
+                let red = pixels.get(cell*64u64)
+                assert red == pixels.get(cell*64u64 + 4u64)
+                assert red >= previous && red <= previous + 4u8
+                previous = red
+            }
+            assert previous == 46u8
+        }
+    }
+}
+
+test "Bayer backdrop keeps two-pixel cells sharp outside the blurred sheet" {
+    provide { Win32Sys } {
+        let w = 321u32
+        let h = 241u32
+        let n = w.to_u64() * h.to_u64() * 4u64
+        let pixels = std.buf.filled<u8>(n, 0u8)
+        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), w, h, 1.0, 100.0, SHEET_GAP, 0u32) == 0i32
+        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), w, h, 1.0, 100.0, SHEET_GAP, 0u32) == 1i32
+        let blurred = false
+        for row in 0u64..16u64 {
+            for col in 0u64..40u64 {
+                let offset = ((150u64+row*2u64)*321u64+col*2u64)*4u64
+                let red = pixels.get(offset)
+                assert red == 23u8 || red == 46u8
+                assert red == pixels.get(offset+4u64) && red == pixels.get(offset+1284u64) && red == pixels.get(offset+1288u64)
+                let inner = pixels.get(offset+640u64)
+                if inner > 23u8 && inner < 46u8 { blurred = true }
+            }
+        }
+        assert blurred && pixels.get(n-1u64) == 255u8
+    }
+}

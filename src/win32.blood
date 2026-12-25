@@ -48,6 +48,8 @@ pub shareable extern service Win32Sys {
     fn toggle_maximize(title_utf8: [u8]) -> i32 = "pp_win_toggle_maximize"
     fn is_maximized(title_utf8: [u8]) -> i32 = "pp_win_is_maximized"
     fn get_settings_client_size(mut wh: [i32]) -> i32 = "pp_win_get_settings_client_size"
+    fn settings_motion() -> i32 = "pp_win_settings_motion"
+    fn background(mut pixels: [u8], width: u32, height: u32, scale: f32, sidebar: f32, margin: f32, phase_ms: u32) -> i32 = "pp_win_background"
     fn set_settings_window_size(w: i32, h: i32) -> i32 = "pp_win_set_settings_window_size"
     fn sync_settings_client_size() -> i32 = "pp_win_sync_settings_client_size"
     fn get_app_icon_rgba(mut buf: [u8]) -> i64 = "pp_win_get_app_icon_rgba"

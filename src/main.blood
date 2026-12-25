@@ -1271,6 +1271,7 @@ pub fn main() -> u8 {
             defer runner.close()
 
             // Submit work before initializing the first surface.
+            let backdrop = SettingsBackdrop {}
             let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
             while runner.next(mut state, run_shell_spec, draw_window, update_app) {
                 let now_ns = std.sys.Clock.now()
@@ -1301,6 +1302,7 @@ pub fn main() -> u8 {
 
                 let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
                 let scroll_dirty = sync_settings_layout(mut state, mut runner)
+                sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
                 let update_dirty = tick_updates(mut state)
                 if got_res || eff_dirty || scroll_dirty || update_dirty {
                     runner.invalidate_all()
