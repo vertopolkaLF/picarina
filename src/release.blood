@@ -1,5 +1,4 @@
 namespace picpaster
 
 pub const APP_VERSION: str = "0.1.0"
-// Set to owner/repository before shipping a connected build.
-pub const RELEASE_REPO: str = ""
+pub const RELEASE_REPO: str = "vertopolkaLF/picarina"
