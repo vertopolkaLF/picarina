@@ -15,6 +15,14 @@ test "disabling auto updates preserves checks and manual install" {
     assert !update_idle(st)
 }
 
+test "updates wait between files in a running batch" {
+    let st = AppState.new(default_config())
+    st.converter.batch.running = true
+    assert !update_idle(st)
+    st.converter.batch.running = false
+    assert update_idle(st)
+}
+
 test "available update renders on sidebar and About tab" {
     let st = AppState.new(default_config())
     st.updates.available = "1.10.0"
