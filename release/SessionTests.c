@@ -145,7 +145,7 @@ static int test_explorer_menu(void) {
     const wchar_t *formats[] = {L"png", L"jpg", L"webp", L"bmp", L"gif", L"ico", L"avif", L"tiff", L"jxl"};
     for (unsigned i = 0; i < ARRAYSIZE(formats); ++i) {
         wchar_t key[200], expected[200], actual[200];
-        swprintf(key, ARRAYSIZE(key), L"Software\\Classes\\SystemFileAssociations\\.svg\\shell\\PicPaster.Convert\\shell\\%02u%ls\\command", i, formats[i]);
+        swprintf(key, ARRAYSIZE(key), L"Software\\Classes\\SystemFileAssociations\\.svg\\shell\\Picarina.Convert\\shell\\%02u%ls\\command", i, formats[i]);
         swprintf(expected, ARRAYSIZE(expected), L"\"%ls\" --convert-file %ls \"%%1\"", exe, formats[i]);
         DWORD size = sizeof(actual);
         CHECK(RegGetValueW(root, key, NULL, RRF_RT_REG_SZ, NULL, actual, &size) == ERROR_SUCCESS);

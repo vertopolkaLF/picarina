@@ -59,8 +59,8 @@ __asm__(".section .drectve\n"
 #define PP_EV_QUEUE_CAP 128u
 #define PP_MAX_CLIP_BYTES (256u * 1024u * 1024u)
 
-static const wchar_t *kMutexName = L"Local\\PicPaster_SingleInstance_v1";
-static const wchar_t *kWindowClass = L"PicPasterIpcWindow";
+static const wchar_t *kMutexName = L"Local\\Picarina_SingleInstance_v1";
+static const wchar_t *kWindowClass = L"PicarinaIpcWindow";
 static const wchar_t *kRunKeyPath = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static const wchar_t *kRunValueName = L"Picarina";
 static const wchar_t *kUserShellFolders = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
@@ -870,25 +870,7 @@ int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
     return ok != 0 ? 1 : 0;
 }
 
-// Only migrate the entry owned by this executable. Other portable copies
-// must not take over startup simply because they were launched once.
-static void migrate_startup(void) {
-    wchar_t exe[1024], cmd[1100], expected[1100];
-    DWORD n = GetModuleFileNameW(NULL, exe, ARRAYSIZE(exe)), size = sizeof(cmd);
-    if (!n || n >= ARRAYSIZE(exe)) return;
-    swprintf(expected, ARRAYSIZE(expected), L"\"%ls\" --background", exe);
-    HKEY key;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key)) return;
-    if (!RegGetValueW(key, NULL, L"PicPaster", RRF_RT_REG_SZ, NULL, cmd, &size) &&
-        !_wcsicmp(cmd, expected) &&
-        RegQueryValueExW(key, kRunValueName, NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND &&
-        !RegSetValueExW(key, kRunValueName, 0, REG_SZ, (const BYTE *)cmd, size))
-        RegDeleteValueW(key, L"PicPaster");
-    RegCloseKey(key);
-}
-
 int32_t pp_win_init(void) {
-    migrate_startup();
     if (g_inited) {
         return 1;
     }

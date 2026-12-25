@@ -31,7 +31,7 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     HMODULE module = load_dev_codecs(path, slash);
     if (!module) {
         if (wcscpy_s(slash + 1, ARRAYSIZE(path) - (slash + 1 - path),
-                     !_wcsicmp(slash + 1, L"picpaster.exe") ? L"picpaster_codecs.dll" : L"picarina_codecs.dll")) return FALSE;
+                     L"picarina_codecs.dll")) return FALSE;
         module = LoadLibraryExW(path, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
     if (!module) return FALSE;

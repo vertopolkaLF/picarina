@@ -25,7 +25,7 @@ import win32service
 from PIL import Image
 
 MIB = 1024 ** 2
-IPC_CLASS = "PicPasterIpcWindow"
+IPC_CLASS = "PicarinaIpcWindow"
 SETTINGS = "Picarina Settings"
 
 

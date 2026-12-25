@@ -11,21 +11,11 @@ using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
 internal static class Updater {
-    // Older clients enforce a fixed filename and an exact ZIP manifest.
-#if LEGACY
-    internal const string AssetName = "PicPaster-portable.zip";
-#else
     internal const string AssetName = "Picarina-portable.zip";
-#endif
-    internal const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PicPaster_is1";
+    internal const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Picarina_is1";
     const int Limit = 256 * 1024 * 1024;
     internal static readonly string[] Files = {
-#if LEGACY
-        "picpaster.exe", "PicPaster.Update.exe", "picpaster_codecs.dll",
-#else
-        "picarina.exe", "Picarina.Update.exe", "picarina_codecs.dll",
-#endif
-        "Codecs-LICENSES.txt", "release.txt",
+        "picarina.exe", "Picarina.Update.exe", "picarina_codecs.dll", "Codecs-LICENSES.txt", "release.txt",
         "assets/fonts/GoogleSans-Regular.ttf", "assets/fonts/GoogleSans-Medium.ttf",
         "assets/fonts/GoogleSans-SemiBold.ttf", "assets/fonts/GoogleSans-Bold.ttf",
         "assets/fonts/GoogleSans-OFL.txt"
@@ -155,7 +145,7 @@ internal static class Updater {
             Require(Regex.IsMatch(repo, @"\A[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\z"));
             using (var parent = Process.GetProcessById(Int32.Parse(args[1]))) {
                 string exe = parent.MainModule.FileName;
-                Require(String.Equals(Path.Combine(root, Files[0]), exe, StringComparison.OrdinalIgnoreCase));
+                Require(String.Equals(Path.Combine(root, "picarina.exe"), exe, StringComparison.OrdinalIgnoreCase));
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 Release release;
                 using (var json = new MemoryStream()) {

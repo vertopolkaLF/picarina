@@ -60,36 +60,18 @@ if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
 Copy-Item assets/fonts/GoogleSans-*.ttf,assets/fonts/GoogleSans-OFL.txt "$payload\assets\fonts"
 Set-Content "$payload\release.txt" $version -Encoding ascii
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-function New-PortableArchive($payload, $archive, $tests) {
-    $zip = [IO.Compression.ZipFile]::Open($archive,'Create')
-    try {
-        foreach ($file in Get-ChildItem $payload -File -Recurse) {
-            $name = $file.FullName.Substring($payload.Length+1).Replace('\','/')
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name)
-        }
-    } finally { $zip.Dispose() }
-    & $tests $archive $version
-    if ($LASTEXITCODE) { throw 'Release archive verification failed' }
-}
-New-PortableArchive $payload "$work\Picarina-portable.zip" "$work\Tests.exe"
-
-# PicPaster 0.1.x accepts only its original ten paths. Keep this archive
-# separate so new installations never carry the compatibility binaries.
-$legacy = "$work\legacy"
-Copy-Item $payload $legacy -Recurse
-Rename-Item "$legacy\picarina.exe" picpaster.exe
-Rename-Item "$legacy\picarina_codecs.dll" picpaster_codecs.dll
-Remove-Item -LiteralPath "$legacy\Picarina.Update.exe"
-& $csc /nologo /platform:x64 /optimize+ /define:LEGACY @refs "/out:$legacy\PicPaster.Update.exe" release\Updater.cs "$work\Build.cs"
-if ($LASTEXITCODE) { throw 'Compatibility updater compilation failed' }
-& $csc /nologo /platform:x64 /define:LEGACY @refs /main:UpdaterTests "/out:$work\LegacyTests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
-if ($LASTEXITCODE) { throw 'Compatibility test compilation failed' }
-& "$work\LegacyTests.exe"
-if ($LASTEXITCODE) { throw 'Compatibility updater tests failed' }
-New-PortableArchive $legacy "$work\PicPaster-portable.zip" "$work\LegacyTests.exe"
+$zip = [IO.Compression.ZipFile]::Open("$work\Picarina-portable.zip",'Create')
+try {
+    foreach ($file in Get-ChildItem $payload -File -Recurse) {
+        $name = $file.FullName.Substring($payload.Length+1).Replace('\','/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name)
+    }
+} finally { $zip.Dispose() }
+& "$work\Tests.exe" "$work\Picarina-portable.zip" $version
+if ($LASTEXITCODE) { throw 'Release archive verification failed' }
 & $compiler /Qp "/DVersion=$version" "/DPayload=$payload" release\Setup.iss
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-Copy-Item "$work\Picarina-portable.zip","$work\PicPaster-portable.zip" $dist -Force
+Copy-Item "$work\Picarina-portable.zip" $dist -Force
 Write-Output "Built v$version in $dist"
 } finally {
     Pop-Location

@@ -1,15 +1,12 @@
 ﻿<p align="center"><img src="assets/app-128.png" width="96" alt=""></p>
 <h1 align="center">Picarina</h1>
 <p align="center">Вставляйте изображения из буфера обмена как файлы в Windows.</p>
-<p align="center">
-  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-Setup.exe"><b>Скачать установщик</b></a> ·
-  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-portable.zip">Portable ZIP</a> ·
-  <a href="https://github.com/vertopolkaLF/picarina/releases">История версий</a>
-</p>
+
+**Проект в активной разработке.** Публичных сборок пока нет. [Инструкция по сборке для Windows x64](release/README.md).
 
 ## Первая вставка
 
-1. Установите Picarina для Windows x64 или распакуйте весь ZIP в папку с правом записи. Запустите Picarina.
+1. Соберите Picarina и запустите `dist/picarina.exe`.
 2. Скопируйте изображение или сделайте снимок экрана.
 3. Откройте папку в Проводнике, нажмите **Ctrl + Alt + V** и выберите формат. Picarina вставит изображение как файл.
 
@@ -22,12 +19,6 @@
 - **Для повторяющихся задач** сохраните параметры экспорта в пресет.
 
 Picarina читает и записывает PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF и JPEG XL. SVG можно открыть и преобразовать в растровый формат. Обработка изображений происходит локально.
-
-## Обновления
-
-При запуске и затем каждые шесть часов Picarina проверяет [последний стабильный релиз](https://github.com/vertopolkaLF/picarina/releases/latest) на GitHub. Приложение проверяет SHA-256 архива и устанавливает обновление в фоне, когда настройки закрыты и задачи завершены.
-
-В разделе **About** можно проверить версию вручную или отключить автоматическую установку. Проверки продолжатся. Для portable-версии храните все файлы из архива вместе. Перед переносом отключите интеграцию с Проводником в **General**.
 
 ## Разработка
 

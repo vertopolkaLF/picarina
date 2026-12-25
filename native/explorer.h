@@ -13,10 +13,6 @@ static bool menu_string(HKEY key, const wchar_t *subkey, const wchar_t *name,
 static uint32_t menu_mask = 511;
 static wchar_t *menu_presets;
 static bool menu_current(HKEY key) {
-    wchar_t label[64];
-    DWORD length = sizeof(label);
-    if (RegGetValueW(key, NULL, L"MUIVerb", RRF_RT_REG_SZ, NULL, label, &length) ||
-        wcscmp(label, L"Convert with Picarina")) return false;
     DWORD mask = 0, size = sizeof(mask);
     if (RegGetValueW(key, NULL, L"FormatMask", RRF_RT_REG_DWORD, NULL, &mask, &size) || mask != menu_mask)
         return false;
@@ -73,7 +69,7 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
         if (!menu_string(key, verb, NULL, value)) return false;
         row = end + 1;
     }
-    return menu_string(key, NULL, L"PicPasterPath", exe) &&
+    return menu_string(key, NULL, L"PicarinaPath", exe) &&
            menu_string(key, NULL, L"PresetList", menu_presets ? menu_presets : L"") &&
            RegSetValueExW(key, L"FormatMask", 0, REG_DWORD, (const BYTE *)&menu_mask, sizeof(menu_mask)) == ERROR_SUCCESS;
 }
@@ -83,7 +79,7 @@ static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count
     bool ok = true;
     for (unsigned i = 0; i < count; ++i) {
         wchar_t path[128], owner[MAX_PATH * 2];
-        swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\SystemFileAssociations\\.%ls\\shell\\PicPaster.Convert", menu_inputs[i]);
+        swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\SystemFileAssociations\\.%ls\\shell\\Picarina.Convert", menu_inputs[i]);
         if (mode == 1) {
             HKEY key;
             if (RegCreateKeyExW(root, path, 0, NULL, 0, KEY_WRITE | KEY_READ | DELETE, NULL, &key, NULL) != ERROR_SUCCESS)
@@ -93,7 +89,7 @@ static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count
             if (!written) return false;
         } else {
             DWORD size = sizeof(owner);
-            LONG result = RegGetValueW(root, path, L"PicPasterPath", RRF_RT_REG_SZ, NULL, owner, &size);
+            LONG result = RegGetValueW(root, path, L"PicarinaPath", RRF_RT_REG_SZ, NULL, owner, &size);
             if (result != ERROR_SUCCESS || _wcsicmp(owner, exe)) {
                 if (mode < 0) return false;
                 if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND && result != ERROR_PATH_NOT_FOUND)

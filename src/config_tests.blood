@@ -39,24 +39,6 @@ test "config mouse mask clamped to two buttons" {
     assert norm.hotkeys[0].mouse_mask == (MOUSE_L | MOUSE_R)
 }
 
-test "Picarina imports the previous profile once without changing the original" {
-    provide { std.sys.Host } {
-        let td = std.r#test.TempDir.with_prefix("picarina-profile-")?
-        defer {
-            let _ = try { std.r#test.TempDir.close(move td)?; true } catch { std.sys.IoError { .. } => false }
-        }
-        let old = join_win_path(td.path(), "PicPaster\\config.json")
-        let cfg = default_config()
-        cfg.auto_update = false
-        save_config(old, cfg)?
-        let first = load_profile(td.path())
-        assert !first.needs_save && !first.config.auto_update
-        save_config(join_win_path(td.path(), "Picarina\\config.json"), default_config())?
-        assert load_profile(td.path()).config.auto_update
-        assert !load_config(old).config.auto_update
-    }
-}
-
 test "legacy incompatible config is backed up to .bak" {
     provide { std.sys.Host } {
         let td = std.r#test.TempDir.with_prefix("picarina-cfg-")?

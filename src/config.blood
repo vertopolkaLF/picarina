@@ -213,24 +213,6 @@ priv fn path_exists_quiet(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
-// Copy valid preferences once. Never overwrite an existing Picarina profile.
-pub fn load_profile(appdata: str) -> ConfigLoadResult needs { std.sys.Fs } {
-    let path = join_win_path(appdata, "Picarina\\config.json")
-    let previous = join_win_path(appdata, "PicPaster\\config.json")
-    if !path_exists_quiet(path) && path_exists_quiet(previous) {
-        let old = load_config(previous)
-        if !old.needs_save {
-            let saved = try {
-                save_config(path, old.config)?
-                true
-            } catch { std.sys.IoError { .. } => false }
-            old.needs_save = !saved
-            return old
-        }
-    }
-    load_config(path)
-}
-
 /// Loads config from disk; backs up incompatible legacy JSON once to `<path>.bak`.
 pub fn load_config(path: str) -> ConfigLoadResult needs { std.sys.Fs } {
     if !path_exists_quiet(path) {

@@ -51,7 +51,7 @@ class UpdaterTests {
                 Reject(() => Updater.Stage(zip, "bad", stage, "1.10.0"));
                 Updater.Stage(zip, Hash(zip), stage, "1.10.0");
             }
-            string exe = Path.Combine(root, Updater.Files[0]);
+            string exe = Path.Combine(root, "picarina.exe");
             File.WriteAllText(exe, "old");
             File.WriteAllText(Path.Combine(root, "other"), "mine");
             using (var info = Registry.CurrentUser.CreateSubKey(key)) {
@@ -72,7 +72,7 @@ class UpdaterTests {
             string portable = Path.Combine(root, "portable");
             using (var zip = Package(false)) Updater.Stage(zip, Hash(zip), stage, "1.10.0");
             Updater.Apply(portable, stage, "1.10.0", null, () => {});
-            Check(File.ReadAllText(Path.Combine(portable, Updater.Files[0])) == "new");
+            Check(File.ReadAllText(Path.Combine(portable, "picarina.exe")) == "new");
             Console.WriteLine("Updater tests passed");
             return 0;
         } catch (Exception e) { Console.Error.WriteLine(e); return 1; }

@@ -16,10 +16,9 @@ static bool update_start(bool install, const wchar_t *version) {
     wchar_t path[4096], helper[4096], worker[4096], cmd[8192];
     DWORD n = GetModuleFileNameW(NULL, path, 4096);
     if (!n || n >= 4000 || !wcsrchr(path, L'\\')) return false;
-    bool legacy = !_wcsicmp(wcsrchr(path, L'\\') + 1, L"picpaster.exe");
     *wcsrchr(path, L'\\') = 0;
-    swprintf(helper, 4096, L"%ls\\%ls.Update.exe", path, legacy ? L"PicPaster" : L"Picarina");
-    swprintf(worker, 4096, L"%ls\\.%ls.Worker.exe", path, legacy ? L"PicPaster" : L"Picarina");
+    swprintf(helper, 4096, L"%ls\\Picarina.Update.exe", path);
+    swprintf(worker, 4096, L"%ls\\.Picarina.Worker.exe", path);
     // Windows locks running images. Run a disposable copy when replacing the helper.
     DeleteFileW(worker);
     if (install && !CopyFileW(helper, worker, TRUE)) return false;
