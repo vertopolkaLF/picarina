@@ -216,7 +216,7 @@ static int strip_radius(RECT r, const Picture *pic) {
 }
 
 static int tile_at(RECT r, const Picture *pic, POINT point) {
-    if (!gallery.total || !PtInRect(&r, point)) return -1;
+    if (pic->inspect.mode || !gallery.total || !PtInRect(&r, point)) return -1;
     if (point.x < dp(pic, 46)) return -2;
     if (point.x >= r.right - dp(pic, 46)) return -3;
     int step = dp(pic, 86), radius = strip_radius(r, pic);
@@ -280,6 +280,8 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
             gallery.wanted = gallery.active;
             toolbar_notice(hwnd, pic, L"Cannot open image");
         } else {
+            if (pic->pin.active) toggle_pin(hwnd, pic);
+            if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
             gallery.active = job - 1;
             const wchar_t *file = gallery.files[gallery.active].path;
             const wchar_t *title = file_title(file);

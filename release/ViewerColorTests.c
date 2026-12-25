@@ -182,6 +182,82 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     return 0;
 }
 
+static int test_inspectors(HWND hwnd, Picture *pic, int cx, int cy) {
+    DWORD *pixels = (DWORD *)pic->pixels;
+    for (int y = 0; y < 150; ++y)
+        for (int x = 0; x < 200; ++x)
+            pixels[y*200+x] = x >= 92 && x < 108 && y >= 65 && y < 85 ? 0xffffffff : 0xff000000;
+    LPARAM center = MAKELPARAM(cx, cy), edge = MAKELPARAM(cx+8, cy);
+    CHECK(pic->tools.bounds[TOOL_QR].right && pic->tools.bounds[TOOL_PIN].right);
+    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, center);
+    RECT span = {92,65,108,85};
+    CHECK(EqualRect(&pic->inspect.span, &span) && dispatch_frame(hwnd));
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ADD, 0);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, center);
+    CHECK(EqualRect(&pic->inspect.span, &span));
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, center);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(cx+40, cy));
+    CHECK(pic->inspect.locked && EqualRect(&pic->inspect.span, &span));
+    SendMessageW(hwnd, WM_KEYDOWN, '1', 0);
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, center);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, edge);
+    CHECK(wcsstr(pic->inspect.result, L"21.00:1") && wcsstr(pic->inspect.result, L"AAA"));
+    SendMessageW(hwnd, WM_KEYDOWN, 'A', 0);
+    pic->tools.format = COLOR_HEX;
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(cx+7, cy));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, edge);
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"#808080"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    pixels[35*200+50] = 0xfffafafa;
+    CHECK(text_color(pic, (POINT){53,35}) == 0xfffafafa);
+    CHECK(contrast_ratio(0x888888, 0x888888) == 1);
+    // Version 1 QR for "Picarina", one bit per module, leftmost bit first.
+    static const unsigned modules[] = {
+        0x1fde7f, 0x104b41, 0x17525d, 0x17585d, 0x175d5d, 0x104a41, 0x1fd57f,
+        0x0, 0x91255, 0x1fab07, 0x1fea4f, 0x9bf93, 0x10cced, 0x3c700,
+        0x1b927f, 0x84241, 0x555d, 0xbaa5d, 0x17eb5d, 0x9b841, 0x1b6b7f,
+    };
+    memset(pixels, 0, 4*200*150);
+    for (int y = 0; y < 105; ++y)
+        for (int x = 0; x < 105; ++x)
+            if (modules[y/5] & (1u << (x/5))) pixels[(y+22)*200+x+47] = 0xff000000;
+    prepare_pixels(pic, false);
+    CHECK(pic->source);
+    SendMessageW(hwnd, WM_KEYDOWN, 'Q', 0);
+    MSG msg;
+    for (int n = 0; n < 300 && qr.busy; ++n) {
+        if (PeekMessageW(&msg, hwnd, WM_QR_READY, WM_QR_READY, PM_REMOVE)) DispatchMessageW(&msg);
+        else Sleep(10);
+    }
+    CHECK(qr.value && !wcscmp(qr.value, L"Picarina") && !copied);
+    ctrl = TRUE;
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    ctrl = FALSE;
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"Picarina"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(pic->inspect.mode == BROWSE && !qr.result);
+    SendMessageW(hwnd, WM_KEYDOWN, 'P', 0);
+    CHECK(pic->pin.active && (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
+    RECT small, bigger;
+    GetClientRect(hwnd, &small);
+    CHECK(small.right == 200 && small.bottom == 150);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL,-120), 0);
+    BYTE alpha;
+    CHECK(GetLayeredWindowAttributes(hwnd, NULL, &alpha, NULL) && alpha == 242);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0,120), 0);
+    GetClientRect(hwnd, &bigger);
+    CHECK(bigger.right > small.right && bigger.right*3 == bigger.bottom*4);
+    SendMessageW(hwnd, WM_KEYDOWN, 'P', 0);
+    CHECK(!pic->pin.active && pic->fullscreen && !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
+    CHECK(dispatch_frame(hwnd) && pic->overlay.bits);
+    return 0;
+}
+
 static int test_overlay_input(void) {
     wchar_t name[64];
     swprintf(name, ARRAYSIZE(name), L"PicarinaOverlayTest-%lu", GetCurrentProcessId());
@@ -230,7 +306,10 @@ static int test_overlay_input(void) {
     CHECK(dispatch_frame(hwnd) && pic.scale == 1 && row[cx + 185] == 0xD0000000u);
     CHECK(*tile == 0xFF010203u && *metadata == 0xFF010203u);
     CHECK(test_ocr_input(hwnd, &pic, cx, cy) == 0);
+    use_tool(hwnd, &pic, TOOL_ROTATE);
+    CHECK(test_inspectors(hwnd, &pic, cx, cy) == 0);
     CHECK(!IsWindowVisible(hwnd));
+    free(pic.source);
     DestroyWindow(hwnd);
     UnregisterClassW(cls.lpszClassName, instance);
     CHECK(SetThreadDesktop(previous));
@@ -249,10 +328,11 @@ int main(void) {
     wchar_t value[64];
     const wchar_t *expected[] = {
         L"#FF0080", L"#FF008080", L"rgb(255, 0, 128)",
-        L"rgba(255, 0, 128, 0.502)", L"hsl(330, 100%, 50%)"
+        L"rgba(255, 0, 128, 0.502)", L"hsl(330, 100%, 50%)", L"oklch(64.53% 0.2603 2.47)"
     };
     for (unsigned i = 0; i < COLOR_COUNT; ++i) {
         color_text(0x80FF0080, i, value);
+        if (wcscmp(value, expected[i])) fwprintf(stderr, L"Got %ls\n", value);
         CHECK(!wcscmp(value, expected[i]));
     }
     color_text(0xff808080, COLOR_HSL, value);
@@ -283,7 +363,7 @@ int main(void) {
     RegCloseKey(root);
     CHECK(!RegDeleteTreeW(HKEY_CURRENT_USER, key));
     CHECK(test_overlay_input() == 0);
-    puts("Viewer colors, first frame, layered input and OCR selection/copy passed");
+    puts("Viewer colors, pin, ruler, QR, layered input and OCR passed");
     return 0;
 }
 

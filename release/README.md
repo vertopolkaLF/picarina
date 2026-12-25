@@ -28,7 +28,7 @@ Use `picarina.exe --register-viewer` to refresh registration or `picarina.exe --
 
 The installer offers to add **View with Picarina** and **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
 
-Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a single file directly. Run `python tools/ViewerTests.py dist/picarina.exe` to check window sizing, zoom, pan and reset. To measure the time from process launch through the first successful GDI image paint, run `python tools/ViewerBench.py dist/picarina.exe`. Both tools use an inactive desktop and can run alongside the tray. The benchmark excludes Explorer and monitor refresh latency.
+Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a single file directly. Run `python tools/ViewerTests.py dist/picarina.exe` to check window sizing, pinning, zoom, pan and reset. The native viewer suite in Release.ps1 also checks opacity, source-pixel measurements, sampling, contrast and asynchronous QR decoding with a private clipboard stub. To measure the time from process launch through the first successful GDI image paint, run `python tools/ViewerBench.py dist/picarina.exe`. Both tools use an inactive desktop and can run alongside the tray. The benchmark excludes Explorer and monitor refresh latency.
 
 The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JXL) output. Picarina can open all of these formats plus SVG. It saves copies beside the originals and adds a suffix if a name is taken.
 

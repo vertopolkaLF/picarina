@@ -190,29 +190,40 @@ static void schedule_ocr(HWND hwnd, Picture *pic) {
     if (!ocr.busy) SetTimer(hwnd, ocr_timer, 80, NULL);
 }
 
+static BYTE *viewer_gray(const Picture *pic, UINT *w, UINT *h, bool white_background) {
+    UINT longest = pic->w > pic->h ? pic->w : pic->h;
+    double scale = fmin(1, 4096.0 / longest);
+    UINT width = (UINT)fmax(1, round(pic->w * scale));
+    UINT height = (UINT)fmax(1, round(pic->h * scale));
+    BYTE *gray = malloc(width * height);
+    if (!gray) return NULL;
+    // OCR uses the displayed pixels. A QR code often has black modules on
+    // transparent paper, so give it a white background. Limit each snapshot to 16 MiB.
+    const BYTE *src = white_background && pic->source ? pic->source : pic->pixels;
+    for (UINT y = 0; y < height; ++y) {
+        UINT sy = (UINT)((y + 0.5) * pic->h / height);
+        const BYTE *row = src + 4 * sy * pic->w;
+        for (UINT x = 0; x < width; ++x) {
+            UINT sx = pic->w == width ? x : (UINT)((x + 0.5) * pic->w / width);
+            const BYTE *p = row + 4 * sx;
+            int v = (29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8;
+            if (white_background) v = 255 - (255 - v) * p[3] / 255;
+            gray[y * width + x] = (BYTE)v;
+        }
+    }
+    *w = width;
+    *h = height;
+    return gray;
+}
+
 static void start_ocr(HWND hwnd, Picture *pic) {
     KillTimer(hwnd, ocr_timer);
     if (ocr.busy || !pic->pixels || ocr.result || gif_playing(pic)) return;
     OcrJob *job = calloc(1, sizeof(*job));
     if (!job) goto failed;
     job->hwnd = hwnd;
-    UINT longest = pic->w > pic->h ? pic->w : pic->h;
-    double scale = fmin(1, 4096.0 / longest);
-    job->w = (UINT)fmax(1, round(pic->w * scale));
-    job->h = (UINT)fmax(1, round(pic->h * scale));
-    job->gray = malloc(job->w * job->h);
+    job->gray = viewer_gray(pic, &job->w, &job->h, false);
     if (!job->gray) goto failed;
-    // Use the composited DIB so transparent pixels and EXIF orientation
-    // match the viewer. The private snapshot is bounded at 16 MiB.
-    for (UINT y = 0; y < job->h; ++y) {
-        UINT sy = (UINT)((y + 0.5) * pic->h / job->h);
-        const BYTE *row = pic->pixels + 4 * sy * pic->w;
-        for (UINT x = 0; x < job->w; ++x) {
-            UINT sx = pic->w == job->w ? x : (UINT)((x + 0.5) * pic->w / job->w);
-            const BYTE *p = row + 4 * sx;
-            job->gray[y * job->w + x] = (BYTE)((29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8);
-        }
-    }
     HANDLE thread = CreateThread(NULL, 0, run_ocr, job, 0, NULL);
     if (thread) {
         ocr.busy = true;

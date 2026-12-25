@@ -1,3 +1,4 @@
+mod qr;
 mod shell;
 use image::{DynamicImage, ImageDecoder};
 use std::{cell::RefCell, io::Cursor};

@@ -31,13 +31,28 @@ Recognition runs locally. Picarina caches up to 128 results encrypted for your W
 
 Use the top toolbar to zoom, see actual pixels (**1**), fit the image (**0**) or rotate the view clockwise (**R**). Hover over the image to see the original pixel color. Click the color value or press **Ctrl+C** with no text selected to copy it. For repeated sampling, toggle the eyedropper with **I** and click pixels to copy them. **Esc** exits the eyedropper first.
 
-The color menu defaults to HEX. Your last choice of HEX, HEXA, RGB, RGBA or HSL is saved for future windows. HEXA and RGBA include the pixel's original opacity.
+The color menu defaults to HEX. Your last choice of HEX, HEXA, RGB, RGBA, HSL or OKLCH is saved for future windows. HEXA and RGBA include the pixel's original opacity.
 
 The bottom bar shows the format, pixel dimensions, file size and current zoom. It also shows simple aspect ratios and flags images with transparent pixels. Narrow windows give priority to dimensions and zoom.
 
 To open images by double-clicking, go to **General**, find **Default image viewer** and click **Choose defaults**. Select Picarina for the file types you want in Windows Settings. The installer registers Picarina automatically. Portable users can register it with the same button.
 
 The viewer supports SVG and all of Picarina's conversion formats. Windows image codecs can add more types, including HEIF and camera RAW. After installing a codec, click **Choose defaults** to refresh the list.
+
+### Pin and inspect images
+
+Press **P** to pin the picture above other windows without the toolbar or filmstrip. Drag to move, scroll to resize, and use **Ctrl+wheel** to adjust opacity. Right-click for opacity presets and window controls. Double-click or press **P** again to return to the viewer. **Esc** closes the pinned picture.
+
+Use the toolbar or these shortcuts to inspect an image. Right-click the eyedropper or open the color format menu for more sampling modes. While inspecting, the filmstrip shows instructions and results. **Esc** returns to browsing. Starting an inspection pauses an animated GIF on its current frame.
+
+| Key | Tool | How to use it |
+| --- | --- | --- |
+| **L** | Ruler | Hover over a gap or solid object. The lines stop at changes in color or opacity. Measurements use original image pixels at any zoom. Click to lock or unlock and use **Ctrl+C** to copy the dimensions. |
+| **I** | Pixel | Click to copy the original pixel color. |
+| **T** | Text color | Click near a letter to copy a contrasting stroke from the surrounding 17 by 17 pixels. Works best on plain backgrounds. |
+| **A** | Average color | Drag over a rectangle and release to copy the mean of its color and alpha channels. |
+| **C** | Contrast | Click one color and hover over another for the WCAG contrast ratio and text rating. Click again to copy. Transparent pixels use the viewer background. |
+| **Q** | QR reader | Scan the image locally. Press **Q** again to cycle through multiple results. Click the result or press **Ctrl+C** to copy the full text. Links never open automatically. |
 
 ## File Explorer previews
 

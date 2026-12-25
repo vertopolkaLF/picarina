@@ -287,7 +287,7 @@ def check_controls(hwnd):
         # The readout grows with the selected format. Find the swatch without
         # assuming a format or modifying the user's preference.
         colors = (win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0))
-        for col in range(w - dp(380), w - dp(120), 4):
+        for col in range(w - dp(430), w - dp(120), 4):
             value = gui.GetPixel(memory.GetSafeHdc(), col, dp(23))
             if value in colors:
                 return value
@@ -307,6 +307,21 @@ def check_controls(hwnd):
         assert bg not in (red, green) and start == [bg, red, green, bg, green]
         if not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED:
             assert bg == win32api.RGB(20, 20, 23)
+        # Pin and unpin from both a layered overlay and a regular window.
+        original = gui.GetWindowRect(hwnd)
+        for _ in range(2):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("P"), 0)
+            assert gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_TOPMOST
+            assert gui.GetClientRect(hwnd)[2:] == (200, 150)
+            gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(30, 30))
+            before = gui.GetWindowRect(hwnd)
+            gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(40, 50))
+            gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(30, 30))
+            assert gui.GetWindowRect(hwnd)[:2] == (before[0]+10, before[1]+20)
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("P"), 0)
+            assert not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_TOPMOST
+            assert gui.GetWindowRect(hwnd) == original
+            wait_for(lambda: sample() == start)
         initial = bar_pixels()
         assert swatch(-45, 0) == red and swatch(45, 0) == green
         click(125)  # zoom in

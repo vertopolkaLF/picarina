@@ -2,6 +2,8 @@
 typedef size_t (*CodecConvert)(uint32_t, uint32_t, const uint8_t *, size_t, uint32_t *);
 typedef int32_t (*CodecTake)(uint8_t *, size_t);
 typedef int32_t (*CodecOcr)(const uint8_t *, uint32_t, uint32_t, void *, OcrEmit);
+typedef int32_t (*CodecQr)(const uint8_t *, uint32_t, uint32_t, uint16_t *, size_t);
+static CodecQr codec_qr;
 static CodecOcr codec_ocr;
 static CodecConvert codec_convert;
 static CodecTake codec_take;
@@ -40,11 +42,17 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     codec_convert = (CodecConvert)(void *)GetProcAddress(module, "pp_convert");
     codec_take = (CodecTake)(void *)GetProcAddress(module, "pp_take");
     if (codec_convert && codec_take) {
+        codec_qr = (CodecQr)(void *)GetProcAddress(module, "pp_qr");
         codec_ocr = (CodecOcr)(void *)GetProcAddress(module, "pp_ocr");
         return TRUE;
     }
     FreeLibrary(module);
     return FALSE;
+}
+
+int32_t pp_viewer_qr(const uint8_t *gray, uint32_t w, uint32_t h, uint16_t *out, size_t capacity) {
+    return InitOnceExecuteOnce(&codec_once, load_codecs, NULL, NULL) && codec_qr
+        ? codec_qr(gray, w, h, out, capacity) : -1;
 }
 
 int32_t pp_viewer_ocr(const uint8_t *gray, uint32_t w, uint32_t h, void *ctx, OcrEmit emit) {

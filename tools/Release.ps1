@@ -41,9 +41,9 @@ if ($TestOnly) {
     if ($LASTEXITCODE) { throw 'Session test compilation failed' }
     & "$work\SessionTests.exe"
     if ($LASTEXITCODE) { throw "Session tests failed ($LASTEXITCODE)" }
-    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ViewerColorTests.c -o "$work\ViewerColorTests.exe" -luser32 -ladvapi32 -lgdi32 -lole32 -ldwmapi -luuid -lcomctl32 -lwindowscodecs
+    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ViewerColorTests.c -o "$payload\ViewerColorTests.exe" -luser32 -ladvapi32 -lgdi32 -lole32 -ldwmapi -luuid -lcomctl32 -lwindowscodecs
     if ($LASTEXITCODE) { throw 'Viewer test compilation failed' }
-    & "$work\ViewerColorTests.exe"
+    & "$payload\ViewerColorTests.exe"
     if ($LASTEXITCODE) { throw "Viewer tests failed ($LASTEXITCODE)" }
     & "$work\Tests.exe"
     if ($LASTEXITCODE) { throw 'Updater tests failed' }
