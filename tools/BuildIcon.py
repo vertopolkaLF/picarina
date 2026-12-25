@@ -43,6 +43,11 @@ def write_header(images):
 
 
 if __name__ == "__main__":
+    # Downsample once with antialiasing, avoiding Windows scaling at common DPI settings.
+    tray = Image.open(BytesIO(svg_to_bytes(svg_path=str(ASSETS / "tray.svg"), zoom=4)))
+    for size in (16, 20, 24, 28, 32, 40, 48, 64, 80):
+        name = "tray.png" if size == 80 else f"tray-{size}.png"
+        tray.resize((size, size), Image.Resampling.BICUBIC).save(ASSETS / name)
     images = {size: render(size) for size in SIZES}
     for size in (32, 64, 128):
         images[size].save(ASSETS / f"app-{size}.png")

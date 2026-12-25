@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+  <title>Picarina tray</title>
+  <defs>
+    <clipPath id="frame"><rect width="80" height="80" rx="17"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#00cbe8"/>
+      <stop offset=".58" stop-color="#52fff1"/>
+    </linearGradient>
+    <linearGradient id="sun" x2=".35" y2="1">
+      <stop stop-color="#ffdf00"/><stop offset="1" stop-color="#ff8300"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2="1" y2=".45">
+      <stop stop-color="#00c8b2"/><stop offset="1" stop-color="#00758e"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h80v80H0z"/>
+    <circle fill="url(#sun)" cx="52" cy="25" r="18"/>
+    <path fill="#006680" d="M0 50 23 32 55 57 80 41V80H0Z"/>
+    <path fill="url(#ridge)" d="M0 68 21 54 32 60 62 40 80 53V80H0Z"/>
+    <path fill="#00435e" d="M0 58 17 48 64 80H0Z"/>
+  </g>
+</svg>

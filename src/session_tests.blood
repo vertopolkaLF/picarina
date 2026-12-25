@@ -1,5 +1,12 @@
 namespace picarina
 
+test "background relaunch sends no command to the running tray" {
+    let args: Vec<str> = ["--background"]
+    assert cli_command(parse_cli_args(args.view_of())).is_empty()
+    let open: CliAction = .OpenSettings
+    assert cli_command(open) == "open-settings"
+}
+
 test "Explorer verbs forward every supported extension and the full path to the tray" {
     let path = "C:\\My Pictures\\Фото 1.svg"
     let extensions: Vec<str> = ["png", "jpg", "webp", "bmp", "gif", "ico", "avif", "tiff", "jxl"]

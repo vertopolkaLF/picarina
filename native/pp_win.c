@@ -288,6 +288,23 @@ static HICON app_icon(int size) {
                      : create_icon_from_bgra(PP_ICON_32_BGRA, 32);
 }
 
+// Keep a single Explorer icon group. The tray has its own full-bleed artwork.
+static HICON tray_icon(int size) {
+    HMODULE module = GetModuleHandleW(NULL);
+    HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(size), RT_RCDATA);
+    if (!resource) resource = FindResourceW(module, MAKEINTRESOURCEW(80), RT_RCDATA);
+    if (resource) {
+        HGLOBAL data = LoadResource(module, resource);
+        BYTE *png = data ? LockResource(data) : NULL;
+        if (png) {
+            HICON icon = CreateIconFromResourceEx(png, SizeofResource(module, resource),
+                                                  TRUE, 0x00030000, size, size, LR_DEFAULTCOLOR);
+            if (icon) return icon;
+        }
+    }
+    return app_icon(size);
+}
+
 static void set_window_icons(HWND hwnd) {
     UINT dpi = GetDpiForWindow(hwnd);
     if (!g_win_icon_small) g_win_icon_small = app_icon(GetSystemMetricsForDpi(SM_CXSMICON, dpi));
@@ -762,7 +779,7 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
     );
 
     if (g_hwnd) {
-        g_tray_icon = app_icon(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()));
+        g_tray_icon = tray_icon(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()));
         NOTIFYICONDATAW nid;
         memset(&nid, 0, sizeof(nid));
         nid.cbSize = sizeof(nid);

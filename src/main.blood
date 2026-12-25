@@ -1193,7 +1193,8 @@ pub fn main() -> u8 {
             if Win32Sys.attach_session(handle) == 0i32 || !load_session(mut state) { return 1u8 }
         } else {
             if !win32_try_become_primary() {
-                let _ = win32_send_ipc(cli_command(cli))
+                let command = cli_command(cli)
+                if !command.is_empty() { let _ = win32_send_ipc(command) }
                 return 0u8
             }
             if cli is .QuitRunning { return 0u8 }
