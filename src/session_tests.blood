@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 test "Explorer verbs forward every supported extension and the full path to the tray" {
     let path = "C:\\My Pictures\\Фото 1.svg"

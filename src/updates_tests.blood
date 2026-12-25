@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 test "disabling auto updates preserves checks and manual install" {
     let st = AppState.new(default_config())

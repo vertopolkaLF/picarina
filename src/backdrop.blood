@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // Keep the full-resolution staging buffer out of the application model.
 struct SettingsBackdrop {

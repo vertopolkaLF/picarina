@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 priv fn tab_label(tab: SettingsTab) -> str {
     match tab {
@@ -249,7 +249,7 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
             pad: ui.Insets { left: side_pad, top: 10.0, right: side_pad, bottom: 0.0, specified: true }
         },
     ) { mut v =>
-        // Draggable brand strip using the real PicPaster icon
+        // Draggable brand strip using the real Picarina icon
         let brand_lbl_st = v.style(ui.Style {
             color: .Some(c_rgb(COL_TEXT))
             font: ui.Font.sized(16.0, FACE_SANS_BOLD)
@@ -265,7 +265,7 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
             },
         ) { mut v =>
             draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 28.0)
-            v.text("sb_name", "PicPaster", brand_lbl_st)
+            v.text("sb_name", "Picarina", brand_lbl_st)
         }
 
         v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
@@ -430,7 +430,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
-    let show_menu = matches_search(q, "file explorer context menu right click convert with picpaster")
+    let show_menu = matches_search(q, "file explorer context menu right click convert with picarina")
     let show_picker = matches_search(q, "background keyboard chooser picker focus format paste active app")
     if show_auto || show_menu || show_picker || show_dur {
         v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
@@ -452,7 +452,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 if show_menu {
                     if need_sep { draw_hairline(mut v, "sep_explorer") }
                     draw_setting_row(mut v, "row_explorer", state.icons, .Explorer,
-                        "File Explorer menu", "Show “Convert with PicPaster” on images.") { mut v =>
+                        "File Explorer menu", "Show “Convert with Picarina” on images.") { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_explorer", state.explorer_menu_enabled, .ToggleExplorerMenu)
                     }
                     need_sep = true
@@ -602,7 +602,7 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                     .PasteAsFormat => (UiIcon.Convert, "Paste in a fixed format", "Choose a format once and skip the picker.")
                     .PasteAsFile => (UiIcon.Explorer, "Paste the original file", "Keep the original encoding.")
                     .SelectFormatAndPaste => (UiIcon.Mica, "Choose a format each time", "Open the format picker before pasting.")
-                    .OpenSettings => (UiIcon.General, "Open settings", "Bring PicPaster to the foreground.")
+                    .OpenSettings => (UiIcon.General, "Open settings", "Bring Picarina to the foreground.")
                 }
                 if idx > 0u64 { draw_hairline(mut v, "line_$idx") }
                 draw_setting_row(mut v, "preset_$idx", state.icons, icon, label, detail) { mut v =>
@@ -953,7 +953,7 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
             draw_brand_mark(mut v, "ab_mark", state.app_icon_tex, 50.0)
             v.col("ab_titles", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
                 v.row("ab_name_row", ui.Box { w: .Hug, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
-                    v.text("ab_name", "PicPaster", title_st)
+                    v.text("ab_name", "Picarina", title_st)
                     draw_micro_keycap(mut v, "ab_ver", "v$APP_VERSION", false)
                 }
                 v.text("ab_tag", "Convert and paste images as files anywhere in Windows.", sub_st)
@@ -971,7 +971,7 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
         }
         if !state.updates.available.is_empty() && (!state.updates.busy || (state.updates.ready && !state.updates.manual)) {
             draw_hairline(mut v, "sep_install")
-            draw_setting_row(mut v, "install_update", state.icons, .Import, "Install update", "PicPaster will restart.") { mut v =>
+            draw_setting_row(mut v, "install_update", state.icons, .Import, "Install update", "Picarina will restart.") { mut v =>
                 draw_btn_primary(mut v, state.btn_fx, "update_now", "Update now", .InstallUpdate)
             }
         }

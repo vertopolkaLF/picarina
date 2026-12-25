@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 fn crop_anchor(offset: f32, travel: u32) -> u32 {
     if travel == 0u32 { return 50u32 }

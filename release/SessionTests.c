@@ -127,13 +127,13 @@ static int test_drop(void) {
 
 static int test_explorer_menu(void) {
     wchar_t path[128];
-    swprintf(path, ARRAYSIZE(path), L"Software\\PicPasterMenuTest-%lu", GetCurrentProcessId());
+    swprintf(path, ARRAYSIZE(path), L"Software\\PicarinaMenuTest-%lu", GetCurrentProcessId());
     HKEY root;
     DWORD created;
     CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, NULL, REG_OPTION_NON_VOLATILE,
                           KEY_ALL_ACCESS, NULL, &root, &created) == ERROR_SUCCESS);
     CHECK(created == REG_CREATED_NEW_KEY);
-    const wchar_t *exe = L"C:\\My Apps\\\u0424\u043e\u0442\u043e\\picpaster.exe";
+    const wchar_t *exe = L"C:\\My Apps\\\u0424\u043e\u0442\u043e\\picarina.exe";
     CHECK(!explorer_menu(root, exe, -1));
     CHECK(menu_entries(root, exe, 1, 8));
     CHECK(menu_entries(root, exe, -1, 8));

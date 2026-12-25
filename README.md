@@ -1,31 +1,31 @@
 ﻿<p align="center"><img src="assets/app-128.png" width="96" alt=""></p>
-<h1 align="center">PicPaster</h1>
+<h1 align="center">Picarina</h1>
 <p align="center">Вставляйте изображения из буфера обмена как файлы в Windows.</p>
 <p align="center">
-  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/PicPaster-Setup.exe"><b>Скачать установщик</b></a> ·
-  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/PicPaster-portable.zip">Portable ZIP</a> ·
+  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-Setup.exe"><b>Скачать установщик</b></a> ·
+  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-portable.zip">Portable ZIP</a> ·
   <a href="https://github.com/vertopolkaLF/picarina/releases">История версий</a>
 </p>
 
 ## Первая вставка
 
-1. Установите PicPaster для Windows x64 или распакуйте весь ZIP в папку с правом записи. Запустите PicPaster.
+1. Установите Picarina для Windows x64 или распакуйте весь ZIP в папку с правом записи. Запустите Picarina.
 2. Скопируйте изображение или сделайте снимок экрана.
-3. Откройте папку в Проводнике, нажмите **Ctrl + Alt + V** и выберите формат. PicPaster вставит изображение как файл.
+3. Откройте папку в Проводнике, нажмите **Ctrl + Alt + V** и выберите формат. Picarina вставит изображение как файл.
 
 Горячие клавиши можно менять в настройках. Чтобы сразу вставлять в любимом формате, назначьте ему отдельное сочетание.
 
 ## Конвертация файлов
 
-- **В Проводнике** выберите «Convert with PicPaster» в контекстном меню файла. В Windows 11 команда может находиться в разделе «Показать дополнительные параметры».
-- **Для целой папки снимков** перетащите выбранные файлы в окно PicPaster и нажмите **Convert**. Копии появятся рядом с оригиналами. Если имя занято, PicPaster добавит суффикс.
+- **В Проводнике** выберите «Convert with Picarina» в контекстном меню файла. В Windows 11 команда может находиться в разделе «Показать дополнительные параметры».
+- **Для целой папки снимков** перетащите выбранные файлы в окно Picarina и нажмите **Convert**. Копии появятся рядом с оригиналами. Если имя занято, Picarina добавит суффикс.
 - **Для повторяющихся задач** сохраните параметры экспорта в пресет.
 
-PicPaster читает и записывает PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF и JPEG XL. SVG можно открыть и преобразовать в растровый формат. Обработка изображений происходит локально.
+Picarina читает и записывает PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF и JPEG XL. SVG можно открыть и преобразовать в растровый формат. Обработка изображений происходит локально.
 
 ## Обновления
 
-При запуске и затем каждые шесть часов PicPaster проверяет [последний стабильный релиз](https://github.com/vertopolkaLF/picarina/releases/latest) на GitHub. Приложение проверяет SHA-256 архива и устанавливает обновление в фоне, когда настройки закрыты и задачи завершены.
+При запуске и затем каждые шесть часов Picarina проверяет [последний стабильный релиз](https://github.com/vertopolkaLF/picarina/releases/latest) на GitHub. Приложение проверяет SHA-256 архива и устанавливает обновление в фоне, когда настройки закрыты и задачи завершены.
 
 В разделе **About** можно проверить версию вручную или отключить автоматическую установку. Проверки продолжатся. Для portable-версии храните все файлы из архива вместе. Перед переносом отключите интеграцию с Проводником в **General**.
 
@@ -33,4 +33,4 @@ PicPaster читает и записывает PNG, JPEG, WebP, BMP, GIF, ICO, A
 
 [Сборка, тесты и публикация](release/README.md) · [Сообщить об ошибке](https://github.com/vertopolkaLF/picarina/issues/new)
 
-В отчёте об ошибке укажите версию PicPaster, версию Windows, исходный и целевой форматы и шаги для воспроизведения.
+В отчёте об ошибке укажите версию Picarina, версию Windows, исходный и целевой форматы и шаги для воспроизведения.

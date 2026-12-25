@@ -1,10 +1,10 @@
-namespace picpaster
+namespace picarina
 
 // Pure, FFI-free application state, card lifecycle, and conversion worker logic.
 // Side effects (Win32, Fs, worker channel, GPU texture uploads/releases) are emitted as
 // pending intents drained by `main()` after every `Runner.next` turn.
 
-pub const SETTINGS_TITLE: str = "PicPaster Settings"
+pub const SETTINGS_TITLE: str = "Picarina Settings"
 // The OS window includes a transparent gutter. Stack distances use the painted height.
 pub const CARD_INSET_PT: f32 = 16.0
 pub const CARD_WIDTH_PT: f32 = 384.0 + 2.0 * CARD_INSET_PT
@@ -395,7 +395,7 @@ pub fn card_can_rename(card: view ProgressCard) -> bool {
 }
 
 pub fn card_title(card: view ProgressCard) -> str {
-    if card.stem.is_empty() { "PicPaster" } else { card.stem.clone() }
+    if card.stem.is_empty() { "Picarina" } else { card.stem.clone() }
 }
 
 /// Computes horizontal shake offset (pt) from remaining shake duration (350ms -> 0ms).
@@ -509,7 +509,7 @@ pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, d
 // Preserve the filename and bytes of every active drag source, including
 // consecutive clipboard captures with identical names.
 fn card_temp_dir(root: str, stamp: u64, id: u64) -> str {
-    join_win_path(root, "PicPaster\\hotkey-paste\\$stamp-$id")
+    join_win_path(root, "Picarina\\hotkey-paste\\$stamp-$id")
 }
 
 /// Starts a background paste job immediately (used by `PasteAsFormat` and `PasteAsFile`).

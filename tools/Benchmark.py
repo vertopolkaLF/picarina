@@ -1,6 +1,6 @@
 """Windows x64 release regression test. Requires pywin32, psutil and Pillow.
 
-python tools/Benchmark.py path/to/picpaster.exe --cycles 3 --seconds 30
+python tools/Benchmark.py path/to/picarina.exe --cycles 3 --seconds 30
 The desktop is never activated. Use a local build without a configured update feed.
 """
 import argparse
@@ -26,7 +26,7 @@ from PIL import Image
 
 MIB = 1024 ** 2
 IPC_CLASS = "PicPasterIpcWindow"
-SETTINGS = "PicPaster Settings"
+SETTINGS = "Picarina Settings"
 
 
 class Startup(c.Structure):
@@ -63,7 +63,7 @@ class Bench:
         self.limit = limit
         self.exe = exe
         self.folder = folder
-        self.desktop_name = f"PicPasterBench-{os.getpid()}"
+        self.desktop_name = f"PicarinaBench-{os.getpid()}"
         self.desktop = win32service.CreateDesktop(self.desktop_name, 0, 0x1FF, None)
         self.desktop.SetThreadDesktop()
         self.ipc = None
@@ -120,7 +120,7 @@ class Bench:
 
     def rest(self):
         wait_for(lambda: not self.root.children())
-        if not self.root.is_running() or self.window(SETTINGS) or self.window("PicPaster Card "):
+        if not self.root.is_running() or self.window(SETTINGS) or self.window("Picarina Card "):
             raise RuntimeError("Did not return to the tray")
 
     def measure(self, name, seconds, idle=True, scroll=None):
@@ -165,7 +165,7 @@ class Bench:
 
     def menu(self):
         gui.PostMessage(self.ipc, wc.WM_APP + 1, 0, wc.WM_RBUTTONUP)
-        owner = wait_for(lambda: self.window("PicPaster Menu"))
+        owner = wait_for(lambda: self.window("Picarina Menu"))
         sleep(.25)
         if gui.IsWindow(owner):
             gui.PostMessage(owner, wc.WM_CANCELMODE, 0, 0)
@@ -190,7 +190,7 @@ class Bench:
                             ready = elapsed
                 count, rss, _, _ = self.sample(history)
                 peak = max(peak, rss)
-                h = self.window("PicPaster Card ")
+                h = self.window("Picarina Card ")
                 if h and gui.IsWindowVisible(h):
                     cloak = c.c_uint()
                     hr = c.windll.dwmapi.DwmGetWindowAttribute(c.c_void_p(int(h)), 14,
@@ -265,12 +265,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.seconds <= 0 or args.cycles < 1 or c.sizeof(c.c_void_p) != 8:
         parser.error("Use x64 Python, positive seconds and at least one cycle")
-    if any((p.info["name"] or "").lower() == "picpaster.exe" for p in psutil.process_iter(["name"])):
-        parser.error("PicPaster is already running")
-    with tempfile.TemporaryDirectory(prefix="picpaster-bench-") as directory:
+    if any((p.info["name"] or "").lower() == "picarina.exe" for p in psutil.process_iter(["name"])):
+        parser.error("Picarina is already running")
+    with tempfile.TemporaryDirectory(prefix="picarina-bench-") as directory:
         folder = Path(directory)
         os.environ.update(APPDATA=directory, TMP=directory, TEMP=directory)
-        profile = folder / "PicPaster"
+        profile = folder / "Picarina"
         profile.mkdir()
         (profile / "config.json").write_text(json.dumps(dict(
             schema_version=1, auto_update=False, launch_with_windows=True, card_duration_secs=4,

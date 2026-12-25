@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 @derive(Eq, Show, std.Json)
 pub struct ExportPreset {

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 test "background chooser uses the window active at confirmation exactly once" {
     let st = AppState.new(default_config())
@@ -152,7 +152,7 @@ test "execute_worker_job converts paste-as-format and side-by-side" {
             source: move src
             target: .Some(.Jpeg)
             stem: "my:pic"
-            temp_dir: "C:\\Temp\\PicPaster\\hotkey-paste"
+            temp_dir: "C:\\Temp\\Picarina\\hotkey-paste"
             side_by_side_src_path: .None
             should_paste: true
             fallback_unix: 100u64
@@ -168,7 +168,7 @@ test "execute_worker_job converts paste-as-format and side-by-side" {
             |_d| true,
             |p| { pasted_path = p.clone(); true },
         )
-        assert wrote_path == "C:\\Temp\\PicPaster\\hotkey-paste\\mypic.jpg"
+        assert wrote_path == "C:\\Temp\\Picarina\\hotkey-paste\\mypic.jpg"
         assert pasted_path == wrote_path
         match move res {
             .Done { card_id, target_label, dims, .. } => {

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 @derive(std.Json)
 pub struct Updates {

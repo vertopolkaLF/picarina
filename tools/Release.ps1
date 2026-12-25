@@ -18,7 +18,7 @@ $payload = "$work\payload"
 $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $refs = @('/r:System.IO.Compression.dll','/r:System.Web.Extensions.dll')
 "internal static class Build { public const string Repo = `"$repo`"; public const string Version = `"$version`"; }" | Set-Content "$work\Build.cs" -Encoding ascii
-& $csc /nologo /platform:x64 /optimize+ @refs "/out:$payload\PicPaster.Update.exe" release\Updater.cs "$work\Build.cs"
+& $csc /nologo /platform:x64 /optimize+ @refs "/out:$payload\Picarina.Update.exe" release\Updater.cs "$work\Build.cs"
 if ($LASTEXITCODE) { throw 'Updater compilation failed' }
 & $csc /nologo /platform:x64 @refs /main:UpdaterTests "/out:$work\Tests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
 if ($LASTEXITCODE) { throw 'Test compilation failed' }
@@ -43,11 +43,11 @@ if ($TestOnly) {
     if ($LASTEXITCODE) { throw "Session tests failed ($LASTEXITCODE)" }
     & "$work\Tests.exe"
     if ($LASTEXITCODE) { throw 'Updater tests failed' }
-    & $csc /nologo /platform:x64 @refs /main:TestFeed "/out:$payload\PicPaster.Update.exe" release\Updater.cs release\TestFeed.cs "$work\Build.cs"
+    & $csc /nologo /platform:x64 @refs /main:TestFeed "/out:$payload\Picarina.Update.exe" release\Updater.cs release\TestFeed.cs "$work\Build.cs"
     if ($LASTEXITCODE) { throw 'Test feed compilation failed' }
-    gcc -Wall -Wextra -static release/TestHost.c -o "$payload\picpaster.exe"
+    gcc -Wall -Wextra -static release/TestHost.c -o "$payload\picarina.exe"
     if ($LASTEXITCODE) { throw 'Test host compilation failed' }
-    & "$payload\picpaster.exe"
+    & "$payload\picarina.exe"
     if ($LASTEXITCODE) { throw "Test host failed ($LASTEXITCODE)" }
     for ($i=0; $i -lt 100 -and !(Test-Path "$payload\restarted.txt"); $i++) { Start-Sleep -Milliseconds 100 }
     if (!(Test-Path "$payload\restarted.txt") -or (Get-Content "$payload\release.txt") -ne '1.1.0') { throw 'Restart failed' }
@@ -56,22 +56,40 @@ if ($TestOnly) {
 }
 $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-& "$PSScriptRoot\Build.ps1" -Output "$payload\picpaster.exe"
+& "$PSScriptRoot\Build.ps1" -Output "$payload\picarina.exe"
 Copy-Item assets/fonts/GoogleSans-*.ttf,assets/fonts/GoogleSans-OFL.txt "$payload\assets\fonts"
 Set-Content "$payload\release.txt" $version -Encoding ascii
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [IO.Compression.ZipFile]::Open("$work\PicPaster-portable.zip",'Create')
-try {
-    foreach ($file in Get-ChildItem $payload -File -Recurse) {
-        $name = $file.FullName.Substring($payload.Length+1).Replace('\','/')
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name)
-    }
-} finally { $zip.Dispose() }
-& "$work\Tests.exe" "$work\PicPaster-portable.zip" $version
-if ($LASTEXITCODE) { throw 'Release archive verification failed' }
+function New-PortableArchive($payload, $archive, $tests) {
+    $zip = [IO.Compression.ZipFile]::Open($archive,'Create')
+    try {
+        foreach ($file in Get-ChildItem $payload -File -Recurse) {
+            $name = $file.FullName.Substring($payload.Length+1).Replace('\','/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name)
+        }
+    } finally { $zip.Dispose() }
+    & $tests $archive $version
+    if ($LASTEXITCODE) { throw 'Release archive verification failed' }
+}
+New-PortableArchive $payload "$work\Picarina-portable.zip" "$work\Tests.exe"
+
+# PicPaster 0.1.x accepts only its original ten paths. Keep this archive
+# separate so new installations never carry the compatibility binaries.
+$legacy = "$work\legacy"
+Copy-Item $payload $legacy -Recurse
+Rename-Item "$legacy\picarina.exe" picpaster.exe
+Rename-Item "$legacy\picarina_codecs.dll" picpaster_codecs.dll
+Remove-Item -LiteralPath "$legacy\Picarina.Update.exe"
+& $csc /nologo /platform:x64 /optimize+ /define:LEGACY @refs "/out:$legacy\PicPaster.Update.exe" release\Updater.cs "$work\Build.cs"
+if ($LASTEXITCODE) { throw 'Compatibility updater compilation failed' }
+& $csc /nologo /platform:x64 /define:LEGACY @refs /main:UpdaterTests "/out:$work\LegacyTests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
+if ($LASTEXITCODE) { throw 'Compatibility test compilation failed' }
+& "$work\LegacyTests.exe"
+if ($LASTEXITCODE) { throw 'Compatibility updater tests failed' }
+New-PortableArchive $legacy "$work\PicPaster-portable.zip" "$work\LegacyTests.exe"
 & $compiler /Qp "/DVersion=$version" "/DPayload=$payload" release\Setup.iss
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
-Copy-Item "$work\PicPaster-portable.zip" $dist -Force
+Copy-Item "$work\Picarina-portable.zip","$work\PicPaster-portable.zip" $dist -Force
 Write-Output "Built v$version in $dist"
 } finally {
     Pop-Location

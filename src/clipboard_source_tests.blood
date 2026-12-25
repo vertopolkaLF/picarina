@@ -1,15 +1,15 @@
-namespace picpaster
+namespace picarina
 
 test "origin cache returns pristine original instead of re-encoded file" {
     let cache = OriginCache.new()
     let orig_bytes: Vec<u8> = [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8, 42u8]
     let orig = image_source_from_png(move orig_bytes)
-    let out_path = "C:\\Temp\\PicPaster\\hotkey-paste\\Image from Clipboard.jpg"
+    let out_path = "C:\\Temp\\Picarina\\hotkey-paste\\Image from Clipboard.jpg"
     OriginCache.record_output(mut cache, out_path, orig)
     let called_disk = false
     let resolved = OriginCache.resolve_file_or_original(
         cache,
-        "c:/temp/picpaster/hotkey-paste/image from clipboard.jpg",
+        "c:/temp/picarina/hotkey-paste/image from clipboard.jpg",
         100u64,
     ) { _p =>
         called_disk = true

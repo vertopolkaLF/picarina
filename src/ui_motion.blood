@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // Centralized 0.2s (200 ms) critically-damped spring constants and interpolation helpers.
 // Animates only existing UI properties (no bounce, slide-in, or synthetic hover states).

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // Graphite surfaces with a cool blue accent for selection and primary actions.
 pub const COL_ACCENT: u32 = 0x78A8FFu32
@@ -1102,7 +1102,7 @@ pub fn draw_setting_row(
     }
 }
 
-/// Renders the real PicPaster app icon texture, with a crisp geometric fallback for headless tests.
+/// Renders the real Picarina app icon texture, with a crisp geometric fallback for headless tests.
 pub fn draw_brand_mark(mut v: ui.View<Msg>, key: str, icon_tex: ui.ImageId, size_pt: f32) {
     if icon_tex.raw != 0u32 {
         let img_st = v.style(ui.Style {

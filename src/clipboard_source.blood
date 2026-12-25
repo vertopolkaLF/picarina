@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 /// Normalized image source acquired from the clipboard or a file path.
 pub struct ImageSource {
@@ -28,7 +28,7 @@ pub fn ImageSource.clone_src(s: view ImageSource) -> ImageSource {
     }
 }
 
-/// Remembers the last file written by PicPaster so repeated operations re-read the pristine source
+/// Remembers the last file written by Picarina so repeated operations re-read the pristine source
 /// instead of re-encoding an already compressed output file.
 pub struct OriginCache {
     priv last_output_path_lower: str = ""
@@ -54,7 +54,7 @@ pub fn OriginCache.matches_output(cache: view OriginCache, file_path: str) -> bo
 }
 
 /// Resolves a clipboard file drop path either to the cached original source (if it was just
-/// written by PicPaster) or by reading `file_path` via `read_bytes`.
+/// written by Picarina) or by reading `file_path` via `read_bytes`.
 pub fn OriginCache.resolve_file_or_original(
     cache: view OriginCache,
     file_path: str,

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 priv fn alpha_at(img: view RgbaImage, x: u64, y: u64) -> u8 {
     let idx = (y * img.w.to_u64() + x) * 4u64 + 3u64

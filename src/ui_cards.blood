@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 priv fn card_row_motion(start: f32 = 0.78) -> ui.Style {
     ui.Style {
@@ -136,7 +136,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
                     }
                     v.text("size", format_bytes_human(card.src_size), meta)
                 } else {
-                    v.text("app", "PicPaster", meta)
+                    v.text("app", "Picarina", meta)
                 }
             }
         }

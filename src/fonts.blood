@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // Bundled Google Sans faces live in app-registered slots. The UI host refuses to
 // rebind built-in slots 0..=6, which otherwise stay on Segoe UI / Cascadia Mono.

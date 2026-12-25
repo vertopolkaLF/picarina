@@ -1,6 +1,6 @@
 #pragma once
 // Private implementation included by pp_win.c. Only the UI thread owns these handles.
-static wchar_t update_title[64] = L"PicPaster";
+static wchar_t update_title[64] = L"Picarina";
 static bool update_available;
 static HANDLE update_process, update_read, update_write;
 static bool update_install;
@@ -16,9 +16,10 @@ static bool update_start(bool install, const wchar_t *version) {
     wchar_t path[4096], helper[4096], worker[4096], cmd[8192];
     DWORD n = GetModuleFileNameW(NULL, path, 4096);
     if (!n || n >= 4000 || !wcsrchr(path, L'\\')) return false;
+    bool legacy = !_wcsicmp(wcsrchr(path, L'\\') + 1, L"picpaster.exe");
     *wcsrchr(path, L'\\') = 0;
-    swprintf(helper, 4096, L"%ls\\PicPaster.Update.exe", path);
-    swprintf(worker, 4096, L"%ls\\.PicPaster.Worker.exe", path);
+    swprintf(helper, 4096, L"%ls\\%ls.Update.exe", path, legacy ? L"PicPaster" : L"Picarina");
+    swprintf(worker, 4096, L"%ls\\.%ls.Worker.exe", path, legacy ? L"PicPaster" : L"Picarina");
     // Windows locks running images. Run a disposable copy when replacing the helper.
     DeleteFileW(worker);
     if (install && !CopyFileW(helper, worker, TRUE)) return false;
@@ -57,7 +58,7 @@ int32_t pp_win_update_control(int32_t action, const uint8_t *version, size_t len
     wchar_t current[40] = {0};
     if (!len || len >= 40) return -2;
     for (size_t i = 0; i < len; i++) current[i] = version[i];
-    swprintf(update_title, 64, L"PicPaster v%ls", current);
+    swprintf(update_title, 64, L"Picarina v%ls", current);
     if (action == 0) return 0;
     if (action == 5) { update_close(); return 0; }
     if (action == 1 || action == 2)

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 fn menu_count(cfg: view AppConfig) -> u64 {
     let count = 0u64

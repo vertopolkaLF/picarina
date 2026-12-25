@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // One shared SVG, uploaded once to the settings window at 3x.
 fn upload_postcards(mut win: ui.Window) -> ui.ImageId needs { ui.WindowHost } {

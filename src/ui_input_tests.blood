@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 fn preset_input_scene(mut st: AppState) -> ui.Scene<Msg> {
     st.active_tab = .Presets

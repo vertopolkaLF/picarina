@@ -62,7 +62,7 @@ __asm__(".section .drectve\n"
 static const wchar_t *kMutexName = L"Local\\PicPaster_SingleInstance_v1";
 static const wchar_t *kWindowClass = L"PicPasterIpcWindow";
 static const wchar_t *kRunKeyPath = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-static const wchar_t *kRunValueName = L"PicPaster";
+static const wchar_t *kRunValueName = L"Picarina";
 static const wchar_t *kUserShellFolders = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
 static const wchar_t *kDownloadsGuid = L"{374DE290-123F-4565-9164-39C4925E467B}";
 static const wchar_t *kCurrentVersionKey = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
@@ -241,7 +241,7 @@ static void clear_queue(void) {
     LeaveCriticalSection(&g_lock);
 }
 
-// ---- Real PicPaster HICON generator (embedded from C:\Dev\pic-paster\assets) ----
+// ---- Real Picarina HICON generator (embedded from assets) ----
 
 static HICON create_icon_from_bgra(const uint8_t *bgra, int dim) {
     BITMAPV5HEADER bi;
@@ -533,7 +533,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
         // clicks reach the editor controls without capturing Mouse L.
         if (bit == PP_MOUSE_L && !g_mods && !g_record_mouse_peak) {
             HWND root = GetAncestor(WindowFromPoint(ms->pt), GA_ROOT);
-            if (root && GetPropW(root, L"PicPaster.Settings"))
+            if (root && GetPropW(root, L"Picarina.Settings"))
                 return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
         }
         // Ignore releases from before arming without delaying new presses.
@@ -595,7 +595,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 // TrackPopupMenu can load accessibility and shell extensions for the lifetime
 // of its process. Keep those in the disposable UI alongside the other windows.
 static uint64_t show_tray_menu(POINT pt) {
-    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"PicPaster Menu", WS_POPUP,
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"Picarina Menu", WS_POPUP,
         0, 0, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
     if (!hwnd) return PP_EV_NONE;
     HMENU menu = CreatePopupMenu();
@@ -752,7 +752,7 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
     g_hwnd = CreateWindowExW(
         0u,
         kWindowClass,
-        L"PicPasterIpc",
+        L"PicarinaIpc",
         WS_OVERLAPPED,
         0, 0, 0, 0,
         NULL,
@@ -771,7 +771,7 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = PP_WM_TRAY;
         nid.hIcon = g_tray_icon;
-        wcscpy_s(nid.szTip, sizeof(nid.szTip) / sizeof(nid.szTip[0]), L"PicPaster");
+        wcscpy_s(nid.szTip, sizeof(nid.szTip) / sizeof(nid.szTip[0]), L"Picarina");
         g_tray_added = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 
         g_kbd_hook = SetWindowsHookExW(WH_KEYBOARD_LL, kbd_hook_proc, hinst, 0u);
@@ -870,7 +870,25 @@ int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
     return ok != 0 ? 1 : 0;
 }
 
+// Only migrate the entry owned by this executable. Other portable copies
+// must not take over startup simply because they were launched once.
+static void migrate_startup(void) {
+    wchar_t exe[1024], cmd[1100], expected[1100];
+    DWORD n = GetModuleFileNameW(NULL, exe, ARRAYSIZE(exe)), size = sizeof(cmd);
+    if (!n || n >= ARRAYSIZE(exe)) return;
+    swprintf(expected, ARRAYSIZE(expected), L"\"%ls\" --background", exe);
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key)) return;
+    if (!RegGetValueW(key, NULL, L"PicPaster", RRF_RT_REG_SZ, NULL, cmd, &size) &&
+        !_wcsicmp(cmd, expected) &&
+        RegQueryValueExW(key, kRunValueName, NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND &&
+        !RegSetValueExW(key, kRunValueName, 0, REG_SZ, (const BYTE *)cmd, size))
+        RegDeleteValueW(key, L"PicPaster");
+    RegCloseKey(key);
+}
+
 int32_t pp_win_init(void) {
+    migrate_startup();
     if (g_inited) {
         return 1;
     }
@@ -1024,7 +1042,7 @@ int32_t pp_win_chooser_keys(uint64_t handle, int32_t enabled) {
         return 1;
     }
     if (picker_window) return picker_window == hwnd;
-    if (!IsWindowVisible(hwnd) || !GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    if (!IsWindowVisible(hwnd) || !GetPropW(hwnd, L"Picarina.Card")) return 0;
     for (int i = 0; i < (int)ARRAYSIZE(picker_keys); ++i) {
         UINT mods = picker_keys[i].mods;
         if (picker_keys[i].action >= PICK_ACCEPT) mods |= MOD_NOREPEAT;
@@ -1768,7 +1786,7 @@ static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     if (hwnd == picker_window && msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (hwnd == picker_window && msg == WM_NCDESTROY)
         pp_win_chooser_keys((uintptr_t)hwnd, 0);
-    if ((msg == WM_LBUTTONDOWN || msg == WM_SETCURSOR) && GetPropW(hwnd, L"PicPaster.File")) {
+    if ((msg == WM_LBUTTONDOWN || msg == WM_SETCURSOR) && GetPropW(hwnd, L"Picarina.File")) {
         POINT p = { (short)LOWORD(lp), (short)HIWORD(lp) };
         if (msg == WM_SETCURSOR) {
             GetCursorPos(&p);
@@ -1783,10 +1801,10 @@ static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             // button router so releasing a drag cannot activate a control.
             ClientToScreen(hwnd, &p);
             if (DragDetect(hwnd, p)) {
-                const wchar_t *path = GetPropW(hwnd, L"PicPaster.File");
+                const wchar_t *path = GetPropW(hwnd, L"Picarina.File");
                 if (path) drag_card_file(hwnd, path);
             }
-            if (IsWindow(hwnd)) SetPropW(hwnd, L"PicPaster.DragEnded", (HANDLE)(uintptr_t)1);
+            if (IsWindow(hwnd)) SetPropW(hwnd, L"Picarina.DragEnded", (HANDLE)(uintptr_t)1);
             return 0;
         }
     }
@@ -1801,9 +1819,9 @@ static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         }
     }
     if (msg == WM_NCDESTROY) {
-        free(RemovePropW(hwnd, L"PicPaster.File"));
-        RemovePropW(hwnd, L"PicPaster.DragEnded");
-        RemovePropW(hwnd, L"PicPaster.Card");
+        free(RemovePropW(hwnd, L"Picarina.File"));
+        RemovePropW(hwnd, L"Picarina.DragEnded");
+        RemovePropW(hwnd, L"Picarina.Card");
         RemoveWindowSubclass(hwnd, card_proc, width);
     }
     LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
@@ -1820,7 +1838,7 @@ uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uin
     DWORD_PTR geometry = MAKELONG(radius, inset);
     if (!hwnd || !SetWindowSubclass(hwnd, card_proc, width, geometry)) return 0;
     set_window_icons(hwnd);
-    SetPropW(hwnd, L"PicPaster.Card", (HANDLE)(uintptr_t)1);
+    SetPropW(hwnd, L"Picarina.Card", (HANDLE)(uintptr_t)1);
     // The host skips presents while hidden. Cloaking lets it submit the first
     // frame after ShowWindow without exposing an uninitialized swap chain.
     BOOL cloak = TRUE;
@@ -1832,33 +1850,33 @@ uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uin
 
 void pp_win_reveal_card(uint64_t handle) {
     HWND hwnd = (HWND)(uintptr_t)handle;
-    if (!hwnd || !GetPropW(hwnd, L"PicPaster.Card")) return;
+    if (!hwnd || !GetPropW(hwnd, L"Picarina.Card")) return;
     BOOL cloak = FALSE;
     DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
 }
 
 int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len) {
     HWND hwnd = (HWND)(uintptr_t)handle;
-    if (!hwnd || !GetPropW(hwnd, L"PicPaster.Card")) return 0;
-    free(RemovePropW(hwnd, L"PicPaster.File"));
+    if (!hwnd || !GetPropW(hwnd, L"Picarina.Card")) return 0;
+    free(RemovePropW(hwnd, L"Picarina.File"));
     if (!len) return 1;
     wchar_t *copy = utf8_to_wide_alloc(path, len);
     if (!copy) return 0;
-    if (SetPropW(hwnd, L"PicPaster.File", copy)) return 1;
+    if (SetPropW(hwnd, L"Picarina.File", copy)) return 1;
     free(copy);
     return 0;
 }
 
 uint32_t pp_win_card_input(uint64_t handle) {
     HWND hwnd = (HWND)(uintptr_t)handle;
-    if (!hwnd || !IsWindowVisible(hwnd) || !GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    if (!hwnd || !IsWindowVisible(hwnd) || !GetPropW(hwnd, L"Picarina.Card")) return 0;
     POINT p;
     // The host consumes WM_MOUSELEAVE. Sample the actual topmost window,
     // even while the panel moves underneath a stationary cursor.
     uint32_t flags = 1;
     if (GetCursorPos(&p) && WindowFromPoint(p) == hwnd &&
         SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTCLIENT) flags |= 2;
-    if (RemovePropW(hwnd, L"PicPaster.DragEnded")) flags |= 4;
+    if (RemovePropW(hwnd, L"Picarina.DragEnded")) flags |= 4;
     return flags;
 }
 
@@ -1866,7 +1884,7 @@ uint64_t pp_win_foreground(void) {
     HWND hwnd = GetForegroundWindow();
     // Repeating the shortcut while the chooser itself is active must not replace
     // the original paste destination with the popup.
-    if (!hwnd || GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    if (!hwnd || GetPropW(hwnd, L"Picarina.Card")) return 0;
     return (uint64_t)(uintptr_t)hwnd;
 }
 
@@ -1988,7 +2006,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             if (orig) {
                 SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
             }
-            RemovePropW(hwnd, L"PicPaster.Settings");
+            RemovePropW(hwnd, L"Picarina.Settings");
             g_settings_hwnd = NULL;
             g_orig_settings_wndproc = NULL;
             if (orig) {
@@ -2018,7 +2036,7 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
     if (!g_orig_settings_wndproc) return 0;
     g_settings_hwnd = hwnd;
-    SetPropW(hwnd, L"PicPaster.Settings", (HANDLE)(uintptr_t)1);
+    SetPropW(hwnd, L"Picarina.Settings", (HANDLE)(uintptr_t)1);
     enable_window_drop(hwnd);
 
     // Drop the native caption so DWM cannot paint an accent title strip over the client area.
@@ -2052,7 +2070,7 @@ static HWND settings_hwnd_or_find(void) {
     if (g_settings_hwnd) {
         return g_settings_hwnd;
     }
-    return find_own_window_by_title((const uint8_t *)"PicPaster Settings", 18u);
+    return find_own_window_by_title((const uint8_t *)"Picarina Settings", sizeof("Picarina Settings") - 1);
 }
 
 int32_t pp_win_sync_settings_client_size(void);
@@ -2190,7 +2208,7 @@ int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_ca
     ofn.hwndOwner = g_settings_hwnd;
     if (filter_kind == 1) {
         ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
-        ofn.lpstrTitle = L"Import PicPaster Settings";
+        ofn.lpstrTitle = L"Import Picarina Settings";
     } else {
         ofn.lpstrFilter =
             L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl)\0"
@@ -2298,7 +2316,7 @@ int64_t pp_win_save_file_dialog(
     ofn.hwndOwner = NULL;
     ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
     ofn.lpstrDefExt = L"json";
-    ofn.lpstrTitle = L"Export PicPaster Settings";
+    ofn.lpstrTitle = L"Export Picarina Settings";
     ofn.lpstrFile = path;
     ofn.nMaxFile = (DWORD)(sizeof(path) / sizeof(path[0]));
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;

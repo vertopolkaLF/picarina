@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 test "quick setup hides assigned actions until their last shortcut is removed" {
     let st = AppState.new(default_config())

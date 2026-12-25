@@ -1,6 +1,6 @@
 Package {
-    name: "picpaster"
-    entry: "picpaster.main"
+    name: "picarina"
+    entry: "picarina.main"
     caps: [.Env, .Fs, .Process, .Stdio, .Clock, .Scheduler]
     test_caps: [.Env, .Fs, .Process, .Stdio, .Clock, .Scheduler]
     deps: [

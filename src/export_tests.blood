@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 test "export naming keeps originals, numbers plain names and expands literal source names only once" {
     assert export_stem("", "Кадр 01", 0u64, true) == "Кадр 01"

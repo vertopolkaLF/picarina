@@ -1,7 +1,7 @@
-# Build PicPaster against the locked Blood UI with a CPU-only Windows renderer.
+# Build Picarina against the locked Blood UI with a CPU-only Windows renderer.
 # The shared package cache remains immutable. Plain 'blood build' remains the
 # stock D3D12 reference for regression tests.
-param([string]$Output = "dist\picpaster.exe")
+param([string]$Output = "dist\picarina.exe")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = $null
@@ -72,7 +72,7 @@ case WM_ERASEBKGND: return 1;
     & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
     Push-Location $work
     try {
-        blood build picpaster.main --release -o $target
+        blood build picarina.main --release -o $target
         if ($LASTEXITCODE) { throw 'Blood build failed' }
         & "$PSScriptRoot\CheckWindowsApp.ps1" -Exe $target
     } finally { Pop-Location }

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 fn draw_crop_preview(mut v: ui.View<Msg>, size: ui.Size, conv: view ManualConverterState) {
     let (w, h) = conv.decoded_dims
@@ -186,7 +186,7 @@ fn draw_preset_library(state: view AppState, mut v: ui.View<Msg>, manage: bool) 
 fn draw_explorer_options(state: view AppState, mut v: ui.View<Msg>) {
     draw_section_heading(mut v, "menu_title", "File Explorer")
     draw_grouped_card(mut v, "menu") { mut v =>
-        draw_setting_row(mut v, "menu_master", state.icons, .Explorer, "Convert with PicPaster", "Choose which items appear when you right-click an image.") { mut v =>
+        draw_setting_row(mut v, "menu_master", state.icons, .Explorer, "Convert with Picarina", "Choose which items appear when you right-click an image.") { mut v =>
             draw_pill_switch(mut v, state.btn_fx, "master", state.explorer_menu_enabled, .ToggleExplorerMenu)
         }
         let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })

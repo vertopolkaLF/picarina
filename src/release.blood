@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
-pub const APP_VERSION: str = "0.1.1"
+pub const APP_VERSION: str = "0.2.0"
 pub const RELEASE_REPO: str = "vertopolkaLF/picarina"

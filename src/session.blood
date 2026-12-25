@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 fn session_idle(state: view AppState) -> bool {
     !state.settings_visible && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
@@ -242,7 +242,7 @@ fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.s
         let rc = Win32Sys.run_session()
         if rc == 10i32 { return 0u8 }
         if rc == 0i32 && load_session(mut state) { continue }
-        std.sys.Stdio.eprintln("picpaster: UI session failed ($rc)")
+        std.sys.Stdio.eprintln("picarina: UI session failed ($rc)")
         if rc == -2i32 {
             let loaded = load_config(config_path)
             state.config = move loaded.config

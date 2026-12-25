@@ -20,7 +20,7 @@ try {
     }
     cargo build @options
     if ($LASTEXITCODE) { throw 'Codec build failed' }
-    Copy-Item "$root\dist\codecs\x86_64-pc-windows-msvc\release\picpaster_codecs.dll" $Destination -Force
+    Copy-Item "$root\dist\codecs\x86_64-pc-windows-msvc\release\picarina_codecs.dll" $Destination -Force
     $metadata = cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --format-version 1 --manifest-path "$root\codecs\Cargo.toml" | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Cannot enumerate codec dependencies' }
     $notices = foreach ($pkg in $metadata.packages) {

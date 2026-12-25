@@ -1,4 +1,4 @@
-// CPU backend for the Windows Blood UI host used by PicPaster. The shell still
+// CPU backend for the Windows Blood UI host used by Picarina. The shell still
 // owns windows, input, accessibility, animation, layout and DirectWrite shaping.
 // One top-down BGRA DIB per surface, with no D3D device or swap chain.
 #include <windows.h>
@@ -242,7 +242,7 @@ static void triangle(UiGpu *g, const TriInst *tri) {
     }
 }
 
-// PicPaster uses canvas lines for control outlines and separators. Subdivide
+// Picarina uses canvas lines for control outlines and separators. Subdivide
 // curved segments once per shape and union their coverage before blending.
 static void stroke(UiGpu *g, const StrokeInst *s) {
     Mask m = mask_for(g,s->meta[0],(Color){0});

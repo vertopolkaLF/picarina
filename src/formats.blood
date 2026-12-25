@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 /// Supported output formats.
 @derive(Copy, Eq, Hash, Show, std.Json)
@@ -533,7 +533,7 @@ priv fn extended_codec(bytes: [u8], format: u32, quality: u32, mut dims: Vec<u32
             return move data
         }
     }
-    let detail = if n < 0i64 { "Could not load picpaster_codecs.dll" } else { "Image conversion failed" }
+    let detail = if n < 0i64 { "Could not load picarina_codecs.dll" } else { "Image conversion failed" }
     if decoding { fail CodecError.DecodeFailed { detail } }
     fail CodecError.EncodeFailed { detail }
 }
@@ -925,7 +925,7 @@ pub fn sanitize_filename_stem(raw: str, fallback_unix: u64) -> str {
         }
     }
     let final_s = if end == 0u64 { "" } else { slice_str(trimmed, 0u64, end) }
-    if final_s.is_empty() { return "picpaster-$fallback_unix" }
+    if final_s.is_empty() { return "picarina-$fallback_unix" }
     if is_reserved_win_name(final_s) { return "_$final_s" }
     final_s
 }
@@ -991,13 +991,13 @@ pub fn normalize_win_path_lower(path: str) -> str {
     try { out.to_str()? } catch { std.Malformed { .. } => path.clone() }
 }
 
-/// Computes a non-colliding Downloads output path: `picpaster-converted-<unix>.<ext>`, `-2`, `-3`, ...
+/// Computes a non-colliding Downloads output path: `picarina-converted-<unix>.<ext>`, `-2`, `-3`, ...
 pub fn resolve_downloads_path(dir: str, unix_secs: u64, ext: str, exists_fn: |str| -> bool) -> str {
-    let first = join_win_path(dir, "picpaster-converted-$unix_secs.$ext")
+    let first = join_win_path(dir, "picarina-converted-$unix_secs.$ext")
     if !exists_fn(first) { return move first }
     let idx: u64 = 2u64
     loop {
-        let cand = join_win_path(dir, "picpaster-converted-$unix_secs-$idx.$ext")
+        let cand = join_win_path(dir, "picarina-converted-$unix_secs-$idx.$ext")
         if !exists_fn(cand) { return move cand }
         idx += 1u64
     }

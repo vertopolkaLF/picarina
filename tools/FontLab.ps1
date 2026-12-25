@@ -16,7 +16,7 @@ if (!$Check -and (!$binary -or ($inputs | Where-Object { $_.LastWriteTimeUtc -gt
 
 [xml]$markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- Title="PicPaster Font Lab" Width="342" Height="660" MinHeight="440" MinWidth="310"
+ Title="Picarina Font Lab" Width="342" Height="660" MinHeight="440" MinWidth="310"
  Background="#10141D" Foreground="#F2F6FF" FontFamily="Segoe UI" FontSize="14"
  Topmost="True" WindowStartupLocation="Manual">
  <Window.Resources>

@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 fn make_test_rgba() -> RgbaImage {
     // 4x4 image with transparency and distinct colors.
@@ -149,19 +149,19 @@ test "sanitize filename stem strips forbidden chars and reserved names" {
     assert sanitize_filename_stem("a<b>c:d\"e/f\\g|h?i*j", 99u64) == "abcdefghij"
     assert sanitize_filename_stem("CON", 99u64) == "_CON"
     assert sanitize_filename_stem("nul", 99u64) == "_nul"
-    assert sanitize_filename_stem("   ...  ", 42u64) == "picpaster-42"
+    assert sanitize_filename_stem("   ...  ", 42u64) == "picarina-42"
     assert sanitize_filename_stem("photo.final.", 42u64) == "photo.final"
 }
 
 test "downloads and side-by-side collision resolution" {
     let taken: Vec<str> = [
-        "C:\\Downloads\\picpaster-converted-100.png",
-        "C:\\Downloads\\picpaster-converted-100-2.png",
+        "C:\\Downloads\\picarina-converted-100.png",
+        "C:\\Downloads\\picarina-converted-100-2.png",
         "C:\\Pics\\cat.jpg",
         "C:\\Pics\\cat-converted.jpg",
     ]
     let dpath = resolve_downloads_path("C:\\Downloads", 100u64, "png") { p => taken.contains(p) }
-    assert dpath == "C:\\Downloads\\picpaster-converted-100-3.png"
+    assert dpath == "C:\\Downloads\\picarina-converted-100-3.png"
     let spath = resolve_side_by_side_path("C:\\Pics\\cat.jpg", "jpg") { p => taken.contains(p) }
     assert spath == "C:\\Pics\\cat-converted-2.jpg"
     let spath2 = resolve_side_by_side_path("C:\\Pics\\dog.png", "webp") { p => taken.contains(p) }

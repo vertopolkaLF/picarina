@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // Separate entry point for tools/FontLab.ps1. Share the real views and asset
 // uploads, but never start the tray, global hooks, workers or settings writer.
@@ -110,7 +110,7 @@ test "font preview preserves role weights, independent keys and bundled defaults
 namespace fontlab
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, picpaster.Win32Sys } {
-        picpaster.font_lab()
+    provide { std.sys.Host, ui.WindowHost, picarina.Win32Sys } {
+        picarina.font_lab()
     }
 }

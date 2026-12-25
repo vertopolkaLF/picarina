@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 test "preset crop position selects source pixels and resize never enlarges" {
     provide { Win32Sys } {

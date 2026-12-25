@@ -453,7 +453,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "picpaster_codecs"
+name = "picarina_codecs"
 version = "0.1.0"
 dependencies = [
  "image",

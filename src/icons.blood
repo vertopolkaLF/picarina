@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // MingCute Solid icon pack (Icon Pack #5) rasterized natively at 3x HiDPI via pkg/svg.
 // Compound negative-space cutouts explicitly use fill-rule="evenodd" so interior holes

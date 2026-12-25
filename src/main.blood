@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 enum CliAction {
     OpenSettings
@@ -282,7 +282,7 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
     let ext = OutputFormat.ext(state.converter.output_format)
     let stem = export_stem(state.converter.name_pattern, src.stem, 0u64, false)
     if copy_to_clipboard {
-        let dir = join_win_path(state.temp_dir, "PicPaster\\manual-copy")
+        let dir = join_win_path(state.temp_dir, "Picarina\\manual-copy")
         let dir_ok = try {
             std.sys.Fs.make_dir_all(dir)?
             true
@@ -459,7 +459,7 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
     }
 }
 
-fn card_window_title(id: u64) -> str { "PicPaster Card $id" }
+fn card_window_title(id: u64) -> str { "Picarina Card $id" }
 
 fn upload_card_icon(mut win: ui.Window, glyph: UiIcon, rgb: u32 = COL_TEXT_SECONDARY) -> ui.ImageId needs { ui.WindowHost } {
     let .Some(mask) = render_icon_mask(glyph, ICON_RASTER_PX) else { return ui.ImageId.none() }
@@ -854,7 +854,7 @@ fn flush_side_effects(
             }
             .OutputFolder => choose_output_folder(mut state.converter)
             .ExportJson => {
-                if win32_save_file_dialog("picpaster-config.json") is .Some(fp) {
+                if win32_save_file_dialog("picarina-config.json") is .Some(fp) {
                     let text = export_config_json(state.config)
                     let ok = try { std.sys.write_text(fp, text)?; true } catch { std.sys.IoError { .. } => false }
                     if ok {
@@ -1175,7 +1175,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
         if args.len() == 1u64 && args[0u64] == "--register-explorer-menu" {
-            let cfg = load_config(join_win_path(win32_get_known_dir(DIR_APPDATA), "PicPaster\\config.json"))
+            let cfg = load_profile(win32_get_known_dir(DIR_APPDATA))
             return if sync_menu(cfg.config, 1i32) != 0i32 { 0u8 } else { 1u8 }
         }
         if args.len() == 1u64 && args[0u64] == "--unregister-explorer-menu" {
@@ -1184,7 +1184,7 @@ pub fn main() -> u8 {
         let cli = parse_cli_args(args.view_of())
 
         let appdata = win32_get_known_dir(DIR_APPDATA)
-        let config_path = join_win_path(appdata, "PicPaster\\config.json")
+        let config_path = join_win_path(appdata, "Picarina\\config.json")
         let state = AppState.new(default_config())
         state.settings_visible = false
         let session_arg = args.view_of().len
@@ -1200,7 +1200,7 @@ pub fn main() -> u8 {
             if !win32_init() { return 1u8 }
             defer win32_shutdown()
 
-            let loaded = load_config(config_path)
+            let loaded = load_profile(appdata)
             let cfg = move loaded.config
             let _ = sync_menu(cfg, 2i32)
             if loaded.needs_save {
@@ -1211,7 +1211,7 @@ pub fn main() -> u8 {
                     std.sys.IoError { .. } => false
                 }
                 if !saved {
-                    std.sys.Stdio.eprintln("picpaster: failed to write initial config")
+                    std.sys.Stdio.eprintln("picarina: failed to write initial config")
                 }
                 let _ = win32_set_autostart(cfg.launch_with_windows)
             }

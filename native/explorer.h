@@ -13,6 +13,10 @@ static bool menu_string(HKEY key, const wchar_t *subkey, const wchar_t *name,
 static uint32_t menu_mask = 511;
 static wchar_t *menu_presets;
 static bool menu_current(HKEY key) {
+    wchar_t label[64];
+    DWORD length = sizeof(label);
+    if (RegGetValueW(key, NULL, L"MUIVerb", RRF_RT_REG_SZ, NULL, label, &length) ||
+        wcscmp(label, L"Convert with Picarina")) return false;
     DWORD mask = 0, size = sizeof(mask);
     if (RegGetValueW(key, NULL, L"FormatMask", RRF_RT_REG_DWORD, NULL, &mask, &size) || mask != menu_mask)
         return false;
@@ -35,7 +39,7 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
     };
     wchar_t value[MAX_PATH * 2 + 64];
     swprintf(value, ARRAYSIZE(value), L"\"%ls\",0", exe);
-    if (!menu_string(key, NULL, L"MUIVerb", L"Convert with PicPaster") ||
+    if (!menu_string(key, NULL, L"MUIVerb", L"Convert with Picarina") ||
         !menu_string(key, NULL, L"Icon", value) ||
         !menu_string(key, NULL, L"MultiSelectModel", L"Document") ||
         !menu_string(key, NULL, L"SubCommands", L"")) return false;

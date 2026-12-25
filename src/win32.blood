@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 /// Thin safe Blood wrapper over native/pp_win.c (zero std.Unsafe, zero C callbacks).
 pub shareable extern service Win32Sys {

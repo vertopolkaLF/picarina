@@ -121,7 +121,7 @@ static HANDLE temporary_image(void) {
     DWORD n = GetTempPathW(MAX_PATH, dir);
     if (!n || n >= MAX_PATH || FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(&guid, id, 40))
         return NULL;
-    swprintf(path, MAX_PATH + 64, L"%lsPicPaster-%ls.tmp", dir, id);
+    swprintf(path, MAX_PATH + 64, L"%lsPicarina-%ls.tmp", dir, id);
     HANDLE file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_NEW,
         FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     return file == INVALID_HANDLE_VALUE ? NULL : file;

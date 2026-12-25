@@ -1,4 +1,4 @@
-namespace picpaster
+namespace picarina
 
 // The normal offsets each strip from the same centerline, even on the arcs.
 @derive(Copy)

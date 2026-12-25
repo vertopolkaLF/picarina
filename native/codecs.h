@@ -14,7 +14,7 @@ static HMODULE load_dev_codecs(const wchar_t *path, const wchar_t *slash) {
     size_t root_len = dir_len - (ARRAYSIZE(suffix) - 1);
     if (_wcsnicmp(path + root_len, suffix, ARRAYSIZE(suffix) - 1)) return NULL;
     wchar_t dll[4096];
-    static const wchar_t relative[] = L"\\dist\\picpaster_codecs.dll";
+    static const wchar_t relative[] = L"\\dist\\picarina_codecs.dll";
     if (root_len + ARRAYSIZE(relative) > ARRAYSIZE(dll)) return NULL;
     wmemcpy(dll, path, root_len);
     wmemcpy(dll + root_len, relative, ARRAYSIZE(relative));
@@ -31,7 +31,7 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     HMODULE module = load_dev_codecs(path, slash);
     if (!module) {
         if (wcscpy_s(slash + 1, ARRAYSIZE(path) - (slash + 1 - path),
-                     L"picpaster_codecs.dll")) return FALSE;
+                     !_wcsicmp(slash + 1, L"picpaster.exe") ? L"picpaster_codecs.dll" : L"picarina_codecs.dll")) return FALSE;
         module = LoadLibraryExW(path, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
     if (!module) return FALSE;
