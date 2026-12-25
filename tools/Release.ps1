@@ -23,6 +23,10 @@ if ($LASTEXITCODE) { throw 'Updater compilation failed' }
 & $csc /nologo /platform:x64 @refs /main:UpdaterTests "/out:$work\Tests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
 if ($LASTEXITCODE) { throw 'Test compilation failed' }
 if ($TestOnly) {
+    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32
+    if ($LASTEXITCODE) { throw 'Session test compilation failed' }
+    & "$work\SessionTests.exe"
+    if ($LASTEXITCODE) { throw "Session tests failed ($LASTEXITCODE)" }
     & "$work\Tests.exe"
     if ($LASTEXITCODE) { throw 'Updater tests failed' }
     & $csc /nologo /platform:x64 @refs /main:TestFeed "/out:$payload\PicPaster.Update.exe" release\Updater.cs release\TestFeed.cs "$work\Build.cs"
@@ -38,8 +42,7 @@ if ($TestOnly) {
 }
 $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-blood build --release -o "$payload\picpaster.exe"
-if ($LASTEXITCODE) { throw 'Blood build failed' }
+& "$PSScriptRoot\Build.ps1" -Output "$payload\picpaster.exe"
 Copy-Item assets/fonts/GoogleSans-*.ttf,assets/fonts/GoogleSans-OFL.txt "$payload\assets\fonts"
 Set-Content "$payload\release.txt" $version -Encoding ascii
 Add-Type -AssemblyName System.IO.Compression.FileSystem

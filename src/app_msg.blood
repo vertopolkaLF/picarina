@@ -15,7 +15,6 @@ pub enum FormatOwner {
 
 pub enum Msg {
     Noop
-    PollNative
     HideSettings
     WindowStartDrag
     WindowMinimize
@@ -88,7 +87,6 @@ pub enum Msg {
 pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Noop => ()
-        .PollNative => ()
         .HideSettings => {
             state.settings_visible = false
             state.confirm_reset_open = false

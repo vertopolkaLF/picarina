@@ -1,0 +1,67 @@
+namespace picpaster
+
+test "tray does not mount a settings window or suspend pending work" {
+    let st = AppState.new(default_config())
+    assert !session_idle(st)
+    st.settings_visible = false
+    assert session_idle(st)
+    let shell = ui.app.Shell.new<WinId, Msg>()
+    run_shell_spec(st, mut shell)
+    assert shell.items.is_empty()
+    st.jobs_in_flight = 1u64
+    assert !session_idle(st)
+    assert !update_idle(st)
+    st.jobs_in_flight = 0u64
+    start_side_by_side_job(mut st, "C:\\Temp\\sample.png", make_sample_png_src(true), .Jpeg, 100u64)
+    assert !session_idle(st)
+    assert st.cards[0].source is .None
+    assert !st.pending_jobs[0].source.raw_bytes.is_empty()
+    let cards = ui.app.Shell.new<WinId, Msg>()
+    run_shell_spec(st, mut cards)
+    assert cards.items.len() == 1u64
+    assert cards.items[0].spec.kind is .FloatingPanel { .. }
+    st.cards.clear()
+    assert !session_idle(st)
+}
+
+test "session keeps preferences, draft and update state but not GPU resources or raw image buffers" {
+    let st = AppState.new(default_config())
+    st.config.auto_update = false
+    st.updates.available = "1.2.3"
+    st.updates.next_check = 1200000u64
+    st.updates.busy = true
+    st.active_tab = .Convert
+    st.next_card_id = 120u64
+    st.search_query = "Search"
+    st.hk_editor.open = true
+    st.hk_editor.editing_id = .Some(1u64)
+    st.hk_editor.action_kind = .PasteAsFormat
+    st.hk_editor.target_format = .Jpeg
+    st.hk_editor.recording = true
+    st.converter.source = .Some(make_sample_png_src(true))
+    st.converter.output_format = .Webp
+    st.converter.quality = 85u8
+    st.converter.preview_uploaded = true
+    st.converter.preview_tex = ui.ImageId { raw: 99u32 }
+    st.converter.stored = .Some(StoredImage { format: .Png, stem: "Image", from_file: true, ext: "png", size: 256u64 })
+    st.origin_cache.stored = st.converter.stored.clone()
+    st.origin_cache.last_output_path_lower = "c:\\temp\\copy.jpg"
+    let json = session_json(st)
+    assert !json.contains("raw_bytes")
+    let restored = AppState.new(default_config())
+    assert restore_session(mut restored, json)
+    assert restored.config == st.config
+    assert restored.updates.busy && restored.updates.available == "1.2.3"
+    assert restored.updates.next_check == 1200000u64
+    assert restored.next_card_id == 120u64 && restored.active_tab == .Convert
+    assert restored.hk_editor.open && restored.hk_editor.editing_id is .Some(1u64)
+    assert !restored.hk_editor.recording && restored.hk_editor.target_format == .Jpeg
+    assert restored.converter.source is .None
+    assert restored.converter.output_format == .Webp && restored.converter.quality == 85u8
+    assert restored.converter.preview_tex.raw == 0u32 && !restored.converter.preview_uploaded
+    assert restored.converter.stored is .Some(_)
+    assert OriginCache.matches_output(restored.origin_cache, "C:\\Temp\\Copy.jpg")
+    OriginCache.record_output(mut restored.origin_cache, "other.jpg", make_sample_png_src(false))
+    assert restored.origin_cache.stored is .None
+    assert !restore_session(mut restored, "{")
+}

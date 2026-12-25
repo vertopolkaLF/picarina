@@ -37,6 +37,14 @@ int32_t pp_win_update_control(int32_t action, const uint8_t *version, size_t len
 int32_t pp_win_send_ipc(const uint8_t *msg, size_t len);
 int32_t pp_win_init(void);
 int32_t pp_win_shutdown(void);
+int32_t pp_win_attach_session(uint64_t handle);
+int32_t pp_win_save_session(const uint8_t *data, size_t len);
+int64_t pp_win_load_session(uint8_t *data, size_t cap);
+int32_t pp_win_save_image(uint32_t slot, const uint8_t *src, size_t len);
+int32_t pp_win_load_image(uint32_t slot, uint8_t *dst, size_t len);
+int32_t pp_win_run_session(void);
+int32_t pp_win_wait_event(uint32_t timeout);
+int32_t pp_win_session_update(int32_t action, const uint8_t *version, size_t len, uint8_t *result, size_t cap);
 
 int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count);
 int32_t pp_win_set_recording(int32_t enabled);

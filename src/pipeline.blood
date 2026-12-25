@@ -15,7 +15,7 @@ pub const SHAKE_DURATION_MS: u64 = 350u64
 pub const ERROR_DURATION_MS: u64 = 7000u64
 pub const CANCEL_DURATION_MS: u64 = 1000u64
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum SettingsTab {
     General
     Hotkeys
@@ -23,7 +23,7 @@ pub enum SettingsTab {
     About
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum ActionKind {
     SelectFormatAndPaste
     PasteAsFormat
@@ -104,6 +104,7 @@ pub struct PickerExit {
 
 pub struct ManualConverterState {
     pub source: Option<ImageSource> = .None
+    pub stored: Option<StoredImage> = .None
     pub decoded_dims: (u32, u32) = zero_dims()
     pub preview_rgba: Option<RgbaImage> = .None
     pub preview_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
@@ -195,6 +196,7 @@ pub struct AppState {
 
     // Pending side-effect intents drained by `main()` after every `Runner.next` turn.
     pub pending_jobs: Vec<WorkerJob> = []
+    pub jobs_in_flight: u64 = 0u64
     pub pending_cancels: Vec<u64> = []
     pub pending_config_save: bool = false
     pub pending_hotkey_sync: bool = false
@@ -513,11 +515,9 @@ pub fn start_side_by_side_job(
     let stem = source.stem.clone()
     let fmt_label = InputFormat.label(source.input_format)
     let sz = source.source_size
-    let job_src = ImageSource.clone_src(source)
     let job_stem = stem.clone()
     state.cards.push(ProgressCard {
         id
-        source: .Some(move source)
         stem: move stem
         src_format_label: move fmt_label
         src_size: sz
@@ -527,7 +527,7 @@ pub fn start_side_by_side_job(
     })
     state.pending_jobs.push(WorkerJob {
         card_id: id
-        source: move job_src
+        source: move source
         target: .Some(target)
         stem: move job_stem
         temp_dir: ""

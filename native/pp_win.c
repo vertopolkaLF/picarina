@@ -42,6 +42,7 @@
 #define PP_MENU_OPEN_SETTINGS 102u
 #define PP_MENU_CHECK_UPDATES 103u
 #define PP_MENU_EXIT          104u
+#define PP_EV_TRAY_MENU       10u  // handled natively in the UI session
 
 #define PP_COPYDATA_CMD 0x5050434DuLL
 
@@ -174,10 +175,12 @@ static int64_t copy_bytes_to_buf(const uint8_t *src, size_t len, uint8_t *buf, s
     return (int64_t)len;
 }
 
+#include "session.h"
+
 // ---- Event ring buffer ----
 
 static void push_event(uint64_t kind, uint64_t a, uint64_t b, uint64_t c, uint64_t d, const uint8_t *payload, size_t len) {
-    if (!g_lock_ready) {
+    if (!g_lock_ready || len > PP_SESSION_CAP) {
         return;
     }
     uint8_t *copy = NULL;
@@ -206,6 +209,7 @@ static void push_event(uint64_t kind, uint64_t a, uint64_t b, uint64_t c, uint64
     slot->payload_len = len;
     g_q_tail = (g_q_tail + 1u) % PP_EV_QUEUE_CAP;
     g_q_count++;
+    SetEvent(queue_ready);
     LeaveCriticalSection(&g_lock);
 }
 
@@ -570,21 +574,25 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 
 // ---- Hidden tray / IPC window procedure ----
 
-static void show_tray_menu(HWND hwnd) {
+// TrackPopupMenu can load accessibility and shell extensions for the lifetime
+// of its process. Keep those in the disposable UI alongside the other windows.
+static uint64_t show_tray_menu(POINT pt) {
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"PicPaster Menu", WS_POPUP,
+        0, 0, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    if (!hwnd) return PP_EV_NONE;
     HMENU menu = CreatePopupMenu();
     if (!menu) {
-        return;
+        DestroyWindow(hwnd);
+        return PP_EV_NONE;
     }
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, update_title);
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, session->menu_title);
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_PASTE_PNG, L"Paste as PNG");
     AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
-    AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, update_available ? L"Update available..." : L"Check for updates...");
+    AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, session->update_available ? L"Update available..." : L"Check for updates...");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_EXIT, L"Exit");
 
-    POINT pt;
-    GetCursorPos(&pt);
     SetForegroundWindow(hwnd);
     UINT cmd = (UINT)TrackPopupMenu(
         menu,
@@ -597,22 +605,14 @@ static void show_tray_menu(HWND hwnd) {
     );
     PostMessageW(hwnd, WM_NULL, 0u, 0);
     DestroyMenu(menu);
+    DestroyWindow(hwnd);
 
     switch (cmd) {
-        case PP_MENU_PASTE_PNG:
-            push_event(PP_EV_TRAY_PASTE_PNG, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
-            break;
-        case PP_MENU_OPEN_SETTINGS:
-            push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
-            break;
-        case PP_MENU_CHECK_UPDATES:
-            push_event(PP_EV_TRAY_CHECK_UPDATES, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
-            break;
-        case PP_MENU_EXIT:
-            push_event(PP_EV_TRAY_EXIT, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
-            break;
-        default:
-            break;
+        case PP_MENU_PASTE_PNG: return PP_EV_TRAY_PASTE_PNG;
+        case PP_MENU_OPEN_SETTINGS: return PP_EV_TRAY_OPEN_SETTINGS;
+        case PP_MENU_CHECK_UPDATES: return PP_EV_TRAY_CHECK_UPDATES;
+        case PP_MENU_EXIT: return PP_EV_TRAY_EXIT;
+        default: return PP_EV_NONE;
     }
 }
 
@@ -647,14 +647,17 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 return 0;
             }
             if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
-                show_tray_menu(hwnd);
+                POINT pt = {0};
+                GetCursorPos(&pt);
+                push_event(PP_EV_TRAY_MENU, (uint32_t)pt.x, (uint32_t)pt.y, 0, 0, NULL, 0);
                 return 0;
             }
             return 0;
 
         case WM_COPYDATA: {
             const COPYDATASTRUCT *cds = (const COPYDATASTRUCT *)lParam;
-            if (cds && cds->dwData == PP_COPYDATA_CMD && cds->lpData && cds->cbData > 0u) {
+            if (cds && cds->dwData == PP_COPYDATA_CMD && cds->lpData &&
+                cds->cbData > 0u && cds->cbData <= PP_SESSION_CAP) {
                 push_event(PP_EV_IPC_COMMAND, 0uLL, 0uLL, 0uLL, 0uLL, (const uint8_t *)cds->lpData, (size_t)cds->cbData);
                 return TRUE;
             }
@@ -819,8 +822,12 @@ int32_t pp_win_try_become_primary(void) {
 }
 
 int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
-    if (!msg || len == 0u) {
+    if (!msg || len == 0u || len > PP_SESSION_CAP) {
         return 0;
+    }
+    if (g_inited) {
+        push_event(PP_EV_IPC_COMMAND, 0, 0, 0, 0, msg, len);
+        return 1;
     }
     HWND target = FindWindowW(kWindowClass, NULL);
     if (!target) {
@@ -847,6 +854,14 @@ int32_t pp_win_init(void) {
     if (g_inited) {
         return 1;
     }
+    // A console-subsystem build started by Explorer or with CREATE_NO_WINDOW
+    // gets its own console host. Do not keep it around for the tray's lifetime.
+    DWORD owner;
+    if (GetConsoleProcessList(&owner, 1) == 1) FreeConsole();
+    if (!session_init()) {
+        session_close();
+        return 0;
+    }
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;
     g_ready_evt = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -858,6 +873,7 @@ int32_t pp_win_init(void) {
         }
         DeleteCriticalSection(&g_lock);
         g_lock_ready = false;
+        session_close();
         return 0;
     }
     if (g_ready_evt) {
@@ -882,6 +898,7 @@ int32_t pp_win_shutdown(void) {
         g_thread = NULL;
     }
     clear_queue();
+    session_close();
     if (g_lock_ready) {
         DeleteCriticalSection(&g_lock);
         g_lock_ready = false;
@@ -903,15 +920,17 @@ int32_t pp_win_shutdown(void) {
 }
 
 int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count) {
-    if (!g_hwnd) {
-        return 0;
-    }
     if (count > PP_MAX_HOTKEYS) {
         count = PP_MAX_HOTKEYS;
     }
     if (count > 0u && (!packed || len < (size_t)count * 16u)) {
         return 0;
     }
+    if (in_session) {
+        if (count) memcpy(session->data, packed, (size_t)count * 16);
+        return session_call(SESSION_KEYS, (int)count) && session->result;
+    }
+    if (!g_hwnd) return 0;
     pp_hotkey_t *arr = NULL;
     if (count > 0u) {
         arr = (pp_hotkey_t *)calloc((size_t)count, sizeof(pp_hotkey_t));
@@ -940,6 +959,7 @@ int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count) {
 }
 
 int32_t pp_win_set_recording(int32_t enabled) {
+    if (in_session) return session_call(SESSION_RECORD, enabled) && session->result;
     if (!g_hwnd) {
         return 0;
     }
@@ -947,6 +967,12 @@ int32_t pp_win_set_recording(int32_t enabled) {
 }
 
 int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap) {
+    if (in_session && meta && meta_cap >= 5) {
+        int64_t n = session_poll(meta, buf, buf_cap);
+        if (meta[0] == PP_EV_TRAY_MENU)
+            meta[0] = show_tray_menu((POINT){(LONG)meta[1], (LONG)meta[2]});
+        return n;
+    }
     if (!g_lock_ready || !meta || meta_cap < 5u) {
         return 0;
     }
@@ -977,6 +1003,7 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
     front->payload_len = 0u;
     g_q_head = (g_q_head + 1u) % PP_EV_QUEUE_CAP;
     g_q_count--;
+    if (!g_q_count) ResetEvent(queue_ready);
     LeaveCriticalSection(&g_lock);
     return (int64_t)plen;
 }
@@ -1524,8 +1551,8 @@ static bool round_card(HWND hwnd, UINT_PTR width, DWORD_PTR geometry) {
     int pad = MulDiv(w, HIWORD(geometry), (int)width);
     if (w <= 2 * pad || h <= 2 * pad) return false;
     int d = MulDiv(w, LOWORD(geometry) * 2, (int)width);
-    if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) {
-        // DirectComposition has a transparent gutter. Expand the mask into it
+    if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & (WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED)) {
+        // Alpha surfaces have a transparent gutter. Expand the mask into it
         // while keeping the four arc centers aligned with the painted corners.
         // Leave the neon falloff visible across DPI scales, with a pixel to spare.
         int bleed = pad > 0 ? pad - 1 : 0;
@@ -1772,6 +1799,17 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             break;
         }
 
+        case WM_DESTROY:
+            if (in_session) {
+                WINDOWPLACEMENT pos = {0};
+                pos.length = sizeof(pos);
+                if (GetWindowPlacement(hwnd, &pos)) {
+                    pos.showCmd = IsZoomed(hwnd) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+                    session->placement = pos;
+                }
+            }
+            break;
+
         case WM_NCDESTROY:
             if (orig) {
                 SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
@@ -1833,6 +1871,8 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
         0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
     );
+    if (in_session && session->placement.length == sizeof(WINDOWPLACEMENT))
+        SetWindowPlacement(hwnd, &session->placement);
     return 1;
 }
 

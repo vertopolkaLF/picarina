@@ -36,6 +36,12 @@ fn read_clipboard_source(state: view AppState, fallback_unix: u64) -> Option<Ima
         .Bmp { bytes } => .Some(image_source_from_bmp(move bytes))
         .Svg { bytes } => image_source_from_svg(bytes.view_of())
         .File { path } => {
+            if OriginCache.matches_output(state.origin_cache, path) && state.origin_cache.stored is .Some(saved) {
+                if load_image(0u32, saved) is .Some(src) {
+                    src.came_from_file = true
+                    return .Some(move src)
+                }
+            }
             OriginCache.resolve_file_or_original(state.origin_cache, path, fallback_unix) { fp =>
                 try {
                     Option<Vec<u8>>.Some(std.sys.Fs.read(fp)?)
@@ -165,6 +171,7 @@ fn load_converter_source(mut state: AppState, move src: ImageSource) {
         state.converter.preview_tex = ui.ImageId.none()
     }
     state.converter.source = .Some(move src)
+    state.converter.stored = .None
     state.converter.decoded_dims = dims
     state.converter.preview_rgba = move preview
     state.converter.preview_uploaded = false
@@ -268,23 +275,24 @@ fn is_id_cancelled(cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>, c
 }
 
 fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
-    // Poll native events, worker results, and card timers reliably even with 0 open windows.
-    sh.every("pp_poll", std.time.Duration { ns: 20_000_000i64 }, .PollNative)
-
-    sh.window_with(
-        .Settings,
-        SETTINGS_TITLE,
-        ui.app.WindowSpec {
-            kind: .Standard {
-                initial_size: ui.app.Size.new(900.0, 640.0)
-                min: .Some(ui.app.Size.new(740.0, 520.0))
-                close: .Hide
-                visible: state.settings_visible
-            }
-            theme: .Dark
-        },
-    )
-    sh.on_close(.HideSettings)
+    // Retain a mounted settings window while cards are still active. All of
+    // its texture handles expire together when the last window goes away.
+    if state.settings_visible || state.settings_frameless_applied {
+        sh.window_with(
+            .Settings,
+            SETTINGS_TITLE,
+            ui.app.WindowSpec {
+                kind: .Standard {
+                    initial_size: ui.app.Size.new(900.0, 640.0)
+                    min: .Some(ui.app.Size.new(740.0, 520.0))
+                    close: .Hide
+                    visible: state.settings_visible
+                }
+                theme: .Dark
+            },
+        )
+        sh.on_close(.HideSettings)
+    }
 
     let work_right = state.work_area.left + state.work_area.width
     let work_bottom = state.work_area.top + state.work_area.height
@@ -373,6 +381,7 @@ fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt
     // A modal OS drag or a synchronous clipboard read can span many frames.
     // Never replay that wait as a single animation step.
     let elapsed = std.num.min<u64>(dt_ms, 50u64)
+    let before = state.cards.len()
     let dirty = false
     for i in 0u64..state.cards.len() {
         let flags = Win32Sys.card_input(state.cards[i].native_handle)
@@ -401,7 +410,14 @@ fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt
             dirty = true
         }
     }
-    if dirty { r.invalidate_all() }
+    if before != state.cards.len() {
+        r.invalidate_all()
+    } else if dirty {
+        // A popup's countdown does not change the settings surface.
+        for i in 0u64..state.cards.len() {
+            r.invalidate(.Card { id: state.cards[i].id })
+        }
+    }
 }
 
 fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost, Win32Sys } {
@@ -519,7 +535,7 @@ fn flush_side_effects(
 
     // 1. Drain native Win32 events (tray, hotkeys, IPC, shortcut recorder).
     let polled: u32 = 0u32
-    while polled < 32u32 {
+    while polled < 32u32 && !state.quit_requested {
         let ev = win32_poll_event()
         if ev is .None { break }
         dirty = true
@@ -534,7 +550,10 @@ fn flush_side_effects(
             .TrayUpdates => {
                 state.settings_visible = true
                 state.pending_focus_settings = true
-                let _ = r.send(mut state, .Settings, .SelectTab { tab: .About }, update_app)
+                if !r.send(mut state, .Settings, .SelectTab { tab: .About }, update_app) {
+                    state.active_tab = .About
+                    state.content_scroll_target = 0.0
+                }
                 state.updates.check = state.updates.available.is_empty()
             }
             .TrayExit => state.quit_requested = true
@@ -589,7 +608,9 @@ fn flush_side_effects(
     // 3. Submit queued worker jobs off the UI thread.
     while !state.pending_jobs.is_empty() {
         let .Some(job) = pop_first_job(mut state.pending_jobs) else { break }
-        let _ = jobs_sink.try_send(move job)
+        if jobs_sink.try_send(move job) is .Ok(_) {
+            state.jobs_in_flight += 1u64
+        }
     }
 
     // 4. Process pending config/registry/recorder/URL/dialog intents.
@@ -622,7 +643,7 @@ fn flush_side_effects(
     if url_opt is .Some(url) {
         let _ = win32_open_url(url)
     }
-    if state.pending_focus_settings {
+    if state.pending_focus_settings && r.is_open(.Settings) {
         state.pending_focus_settings = false
         let _ = win32_focus_window_by_title(SETTINGS_TITLE)
     }
@@ -766,6 +787,7 @@ fn flush_side_effects(
         handle_converter_export(mut state, true)
     }
 
+    if resume_converter(mut state) { dirty = true }
     // 7. Apply frameless subclass, upload real app icon, release stale textures, and upload previews.
     sync_window_assets(mut state, mut r) || dirty
 }
@@ -952,53 +974,51 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let cli = parse_cli_args(args.view_of())
 
-        // Single-instance check: forward CLI action to the live primary instance if one exists.
-        if !win32_try_become_primary() {
-            let cmd = match cli {
-                .OpenSettings => "open-settings"
-                .StartBackground => "open-settings"
-                .PastePng => "paste-png"
-                .QuitRunning => "quit"
-                .ConvertFile { format_ext, path } => "convert-file\t$format_ext\t$path"
-            }
-            let _ = win32_send_ipc(cmd)
-            return 0u8
-        }
-
-        if cli is .QuitRunning {
-            return 0u8
-        }
-
-        if !win32_init() {
-            return 1u8
-        }
-        defer win32_shutdown()
-
         let appdata = win32_get_known_dir(DIR_APPDATA)
         let config_path = join_win_path(appdata, "PicPaster\\config.json")
-        let loaded = load_config(config_path)
-        let cfg = move loaded.config
-        if loaded.needs_save {
-            let saved = try {
-                save_config(config_path, cfg)?
-                true
-            } catch {
-                std.sys.IoError { .. } => false
+        let state = AppState.new(default_config())
+        state.settings_visible = false
+        let session_arg = args.view_of().len
+        if session_arg >= 2u64 && args[session_arg - 2u64] == "--ui-session" {
+            let handle = try { std.num.parse_u64(args[session_arg - 1u64])? } catch { _ => return 1u8 }
+            if Win32Sys.attach_session(handle) == 0i32 || !load_session(mut state) { return 1u8 }
+        } else {
+            if !win32_try_become_primary() {
+                let _ = win32_send_ipc(cli_command(cli))
+                return 0u8
             }
-            if !saved {
-                std.sys.Stdio.eprintln("picpaster: failed to write initial config")
-            }
-            let _ = win32_set_autostart(cfg.launch_with_windows)
-        }
-        let _ = win32_set_hotkeys(cfg)
+            if cli is .QuitRunning { return 0u8 }
+            if !win32_init() { return 1u8 }
+            defer win32_shutdown()
 
-        let state = AppState.new(move cfg)
-        let _ = update_command(0i32)
-        for arg in args {
-            if arg == "--update-failed" {
-                state.updates.status = "Installation failed. Retry later."
-                state.updates.next_check = win32_unix_secs() + 21600u64
+            let loaded = load_config(config_path)
+            let cfg = move loaded.config
+            if loaded.needs_save {
+                let saved = try {
+                    save_config(config_path, cfg)?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                if !saved {
+                    std.sys.Stdio.eprintln("picpaster: failed to write initial config")
+                }
+                let _ = win32_set_autostart(cfg.launch_with_windows)
             }
+            let _ = win32_set_hotkeys(cfg)
+
+            state.config = move cfg
+            let _ = update_command(0i32)
+            for arg in args {
+                if arg == "--update-failed" {
+                    state.updates.status = "Installation failed. Retry later."
+                    state.updates.next_check = win32_unix_secs() + 21600u64
+                }
+            }
+            if !(cli is .StartBackground) {
+                let _ = win32_send_ipc(cli_command(cli))
+            }
+            return run_tray(mut state, config_path)
         }
         state.config_path = move config_path
         state.temp_dir = win32_get_known_dir(DIR_TEMP)
@@ -1006,20 +1026,6 @@ pub fn main() -> u8 {
         state.work_area = win32_get_work_area()
         state.last_tick_ns = std.sys.Clock.now()
         state.last_tick_unix = win32_unix_secs()
-
-        match cli {
-            .StartBackground => state.settings_visible = false
-            .OpenSettings => state.settings_visible = true
-            .PastePng => {
-                state.settings_visible = false
-                trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
-            }
-            .ConvertFile { format_ext, path } => {
-                state.settings_visible = false
-                handle_convert_file_cli(mut state, format_ext, path)
-            }
-            .QuitRunning => ()
-        }
 
         // Background conversion worker channel + shared cancellation list.
         let jobs_ch = std.sync.Channel.unbounded<WorkerJob>()
@@ -1075,14 +1081,20 @@ pub fn main() -> u8 {
             let runner = ui.app.Runner.open<WinId, Msg>()
             register_app_fonts(mut runner)
             runner.set_quit_policy(.Explicit)
+            // next() returns on timeout even without windows. A periodic shell
+            // message would rebuild unchanged settings on every idle poll.
             runner.set_idle_wait_ms(20u64)
             defer runner.close()
 
+            // Submit work before initializing the first surface.
+            let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
             while runner.next(mut state, run_shell_spec, draw_window, update_app) {
                 let now_ns = std.sys.Clock.now()
                 let dt_ns = if now_ns >= state.last_tick_ns { now_ns - state.last_tick_ns } else { 0u64 }
                 let dt_ms = dt_ns / 1_000_000u64
-                if dt_ms > 0u64 {
+                // Coalesce rapid turns during popup animations. Keep elapsed
+                // time until the next frame instead of losing sub-ms ticks.
+                if dt_ms >= 14u64 {
                     state.last_tick_ns = now_ns
                     state.last_tick_unix = win32_unix_secs()
                     advance_card_frames(mut state, mut runner, dt_ms)
@@ -1093,6 +1105,9 @@ pub fn main() -> u8 {
                 loop {
                     match results_ch.try_recv() {
                         .Ok(res) => {
+                            if !(res is .Progress { .. }) && state.jobs_in_flight > 0u64 {
+                                state.jobs_in_flight -= 1u64
+                            }
                             apply_worker_result(mut state, move res)
                             got_res = true
                         }
@@ -1106,8 +1121,8 @@ pub fn main() -> u8 {
                 if got_res || eff_dirty || scroll_dirty || update_dirty {
                     runner.invalidate_all()
                 }
-                if state.quit_requested {
-                    runner.request_quit()
+                if state.quit_requested || session_idle(state) {
+                    break
                 }
             }
 
@@ -1119,6 +1134,8 @@ pub fn main() -> u8 {
         std.sync.Channel.release(move jobs_ch)
         std.sync.Channel.release(move results_ch)
         std.sync.Shared.release_mutex(move cancel_ids)
-        0u8
+        if state.quit_requested { return 10u8 }
+        suspend_images(mut state)
+        if save_session(state) { 0u8 } else { 1u8 }
     }
 }

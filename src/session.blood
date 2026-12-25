@@ -1,0 +1,209 @@
+namespace picpaster
+
+fn session_idle(state: view AppState) -> bool {
+    !state.settings_visible && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
+}
+
+@derive(std.Json)
+pub struct StoredImage {
+    format: InputFormat
+    stem: str
+    from_file: bool
+    ext: str
+    size: u64
+}
+
+fn store_image(slot: u32, src: view ImageSource) -> Option<StoredImage> needs { Win32Sys } {
+    if Win32Sys.save_image(slot, src.raw_bytes.view_of()) == 0i32 { return .None }
+    .Some(StoredImage {
+        format: src.input_format
+        stem: src.stem.clone()
+        from_file: src.came_from_file
+        ext: src.original_ext.clone()
+        size: src.raw_bytes.len()
+    })
+}
+
+fn load_image(slot: u32, saved: view StoredImage) -> Option<ImageSource> needs { Win32Sys } {
+    let data = alloc_zero_bytes(saved.size)
+    if Win32Sys.load_image(slot, mut data.items.slice_mut(0u64, saved.size)) == 0i32 { return .None }
+    .Some(ImageSource {
+        raw_bytes: move data
+        input_format: saved.format
+        stem: saved.stem.clone()
+        came_from_file: saved.from_file
+        original_ext: saved.ext.clone()
+        source_size: saved.size
+    })
+}
+
+fn suspend_images(mut state: AppState) needs { Win32Sys } {
+    if state.origin_cache.last_original is .Some(src) {
+        state.origin_cache.stored = store_image(0u32, src)
+    }
+    if state.converter.stored is .None && state.converter.source is .Some(src) {
+        state.converter.stored = store_image(1u32, src)
+        if state.converter.stored is .None {
+            state.converter.status_message = "Could not retain image. Open it again."
+            state.converter.status_is_error = true
+        }
+    }
+}
+
+fn resume_converter(mut state: AppState) -> bool needs { Win32Sys } {
+    if !state.settings_visible || state.active_tab != .Convert || state.converter.source is .Some(_) { return false }
+    let .Some(saved) = state.converter.stored else { return false }
+    if load_image(1u32, saved) is .Some(src) {
+        let (dims, preview) = decode_dims_and_preview(src, 320u32)
+        state.converter.source = .Some(move src)
+        state.converter.decoded_dims = dims
+        state.converter.preview_rgba = move preview
+    } else {
+        state.converter.stored = .None
+        state.converter.status_message = "Could not restore image. Open it again."
+        state.converter.status_is_error = true
+    }
+    true
+}
+
+// Only small, durable values cross a UI session boundary. Window handles, GPU
+// texture IDs, event queues and animation clocks belong to one session only.
+@derive(std.Json)
+struct SessionState {
+    config: AppConfig
+    updates: Updates
+    next_card_id: u64
+    tab: SettingsTab
+    search: str
+    format: OutputFormat
+    quality: u8
+    compression: u8
+    bg_hex: str
+    bg_rgb: u32
+    editor_open: bool
+    editing_id: Option<u64>
+    mods: u8
+    vk: u16
+    mouse: u8
+    mods_only: bool
+    action: ActionKind
+    target: OutputFormat
+    origin: Option<StoredImage>
+    output: str
+    converter: Option<StoredImage>
+    message: str
+    error: bool
+}
+
+fn session_json(state: view AppState) -> str {
+    let saved = SessionState {
+        config: clone_config(state.config)
+        updates: state.updates.clone()
+        next_card_id: state.next_card_id
+        tab: state.active_tab
+        search: state.search_query.clone()
+        format: state.converter.output_format
+        quality: state.converter.quality
+        compression: state.converter.png_compression
+        bg_hex: state.converter.bg_hex.clone()
+        bg_rgb: state.converter.bg_rgb
+        editor_open: state.hk_editor.open
+        editing_id: state.hk_editor.editing_id
+        mods: state.hk_editor.mods
+        vk: state.hk_editor.vk
+        mouse: state.hk_editor.mouse_mask
+        mods_only: state.hk_editor.modifiers_only
+        action: state.hk_editor.action_kind
+        target: state.hk_editor.target_format
+        origin: state.origin_cache.stored.clone()
+        output: state.origin_cache.last_output_path_lower.clone()
+        converter: state.converter.stored.clone()
+        message: state.converter.status_message.clone()
+        error: state.converter.status_is_error
+    }
+    std.json.encode(saved)
+}
+
+fn restore_session(mut state: AppState, json: str) -> bool {
+    let saved = try { std.json.decode<SessionState>(json)? } catch { _ => return false }
+    state.config = move saved.config
+    state.updates = move saved.updates
+    state.next_card_id = saved.next_card_id
+    state.active_tab = saved.tab
+    state.search_query = move saved.search
+    state.converter.output_format = saved.format
+    state.converter.quality = saved.quality
+    state.converter.png_compression = saved.compression
+    state.converter.bg_hex = move saved.bg_hex
+    state.converter.bg_rgb = saved.bg_rgb
+    state.hk_editor = HotkeyEditorState {
+        open: saved.editor_open
+        editing_id: saved.editing_id
+        mods: saved.mods
+        vk: saved.vk
+        mouse_mask: saved.mouse
+        modifiers_only: saved.mods_only
+        action_kind: saved.action
+        target_format: saved.target
+    }
+    state.origin_cache.stored = move saved.origin
+    state.origin_cache.last_output_path_lower = move saved.output
+    state.converter.stored = move saved.converter
+    state.converter.status_message = move saved.message
+    state.converter.status_is_error = saved.error
+    true
+}
+
+fn save_session(state: view AppState) -> bool needs { Win32Sys } {
+    let raw = std.bytes.of_str(session_json(state))
+    Win32Sys.save_session(raw.view_of()) != 0i32
+}
+
+fn load_session(mut state: AppState) -> bool needs { Win32Sys } {
+    let buf = alloc_zero_bytes(4096u64)
+    let n = Win32Sys.load_session(mut buf.items.slice_mut(0u64, buf.len()))
+    if n < 0i64 {
+        buf = alloc_zero_bytes((-n).to_u64())
+        n = Win32Sys.load_session(mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if n <= 0i64 { return false }
+    restore_session(mut state, bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()]))
+}
+
+fn cli_command(cli: view CliAction) -> str {
+    match cli {
+        .OpenSettings | .StartBackground => "open-settings"
+        .PastePng => "paste-png"
+        .QuitRunning => "quit"
+        .ConvertFile { format_ext, path } => "convert-file\t$format_ext\t$path"
+    }
+}
+
+// Keep the single-instance endpoint alive through UI startup and teardown.
+// While a session runs it owns the Blood state, and the tray serves native calls.
+fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.sys.Stdio, std.sys.Fs } {
+    loop {
+        state.last_tick_unix = win32_unix_secs()
+        let _ = tick_updates(mut state)
+        if state.quit_requested { return 0u8 }
+        let timeout = if RELEASE_REPO.is_empty() { 4294967295u32 }
+            else if state.updates.busy || state.updates.auto_pending && state.config.auto_update { 1000u32 }
+            else { 60000u32 }
+        let ready = Win32Sys.wait_event(timeout)
+        if ready < 0i32 { return 0u8 }
+        if ready == 0i32 { continue }
+        if !save_session(state) { return 1u8 }
+        let rc = Win32Sys.run_session()
+        if rc == 10i32 { return 0u8 }
+        if rc == 0i32 && load_session(mut state) { continue }
+        std.sys.Stdio.eprintln("picpaster: UI session failed ($rc)")
+        if rc == -2i32 {
+            let loaded = load_config(config_path)
+            state.config = move loaded.config
+            let _ = win32_set_hotkeys(state.config)
+            state.updates.busy = false
+            continue
+        }
+        return 1u8
+    }
+}

@@ -33,6 +33,7 @@ pub fn ImageSource.clone_src(s: view ImageSource) -> ImageSource {
 pub struct OriginCache {
     priv last_output_path_lower: str = ""
     priv last_original: Option<ImageSource> = .None
+    priv stored: Option<StoredImage> = .None
 }
 
 pub fn OriginCache.new() -> OriginCache {
@@ -41,6 +42,7 @@ pub fn OriginCache.new() -> OriginCache {
 
 pub fn OriginCache.record_output(mut cache: OriginCache, output_path: str, original: view ImageSource) {
     cache.last_output_path_lower = normalize_win_path_lower(output_path)
+    cache.stored = .None
     let cloned = ImageSource.clone_src(original)
     // Preserve original bytes/format/stem while noting clipboard now contains a file drop.
     cache.last_original = .Some(move cloned)

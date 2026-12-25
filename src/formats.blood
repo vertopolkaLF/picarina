@@ -15,7 +15,7 @@ pub enum OutputFormat {
 }
 
 /// Supported input formats.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum InputFormat {
     Png
     Jpeg
