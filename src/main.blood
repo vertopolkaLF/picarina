@@ -160,12 +160,49 @@ fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.s
     }
 }
 
+fn load_converter_file(mut state: AppState, path: str) needs { Win32Sys, std.sys.Fs } {
+    if state.converter.batch.running { return }
+    if path.contains("\t") {
+        let paths = path.split("\t")
+        state.converter.batch = ConversionBatch { paths: move paths }
+        state.converter.status_message = ""
+        state.converter.status_is_error = false
+        return
+    }
+    if path.is_empty() {
+        state.converter.status_message = "Could not read dropped files"
+        state.converter.status_is_error = true
+        return
+    }
+    let bytes = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            state.converter.status_message = "Could not read selected file"
+            state.converter.status_is_error = true
+            return
+        }
+    }
+    let .Some(src) = image_source_from_file(path, move bytes, win32_unix_secs()) else {
+        state.converter.status_message = "Unsupported image format"
+        state.converter.status_is_error = true
+        return
+    }
+    load_converter_source(mut state, move src)
+}
+
 fn load_converter_source(mut state: AppState, move src: ImageSource) needs { Win32Sys } {
     let (dims, preview) = decode_dims_and_preview(src, 320u32)
+    if preview is .None {
+        state.converter.status_message = "Could not decode this image"
+        state.converter.status_is_error = true
+        return
+    }
     if state.converter.preview_tex.raw != 0u32 {
         state.pending_release_settings_tex = .Some(state.converter.preview_tex)
         state.converter.preview_tex = ui.ImageId.none()
     }
+    state.converter.batch = ConversionBatch {}
     state.converter.source = .Some(move src)
     state.converter.stored = .None
     state.converter.decoded_dims = dims
@@ -262,6 +299,63 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
             state.converter.status_is_error = true
         }
     }
+}
+
+fn run_worker_request(
+    move request: WorkerRequest,
+    cancelled: |u64| -> bool,
+    progress: |u64, f32| -> (),
+) -> WorkerResult needs { Win32Sys, std.sys.Fs } {
+    let job = match move request {
+        .Card { job } => move job
+        .BatchFile { path, format, options } => {
+            let bytes = try { std.sys.Fs.read(path)? } catch {
+                std.sys.IoError { .. } => {
+                    return .Failed { card_id: 0u64, message: "Cannot read file" }
+                }
+            }
+            let .Some(source) = image_source_from_file(path, move bytes, 0u64) else {
+                return .Failed { card_id: 0u64, message: "Unsupported image" }
+            }
+            WorkerJob {
+                card_id: 0u64, source: move source, target: .Some(format), options,
+                stem: "", temp_dir: "", side_by_side_src_path: .Some(move path),
+                should_paste: false, fallback_unix: 0u64
+            }
+        }
+    }
+    let cid = job.card_id
+    let target = job.paste_window
+    execute_worker_job(
+        move job,
+        || cancelled(cid),
+        |p| { if cid != 0u64 { progress(cid, p) } },
+        |path, data| {
+            try {
+                std.sys.Fs.write(path, data)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+        },
+        |path| {
+            try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+        },
+        |dir| {
+            try {
+                std.sys.Fs.make_dir_all(dir)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+        },
+        |path| {
+            if !win32_wait_keys_released(2000u32) { return false }
+            let receiver = Win32Sys.foreground()
+            if receiver == 0u64 || (target != 0u64 && receiver != target) { return false }
+            win32_clipboard_write_file(path) && Win32Sys.foreground() == receiver && win32_send_ctrl_v()
+        },
+    )
 }
 
 fn is_id_cancelled(cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>, card_id: u64) -> bool {
@@ -524,7 +618,7 @@ fn draw_window(win_id: WinId, state: AppState, mut v: ui.View<Msg>) {
 fn flush_side_effects(
     mut state: AppState,
     mut r: ui.app.Runner<WinId, Msg>,
-    jobs_sink: view std.sync.Sink<WorkerJob>,
+    jobs_sink: view std.sync.Sink<WorkerRequest>,
     cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>,
 ) -> bool needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
     let dirty = false
@@ -565,6 +659,12 @@ fn flush_side_effects(
                 }
             }
             .IpcCommand { payload } => handle_ipc_command(mut state, payload)
+            .ImageDrop { path } => {
+                if state.settings_visible && !state.confirm_reset_open && !state.hk_editor.open {
+                    let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
+                    load_converter_file(mut state, path)
+                }
+            }
             .RecordLive { mods, vk, mouse_mask, hold_ms } => {
                 state.hk_editor.record_hold_ms = hold_ms
                 state.hk_editor.record_live = if mods == 0u8 && vk == 0u16 && mouse_mask == 0u8 { .None } else { .Some((mods, vk, mouse_mask)) }
@@ -604,8 +704,17 @@ fn flush_side_effects(
     // 3. Submit queued worker jobs off the UI thread.
     while !state.pending_jobs.is_empty() {
         let .Some(job) = pop_first_job(mut state.pending_jobs) else { break }
-        if jobs_sink.try_send(move job) is .Ok(_) {
+        if jobs_sink.try_send(.Card { job: move job }) is .Ok(_) {
             state.jobs_in_flight += 1u64
+        }
+    }
+
+    if next_batch_request(mut state.converter) is .Some(request) {
+        if jobs_sink.try_send(move request) is .Ok(_) {
+            state.jobs_in_flight += 1u64
+        } else {
+            state.converter.batch.stopping = true
+            finish_batch_file(mut state.converter, "Worker unavailable")
         }
     }
 
@@ -688,33 +797,7 @@ fn flush_side_effects(
             .OpenImage => {
                 if win32_open_file_dialog(DIALOG_IMAGES) is .Some(fp) {
                     let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
-                    let bytes_opt: Option<Vec<u8>> = try {
-                        Option<Vec<u8>>.Some(std.sys.Fs.read(fp)?)
-                    } catch {
-                        std.sys.IoError { .. } => Option<Vec<u8>>.None
-                    }
-                    if move bytes_opt is .Some(bytes) {
-                        if detect_format(bytes.view_of(), fp) is .Some(fmt) {
-                            let (_, raw_stem) = split_dir_and_stem(fp)
-                            let stem = sanitize_filename_stem(raw_stem, win32_unix_secs())
-                            let ext = path_extension(fp)
-                            let sz = bytes.len()
-                            load_converter_source(mut state, ImageSource {
-                                raw_bytes: move bytes
-                                input_format: fmt
-                                stem: move stem
-                                came_from_file: true
-                                original_ext: if ext.is_empty() { InputFormat.ext(fmt) } else { ascii_lower(ext) }
-                                source_size: sz
-                            })
-                        } else {
-                            state.converter.status_message = "Unsupported image format"
-                            state.converter.status_is_error = true
-                        }
-                    } else {
-                        state.converter.status_message = "Could not read selected file"
-                        state.converter.status_is_error = true
-                    }
+                    load_converter_file(mut state, fp)
                 }
             }
             .ExportJson => {
@@ -824,6 +907,12 @@ fn sync_window_controls(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
 
 fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
     let dirty = false
+    let accepts_files = state.settings_visible && !state.confirm_reset_open && !state.hk_editor.open && !state.converter.batch.running
+    let count = Win32Sys.drag_count(if accepts_files { 1i32 } else { 0i32 })
+    if count != state.drag_count {
+        state.drag_count = count
+        dirty = true
+    }
     if r.is_open(.Settings) && !state.settings_frameless_applied {
         if win32_setup_frameless(SETTINGS_TITLE) {
             state.settings_frameless_applied = true
@@ -927,9 +1016,19 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
                 if state.cards[ci].status is .Error { is_no_image: true, .. } {
                     state.cards[ci].icon_warning = upload_card_icon(mut win, .Warning, COL_ERR_TEXT)
                 }
-                state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT)
             }
             state.cards[ci].card_icons_uploaded = true
+            dirty = true
+        }
+        if state.cards[ci].icon_done.raw == 0u32 && state.cards[ci].status is .Done { output_size, target_label, .. } && r.is_open(wid) {
+            let accent = card_accent(state.cards[ci])
+            let before = state.cards[ci].src_size
+            let show_arrow = before > 0u64 && before != output_size && target_label != "File"
+            let glyph = if output_size < before { UiIcon.ArrowDown } else { UiIcon.ArrowUp }
+            let _ = r.with_window(wid) { mut win =>
+                state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, accent)
+                if show_arrow { state.cards[ci].icon_delta = upload_card_icon(mut win, glyph, size_change_color(before, output_size)) }
+            }
             dirty = true
         }
         if !state.cards[ci].preview_uploaded {
@@ -1041,7 +1140,7 @@ pub fn main() -> u8 {
         state.last_tick_unix = win32_unix_secs()
 
         // Background conversion worker channel + shared cancellation list.
-        let jobs_ch = std.sync.Channel.unbounded<WorkerJob>()
+        let jobs_ch = std.sync.Channel.unbounded<WorkerRequest>()
         let jobs_sink = jobs_ch.sink()
         let results_ch = std.sync.Channel.unbounded<WorkerResult>()
         let results_sink = results_ch.sink()
@@ -1052,38 +1151,11 @@ pub fn main() -> u8 {
                 let worker_res = std.sync.Sink.share(results_sink)
                 let worker_cancels = std.sync.Shared.share(cancel_ids)
                 loop {
-                    let job = try { jobs_ch.recv()? } catch { std.sync.ChannelClosed => break }
-                    let cid = job.card_id
-                    let target = job.paste_window
-                    let res = execute_worker_job(
-                        move job,
-                        || is_id_cancelled(worker_cancels, cid),
-                        |p| { let _ = worker_res.try_send(.Progress { card_id: cid, value: p }) },
-                        |path, data| {
-                            try {
-                                std.sys.Fs.write(path, data)?
-                                true
-                            } catch {
-                                std.sys.IoError { .. } => false
-                            }
-                        },
-                        |path| {
-                            try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
-                        },
-                        |dir| {
-                            try {
-                                std.sys.Fs.make_dir_all(dir)?
-                                true
-                            } catch {
-                                std.sys.IoError { .. } => false
-                            }
-                        },
-                        |path| {
-                            if !win32_wait_keys_released(2000u32) { return false }
-                            let receiver = Win32Sys.foreground()
-                            if receiver == 0u64 || (target != 0u64 && receiver != target) { return false }
-                            win32_clipboard_write_file(path) && Win32Sys.foreground() == receiver && win32_send_ctrl_v()
-                        },
+                    let request = try { jobs_ch.recv()? } catch { std.sync.ChannelClosed => break }
+                    let res = run_worker_request(
+                        move request,
+                        |cid| is_id_cancelled(worker_cancels, cid),
+                        |cid, p| { let _ = worker_res.try_send(.Progress { card_id: cid, value: p }) },
                     )
                     let _ = worker_res.try_send(move res)
                 }

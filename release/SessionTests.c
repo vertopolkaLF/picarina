@@ -1,4 +1,5 @@
 // Exercise the real inherited-handle bridge with no system hooks or clipboard.
+#define PP_SESSION_TEST
 #include "../native/pp_win.c"
 #include <stdio.h>
 
@@ -41,6 +42,71 @@ static int child(const char *handle) {
     return 0;
 }
 
+static HDROP make_drop(const wchar_t *paths, size_t bytes) {
+    HGLOBAL mem = GlobalAlloc(GHND, sizeof(DROPFILES) + bytes);
+    DROPFILES *drop = GlobalLock(mem);
+    if (!drop) { GlobalFree(mem); return NULL; }
+    drop->pFiles = sizeof(DROPFILES);
+    drop->fWide = TRUE;
+    memcpy(drop + 1, paths, bytes);
+    GlobalUnlock(mem);
+    return (HDROP)mem;
+}
+
+static int test_drop(void) {
+    const wchar_t path[] = L"C:\\My Pictures\\\u0424\u043e\u0442\u043e.png\0";
+    const wchar_t multiple[] = L"C:\\a.png\0C:\\b.jpg\0";
+    uint64_t meta[5] = {0};
+    uint8_t buf[128] = {0};
+    HDROP drop = make_drop(path, sizeof(path));
+    CHECK(drop);
+    frameless_wnd_proc(NULL, WM_DROPFILES, (WPARAM)drop, 0);
+    int64_t needed = pp_win_poll_event(meta, 5, buf, 2);
+    CHECK(needed < 0 && g_image_drop == drop);
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) == -needed);
+    CHECK(!g_image_drop && meta[0] == PP_EV_IMAGE_DROP);
+    CHECK(!strcmp((char *)buf, "C:\\My Pictures\\\xd0\xa4\xd0\xbe\xd1\x82\xd0\xbe.png"));
+    drop = make_drop(multiple, sizeof(multiple));
+    CHECK(drop);
+    frameless_wnd_proc(NULL, WM_DROPFILES, (WPARAM)drop, 0);
+    const char files[] = "C:\\a.png\tC:\\b.jpg";
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) == sizeof(files) - 1);
+    CHECK(!memcmp(buf, files, sizeof(files) - 1));
+    CHECK(!g_image_drop && meta[0] == PP_EV_IMAGE_DROP);
+    const wchar_t selection[] = L"C:\\\0a.png\0b.jpg\0";
+    CHECK(dialog_paths(selection, buf, 3) == -(int64_t)(sizeof(files) - 1));
+    CHECK(dialog_paths(selection, buf, sizeof(buf)) == sizeof(files) - 1);
+    CHECK(!memcmp(buf, files, sizeof(files) - 1));
+
+    // Exercise OLE against an invisible window without moving the real cursor.
+    HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, NULL, NULL);
+    CHECK(window);
+    enable_window_drop(window);
+    CHECK(drop_registered);
+    IDataObject *data = NULL;
+    CHECK(SUCCEEDED(SHCreateDataObject(NULL, 0, NULL, NULL, &IID_IDataObject, (void **)&data)));
+    FORMATETC format = { CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+    STGMEDIUM medium = { .tymed = TYMED_HGLOBAL, .hGlobal = make_drop(multiple, sizeof(multiple)) };
+    CHECK(medium.hGlobal && SUCCEEDED(data->lpVtbl->SetData(data, &format, &medium, TRUE)));
+    IDropTarget *target = &settings_drop_target;
+    POINTL pt = {0};
+    DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    CHECK(!pp_win_drag_count(1));
+    CHECK(SUCCEEDED(target->lpVtbl->DragEnter(target, data, 0, pt, &effect)));
+    CHECK(effect == DROPEFFECT_COPY && pp_win_drag_count(1) == 2 && !g_image_drop);
+    CHECK(SUCCEEDED(target->lpVtbl->DragLeave(target)));
+    CHECK(!pp_win_drag_count(1) && !g_image_drop);
+    CHECK(SUCCEEDED(target->lpVtbl->DragEnter(target, data, 0, pt, &effect)));
+    CHECK(SUCCEEDED(target->lpVtbl->Drop(target, data, 0, pt, &effect)));
+    data->lpVtbl->Release(data);
+    CHECK(effect == DROPEFFECT_COPY && !pp_win_drag_count(1));
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) == sizeof(files) - 1);
+    CHECK(!memcmp(buf, files, sizeof(files) - 1));
+    disable_window_drop(window);
+    DestroyWindow(window);
+    return 0;
+}
+
 static int test_explorer_menu(void) {
     wchar_t path[128];
     swprintf(path, ARRAYSIZE(path), L"Software\\PicPasterMenuTest-%lu", GetCurrentProcessId());
@@ -77,6 +143,7 @@ static int test_explorer_menu(void) {
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
     CHECK(test_explorer_menu() == 0);
+    CHECK(test_drop() == 0);
     CHECK(argc == 1 && session_init());
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;

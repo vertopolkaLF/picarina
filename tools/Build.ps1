@@ -74,6 +74,7 @@ case WM_ERASEBKGND: return 1;
     try {
         blood build picpaster.main --release -o $target
         if ($LASTEXITCODE) { throw 'Blood build failed' }
+        & "$PSScriptRoot\CheckWindowsApp.ps1" -Exe $target
     } finally { Pop-Location }
 } finally {
     Pop-Location

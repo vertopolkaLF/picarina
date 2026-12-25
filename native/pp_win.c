@@ -1,4 +1,11 @@
 #include "pp_win.h"
+// Blood's Windows linker reads COFF directives. Keep main(argc, argv) for
+// Explorer commands but let Windows start the process without a console.
+#if !defined(PP_SESSION_TEST)
+__asm__(".section .drectve\n"
+        ".ascii \" -subsystem:windows -entry:mainCRTStartup -defaultlib:app.res \"\n"
+        ".text");
+#endif
 #include "pp_icon_data.h"
 
 #include <windows.h>
@@ -94,6 +101,10 @@ static HICON g_tray_icon = NULL;
 static HICON g_win_icon_small = NULL;
 static HICON g_win_icon_big = NULL;
 static HWND g_settings_hwnd = NULL;
+// The settings window and event poller share the UI thread. Keep only the
+// latest drop, and retain the handle if Blood needs a larger UTF-8 buffer.
+static HDROP g_image_drop = NULL;
+#include "drop_target.h"
 static WNDPROC g_orig_settings_wndproc = NULL;
 // Updated on the settings window thread after layout. Button x bounds
 // are relative to the right edge so they follow live resizing.
@@ -270,21 +281,20 @@ static HICON create_icon_from_bgra(const uint8_t *bgra, int dim) {
     return icon ? icon : LoadIconW(NULL, IDI_APPLICATION);
 }
 
-static HICON create_tray_icon(void) {
-    UINT dpi = GetDpiForSystem();
-    if (dpi > 120u) {
-        return create_icon_from_bgra(PP_ICON_64_BGRA, 64);
-    }
-    return create_icon_from_bgra(PP_ICON_32_BGRA, 32);
+static HICON app_icon(int size) {
+    HICON icon = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1),
+                                   IMAGE_ICON, size, size, LR_DEFAULTCOLOR);
+    if (icon) return icon;
+    return size > 32 ? create_icon_from_bgra(PP_ICON_64_BGRA, 64)
+                     : create_icon_from_bgra(PP_ICON_32_BGRA, 32);
 }
 
-static void ensure_window_icons(void) {
-    if (!g_win_icon_small) {
-        g_win_icon_small = create_icon_from_bgra(PP_ICON_32_BGRA, 32);
-    }
-    if (!g_win_icon_big) {
-        g_win_icon_big = create_icon_from_bgra(PP_ICON_64_BGRA, 64);
-    }
+static void set_window_icons(HWND hwnd) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    if (!g_win_icon_small) g_win_icon_small = app_icon(GetSystemMetricsForDpi(SM_CXSMICON, dpi));
+    if (!g_win_icon_big) g_win_icon_big = app_icon(GetSystemMetricsForDpi(SM_CXICON, dpi));
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)g_win_icon_small);
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)g_win_icon_big);
 }
 
 // ---- Hotkey & recording logic (runs on hook thread) ----
@@ -749,7 +759,7 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
     );
 
     if (g_hwnd) {
-        g_tray_icon = create_tray_icon();
+        g_tray_icon = app_icon(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()));
         NOTIFYICONDATAW nid;
         memset(&nid, 0, sizeof(nid));
         nid.cbSize = sizeof(nid);
@@ -832,6 +842,11 @@ int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
         return 1;
     }
     HWND target = FindWindowW(kWindowClass, NULL);
+    // Explorer may start several clients before the first one creates the tray window.
+    for (int i = 0; !target && i < 50 && len >= 13 && !memcmp(msg, "convert-file\t", 13); ++i) {
+        Sleep(20);
+        target = FindWindowW(kWindowClass, NULL);
+    }
     if (!target) {
         return 0;
     }
@@ -856,10 +871,6 @@ int32_t pp_win_init(void) {
     if (g_inited) {
         return 1;
     }
-    // A console-subsystem build started by Explorer or with CREATE_NO_WINDOW
-    // gets its own console host. Do not keep it around for the tray's lifetime.
-    DWORD owner;
-    if (GetConsoleProcessList(&owner, 1) == 1) FreeConsole();
     if (!session_init()) {
         session_close();
         return 0;
@@ -968,7 +979,38 @@ int32_t pp_win_set_recording(int32_t enabled) {
     return PostMessageW(g_hwnd, PP_WM_SET_RECORD, enabled ? 1u : 0u, 0) ? 1 : 0;
 }
 
+// Tabs cannot occur in Win32 filenames. Count the full UTF-8 size even when
+// the caller needs to retry with a larger buffer.
+static bool append_file_path(uint8_t *buf, size_t cap, int64_t *used, const wchar_t *path) {
+    if (*used) {
+        if ((size_t)*used < cap) buf[*used] = '\t';
+        ++*used;
+    }
+    size_t offset = (size_t)*used;
+    int64_t n = offset < cap ? copy_wide_to_utf8_buf(path, buf + offset, cap - offset)
+                             : copy_wide_to_utf8_buf(path, NULL, 0);
+    *used += n < 0 ? -n : n;
+    return n != 0;
+}
+
 int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap) {
+    if (g_image_drop && meta && meta_cap >= 5) {
+        meta[0] = PP_EV_IMAGE_DROP;
+        int64_t n = 0;
+        UINT count = DragQueryFileW(g_image_drop, 0xFFFFFFFF, NULL, 0);
+        for (UINT i = 0; i < count; ++i) {
+            UINT len = DragQueryFileW(g_image_drop, i, NULL, 0);
+            wchar_t *path = len && len < 32768 ? malloc((len + 1) * sizeof(wchar_t)) : NULL;
+            bool ok = path && DragQueryFileW(g_image_drop, i, path, len + 1) == len &&
+                      append_file_path(buf, buf_cap, &n, path);
+            free(path);
+            if (!ok) { n = 0; break; }
+        }
+        if ((size_t)n > buf_cap) return -n;
+        DragFinish(g_image_drop);
+        g_image_drop = NULL;
+        return n;
+    }
     if (in_session && meta && meta_cap >= 5) {
         int64_t n = session_poll(meta, buf, buf_cap);
         if (meta[0] == PP_EV_TRAY_MENU)
@@ -1658,6 +1700,7 @@ uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uin
     HWND hwnd = find_own_window_by_title(title, len);
     DWORD_PTR geometry = MAKELONG(radius, inset);
     if (!hwnd || !SetWindowSubclass(hwnd, card_proc, width, geometry)) return 0;
+    set_window_icons(hwnd);
     SetPropW(hwnd, L"PicPaster.Card", (HANDLE)(uintptr_t)1);
     // The host skips presents while hidden. Cloaking lets it submit the first
     // frame after ShowWindow without exposing an uninitialized swap chain.
@@ -1735,6 +1778,10 @@ int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int
 static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     WNDPROC orig = g_orig_settings_wndproc;
     switch (msg) {
+        case WM_DROPFILES:
+            if (g_image_drop) DragFinish(g_image_drop);
+            g_image_drop = (HDROP)wp;
+            return 0;
         case WM_NCCALCSIZE:
             if (wp == TRUE) {
                 if (IsZoomed(hwnd)) {
@@ -1813,6 +1860,11 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             break;
 
         case WM_NCDESTROY:
+            disable_window_drop(hwnd);
+            if (g_image_drop) {
+                DragFinish(g_image_drop);
+                g_image_drop = NULL;
+            }
             if (orig) {
                 SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
             }
@@ -1838,18 +1890,14 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     if (!hwnd) {
         return 0;
     }
-    ensure_window_icons();
-    if (g_win_icon_small) {
-        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)g_win_icon_small);
-    }
-    if (g_win_icon_big) {
-        SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)g_win_icon_big);
-    }
+    set_window_icons(hwnd);
     if (hwnd == g_settings_hwnd && g_orig_settings_wndproc != NULL) {
         return 1;
     }
     g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
+    if (!g_orig_settings_wndproc) return 0;
     g_settings_hwnd = hwnd;
+    enable_window_drop(hwnd);
 
     // Drop the native caption so DWM cannot paint an accent title strip over the client area.
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -1978,13 +2026,38 @@ int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap) {
 
 // ---- Desktop file dialogs & URL launcher (replaces ui.desktop) ----
 
+// Explorer-style dialogs return a directory followed by NUL-separated names.
+static int64_t dialog_paths(const wchar_t *path, uint8_t *buf, size_t cap) {
+    size_t dir = wcslen(path);
+    const wchar_t *file = path + dir + 1;
+    if (!*file) return copy_wide_to_utf8_buf(path, buf, cap);
+    int64_t used = 0;
+    while (*file) {
+        size_t len = wcslen(file);
+        wchar_t *full = malloc((dir + len + 2) * sizeof(wchar_t));
+        if (!full) return 0;
+        swprintf(full, dir + len + 2, L"%ls%ls%ls", path, dir && path[dir - 1] == L'\\' ? L"" : L"\\", file);
+        bool ok = append_file_path(buf, cap, &used, full);
+        free(full);
+        if (!ok) return 0;
+        file += len + 1;
+    }
+    return (size_t)used > cap ? -used : used;
+}
+
 int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap) {
-    wchar_t path[4096];
-    path[0] = L'\0';
+    // Keep the selection for the second call when the UTF-8 result exceeds buf_cap.
+    static wchar_t path[65536];
+    static bool retry;
+    if (retry) {
+        retry = false;
+        return dialog_paths(path, buf, buf_cap);
+    }
+    memset(path, 0, sizeof(path));
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = NULL;
+    ofn.hwndOwner = g_settings_hwnd;
     if (filter_kind == 1) {
         ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
         ofn.lpstrTitle = L"Import PicPaster Settings";
@@ -1993,15 +2066,18 @@ int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_ca
             L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl)\0"
             L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl\0"
             L"All files (*.*)\0*.*\0";
-        ofn.lpstrTitle = L"Open Image";
+        ofn.lpstrTitle = L"Open Images";
     }
     ofn.lpstrFile = path;
     ofn.nMaxFile = (DWORD)(sizeof(path) / sizeof(path[0]));
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (filter_kind == 0) ofn.Flags |= OFN_ALLOWMULTISELECT | OFN_EXPLORER;
     if (!GetOpenFileNameW(&ofn)) {
         return 0;
     }
-    return copy_wide_to_utf8_buf(path, buf, buf_cap);
+    int64_t n = dialog_paths(path, buf, buf_cap);
+    retry = n < 0;
+    return n;
 }
 
 int64_t pp_win_save_file_dialog(

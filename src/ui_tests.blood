@@ -1,5 +1,110 @@
 namespace picpaster
 
+test "result shows the relative size change and keeps the close button clear" {
+    assert size_change_label(100u64, 57u64) == "43%"
+    assert size_change_label(100u64, 143u64) == "43%"
+    assert size_change_label(100u64, 100u64) == "0%"
+    assert size_change_label(5000u64, 4999u64) == "<1%"
+    assert size_change_label(0u64, 87u64).is_empty()
+    let st = AppState.new(default_config())
+    start_side_by_side_job(mut st, "test.png", make_sample_png_src(true), .Webp, 10u64)
+    st.cards[0].src_size = 3072u64
+    let sh = ui.FakeShell {}
+    let root = ui.key("card_1").child("surface")
+    let info = root.child("top").child("info")
+    let result = root.child("result")
+    for bytes in [1751u64, 4410u64, 3072u64, 123456789u64] {
+        st.cards[0].status = .Done { output_size: bytes, target_label: "WebP", output_path: "test.webp" }
+        let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+        let expected = if bytes < 3072u64 { COL_OK_TEXT } else if bytes > 3072u64 { COL_WARN_TEXT } else { COL_TINT }
+        assert card_accent(st.cards[0]) == COL_OK_TEXT
+        assert size_change_color(st.cards[0].src_size, bytes) == expected
+        let .Some(title) = scene.rect_of(info.child("title_row")) else { assert false; return }
+        let .Some(meta) = scene.rect_of(info.child("meta")) else { assert false; return }
+        assert std.f32.abs(title.y + title.h - meta.y) < 0.1
+        let .Some(delta) = scene.rect_of(result.child("delta")) else { assert false; return }
+        let .Some(close) = scene.rect_of(result.child("close")) else { assert false; return }
+        assert delta.x + delta.w <= close.x && close.x + close.w <= CARD_WIDTH_PT - CARD_INSET_PT
+        assert delta.h <= 17.0
+        if bytes <= 4410u64 { assert delta.w <= 54.0 }
+        assert (scene.rect_of(result.child("delta").child("direction")) is .Some(_)) == (bytes != 3072u64)
+    }
+}
+
+test "file hover overlays any tab and clears without changing the current selection" {
+    let st = AppState.new(default_config())
+    st.active_tab = .General
+    st.converter.source = .Some(make_sample_png_src(false))
+    let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
+    let sh = ui.FakeShell {}
+    let zone = ui.key("settings_root").child("drop_overlay").child("drop_zone")
+    for count in [1u32, 60u32, 0u32] {
+        st.drag_count = count
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        if count == 0u32 {
+            assert scene.rect_of(zone) is .None
+        } else {
+            let key = if count == 1u32 { "single" } else { "multiple" }
+            let .Some(label) = scene.rect_of(zone.child(key)) else { assert false; return }
+            assert label.x > 0.0 && label.x + label.w < 740.0 && label.y < 520.0
+        }
+    }
+    assert st.active_tab == .General && st.converter.source is .Some(_)
+}
+
+test "multi-file conversion queues one job at a time, survives errors and stops between files" {
+    provide { Win32Sys, std.sys.Host } {
+        let st = AppState.new(default_config())
+        let cmds = ui.Cmds.new<Msg>()
+        update_app(mut st, .SelectTab { tab: .Convert }, mut cmds)
+        load_converter_file(mut st, "C:\\A.png\tC:\\Фото 2.png\tC:\\3.bmp")
+        assert st.converter.batch.paths.len() == 3u64
+        let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
+        let sh = ui.FakeShell {}
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        assert scene.rect_of(settings_content_body_id().child("batch_card")) is .Some(_)
+        update_app(mut st, .ConverterSetFormat { format: .Avif }, mut cmds)
+        update_app(mut st, .ConverterSetQuality { value: 75u8 }, mut cmds)
+        update_app(mut st, .ConverterSave, mut cmds)
+        let .Some(.BatchFile { path, format, options }) = next_batch_request(mut st.converter) else { assert false; return }
+        assert path == "C:\\A.png" && format == .Avif && options.quality == 75u8
+        assert next_batch_request(mut st.converter) is .None
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        apply_worker_result(mut st, .Failed { card_id: 0u64, message: "Invalid image" })
+        assert st.converter.batch.failed == 1u64
+        let .Some(.BatchFile { path: second, .. }) = next_batch_request(mut st.converter) else { assert false; return }
+        assert second == "C:\\Фото 2.png"
+        update_app(mut st, .StopBatch, mut cmds)
+        finish_batch_file(mut st.converter, "")
+        assert !st.converter.batch.running && st.converter.batch.finished == 2u64
+        assert next_batch_request(mut st.converter) is .None
+        update_app(mut st, .ClearBatch, mut cmds)
+        assert st.converter.batch.paths.is_empty()
+    }
+}
+
+test "converter accepts a dropped image and preserves it on a failed replacement" {
+    provide { Win32Sys } {
+        let st = AppState.new(default_config())
+        st.converter.output_format = .Tiff
+        let png = make_sample_png_src(true)
+        let .Some(src) = image_source_from_file("C:\\My Pictures\\Фото.PNG", move png.raw_bytes, 42u64) else { assert false; return }
+        load_converter_source(mut st, move src)
+        assert st.converter.decoded_dims == (2u32, 2u32)
+        assert st.converter.preview_rgba is .Some(_)
+        assert !st.converter.status_is_error && st.converter.output_format == .Tiff
+        let bad: Vec<u8> = [1u8, 2u8, 3u8]
+        let .Some(broken) = image_source_from_file("bad.png", move bad, 42u64) else { assert false; return }
+        load_converter_source(mut st, move broken)
+        assert st.converter.status_is_error
+        let .Some(current) = st.converter.source else { assert false; return }
+        assert current.stem == "Фото" && current.original_ext == "png"
+    }
+}
+
 test "settings window renders all four tabs without errors" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
@@ -336,7 +441,8 @@ test "progress card renders all five states and handles arrow navigation" {
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_card_window(s, card_id, mut v)
     }
-    assert scene.rect_of(root.child("surface").child("top").child("info").child("meta").child("drag_file")) is .Some(_)
+    assert scene.rect_of(root.child("surface").child("top").child("info").child("meta").child("drag_file")) is .None
+    assert card_drag_path(st.cards[0]) == "C:\\tmp\\clip.png"
     assert scene.rect_of(root.child("signal_0")) is .Some(_)
     present_card(mut st.cards[0])
     st.cards[0].remaining_ms = card_done_duration_ms(st.config)

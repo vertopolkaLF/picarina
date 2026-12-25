@@ -64,6 +64,8 @@ pub enum Msg {
     ConverterSetBgRgb { pub rgb: u32 }
     ConverterSetBgHex { pub hex: str }
     ConverterSave
+    StopBatch
+    ClearBatch
     ConverterCopy
 
     // Progress card interactions
@@ -239,10 +241,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .SaveHotkeyEditor => save_hotkey_editor(mut state)
         .ConverterOpenFile => {
-            state.pending_file_dialog = .Some(.OpenImage)
+            if !state.converter.batch.running { state.pending_file_dialog = .Some(.OpenImage) }
         }
         .ConverterPasteClipboard => {
-            state.pending_clipboard_read_for_converter = true
+            if !state.converter.batch.running { state.pending_clipboard_read_for_converter = true }
         }
         .ConverterSetFormat { format } => {
             state.converter.output_format = format
@@ -275,7 +277,24 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .ConverterSave => {
-            state.pending_converter_save = true
+            if state.converter.batch.paths.is_empty() {
+                state.pending_converter_save = true
+            } else if !state.converter.batch.running {
+                let paths = std.mem.replace(mut state.converter.batch.paths, [])
+                state.converter.batch = ConversionBatch { paths: move paths, running: true }
+                state.converter.status_message = ""
+                state.converter.status_is_error = false
+            }
+        }
+        .StopBatch => {
+            state.converter.batch.stopping = true
+        }
+        .ClearBatch => {
+            if !state.converter.batch.running {
+                state.converter.batch = ConversionBatch {}
+                state.converter.status_message = ""
+                state.converter.status_is_error = false
+            }
         }
         .ConverterCopy => {
             state.pending_converter_copy = true

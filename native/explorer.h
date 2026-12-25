@@ -20,13 +20,13 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
     swprintf(value, ARRAYSIZE(value), L"\"%ls\",0", exe);
     if (!menu_string(key, NULL, L"MUIVerb", L"Convert with PicPaster") ||
         !menu_string(key, NULL, L"Icon", value) ||
-        !menu_string(key, NULL, L"MultiSelectModel", L"Single") ||
+        !menu_string(key, NULL, L"MultiSelectModel", L"Document") ||
         !menu_string(key, NULL, L"SubCommands", L"")) return false;
     for (unsigned i = 0; i < ARRAYSIZE(formats); ++i) {
         wchar_t verb[64];
         swprintf(verb, ARRAYSIZE(verb), L"shell\\%02u%ls", i, formats[i].ext);
         if (!menu_string(key, verb, L"MUIVerb", formats[i].label) ||
-            !menu_string(key, verb, L"MultiSelectModel", L"Single")) return false;
+            !menu_string(key, verb, L"MultiSelectModel", L"Document")) return false;
         wcscat_s(verb, ARRAYSIZE(verb), L"\\command");
         swprintf(value, ARRAYSIZE(value), L"\"%ls\" --convert-file %ls \"%%1\"", exe, formats[i].ext);
         if (!menu_string(key, verb, NULL, value)) return false;
@@ -71,9 +71,14 @@ int32_t pp_win_explorer_menu(int32_t mode) {
     DWORD n = GetModuleFileNameW(NULL, exe, ARRAYSIZE(exe));
     if (!n || n >= ARRAYSIZE(exe)) return 0;
     if (mode == 2) {
-        // Upgrade the previous eight input associations only if this copy owned them.
-        if (!menu_entries(HKEY_CURRENT_USER, exe, -1, 8) ||
-            explorer_menu(HKEY_CURRENT_USER, exe, -1)) return 1;
+        // Upgrade single-file verbs only if this copy owns the original associations.
+        if (!menu_entries(HKEY_CURRENT_USER, exe, -1, 8)) return 1;
+        wchar_t model[32];
+        DWORD size = sizeof(model);
+        if (explorer_menu(HKEY_CURRENT_USER, exe, -1) &&
+            RegGetValueW(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\.png\\shell\\PicPaster.Convert",
+                         L"MultiSelectModel", RRF_RT_REG_SZ, NULL, model, &size) == ERROR_SUCCESS &&
+            !wcscmp(model, L"Document")) return 1;
         mode = 1;
     }
     bool ok = explorer_menu(HKEY_CURRENT_USER, exe, mode);

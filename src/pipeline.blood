@@ -77,6 +77,7 @@ pub struct ProgressCard {
     pub icon_close: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub icon_warning: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub icon_done: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub icon_delta: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub card_icons_uploaded: bool = false
     pub status: CardStatus
     pub hovered: bool = false
@@ -102,7 +103,18 @@ pub struct PickerExit {
     pub left_ms: u64 = PICKER_FADE_MS
 }
 
+pub struct ConversionBatch {
+    pub paths: Vec<str> = []
+    pub running: bool = false
+    pub waiting: bool = false
+    pub stopping: bool = false
+    pub finished: u64 = 0u64
+    pub failed: u64 = 0u64
+    pub first_error: str = ""
+}
+
 pub struct ManualConverterState {
+    pub batch: ConversionBatch = ConversionBatch {}
     pub source: Option<ImageSource> = .None
     pub stored: Option<StoredImage> = .None
     pub decoded_dims: (u32, u32) = zero_dims()
@@ -134,7 +146,13 @@ pub struct HotkeyEditorState {
     pub record_live: Option<(u8, u16, u8)> = .None
 }
 
+pub enum WorkerRequest {
+    Card { pub job: WorkerJob }
+    BatchFile { pub path: str, pub format: OutputFormat, pub options: ConvertOptions }
+}
+
 pub struct WorkerJob {
+    pub options: ConvertOptions = ConvertOptions.hotkey_default()
     pub card_id: u64
     pub paste_window: u64 = 0u64
     pub source: ImageSource
@@ -169,6 +187,7 @@ pub struct AppState {
     pub downloads_dir: str = ""
     pub work_area: WorkArea
     pub settings_visible: bool = true
+    pub drag_count: u32 = 0u32
     pub settings_frameless_applied: bool = false
     pub window_maximized: bool = false
     pub app_icon_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
@@ -627,7 +646,7 @@ pub fn dismiss_card(mut state: AppState, card_id: u64) {
 priv fn release_card(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
     let card = state.cards[ix]
-    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done, card.icon_warning]
+    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done, card.icon_delta, card.icon_warning]
     for tex in textures {
         if tex.raw != 0u32 { state.pending_release_card_tex.push(TexRelease { card_id, tex }) }
     }
@@ -710,6 +729,42 @@ pub fn finish_card_rename(mut state: AppState, card_id: u64, new_path: str) {
     }
 }
 
+// Reserve ID zero for the manual converter. Only one file is in flight so
+// a large selection never queues decoded images or crowds out hotkey jobs.
+fn next_batch_request(mut conv: ManualConverterState) -> Option<WorkerRequest> {
+    if !conv.batch.running || conv.batch.waiting || conv.batch.finished >= conv.batch.paths.len() { return .None }
+    conv.batch.waiting = true
+    let path = conv.batch.paths[conv.batch.finished].clone()
+    .Some(.BatchFile {
+        path: move path
+        format: conv.output_format
+        options: ConvertOptions { quality: conv.quality, png_compression: conv.png_compression, bg_rgb: conv.bg_rgb }
+    })
+}
+
+fn finish_batch_file(mut conv: ManualConverterState, error: str) {
+    if !conv.batch.waiting { return }
+    conv.batch.waiting = false
+    if !error.is_empty() {
+        conv.batch.failed += 1u64
+        if conv.batch.first_error.is_empty() {
+            let (_, stem) = split_dir_and_stem(conv.batch.paths[conv.batch.finished])
+            conv.batch.first_error = "$stem: $error"
+        }
+    }
+    conv.batch.finished += 1u64
+    if conv.batch.stopping || conv.batch.finished == conv.batch.paths.len() {
+        conv.batch.running = false
+        let saved = conv.batch.finished - conv.batch.failed
+        let prefix = if conv.batch.stopping && conv.batch.finished < conv.batch.paths.len() { "Stopped. " } else { "" }
+        conv.status_is_error = conv.batch.failed > 0u64
+        conv.status_message = "${prefix}Saved $saved of ${conv.batch.paths.len()} beside the originals"
+        if conv.status_is_error {
+            conv.status_message = "${prefix}Saved $saved, failed ${conv.batch.failed}. ${conv.batch.first_error}"
+        }
+    }
+}
+
 /// Applies a worker thread result onto matching card state.
 pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
     match move res {
@@ -721,6 +776,7 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
             }
         }
         .Done { card_id, output_path, output_size, target_label, dims, preview_rgba, should_paste, original_source } => {
+            if card_id == 0u64 { finish_batch_file(mut state.converter, ""); return }
             if should_paste {
                 OriginCache.record_output(mut state.origin_cache, output_path, original_source)
             }
@@ -740,6 +796,7 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
             state.cards[ix].remaining_ms = card_done_duration_ms(state.config)
         }
         .Failed { card_id, message } => {
+            if card_id == 0u64 { finish_batch_file(mut state.converter, message); return }
             let .Some(ix) = find_card_index(state, card_id) else { return }
             if state.cards[ix].status is .Cancelled { return }
             state.cards[ix].status = .Error { message: move message, is_no_image: false }
@@ -905,10 +962,10 @@ pub fn execute_worker_job(
         }
         if is_cancelled() { return .Cancelled { card_id: job.card_id } }
         let dims = (decoded.w, decoded.h)
-        let preview = make_preview_rgba(decoded, 128u32)
+        let preview: Option<RgbaImage> = if job.card_id == 0u64 { .None } else { .Some(make_preview_rgba(decoded, 128u32)) }
         emit_progress(0.55)
         let encoded = try {
-            encode_image(decoded, target_fmt, ConvertOptions.hotkey_default())?
+            encode_image(decoded, target_fmt, job.options)?
         } catch {
             e => return .Failed { card_id: job.card_id, message: "Encode failed: $e" }
         }
@@ -925,7 +982,7 @@ pub fn execute_worker_job(
             output_size: out_size
             target_label: OutputFormat.label(target_fmt)
             dims
-            preview_rgba: .Some(move preview)
+            preview_rgba: move preview
             should_paste: false
             original_source: move job.source
         }

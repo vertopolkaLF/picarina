@@ -26,8 +26,17 @@ if ($TestOnly) {
     & "$PSScriptRoot\Codecs.ps1" -Destination $payload -Test
     blood build codeccheck.main --release -o "$payload\CodecCheck.exe"
     if ($LASTEXITCODE) { throw 'Codec integration build failed' }
-    & "$payload\CodecCheck.exe"
-    if ($LASTEXITCODE) { throw "Codec integration failed ($LASTEXITCODE)" }
+    $batch = [IO.Directory]::CreateDirectory("$work\batch").FullName
+    $second = "$([char]0x424)$([char]0x43e)$([char]0x442)$([char]0x43e) 2"
+    Copy-Item assets/app-32.png "$batch\a.png"
+    Copy-Item assets/app-64.png "$batch\$second.png"
+    [IO.File]::WriteAllText("$batch\bad.png", "invalid")
+    [IO.File]::WriteAllText("$batch\a.tiff", "keep")
+    # PowerShell does not always wait for a Windows GUI executable.
+    $check = Start-Process -FilePath "$payload\CodecCheck.exe" -ArgumentList "--batch-check `"$batch`"" -WindowStyle Hidden -PassThru -Wait
+    if ($check.ExitCode) { throw "Codec integration failed ($($check.ExitCode))" }
+    if ([IO.File]::ReadAllText("$batch\a.tiff") -ne 'keep' -or !(Test-Path "$batch\a-converted.tiff") -or
+        !(Test-Path "$batch\$second.tiff") -or (Test-Path "$batch\bad.tiff")) { throw 'Batch output mismatch' }
     gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32
     if ($LASTEXITCODE) { throw 'Session test compilation failed' }
     & "$work\SessionTests.exe"

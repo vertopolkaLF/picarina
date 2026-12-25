@@ -119,6 +119,34 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
         if state.hk_editor.open {
             draw_hotkey_modal(state, mut v)
         }
+        if state.drag_count > 0u32 && !state.hk_editor.open && !state.confirm_reset_open && !state.converter.batch.running {
+            let backdrop = v.style(ui.Style {
+                overlay: true
+                blocks_input: true
+                bg: .Some(c_rgb(COL_SHELL, 0.82))
+                pad: ui.Insets.all(14.0)
+            })
+            let zone = v.style(ui.Style {
+                bg: .Some(c_rgb(COL_ACCENT, 0.12))
+                border: .Some(c_rgb(COL_TINT))
+                border_w: 2.0
+                radius: 16.0
+            })
+            let title = v.style(ui.Style { font: font_page_title(), color: .Some(c_rgb(COL_TEXT)) })
+            let hint = v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
+            v.col("drop_overlay", ui.Box { w: .Fill, h: .Fill, style: backdrop }) { mut v =>
+                v.col("drop_zone", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center, style: zone }) { mut v =>
+                    draw_postcards(mut v, state.postcards_tex, 152.0)
+                    if state.drag_count == 1u32 {
+                        v.text("single", "Drop image to convert", title)
+                        v.text("hint", "Preview the image and choose a format", hint)
+                    } else {
+                        v.text("multiple", "Drop ${state.drag_count} files to convert", title)
+                        v.text("hint", "Choose one output format for all files", hint)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -554,7 +582,48 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(8.0, 3.0)
     })
 
-    if conv.source is .Some(src) {
+    let count = conv.batch.paths.len()
+    if count > 0u64 {
+        draw_grouped_card(mut v, "batch_card") { mut v =>
+            v.col("batch_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                v.row("heading", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+                    v.text("count", "$count files", title_st)
+                    if !conv.batch.running {
+                        v.row("buttons", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                            draw_btn_secondary(mut v, state.btn_fx, "replace", "Choose files", .ConverterOpenFile)
+                            draw_btn_secondary(mut v, state.btn_fx, "clear", "Clear", .ClearBatch)
+                        }
+                    }
+                }
+                let width = converter_row_width(v.width())
+                let font = font_medium(12.0)
+                if conv.batch.running {
+                    let done = conv.batch.finished
+                    let label = OutputFormat.label(conv.output_format)
+                    let (_, name) = split_dir_and_stem(conv.batch.paths[done])
+                    let line = fit_label(mut v, "Converting to $label    $name", font, width)
+                    v.text("current", line, value_st)
+                    let track = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD_DEEP)), radius: 3.0 })
+                    let fill = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT)), radius: 3.0 })
+                    v.stack("progress", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: track }) { mut v =>
+                        v.rect("fill", ui.Box { w: .Fixed { pt: width * done.to_f32() / count.to_f32() }, h: .Fill, style: fill })
+                    }
+                    v.text("counter", "$done of $count processed, ${conv.batch.failed} failed", sub_st)
+                } else {
+                    for i in 0u64..std.num.min<u64>(count, 3u64) {
+                        let path = conv.batch.paths[i]
+                        let (_, stem) = split_dir_and_stem(path)
+                        let ext = path_extension(path)
+                        let name = if ext.is_empty() { stem.clone() } else { "$stem.$ext" }
+                        let line = fit_label(mut v, name, font, width)
+                        v.text("file_$i", line, value_st)
+                    }
+                    if count > 3u64 { v.text("more", "And ${count - 3u64} more", sub_st) }
+                }
+                v.text("destination", "Copies are saved next to the originals. Existing files are kept.", sub_st)
+            }
+        }
+    } else if conv.source is .Some(src) {
         // Preview & source card
         draw_grouped_card(mut v, "conv_preview_card") { mut v =>
             v.row("conv_prev_row", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center, pad: ui.Insets.all(14.0) }) { mut v =>
@@ -593,13 +662,22 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                         v.text("mb_sz", format_bytes_human(src.source_size), badge_st)
                     }
                     v.row("reload_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", "Open file", .ConverterOpenFile)
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", "Open files", .ConverterOpenFile)
                         draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", "Paste image", .ConverterPasteClipboard)
                     }
                 }
             }
         }
 
+    }
+
+    if conv.batch.running {
+        if conv.batch.stopping {
+            v.text("stopping", "Stopping after the current file", sub_st)
+        } else {
+            draw_btn_secondary(mut v, state.btn_fx, "stop_batch", "Stop after this file", .StopBatch)
+        }
+    } else if count > 0u64 || conv.source is .Some(_) {
         // Conversion options card
         v.col("sec_conv_opts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
             draw_section_heading(mut v, "sh_conv_opts", "Output format")
@@ -691,12 +769,17 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                 let msg_st = v.style(ui.Style { color: .Some(c_rgb(tone)), font: font_caption() })
                 v.row("cs_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     draw_status_dot(mut v, "cs_dot", c_rgb(if conv.status_is_error { COL_ERR } else { COL_OK }))
-                    v.text("cs_txt", conv.status_message, msg_st)
+                    let message = fit_label(mut v, conv.status_message, font_caption(), converter_row_width(v.width()))
+                    v.text("cs_txt", message, msg_st)
                 }
             }
             v.row("conv_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                draw_btn_secondary(mut v, state.btn_fx, "btn_copy_file", "Copy as file", .ConverterCopy)
-                draw_btn_primary(mut v, state.btn_fx, "btn_save_dl", "Save to Downloads", .ConverterSave)
+                if count > 0u64 {
+                    draw_btn_primary(mut v, state.btn_fx, "convert_all", "Convert $count files", .ConverterSave)
+                } else {
+                    draw_btn_secondary(mut v, state.btn_fx, "btn_copy_file", "Copy as file", .ConverterCopy)
+                    draw_btn_primary(mut v, state.btn_fx, "btn_save_dl", "Save to Downloads", .ConverterSave)
+                }
             }
         }
     } else {
@@ -710,11 +793,11 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         v.col("conv_empty", ui.Box { w: .Fill, h: .Hug, gap: 20.0, align: .Center, style: dz_st }) { mut v =>
             draw_postcards(mut v, state.postcards_tex, 176.0)
             v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
-                v.text("dz_title", "Choose an image to convert", title_st)
+                v.text("dz_title", "Drop images here or open files", title_st)
                 v.text("dz_sub", "PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, JXL and SVG", sub_st)
             }
             v.row("dz_actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                draw_btn_primary(mut v, state.btn_fx, "dz_open", "Open file", .ConverterOpenFile)
+                draw_btn_primary(mut v, state.btn_fx, "dz_open", "Open files", .ConverterOpenFile)
                 draw_btn_secondary(mut v, state.btn_fx, "dz_paste", "Paste image", .ConverterPasteClipboard)
             }
             if !conv.status_message.is_empty() {

@@ -19,6 +19,7 @@ extern "C" {
 #define PP_EV_RECORD_LIVE        7u
 #define PP_EV_RECORD_CAPTURED    8u
 #define PP_EV_RECORD_CANCELLED   9u
+#define PP_EV_IMAGE_DROP        11u
 
 // Clipboard kinds written to out_kind[0] by pp_win_clipboard_read.
 #define PP_CLIP_EMPTY 0
@@ -33,6 +34,7 @@ extern "C" {
 #define PP_DIR_TEMP      2
 
 int32_t pp_win_try_become_primary(void);
+uint32_t pp_win_drag_count(int32_t enabled);
 int64_t pp_win_convert(uint32_t format, uint32_t quality, const uint8_t *bytes, size_t len, uint32_t *dims, size_t count);
 int32_t pp_win_take_pixels(uint8_t *bytes, size_t len);
 int32_t pp_win_update_control(int32_t action, const uint8_t *version, size_t len, uint8_t *result, size_t cap);

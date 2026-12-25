@@ -70,6 +70,10 @@ pub fn OriginCache.resolve_file_or_original(
         }
     }
     let .Some(bytes) = read_bytes(file_path) else { return .None }
+    image_source_from_file(file_path, move bytes, fallback_unix)
+}
+
+fn image_source_from_file(file_path: str, move bytes: Vec<u8>, fallback_unix: u64) -> Option<ImageSource> {
     let .Some(fmt) = detect_format(bytes.view_of(), file_path) else { return .None }
     let (_, raw_stem) = split_dir_and_stem(file_path)
     let stem = sanitize_filename_stem(raw_stem, fallback_unix)
