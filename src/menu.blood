@@ -1,0 +1,34 @@
+namespace picpaster
+
+fn menu_count(cfg: view AppConfig) -> u64 {
+    let count = 0u64
+    for p in cfg.presets { if p.in_menu { count += 1u64 } }
+    count
+}
+
+fn last_menu_item(cfg: view AppConfig, index: u64) -> bool {
+    cfg.menu_formats == 0u32 && cfg.presets[index].in_menu && menu_count(cfg) == 1u64
+}
+
+fn explorer_target(cfg: view AppConfig, token: str) -> Option<(OutputFormat, ConvertOptions)> {
+    if token.starts_with("preset-") {
+        for p in cfg.presets {
+            if token == "preset-${p.id}" { return .Some((p.format, p.options)) }
+        }
+        return .None
+    }
+    let .Some(fmt) = OutputFormat.from_ext(token) else { return .None }
+    .Some((fmt, ConvertOptions.hotkey_default()))
+}
+
+fn sync_menu(cfg: view AppConfig, mode: i32) -> i32 needs { Win32Sys } {
+    let names = ""
+    for p in cfg.presets {
+        if p.in_menu {
+            let label = std.text.replace(std.text.replace(std.text.replace(p.name, "\n", " "), "\r", " "), "&", "&&")
+            names = "$names${p.id}\t$label\n"
+        }
+    }
+    let bytes = std.bytes.of_str(names)
+    Win32Sys.configure_menu(mode, cfg.menu_formats, bytes.view_of())
+}

@@ -1,0 +1,148 @@
+namespace picpaster
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct FrameOptions {
+    pub ratio_w: u32 = 0u32
+    pub ratio_h: u32 = 0u32
+    pub anchor_x: u32 = 50u32
+    pub anchor_y: u32 = 50u32
+    pub crop_percent: u32 = 100u32
+    pub max_w: u32 = 0u32
+    pub max_h: u32 = 0u32
+    pub limit_kb: u32 = 0u32
+}
+
+pub struct Frame {
+    pub x: u32
+    pub y: u32
+    pub w: u32
+    pub h: u32
+    pub out_w: u32
+    pub out_h: u32
+}
+
+fn proportional(side: u32, num: u32, den: u32) -> u32 {
+    std.num.max(1u64, (side.to_u64() * num.to_u64() + den.to_u64() / 2u64) / den.to_u64()).to_u32()
+}
+
+// Compute the same source rectangle for the preview, a shortcut and every batch item.
+fn plan_frame(w: u32, h: u32, f: FrameOptions) -> Frame {
+    if w == 0u32 || h == 0u32 {
+        return Frame { x: 0u32, y: 0u32, w: 0u32, h: 0u32, out_w: 0u32, out_h: 0u32 }
+    }
+    let cw = w
+    let ch = h
+    if f.ratio_w > 0u32 && f.ratio_h > 0u32 {
+        if w.to_u64() * f.ratio_h.to_u64() > h.to_u64() * f.ratio_w.to_u64() {
+            cw = proportional(h, f.ratio_w, f.ratio_h)
+        } else {
+            ch = proportional(w, f.ratio_h, f.ratio_w)
+        }
+    }
+    let retained = std.num.clamp(f.crop_percent, 1u32, 100u32)
+    if retained < 100u32 {
+        cw = proportional(cw, retained, 100u32)
+        ch = proportional(ch, retained, 100u32)
+    }
+    let ax = std.num.min(f.anchor_x, 100u32).to_u64()
+    let ay = std.num.min(f.anchor_y, 100u32).to_u64()
+    let ow = cw
+    let oh = ch
+    if f.max_w > 0u32 && ow > f.max_w {
+        ow = f.max_w
+        oh = proportional(ch, ow, cw)
+    }
+    if f.max_h > 0u32 && oh > f.max_h {
+        oh = f.max_h
+        ow = proportional(cw, oh, ch)
+    }
+    Frame {
+        x: ((w - cw).to_u64() * ax / 100u64).to_u32()
+        y: ((h - ch).to_u64() * ay / 100u64).to_u32()
+        w: cw, h: ch, out_w: ow, out_h: oh
+    }
+}
+
+fn crop_frame(img: view RgbaImage, frame: Frame) -> RgbaImage {
+    let pixels: Vec<u8> = Vec.with_capacity(frame.w.to_u64() * frame.h.to_u64() * 4u64)
+    let row = 0u32
+    while row < frame.h {
+        let i = ((frame.y + row).to_u64() * img.w.to_u64() + frame.x.to_u64()) * 4u64
+        let end = i + frame.w.to_u64() * 4u64
+        while i < end {
+            pixels.push(img.pixels[i])
+            i += 1u64
+        }
+        row += 1u32
+    }
+    RgbaImage { w: frame.w, h: frame.h, pixels: move pixels }
+}
+
+fn resize_frame(img: view RgbaImage, w: u32, h: u32) -> RgbaImage fails { CodecError } {
+    let src = to_pkg_image(img)
+    let out = try { image.resample(src, w, h, .Lanczos)? } catch {
+        e => fail CodecError.EncodeFailed { detail: "Resize failed: $e" }
+    }
+    RgbaImage { w, h, pixels: move out.pixels }
+}
+
+// Only return bytes which actually fit. Search quality before sacrificing pixels.
+fn try_budget(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions, limit: u64) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+    let bytes = encode_once(img, target, opts)?
+    if limit == 0u64 || bytes.len() <= limit { return move bytes }
+    if !OutputFormat.has_quality(target) || (target == .Webp && !opts.webp_lossy) { return [] }
+    let trial = opts
+    let low = std.num.min(opts.quality.to_u32(), 35u32)
+    let high = opts.quality.to_u32()
+    if low == high { return [] }
+    trial.quality = low.to_u8()
+    let best = encode_once(img, target, trial)?
+    if best.len() > limit { return [] }
+    while high > low + 1u32 {
+        let mid = (high + low) / 2u32
+        trial.quality = mid.to_u8()
+        let candidate = encode_once(img, target, trial)?
+        if candidate.len() <= limit {
+            best = move candidate
+            low = mid
+        } else {
+            high = mid
+        }
+    }
+    move best
+}
+
+fn fit_budget(img: view RgbaImage, frame: Frame, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+    let limit = opts.frame.limit_kb.to_u64() * 1024u64
+    let w = frame.out_w
+    let h = frame.out_h
+    while true {
+        let result = if w == img.w && h == img.h {
+            try_budget(img, target, opts, limit)?
+        } else {
+            let resized = resize_frame(img, w, h)?
+            try_budget(resized, target, opts, limit)?
+        }
+        if result.len() > 0u64 { return move result }
+        if target == .Ico || (w == 1u32 && h == 1u32) { break }
+        if w >= h {
+            w = std.num.max(1u32, w * 3u32 / 4u32)
+            h = proportional(img.h, w, img.w)
+        } else {
+            h = std.num.max(1u32, h * 3u32 / 4u32)
+            w = proportional(img.w, h, img.h)
+        }
+        if target == .Jxl && (w < 2u32 || h < 2u32) { break }
+    }
+    fail CodecError.EncodeFailed { detail: "Cannot fit this format within the file size limit" }
+}
+
+pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+    if img.w == 0u32 || img.h == 0u32 || img.pixels.len() != img.w.to_u64() * img.h.to_u64() * 4u64 {
+        fail CodecError.EmptyInput
+    }
+    let frame = plan_frame(img.w, img.h, opts.frame)
+    if frame.w == img.w && frame.h == img.h { return fit_budget(img, frame, target, opts)? }
+    let cropped = crop_frame(img, frame)
+    fit_budget(cropped, frame, target, opts)?
+}

@@ -109,7 +109,7 @@ static WNDPROC g_orig_settings_wndproc = NULL;
 // Updated on the settings window thread after layout. Button x bounds
 // are relative to the right edge so they follow live resizing.
 static float g_drag_bottom;
-static float g_drag_buttons[3][4];
+static float g_drag_buttons[4][4];
 static size_t g_drag_count;
 static bool g_tray_added = false;
 static bool g_inited = false;
@@ -1714,8 +1714,53 @@ static bool card_drag_area(HWND hwnd, UINT_PTR width, DWORD_PTR geometry, POINT 
            (x < 48 || (y >= 28 && x < (int)width - 2 * HIWORD(geometry) - 28));
 }
 
+// The host delivers only primary clicks. Defer menu handling until the scene
+// can confirm the hit is a visible text editor, outside the window procedure.
+static HWND edit_menu_owner;
+static POINT edit_menu_pos;
+static void request_edit_menu(HWND hwnd, LPARAM lp) {
+    edit_menu_owner = hwnd;
+    edit_menu_pos = (POINT){(short)LOWORD(lp), (short)HIWORD(lp)};
+}
+
+uint64_t pp_win_take_edit_menu(int32_t *point, size_t count) {
+    HWND hwnd = edit_menu_owner;
+    edit_menu_owner = NULL;
+    if (!hwnd || !IsWindow(hwnd) || count < 3 || !point) return 0;
+    POINT p = edit_menu_pos;
+    point[2] = p.x == -1 && p.y == -1;
+    if (point[2]) GetCursorPos(&edit_menu_pos);
+    if (!ScreenToClient(hwnd, &p)) return 0;
+    UINT dpi = GetDpiForWindow(hwnd);
+    point[0] = MulDiv(p.x, 96, dpi ? dpi : 96);
+    point[1] = MulDiv(p.y, 96, dpi ? dpi : 96);
+    return (uint64_t)(uintptr_t)hwnd;
+}
+
+int32_t pp_win_show_edit_menu(uint64_t owner, int32_t selected) {
+    HWND hwnd = (HWND)(uintptr_t)owner;
+    if (!IsWindow(hwnd)) return 0;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return 0;
+    UINT sel = MF_STRING | (selected ? 0 : MF_GRAYED);
+    AppendMenuW(menu, MF_STRING, 'z', L"Undo\tCtrl+Z");
+    AppendMenuW(menu, MF_STRING, 'y', L"Redo\tCtrl+Y");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, sel, 'x', L"Cut\tCtrl+X");
+    AppendMenuW(menu, sel, 'c', L"Copy\tCtrl+C");
+    AppendMenuW(menu, MF_STRING | (IsClipboardFormatAvailable(CF_UNICODETEXT) ? 0 : MF_GRAYED),
+                'v', L"Paste\tCtrl+V");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, 'a', L"Select all\tCtrl+A");
+    int cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                               edit_menu_pos.x, edit_menu_pos.y, hwnd, NULL);
+    DestroyMenu(menu);
+    return IsWindow(hwnd) ? cmd : 0;
+}
+
 static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                   UINT_PTR width, DWORD_PTR geometry) {
+    if (msg == WM_CONTEXTMENU) { request_edit_menu(hwnd, lp); return 0; }
     if (msg == WM_HOTKEY && wp >= PICK_BASE && wp < PICK_BASE + ARRAYSIZE(picker_keys)) {
         if (hwnd == picker_window) picker_key(picker_keys[wp - PICK_BASE].action);
         return 0;
@@ -1851,6 +1896,7 @@ int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int
 
 static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     WNDPROC orig = g_orig_settings_wndproc;
+    if (msg == WM_CONTEXTMENU) { request_edit_menu(hwnd, lp); return 0; }
     switch (msg) {
         case WM_DROPFILES:
             if (g_image_drop) DragFinish(g_image_drop);
@@ -2154,6 +2200,73 @@ int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_ca
     int64_t n = dialog_paths(path, buf, buf_cap);
     retry = n < 0;
     return n;
+}
+
+int64_t pp_win_choose_folder(const uint8_t *initial, size_t len, uint8_t *buf, size_t cap) {
+    HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (FAILED(init)) return -1;
+    IFileOpenDialog *dialog = NULL;
+    IShellItem *item = NULL;
+    PWSTR path = NULL;
+    int64_t result = -1;
+    HRESULT hr = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+                                  &IID_IFileOpenDialog, (void **)&dialog);
+    if (SUCCEEDED(hr)) {
+        FILEOPENDIALOGOPTIONS flags;
+        hr = dialog->lpVtbl->GetOptions(dialog, &flags);
+        if (SUCCEEDED(hr)) hr = dialog->lpVtbl->SetOptions(dialog,
+            flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
+        dialog->lpVtbl->SetTitle(dialog, L"Save converted images in");
+        if (len) {
+            wchar_t *dir = utf8_to_wide_alloc(initial, len);
+            IShellItem *start = NULL;
+            if (dir && SUCCEEDED(SHCreateItemFromParsingName(dir, NULL, &IID_IShellItem, (void **)&start))) {
+                dialog->lpVtbl->SetFolder(dialog, start);
+                start->lpVtbl->Release(start);
+            }
+            free(dir);
+        }
+        if (SUCCEEDED(hr)) hr = dialog->lpVtbl->Show(dialog, g_settings_hwnd);
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) result = 0;
+        if (SUCCEEDED(hr)) hr = dialog->lpVtbl->GetResult(dialog, &item);
+        if (SUCCEEDED(hr)) hr = item->lpVtbl->GetDisplayName(item, SIGDN_FILESYSPATH, &path);
+        if (SUCCEEDED(hr)) result = copy_wide_to_utf8_buf(path, buf, cap);
+        CoTaskMemFree(path);
+        if (item) item->lpVtbl->Release(item);
+        dialog->lpVtbl->Release(dialog);
+    }
+    CoUninitialize();
+    return result;
+}
+
+// CREATE_NEW also protects against races with another application. Only a
+// collision (0) should cause the caller to try another name.
+int32_t pp_win_write_new(const uint8_t *path, size_t len, const uint8_t *data, size_t size) {
+    wchar_t *name = utf8_to_wide_alloc(path, len);
+    if (!name) return -1;
+    HANDLE file = CreateFileW(name, GENERIC_WRITE | DELETE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    // A drop folder can allow writes without granting delete access.
+    if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED)
+        file = CreateFileW(name, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        free(name);
+        return error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS ? 0 : -1;
+    }
+    size_t offset = 0;
+    while (offset < size) {
+        DWORD written = 0, chunk = (DWORD)(size - offset > 0x1000000u ? 0x1000000u : size - offset);
+        if (!WriteFile(file, data + offset, chunk, &written, NULL) || !written) break;
+        offset += written;
+    }
+    if (offset != size) {
+        // Only discard the file we created, never a replacement at its path.
+        FILE_DISPOSITION_INFO discard = { TRUE };
+        SetFileInformationByHandle(file, FileDispositionInfo, &discard, sizeof(discard));
+    }
+    BOOL ok = CloseHandle(file) && offset == size;
+    free(name);
+    return ok ? 1 : -1;
 }
 
 int64_t pp_win_save_file_dialog(

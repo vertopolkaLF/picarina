@@ -1,0 +1,115 @@
+namespace picpaster
+
+fn preset_input_scene(mut st: AppState) -> ui.Scene<Msg> {
+    st.active_tab = .Presets
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .OpenPreset { id: .Some(1u64) }, mut cmds)
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    move scene
+}
+
+fn preset_input_id() -> ui.Id {
+    settings_content_body_id().child("preset_identity").child("name_row").child("name")
+}
+
+test "text input mouse selection stays captured outside and supports copy cut paste undo redo" {
+    let st = AppState.new(default_config())
+    let scene = preset_input_scene(mut st)
+    let id = preset_input_id()
+    let .Some(box) = scene.rect_of(id) else { assert false; return }
+    let y = box.y + box.h * 0.5
+    settings_input(mut scene, mut st, .Down { x: box.x + 9.0, y })
+    assert scene.focused() == id
+    assert input_active(st.preset_draft)
+    settings_input(mut scene, mut st, .Move { x: box.x + box.w + 10.0, y: y + 18.0 })
+    settings_input(mut scene, mut st, .Up { x: box.x + box.w + 10.0, y: y + 18.0 })
+    assert st.preset_draft.editors[0].text.selected() == "Web"
+    let ctrl = ui.Mods { cmd: true }
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 99u32 }, mods: ctrl })
+    assert scene.clipboard == "Web"
+    settings_input(mut scene, mut st, .Commit { text: "Test" })
+    assert st.preset_draft.preset_name == "Test"
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 122u32 }, mods: ctrl })
+    assert st.preset_draft.preset_name == "Web"
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 121u32 }, mods: ctrl })
+    assert st.preset_draft.preset_name == "Test"
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ctrl })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 120u32 }, mods: ctrl })
+    assert st.preset_draft.preset_name == "" && scene.clipboard == "Test"
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 118u32 }, mods: ctrl })
+    assert st.preset_draft.preset_name == "Test" && !st.pending_clipboard_read_for_converter
+    settings_input(mut scene, mut st, .Key { key: .Home })
+    settings_input(mut scene, mut st, .Key { key: .Right, mods: ui.Mods { shift: true } })
+    settings_input(mut scene, mut st, .Commit { text: "B" })
+    assert st.preset_draft.preset_name == "Best"
+}
+
+test "text input double click selects a word and triple click selects the full line" {
+    let st = AppState.new(default_config())
+    let scene = preset_input_scene(mut st)
+    st.preset_draft.preset_name = "Web export"
+    settings_input(mut scene, mut st, .Tick { now_ns: 100000000u64 })
+    let .Some(box) = scene.rect_of(preset_input_id()) else { assert false; return }
+    let x = box.x + 20.0
+    let y = box.y + 17.0
+    for i in 1u64..4u64 {
+        settings_input(mut scene, mut st, .Tick { now_ns: 100000000u64 * i })
+        settings_input(mut scene, mut st, .Down { x, y })
+        settings_input(mut scene, mut st, .Up { x, y })
+        if i == 2u64 { assert st.preset_draft.editors[0].text.selected() == "Web" }
+    }
+    assert st.preset_draft.editors[0].text.selected() == "Web export"
+}
+
+test "text input clipboard goes to the focused filename and leaves image paste available after blur" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.source = .Some(make_sample_png_src(false))
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 1800.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let id = settings_content_body_id().child("export_card").child("export").child("name").child("pattern")
+    settings_input(mut scene, mut st, .Focus { id })
+    assert scene.focused() == id && input_active(st.converter)
+    scene.clipboard = "Résumé"
+    let ctrl = ui.Mods { cmd: true }
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 118u32 }, mods: ctrl })
+    assert st.converter.name_pattern == "Résumé" && !st.pending_clipboard_read_for_converter
+    settings_input(mut scene, mut st, .Down { x: 300.0, y: 70.0 })
+    settings_input(mut scene, mut st, .Up { x: 300.0, y: 70.0 })
+    assert !input_active(st.converter)
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 118u32 }, mods: ctrl })
+    assert st.pending_clipboard_read_for_converter
+}
+
+test "input menu hit testing, browser shortcuts and unicode selection" {
+    let st = AppState.new(default_config())
+    let scene = preset_input_scene(mut st)
+    let id = preset_input_id()
+    let .Some(box) = scene.rect_of(id) else { assert false; return }
+    assert menu_input_id(scene, box.x + 12.0, box.y + 10.0, false) == .Some(id)
+    assert menu_input_id(scene, box.x - 12.0, box.y + 10.0, false) is .None
+    input_menu_event(mut st, mut scene, .Settings, .Focus { id })
+    assert menu_input_id(scene, 0.0, 0.0, true) == .Some(id)
+    let ctrl = ui.Mods { cmd: true }
+    input_menu_event(mut st, mut scene, .Settings, .Key { key: .Char { ch: 97u32 }, mods: ctrl })
+    input_menu_event(mut st, mut scene, .Settings, .Commit { text: "Лето фото" })
+    assert st.preset_draft.preset_name == "Лето фото"
+    settings_input(mut scene, mut st, .Key { key: .Left, mods: ui.Mods { cmd: true, shift: true } })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 99u32 }, mods: ctrl })
+    assert scene.clipboard == "фото"
+    settings_input(mut scene, mut st, .Key { key: .Delete })
+    assert st.preset_draft.preset_name == "Лето "
+    let (_, buttons) = settings_drag_regions(scene, 1.0)
+    assert buttons.len() == 16u64
+}
+
+test "input line box is centered across all sizes" {
+    for h in [26.0f32, 28.0, 30.0, 32.0, 34.0] {
+        let pad = input_padding(h)
+        assert pad.top == pad.bottom && pad.left == pad.right
+        assert h - pad.top - pad.bottom == 16.0
+    }
+}

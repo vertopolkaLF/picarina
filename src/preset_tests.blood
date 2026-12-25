@@ -1,0 +1,216 @@
+namespace picpaster
+
+test "preset crop position selects source pixels and resize never enlarges" {
+    provide { Win32Sys } {
+        let img = make_test_rgba()
+        let f = FrameOptions { ratio_w: 1u32, ratio_h: 2u32, anchor_x: 100u32, max_w: 512u32 }
+        let bytes = encode_image(img, .Png, ConvertOptions { frame: f })?
+        let result = decode_image(bytes.view_of(), .Png)?
+        assert result.w == 2u32 && result.h == 4u32
+        assert result.pixels[0] == 120u8 && result.pixels[4] == 180u8
+        f.max_h = 2u32
+        let small = encode_image(img, .Png, ConvertOptions { frame: f })?
+        let decoded = decode_image(small.view_of(), .Png)?
+        assert decoded.w == 1u32 && decoded.h == 2u32
+        let corner = plan_frame(800u32, 600u32, FrameOptions { crop_percent: 50u32, anchor_x: 100u32, anchor_y: 0u32 })
+        assert corner.x == 400u32 && corner.y == 0u32 && corner.w == 400u32 && corner.h == 300u32
+        let portrait = plan_frame(400u32, 800u32, FrameOptions { ratio_w: 1u32, ratio_h: 1u32, max_w: 300u32, max_h: 120u32 })
+        assert portrait.y == 200u32 && portrait.out_w == 120u32 && portrait.out_h == 120u32
+    }
+}
+
+test "preset size limit measures the final bytes and preserves aspect" {
+    provide { Win32Sys } {
+        let px: Vec<u8> = []
+        for i in 0u64..8192u64 { px.push(((i * 79u64 + i / 13u64) % 256u64).to_u8()) }
+        let img = RgbaImage { w: 64u32, h: 32u32, pixels: move px }
+        let opts = ConvertOptions { quality: 100u8, frame: FrameOptions { limit_kb: 1u32 } }
+        let bmp = encode_image(img, .Bmp, opts)?
+        assert bmp.len() <= 1024u64
+        let output = decode_image(bmp.view_of(), .Bmp)?
+        assert output.w < 64u32 && output.h == (output.w + 1u32) / 2u32
+        let jpeg = encode_image(img, .Jpeg, opts)?
+        assert jpeg.len() <= 1024u64
+        let photo = decode_image(jpeg.view_of(), .Jpeg)?
+        assert photo.w > 0u32 && photo.h > 0u32
+    }
+}
+
+test "custom presets persist in settings and sessions and shortcuts follow updates" {
+    let st = AppState.new(default_config())
+    edit_output(mut st, .Load { id: 1u64 })
+    assert st.converter.webp_lossy && st.converter.quality == 85u8
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SelectTab { tab: .Presets }, mut cmds)
+    update_app(mut st, .OpenPreset { id: .None }, mut cmds)
+    edit_output(mut st, .Number { field: .Width, text: "750" })
+    edit_output(mut st, .Name { text: "Blog" })
+    update_app(mut st, .SavePreset, mut cmds)
+    assert st.config.presets.len() == 4u64 && st.pending_config_save
+    let id = st.config.presets[3].id
+    open_hotkey_editor_new(mut st)
+    st.hk_editor.action_kind = .PastePreset { id }
+    st.hk_editor.vk = 88u16
+    st.hk_editor.mods = MOD_ALT
+    st.hk_editor.recording = false
+    save_hotkey_editor(mut st)
+    assert st.config.hotkeys.len() == 2u64
+    update_app(mut st, .OpenPreset { id: .Some(id) }, mut cmds)
+    edit_output(mut st, .Number { field: .Width, text: "600" })
+    update_app(mut st, .SavePreset, mut cmds)
+    edit_output(mut st, .Delete { id })
+    assert st.config.presets.len() == 4u64
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg.presets[3].options.frame.max_w == 600u32
+    assert preset_action_label(cfg, cfg.hotkeys[1].action) == "Paste: Blog"
+    let other = AppState.new(default_config())
+    assert restore_session(mut other, session_json(st))
+    assert other.converter.frame == st.converter.frame && other.converter.webp_lossy
+    assert other.config.presets[3].name == "Blog"
+    delete_hotkey(mut other, other.config.hotkeys[1].id)
+    edit_output(mut other, .Delete { id })
+    assert other.config.presets.len() == 3u64
+}
+
+test "preset preview shows the retained crop at the requested position" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.source = .Some(make_sample_png_src(false))
+    st.converter.decoded_dims = (400u32, 800u32)
+    st.converter.preview_tex = ui.ImageId { raw: 1u32 }
+    edit_output(mut st, .Load { id: 2u64 })
+    edit_output(mut st, .AnchorY { value: 100u32 })
+    edit_output(mut st, .ToggleList)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 1200.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let preview = settings_content_body_id().child("conv_preview_card").child("conv_prev_row").child("prev_well").child("crop_preview")
+    let .Some(img) = scene.rect_of(preview.child("conv_img")) else { assert false; return }
+    let .Some(keep) = scene.rect_of(preview.child("mask_y").child("mask_x").child("keep")) else { assert false; return }
+    assert keep.h == 65.0 && keep.w == 65.0 && keep.y == img.y + 65.0
+}
+
+test "mouse crop draws a box then moves it and zooms without scrolling the page" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.source = .Some(make_sample_png_src(false))
+    st.converter.decoded_dims = (1000u32, 1000u32)
+    st.converter.preview_tex = ui.ImageId { raw: 1u32 }
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let preview = settings_content_body_id().child("conv_preview_card").child("conv_prev_row").child("prev_well").child("crop_preview")
+    let .Some(img) = scene.rect_of(preview.child("crop_hit")) else { assert false; return }
+    let x = img.x + img.w * 0.2
+    let y = img.y + img.h * 0.2
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Move { x: x + 65.0, y: y + 65.0 })
+    settings_input(mut scene, mut st, .Up { x: x + 65.0, y: y + 65.0 })
+    assert st.converter.frame.crop_percent == 50u32
+    assert st.converter.frame.anchor_x == 40u32
+    settings_input(mut scene, mut st, .Down { x: x + 20.0, y: y + 20.0 })
+    settings_input(mut scene, mut st, .Move { x: x + 33.0, y: y + 20.0 })
+    settings_input(mut scene, mut st, .Up { x: x + 33.0, y: y + 20.0 })
+    assert st.converter.frame.anchor_x == 60u32
+    settings_input(mut scene, mut st, .Wheel { x: x + 13.0, y, dy: -24.0 })
+    assert st.converter.frame.crop_percent == 45u32
+    assert st.content_scroll_target == 0.0
+    let rect = plan_frame(1000u32, 1000u32, st.converter.frame)
+    assert rect.x >= 297u32 && rect.x <= 303u32
+}
+
+test "Explorer selections survive JSON and dispatch preset options to the worker" {
+    let st = AppState.new(default_config())
+    edit_output(mut st, .MenuFormat { bit: 2u32 })
+    edit_output(mut st, .MenuPreset { id: 2u64 })
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg.menu_formats == 509u32 && cfg.presets[1].in_menu
+    let .Some((fmt, opts)) = explorer_target(cfg, "preset-2") else { assert false; return }
+    assert fmt == .Png && opts.frame.max_w == 512u32
+    start_side_by_side_job(mut st, "a.png", make_sample_png_src(false), fmt, 10u64, opts)
+    assert st.pending_jobs[0].options == opts && !st.pending_jobs[0].should_paste
+    assert explorer_target(cfg, "preset-999") is .None
+    assert explorer_target(cfg, "jpg") is .Some(_)
+}
+
+test "preset list and editor are separate screens and Escape discards the draft" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Presets
+    st.converter.quality = 64u8
+    let body = settings_content_body_id()
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(body.child("library")) is .Some(_)
+    assert scene.rect_of(body.child("menu")) is .Some(_)
+    assert scene.rect_of(body.child("sec_conv_opts")) is .None
+    assert scene.rect_of(body.child("preset_identity")) is .None
+    let .Some(edit) = scene.rect_of(body.child("library").child("p_1").child("manage").child("edit")) else { assert false; return }
+    let x = edit.x + edit.w * 0.5
+    let y = edit.y + edit.h * 0.5
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.preset_editor_open && st.preset_edit_id == .Some(1u64)
+    assert scene.rect_of(body.child("preset_identity")) is .Some(_)
+    assert scene.rect_of(body.child("sec_conv_opts")) is .Some(_)
+    assert scene.rect_of(body.child("library")) is .None
+    assert scene.rect_of(body.child("menu")) is .None
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .ConverterSetQuality { value: 12u8 }, mut cmds)
+    assert st.preset_draft.quality == 12u8 && st.converter.quality == 64u8
+    settings_input(mut scene, mut st, .Key { key: .Escape })
+    assert !st.preset_editor_open && st.config.presets[0].options.quality == 85u8
+    assert !st.pending_config_save
+}
+
+test "renaming keeps Explorer and shortcut links and rejects a duplicate name" {
+    let st = AppState.new(default_config())
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SelectTab { tab: .Presets }, mut cmds)
+    edit_output(mut st, .MenuPreset { id: 1u64 })
+    st.config.hotkeys[0].action = .PastePreset { id: 1u64 }
+    update_app(mut st, .OpenPreset { id: .Some(1u64) }, mut cmds)
+    edit_output(mut st, .Name { text: "Avatar" })
+    update_app(mut st, .SavePreset, mut cmds)
+    assert st.preset_editor_open && st.config.presets[0].name == "Web"
+    edit_output(mut st, .Name { text: "Small web" })
+    update_app(mut st, .ConverterSetQuality { value: 77u8 }, mut cmds)
+    update_app(mut st, .SavePreset, mut cmds)
+    assert !st.preset_editor_open && st.config.presets.len() == 3u64
+    assert st.config.presets[0].in_menu && st.config.presets[0].id == 1u64
+    assert preset_action_label(st.config, st.config.hotkeys[0].action) == "Paste: Small web"
+    let .Some((fmt, opts)) = explorer_target(st.config, "preset-1") else { assert false; return }
+    assert fmt == .Webp && opts.quality == 77u8
+    assert st.converter.output_format == .Png && st.converter.quality == 90u8
+}
+
+test "preset delete is circular, aligned to shortcut and cancels on drag out" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Presets
+    let scene = ui.Scene.open<Msg>(2048u64, 740.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let row = settings_content_body_id().child("library").child("p_1").child("manage")
+    let .Some(del) = scene.rect_of(row.child("delete")) else { assert false; return }
+    let .Some(bind) = scene.rect_of(row.child("bind")) else { assert false; return }
+    assert del.w == del.h && del.h == bind.h && del.y == bind.y
+    let rim = row.child("delete").child("pill_stage").child("rim_light")
+    assert scene.rect_of(rim) is .None
+    let x = del.x + del.w * 0.5
+    let y = del.y + del.h * 0.5
+    settings_input(mut scene, mut st, .Move { x, y })
+    settings_input(mut scene, mut st, .Tick { now_ns: 350000000u64 })
+    assert scene.rect_of(rim) is .None
+    settings_input(mut scene, mut st, .Move { x: bind.x + bind.w * 0.5, y })
+    for i in 1u64..15u64 {
+        settings_input(mut scene, mut st, .Tick { now_ns: 350000000u64 + i * 16000000u64 })
+    }
+    assert scene.rect_of(row.child("bind").child("pill_stage").child("rim_light")) is .Some(_)
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Move { x: x - 60.0, y })
+    settings_input(mut scene, mut st, .Up { x: x - 60.0, y })
+    assert st.config.presets.len() == 3u64
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.config.presets.len() == 2u64
+}

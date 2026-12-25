@@ -5,6 +5,11 @@ pub fn check_codecs() -> u8 needs { Win32Sys, std.sys.Fs, std.sys.Stdio } {
     try {
         let png = std.sys.Fs.read("assets/app-32.png")?
         let src = decode_image(png.view_of(), .Png)?
+        let webp = encode_image(src, .Webp, ConvertOptions { webp_lossy: true, quality: 78u8,
+            frame: FrameOptions { ratio_w: 2u32, ratio_h: 1u32, max_w: 20u32, limit_kb: 4u32 }
+        })?
+        let roundtrip = decode_image(webp.view_of(), .Webp)?
+        if roundtrip.w != 20u32 || roundtrip.h != 10u32 || webp.len() > 4096u64 { return 7u8 }
         let formats: Vec<OutputFormat> = [.Avif, .Tiff, .Jxl]
         for format in formats {
             let bytes = encode_image(src, format, ConvertOptions.hotkey_default())?
@@ -44,6 +49,56 @@ pub fn check_batch(dir: str) -> u8 needs { Win32Sys, std.sys.Fs } {
     }
     if state.converter.batch.running || state.converter.batch.failed != 1u64 { return 11u8 }
     if state.converter.batch.finished != 3u64 { return 12u8 }
+    if state.converter.batch.results[0].label != "a-converted.tiff" { return 13u8 }
+
+    let destination = join_win_path(dir, "Готовые файлы")
+    try { std.sys.Fs.make_dir_all(destination)? } catch { _ => return 14u8 }
+    state.converter.output_dir = destination.clone()
+    update_app(mut state, .ConverterSetFormat { format: .Png }, mut cmds)
+    update_app(mut state, .ConverterSetName { pattern: "Тест-{n}-{name}" }, mut cmds)
+    update_app(mut state, .ConverterSave, mut cmds)
+    for i in 0u64..3u64 {
+        let .Some(request) = next_batch_request(mut state.converter) else { return 15u8 }
+        let result = run_worker_request(move request, |_id| false, |_id, _p| ())
+        apply_worker_result(mut state, move result)
+    }
+    if state.converter.batch.failed != 1u64 || state.converter.batch.running { return 16u8 }
+    // A single image with the same requested name must keep the batch output.
+    load_converter_file(mut state, last)
+    update_app(mut state, .ConverterSetName { pattern: "Тест-001-a" }, mut cmds)
+    handle_converter_export(mut state, false)
+    if state.converter.status_is_error { return 17u8 }
+    try {
+        let names = ["Тест-001-a.png", "Тест-003-Фото 2.png", "Тест-001-a-converted.png"]
+        let widths = [32u32, 64u32, 64u32]
+        for i in 0u64..names.len() {
+            let data = std.sys.Fs.read(join_win_path(destination, names[i]))?
+            let img = decode_image(data.view_of(), .Png)?
+            if img.w != widths[i] { return 18u8 }
+        }
+    } catch { _ => return 19u8 }
+
+    // Exercise a queue larger than a dialog's initial UTF-8 buffer, without
+    // loading the entire selection into memory as decoded images.
+    let paths: Vec<str> = []
+    try {
+        let png = std.sys.Fs.read(first)?
+        for i in 0u64..128u64 {
+            let path = join_win_path(dir, "source-$i.png")
+            if write_conversion(path, png.view_of()) is .None { return 20u8 }
+            paths.push(move path)
+        }
+    } catch { _ => return 21u8 }
+    load_converter_file(mut state, std.text.join(paths, "\t"))
+    update_app(mut state, .ConverterSetFormat { format: .Bmp }, mut cmds)
+    update_app(mut state, .ConverterSetName { pattern: "Series" }, mut cmds)
+    update_app(mut state, .ConverterSave, mut cmds)
+    for i in 0u64..128u64 {
+        let .Some(request) = next_batch_request(mut state.converter) else { return 22u8 }
+        apply_worker_result(mut state, run_worker_request(move request, |_id| false, |_id, _p| ()))
+    }
+    if state.converter.batch.failed != 0u64 || state.converter.batch.running { return 23u8 }
+    if state.converter.batch.results[127].label != "Series-128.bmp" { return 24u8 }
     0u8
 }
 

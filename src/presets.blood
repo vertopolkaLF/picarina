@@ -1,0 +1,275 @@
+namespace picpaster
+
+@derive(Eq, Show, std.Json)
+pub struct ExportPreset {
+    pub id: u64
+    pub in_menu: bool = false
+    pub name: str
+    pub format: OutputFormat
+    pub options: ConvertOptions
+}
+
+fn clone_presets(cfg: view AppConfig) -> Vec<ExportPreset> {
+    let result: Vec<ExportPreset> = []
+    for p in cfg.presets {
+        result.push(ExportPreset { id: p.id, in_menu: p.in_menu, name: p.name.clone(), format: p.format, options: p.options })
+    }
+    move result
+}
+
+fn converter_options(conv: view ManualConverterState) -> ConvertOptions {
+    ConvertOptions {
+        quality: conv.quality, png_compression: conv.png_compression, bg_rgb: conv.bg_rgb
+        frame: conv.frame, webp_lossy: conv.webp_lossy
+    }
+}
+
+fn preset_index(cfg: view AppConfig, id: u64) -> Option<u64> {
+    let i = 0u64
+    while i < cfg.presets.len() {
+        if cfg.presets[i].id == id { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+fn preset_action_label(cfg: view AppConfig, action: HotkeyAction) -> str {
+    if action is .PastePreset { id } {
+        if preset_index(cfg, id) is .Some(i) { return "Paste: ${cfg.presets[i].name}" }
+    }
+    action_label(action)
+}
+
+fn starter_presets() -> Vec<ExportPreset> {
+    [
+        ExportPreset { id: 1u64, name: "Web", format: .Webp, options: ConvertOptions {
+            webp_lossy: true, quality: 85u8, frame: FrameOptions { max_w: 1920u32, max_h: 1920u32 }
+        } },
+        ExportPreset { id: 2u64, name: "Avatar", format: .Png, options: ConvertOptions {
+            frame: FrameOptions { ratio_w: 1u32, ratio_h: 1u32, max_w: 512u32, max_h: 512u32 }
+        } },
+        ExportPreset { id: 3u64, name: "Under 500 KB", format: .Jpeg, options: ConvertOptions {
+            frame: FrameOptions { limit_kb: 500u32 }
+        } }
+    ]
+}
+
+@derive(Copy, Eq)
+pub enum FrameField { Width, Height, RatioW, RatioH, Limit }
+
+pub enum OutputEdit {
+    Number { pub field: FrameField, pub text: str }
+    AnchorX { pub value: u32 }
+    AnchorY { pub value: u32 }
+    Retain { pub value: u32 }
+    Ratio { pub w: u32, pub h: u32 }
+    ToggleWebp
+    ToggleList
+    Drag { pub event: ui.DragEvent }
+    Zoom { pub x: f32, pub y: f32, pub delta: f32 }
+    MenuFormat { pub bit: u32 }
+    MenuPreset { pub id: u64 }
+    Reset
+    Name { pub text: str }
+    SetFormat { pub format: OutputFormat }
+    AdjustQuality { pub delta: i32 }
+    SetQuality { pub value: u8 }
+    AdjustPngCompression { pub delta: i32 }
+    SetPngCompression { pub value: u8 }
+    SetBgRgb { pub rgb: u32 }
+    SetBgHex { pub hex: str }
+    Load { pub id: u64 }
+    Delete { pub id: u64 }
+}
+
+fn apply_options(mut conv: ManualConverterState, format: OutputFormat, opts: ConvertOptions) {
+    conv.output_format = format
+    conv.format_scroll = .None
+    conv.quality = std.num.clamp(opts.quality, 1u8, 100u8)
+    conv.png_compression = std.num.min(opts.png_compression, 9u8)
+    conv.bg_rgb = opts.bg_rgb
+    conv.bg_hex = format_hex_rgb(opts.bg_rgb)
+    conv.frame = opts.frame
+    conv.webp_lossy = opts.webp_lossy
+}
+
+fn save_preset(mut state: AppState) -> bool {
+    let name = state.preset_draft.preset_name.trim()
+    if name.is_empty() || name.len() > 48u64 {
+        push_toast(mut state, "Enter a preset name (up to 48 bytes)", true)
+        return false
+    }
+    let format = state.preset_draft.output_format
+    let options = converter_options(state.preset_draft)
+    let id = 1u64
+    for p in state.config.presets {
+        if p.name == name && state.preset_edit_id != .Some(p.id) {
+            push_toast(mut state, "A preset with this name already exists", true)
+            return false
+        }
+        id = std.num.max(id, p.id + 1u64)
+    }
+    if state.preset_edit_id is .Some(key) {
+        let .Some(i) = preset_index(state.config, key) else { return false }
+        if state.converter.preset_name == state.config.presets[i].name {
+            state.converter.preset_name = name.clone()
+        }
+        state.config.presets[i].name = name
+        state.config.presets[i].format = format
+        state.config.presets[i].options = options
+    } else {
+        state.config.presets.push(ExportPreset { id, name, format, options })
+    }
+    state.pending_config_save = true
+    state.status_toast = ""
+    true
+}
+
+fn edit_output(mut state: AppState, move edit: OutputEdit) {
+    match move edit {
+        .MenuFormat { bit } => {
+            let mask = state.config.menu_formats ^ bit
+            if mask == 0u32 && menu_count(state.config) == 0u64 {
+                push_toast(mut state, "Keep at least one menu item", true)
+                return
+            }
+            state.config.menu_formats = mask
+            state.pending_config_save = true
+            return
+        }
+        .MenuPreset { id } => {
+            let .Some(i) = preset_index(state.config, id) else { return }
+            if last_menu_item(state.config, i) {
+                push_toast(mut state, "Keep at least one menu item", true)
+                return
+            }
+            state.config.presets[i].in_menu = !state.config.presets[i].in_menu
+            state.pending_config_save = true
+            return
+        }
+        .Delete { id } => {
+            let .Some(i) = preset_index(state.config, id) else { return }
+            if last_menu_item(state.config, i) {
+                push_toast(mut state, "Select another Explorer item first", true)
+                return
+            }
+            for binding in state.config.hotkeys {
+                if binding.action == (HotkeyAction.PastePreset { id }) {
+                    push_toast(mut state, "Remove the linked shortcut in Hotkeys first", true)
+                    return
+                }
+            }
+            if state.converter.preset_name == state.config.presets[i].name { state.converter.preset_name = "" }
+            let j = i
+            while j + 1u64 < state.config.presets.len() {
+                state.config.presets.swap(j, j + 1u64)
+                j += 1u64
+            }
+            try { let _ = state.config.presets.pop()? } catch { NotFound => return }
+            state.pending_config_save = true
+            return
+        }
+        .Load { id } => {
+            if state.converter.batch.running { return }
+            let .Some(i) = preset_index(state.config, id) else { return }
+            let p = state.config.presets[i]
+            state.converter.presets_open = false
+            state.converter.preset_name = p.name.clone()
+            apply_options(mut state.converter, p.format, p.options)
+        }
+        other => {
+            if state.preset_editor_open {
+                edit_parameters(mut state.preset_draft, move other)
+            } else if !state.converter.batch.running {
+                edit_parameters(mut state.converter, move other)
+            }
+            return
+        }
+    }
+    reset_export_status(mut state.converter)
+}
+
+fn edit_parameters(mut conv: ManualConverterState, move edit: OutputEdit) {
+    match move edit {
+        .SetFormat { format } => {
+            conv.output_format = format
+            conv.format_scroll = .None
+        }
+        .AdjustQuality { delta } => {
+            let next = std.num.clamp(conv.quality.to_i32() + delta, 1i32, 100i32).to_u8()
+            conv.quality = next
+        }
+        .SetQuality { value } => {
+            conv.quality = std.num.clamp(value, 1u8, 100u8)
+        }
+        .AdjustPngCompression { delta } => {
+            let next = std.num.clamp(conv.png_compression.to_i32() + delta, 0i32, 9i32).to_u8()
+            conv.png_compression = next
+        }
+        .SetPngCompression { value } => {
+            conv.png_compression = std.num.clamp(value, 0u8, 9u8)
+        }
+        .SetBgRgb { rgb } => {
+            conv.bg_rgb = rgb & 0xFFFFFFu32
+            conv.bg_hex = format_hex_rgb(conv.bg_rgb)
+        }
+        .SetBgHex { hex } => {
+            conv.bg_hex = hex.clone()
+            if parse_hex_rgb(hex) is .Some(rgb) {
+                conv.bg_rgb = rgb
+            }
+        }
+        .Drag { event } => {
+            if event.kind is .Start {
+                conv.drag_origin = conv.frame
+                return
+            }
+            let c = conv
+            let next = drag_frame(c.drag_origin, c.decoded_dims, event)
+            conv.frame = next
+        }
+        .Zoom { x, y, delta } => {
+            let next = zoom_frame(conv.frame, conv.decoded_dims, x, y, delta)
+            conv.frame = next
+        }
+        .ToggleList => {
+            conv.presets_open = !conv.presets_open
+            return
+        }
+        .Name { text } => {
+            conv.preset_name = move text
+            return
+        }
+        .Reset => {
+            conv.preset_name = ""
+            apply_options(mut conv, .Png, ConvertOptions.hotkey_default())
+        }
+        .ToggleWebp => conv.webp_lossy = !conv.webp_lossy
+        .Ratio { w, h } => {
+            conv.frame.ratio_w = w
+            conv.frame.ratio_h = h
+            conv.frame.anchor_x = 50u32
+            conv.frame.anchor_y = 50u32
+            conv.frame.crop_percent = 100u32
+        }
+        .AnchorX { value } => conv.frame.anchor_x = std.num.min(value, 100u32)
+        .AnchorY { value } => conv.frame.anchor_y = std.num.min(value, 100u32)
+        .Retain { value } => conv.frame.crop_percent = std.num.clamp(value, 1u32, 100u32)
+        .Number { field, text } => {
+            let value = if text.is_empty() { 0u64 } else {
+                try { std.num.parse_u64(text)? } catch { _ => return }
+            }
+            if value > 999999u64 { return }
+            let n = value.to_u32()
+            match field {
+                .Width => conv.frame.max_w = n
+                .Height => conv.frame.max_h = n
+                .RatioW => conv.frame.ratio_w = n
+                .RatioH => conv.frame.ratio_h = n
+                .Limit => conv.frame.limit_kb = n
+            }
+        }
+        _ => return
+    }
+    reset_export_status(mut conv)
+}

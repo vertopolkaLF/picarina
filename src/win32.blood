@@ -25,6 +25,7 @@ pub shareable extern service Win32Sys {
     fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
     fn update_control(action: i32, version: [u8], mut result: [u8]) -> i32 = "pp_win_session_update"
     fn get_autostart() -> i32 = "pp_win_get_autostart"
+    fn configure_menu(mode: i32, mask: u32, names: [u8]) -> i32 = "pp_win_configure_menu"
     fn explorer_menu(mode: i32) -> i32 = "pp_win_explorer_menu"
     fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
     fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"
@@ -39,6 +40,8 @@ pub shareable extern service Win32Sys {
     fn foreground() -> u64 = "pp_win_foreground"
     fn card_focus(title: [u8], target: u64, activate: i32) -> i32 = "pp_win_card_focus"
     fn setup_frameless(title_utf8: [u8]) -> i32 = "pp_win_setup_frameless"
+    fn take_edit_menu(mut point: [i32]) -> u64 = "pp_win_take_edit_menu"
+    fn show_edit_menu(owner: u64, selected: i32) -> i32 = "pp_win_show_edit_menu"
     fn set_drag_regions(bottom: f32, buttons: [f32]) = "pp_win_set_drag_regions"
     fn start_drag(title_utf8: [u8]) -> i32 = "pp_win_start_drag"
     fn minimize(title_utf8: [u8]) -> i32 = "pp_win_minimize"
@@ -49,6 +52,8 @@ pub shareable extern service Win32Sys {
     fn sync_settings_client_size() -> i32 = "pp_win_sync_settings_client_size"
     fn get_app_icon_rgba(mut buf: [u8]) -> i64 = "pp_win_get_app_icon_rgba"
     fn open_file_dialog(filter_kind: i32, mut buf: [u8]) -> i64 = "pp_win_open_file_dialog"
+    fn choose_folder(initial: [u8], mut buf: [u8]) -> i64 = "pp_win_choose_folder"
+    fn write_new(path: [u8], data: [u8]) -> i32 = "pp_win_write_new"
     fn save_file_dialog(default_name: [u8], mut buf: [u8]) -> i64 = "pp_win_save_file_dialog"
     fn open_url(url_utf8: [u8]) -> i32 = "pp_win_open_url"
     fn rename_file(old_utf8: [u8], new_utf8: [u8]) -> i32 = "pp_win_rename_file"
@@ -342,6 +347,36 @@ pub fn win32_open_file_dialog(filter_kind: i32) -> Option<str> needs { Win32Sys 
     if rc <= 0i64 { return .None }
     let s = bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])
     if s.is_empty() { .None } else { .Some(move s) }
+}
+
+fn choose_output_folder(mut conv: ManualConverterState) needs { Win32Sys } {
+    // A Windows path can contain up to 32767 UTF-16 code units.
+    let buf = alloc_zero_bytes(98304u64)
+    let initial = std.bytes.of_str(conv.output_dir)
+    let n = Win32Sys.choose_folder(initial.view_of(), mut buf.items.slice_mut(0u64, buf.len()))
+    if n > 0i64 {
+        conv.output_dir = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
+        reset_export_status(mut conv)
+    } else if n < 0i64 {
+        conv.status_message = "Could not open the folder picker"
+        conv.status_is_error = true
+    }
+}
+
+fn write_conversion(path: str, data: [u8]) -> Option<str> needs { Win32Sys } {
+    let (dir, stem) = split_dir_and_stem(path)
+    let ext = path_extension(path)
+    let candidate = path.clone()
+    let i = 1u64
+    loop {
+        let name = std.bytes.of_str(candidate)
+        let result = Win32Sys.write_new(name.view_of(), data)
+        if result > 0i32 { return .Some(move candidate) }
+        if result < 0i32 { return .None }
+        let suffix = if i == 1u64 { "-converted" } else { "-converted-$i" }
+        candidate = join_win_path(dir, "$stem$suffix.$ext")
+        i += 1u64
+    }
 }
 
 pub fn win32_save_file_dialog(default_name: str) -> Option<str> needs { Win32Sys } {

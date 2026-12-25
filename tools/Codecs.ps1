@@ -21,15 +21,15 @@ try {
     cargo build @options
     if ($LASTEXITCODE) { throw 'Codec build failed' }
     Copy-Item "$root\dist\codecs\x86_64-pc-windows-msvc\release\picpaster_codecs.dll" $Destination -Force
-    $metadata = cargo metadata --locked --offline --format-version 1 --manifest-path "$root\codecs\Cargo.toml" | ConvertFrom-Json
+    $metadata = cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --format-version 1 --manifest-path "$root\codecs\Cargo.toml" | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Cannot enumerate codec dependencies' }
     $notices = foreach ($pkg in $metadata.packages) {
         if (!$pkg.source) { continue }
         "$($pkg.name) $($pkg.version) - $($pkg.license)"
         $dir = Split-Path -Parent $pkg.manifest_path
         $files = Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)' }
-        if ($pkg.name -eq 'libaom-sys') {
-            $files = Get-ChildItem "$dir\vendor" -File -Recurse -Include LICENSE*,PATENTS*
+        if ($pkg.name -in @('libaom-sys', 'libwebp-sys')) {
+            $files = Get-ChildItem "$dir\vendor" -File -Recurse -Include LICENSE*,COPYING*,PATENTS*
         } elseif ($pkg.name -eq 'libavif-sys') {
             $files = Get-Item "$dir\libavif\LICENSE"
         } elseif ($pkg.name -eq 'alloc-stdlib') {

@@ -20,6 +20,7 @@ pub enum SettingsTab {
     General
     Hotkeys
     Convert
+    Presets
     About
 }
 
@@ -27,6 +28,7 @@ pub enum SettingsTab {
 pub enum ActionKind {
     SelectFormatAndPaste
     PasteAsFormat
+    PastePreset { pub id: u64 }
     PasteAsFile
     OpenSettings
 }
@@ -34,6 +36,8 @@ pub enum ActionKind {
 @derive(Copy, Eq, Show)
 pub enum FileDialogReq {
     OpenImage
+    AddImages
+    OutputFolder
     ImportJson
     ExportJson
 }
@@ -105,8 +109,17 @@ pub struct PickerExit {
     pub left_ms: u64 = PICKER_FADE_MS
 }
 
+@derive(std.Json)
+pub struct BatchResult {
+    pub label: str
+    pub failed: bool
+}
+
+@derive(std.Json)
 pub struct ConversionBatch {
     pub paths: Vec<str> = []
+    pub results: Vec<BatchResult> = []
+    pub page: u64 = 0u64
     pub running: bool = false
     pub waiting: bool = false
     pub stopping: bool = false
@@ -116,7 +129,19 @@ pub struct ConversionBatch {
 }
 
 pub struct ManualConverterState {
+    pub editors: Vec<InputEditor> = []
+    pub frame: FrameOptions = FrameOptions {}
+    pub webp_lossy: bool = false
+    pub preset_name: str = ""
+    pub zoom_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub zoom_frame: Option<FrameOptions> = .None
+    pub drag_origin: FrameOptions = FrameOptions {}
+    pub presets_open: bool = false
     pub batch: ConversionBatch = ConversionBatch {}
+    pub stored_batch_size: u64 = 0u64
+    pub output_dir: str = ""
+    pub name_pattern: str = ""
+    pub source_path: str = ""
     pub source: Option<ImageSource> = .None
     pub stored: Option<StoredImage> = .None
     pub decoded_dims: (u32, u32) = zero_dims()
@@ -150,10 +175,11 @@ pub struct HotkeyEditorState {
 
 pub enum WorkerRequest {
     Card { pub job: WorkerJob }
-    BatchFile { pub path: str, pub format: OutputFormat, pub options: ConvertOptions }
+    BatchFile { pub path: str, pub output: str, pub format: OutputFormat, pub options: ConvertOptions }
 }
 
 pub struct WorkerJob {
+    pub manual_output: str = ""
     pub options: ConvertOptions = ConvertOptions.hotkey_default()
     pub card_id: u64
     pub paste_window: u64 = 0u64
@@ -207,6 +233,9 @@ pub struct AppState {
     pub cards: Vec<ProgressCard> = []
     pub next_card_id: u64 = 1u64
     pub origin_cache: OriginCache
+    pub preset_editor_open: bool = false
+    pub preset_edit_id: Option<u64> = .None
+    pub preset_draft: ManualConverterState = ManualConverterState {}
     pub converter: ManualConverterState
     pub hk_editor: HotkeyEditorState
     pub btn_fx: BtnFxState
@@ -490,6 +519,7 @@ pub fn start_paste_job(
     dims: (u32, u32),
     preview: Option<RgbaImage>,
     fallback_unix: u64,
+    options: ConvertOptions = ConvertOptions.hotkey_default(),
 ) {
     let id = state.next_card_id
     state.next_card_id += 1u64
@@ -514,6 +544,7 @@ pub fn start_paste_job(
         should_paste: true
     })
     state.pending_jobs.push(WorkerJob {
+        options
         card_id: id
         source: move job_src
         target
@@ -532,6 +563,7 @@ pub fn start_side_by_side_job(
     move source: ImageSource,
     target: OutputFormat,
     fallback_unix: u64,
+    options: ConvertOptions = ConvertOptions.hotkey_default(),
 ) {
     let id = state.next_card_id
     state.next_card_id += 1u64
@@ -552,6 +584,7 @@ pub fn start_side_by_side_job(
         card_id: id
         source: move source
         target: .Some(target)
+        options
         stem: move job_stem
         temp_dir: ""
         side_by_side_src_path: .Some(src_path.clone())
@@ -755,6 +788,43 @@ pub fn finish_card_rename(mut state: AppState, card_id: u64, new_path: str) {
     }
 }
 
+const BATCH_PAGE_SIZE: u64 = 3u64
+
+fn can_resume_batch(batch: view ConversionBatch) -> bool {
+    !batch.running && batch.stopping && batch.finished < batch.paths.len()
+}
+
+fn reset_export_status(mut conv: ManualConverterState) {
+    conv.status_message = ""
+    conv.status_is_error = false
+    conv.batch.finished = 0u64
+    conv.batch.failed = 0u64
+    conv.batch.first_error = ""
+    conv.batch.stopping = false
+    conv.batch.results.clear()
+}
+
+// Number by position in the selection, including unreadable files. Expand
+// the original stem last so that tokens in a source filename stay literal.
+fn export_stem(pattern: str, original: str, index: u64, batch: bool) -> str {
+    let text = pattern.trim()
+    if text.is_empty() { return sanitize_filename_stem(original, 0u64) }
+    if !batch { return sanitize_filename_stem(text, 0u64) }
+    let number = index + 1u64
+    let seq = if number < 10u64 { "00$number" } else if number < 100u64 { "0$number" } else { "$number" }
+    let expanded = if text.contains("{name}") || text.contains("{n}") {
+        std.text.replace(std.text.replace(text, "{n}", seq), "{name}", original)
+    } else { "$text-$seq" }
+    sanitize_filename_stem(expanded, 0u64)
+}
+
+fn batch_output_path(conv: view ManualConverterState, index: u64) -> str {
+    let (parent, original) = split_dir_and_stem(conv.batch.paths[index])
+    let dir = if conv.output_dir.is_empty() { move parent } else { conv.output_dir.clone() }
+    let stem = export_stem(conv.name_pattern, original, index, true)
+    join_win_path(dir, "$stem.${OutputFormat.ext(conv.output_format)}")
+}
+
 // Reserve ID zero for the manual converter. Only one file is in flight so
 // a large selection never queues decoded images or crowds out hotkey jobs.
 fn next_batch_request(mut conv: ManualConverterState) -> Option<WorkerRequest> {
@@ -763,14 +833,18 @@ fn next_batch_request(mut conv: ManualConverterState) -> Option<WorkerRequest> {
     let path = conv.batch.paths[conv.batch.finished].clone()
     .Some(.BatchFile {
         path: move path
+        output: batch_output_path(conv, conv.batch.finished)
         format: conv.output_format
-        options: ConvertOptions { quality: conv.quality, png_compression: conv.png_compression, bg_rgb: conv.bg_rgb }
+        options: converter_options(conv)
     })
 }
 
-fn finish_batch_file(mut conv: ManualConverterState, error: str) {
+fn finish_batch_file(mut conv: ManualConverterState, error: str, output: str = "") {
     if !conv.batch.waiting { return }
     conv.batch.waiting = false
+    let (_, stem) = split_dir_and_stem(output)
+    let label = if error.is_empty() { "$stem.${path_extension(output)}" } else { error.clone() }
+    conv.batch.results.push(BatchResult { label: move label, failed: !error.is_empty() })
     if !error.is_empty() {
         conv.batch.failed += 1u64
         if conv.batch.first_error.is_empty() {
@@ -784,7 +858,8 @@ fn finish_batch_file(mut conv: ManualConverterState, error: str) {
         let saved = conv.batch.finished - conv.batch.failed
         let prefix = if conv.batch.stopping && conv.batch.finished < conv.batch.paths.len() { "Stopped. " } else { "" }
         conv.status_is_error = conv.batch.failed > 0u64
-        conv.status_message = "${prefix}Saved $saved of ${conv.batch.paths.len()} beside the originals"
+        let where_to = if conv.output_dir.is_empty() { "beside the originals" } else { "to ${conv.output_dir}" }
+        conv.status_message = "${prefix}Saved $saved of ${conv.batch.paths.len()} $where_to"
         if conv.status_is_error {
             conv.status_message = "${prefix}Saved $saved, failed ${conv.batch.failed}. ${conv.batch.first_error}"
         }
@@ -802,7 +877,7 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
             }
         }
         .Done { card_id, output_path, output_size, target_label, dims, preview_rgba, should_paste, original_source } => {
-            if card_id == 0u64 { finish_batch_file(mut state.converter, ""); return }
+            if card_id == 0u64 { finish_batch_file(mut state.converter, "", output_path); return }
             if should_paste {
                 OriginCache.record_output(mut state.origin_cache, output_path, original_source)
             }
@@ -976,7 +1051,7 @@ pub fn execute_worker_job(
     if is_cancelled() { return .Cancelled { card_id: job.card_id } }
     emit_progress(0.25)
 
-    // Side-by-side Explorer conversion (--convert-file).
+    // File conversion from Explorer or the manual queue.
     if job.side_by_side_src_path is .Some(src_path) {
         let .Some(target_fmt) = job.target else {
             return .Failed { card_id: job.card_id, message: "Missing target format" }
@@ -997,10 +1072,18 @@ pub fn execute_worker_job(
         }
         if is_cancelled() { return .Cancelled { card_id: job.card_id } }
         emit_progress(0.85)
-        let out_path = resolve_side_by_side_path(src_path, OutputFormat.ext(target_fmt), file_exists)
         let out_size = encoded.len()
-        if !write_file(out_path, encoded) {
-            return .Failed { card_id: job.card_id, message: "Failed to write output file" }
+        let out_path = if !job.manual_output.is_empty() {
+            let .Some(saved) = write_conversion(job.manual_output, encoded.view_of()) else {
+                return .Failed { card_id: job.card_id, message: "Cannot write to the output folder" }
+            }
+            move saved
+        } else {
+            let path = resolve_side_by_side_path(src_path, OutputFormat.ext(target_fmt), file_exists)
+            if !write_file(path, encoded) {
+                return .Failed { card_id: job.card_id, message: "Failed to write output file" }
+            }
+            move path
         }
         return .Done {
             card_id: job.card_id
@@ -1064,7 +1147,7 @@ pub fn execute_worker_job(
             let preview = make_preview_rgba(decoded, 128u32)
             emit_progress(0.55)
             let encoded = try {
-                encode_image(decoded, target_fmt, ConvertOptions.hotkey_default())?
+                encode_image(decoded, target_fmt, job.options)?
             } catch {
                 e => return .Failed { card_id: job.card_id, message: "Encode failed: $e" }
             }
@@ -1114,6 +1197,7 @@ pub fn save_hotkey_editor(mut state: AppState) {
     if !state.hk_editor.open || state.hk_editor.recording || shortcut_is_empty(state.hk_editor) || shortcut_in_use(state) { return }
     let action: HotkeyAction = match state.hk_editor.action_kind {
         .SelectFormatAndPaste => .SelectFormatAndPaste
+        .PastePreset { id } => .PastePreset { id }
         .PasteAsFormat => .PasteAsFormat { format: state.hk_editor.target_format }
         .PasteAsFile => .PasteAsFile
         .OpenSettings => .OpenSettings
@@ -1194,17 +1278,22 @@ pub fn open_hotkey_editor_new(mut state: AppState) {
     }
 }
 
+fn hotkey_editor_selection(action: HotkeyAction) -> (ActionKind, OutputFormat) {
+    match action {
+        .SelectFormatAndPaste => (ActionKind.SelectFormatAndPaste, OutputFormat.Png)
+        .PastePreset { id } => (ActionKind.PastePreset { id }, OutputFormat.Png)
+        .PasteAsFormat { format } => (ActionKind.PasteAsFormat, format)
+        .PasteAsFile => (ActionKind.PasteAsFile, OutputFormat.Png)
+        .OpenSettings => (ActionKind.OpenSettings, OutputFormat.Png)
+    }
+}
+
 pub fn open_hotkey_editor_edit(mut state: AppState, binding_id: u64) {
     let i: u64 = 0u64
     while i < state.config.hotkeys.len() {
         if state.config.hotkeys[i].id == binding_id {
             let b = state.config.hotkeys[i]
-            let (kind, fmt) = match b.action {
-                .SelectFormatAndPaste => (ActionKind.SelectFormatAndPaste, OutputFormat.Png)
-                .PasteAsFormat { format } => (ActionKind.PasteAsFormat, format)
-                .PasteAsFile => (ActionKind.PasteAsFile, OutputFormat.Png)
-                .OpenSettings => (ActionKind.OpenSettings, OutputFormat.Png)
-            }
+            let (kind, fmt) = hotkey_editor_selection(b.action)
             state.pending_recording = .Some(true)
             state.hk_editor = HotkeyEditorState {
                 open: true

@@ -5,6 +5,7 @@ use zune_core::{bit_depth::BitDepth, colorspace::ColorSpace, options::EncoderOpt
 const AVIF: u32 = 1;
 const TIFF: u32 = 2;
 const JXL: u32 = 3;
+const WEBP: u32 = 4;
 
 fn rgba_len(w: u32, h: u32) -> Option<usize> {
     let pixels = u64::from(w) * u64::from(h);
@@ -54,6 +55,12 @@ fn encode(format: u32, w: u32, h: u32, quality: u32, rgba: &[u8]) -> Option<Vec<
                 .set_speed(7)
                 .set_max_threads(4);
             out = encoder.encode(&frame).ok()?.to_vec();
+        }
+        WEBP => {
+            out = webp::Encoder::from_rgba(rgba, w, h)
+                .encode_simple(false, quality.clamp(1, 100) as f32)
+                .ok()?
+                .to_vec();
         }
         TIFF => {
             use tiff::encoder::{colortype::RGB8, Compression, TiffEncoder};

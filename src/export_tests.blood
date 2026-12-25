@@ -1,0 +1,92 @@
+namespace picpaster
+
+test "export naming keeps originals, numbers plain names and expands literal source names only once" {
+    assert export_stem("", "Кадр 01", 0u64, true) == "Кадр 01"
+    assert export_stem("Серия", "a", 0u64, true) == "Серия-001"
+    assert export_stem("Серия", "b", 999u64, true) == "Серия-1000"
+    assert export_stem("www-{name}-{n}", "pic{n}", 10u64, true) == "www-pic{n}-011"
+    assert export_stem("{name}-small", "test", 99u64, true) == "test-small"
+    assert export_stem(" cover ", "a", 0u64, false) == "cover"
+    assert export_stem("a/b:c*?", "a", 0u64, false) == "abc"
+    assert export_stem("CON", "a", 0u64, false) == "_CON"
+    assert export_stem("nul.preview", "a", 0u64, false) == "_nul.preview"
+}
+
+test "batch supports adding and removing across pages, restoring settings and freezing destinations" {
+    provide { Win32Sys, std.sys.Host } {
+        let st = AppState.new(default_config())
+        let cmds = ui.Cmds.new<Msg>()
+        st.active_tab = .Convert
+        st.converter.source_path = "C:\\one\\a.jpg"
+        st.converter.source = .Some(make_sample_png_src(true))
+        load_converter_file(mut st, "D:\\b.png\tC:\\c.jpg", true)
+        assert st.converter.source is .None && st.converter.batch.paths.len() == 3u64
+        update_app(mut st, .ConverterSetName { pattern: "Сайт-{n}-{name}" }, mut cmds)
+        load_converter_file(mut st, "D:\\fourth.png", true)
+        load_converter_file(mut st, "d:/fourth.PNG\tD:\\b.png", true)
+        assert st.converter.batch.paths.len() == 4u64
+        update_app(mut st, .BatchPage { page: 1u64 }, mut cmds)
+        assert st.converter.batch.page == 1u64
+        update_app(mut st, .BatchRemove { index: 1u64 }, mut cmds)
+        assert st.converter.batch.page == 0u64
+        assert batch_output_path(st.converter, 1u64) == "C:\\Сайт-002-c.png"
+        update_app(mut st, .ConverterChooseFolder, mut cmds)
+        assert st.pending_file_dialog is .Some(.OutputFolder)
+        st.pending_file_dialog = .None
+        st.converter.output_dir = "D:\\Мои фото"
+        let restored = AppState.new(default_config())
+        assert restore_session(mut restored, session_json(st))
+        assert restored.converter.output_dir == st.converter.output_dir
+        assert restored.converter.name_pattern == st.converter.name_pattern
+        update_app(mut st, .ConverterSave, mut cmds)
+        update_app(mut st, .ConverterDefaultFolder, mut cmds)
+        update_app(mut st, .ConverterSetName { pattern: "ignore" }, mut cmds)
+        update_app(mut st, .BatchRemove { index: 0u64 }, mut cmds)
+        update_app(mut st, .ConverterSetFormat { format: .Gif }, mut cmds)
+        let .Some(.BatchFile { output, .. }) = next_batch_request(mut st.converter) else { assert false; return }
+        assert output == "D:\\Мои фото\\Сайт-001-a.png"
+        finish_batch_file(mut st.converter, "", "D:\\Мои фото\\Сайт-001-a-converted.png")
+        let .Some(.BatchFile { output: second, .. }) = next_batch_request(mut st.converter) else { assert false; return }
+        assert second == "D:\\Мои фото\\Сайт-002-c.png"
+        update_app(mut st, .StopBatch, mut cmds)
+        finish_batch_file(mut st.converter, "Invalid image")
+        let json = std.json.encode(st.converter.batch)
+        let saved = try { std.json.decode<ConversionBatch>(json)? } catch { _ => { assert false; return } }
+        assert saved.paths.len() == 3u64 && saved.results.len() == 2u64
+        assert saved.results[0].label == "Сайт-001-a-converted.png"
+        assert saved.results[1].failed && saved.results[1].label == "Invalid image"
+        assert can_resume_batch(saved)
+        update_app(mut st, .ResumeBatch, mut cmds)
+        let .Some(.BatchFile { output: third, .. }) = next_batch_request(mut st.converter) else { assert false; return }
+        assert third == "D:\\Мои фото\\Сайт-003-fourth.png"
+        finish_batch_file(mut st.converter, "", third)
+        assert !can_resume_batch(st.converter.batch) && st.converter.batch.finished == 3u64
+        update_app(mut st, .ConverterDefaultFolder, mut cmds)
+        assert batch_output_path(st.converter, 0u64) == "C:\\one\\Сайт-001-a.png"
+        assert st.converter.batch.results.is_empty()
+    }
+}
+
+test "export controls and batch pages fit the narrow settings window" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Convert
+    st.converter.output_dir = "C:\\Мои картинки\\A very long folder name that must not push the buttons outside the card"
+    st.converter.batch.paths = ["a.png", "b.bmp", "c.gif", "d.webp"]
+    let scene = ui.Scene.open<Msg>(2048u64, 740.0, 1400.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let body = settings_content_body_id()
+    let export = body.child("export_card").child("export")
+    let batch = body.child("batch_card").child("batch_body")
+    let choose = export.child("folder").child("choose")
+    let next = batch.child("heading").child("buttons").child("next")
+    for id in [choose, export.child("name").child("pattern"), export.child("help"), next,
+               batch.child("file_2").child("remove")] {
+        let .Some(r) = scene.rect_of(id) else { assert false; return }
+        assert r.w > 0.0 && r.x >= 190.0 && r.x + r.w <= 721.0
+    }
+    settings_input(mut scene, mut st, .Activate { id: choose })
+    assert st.pending_file_dialog is .Some(.OutputFolder)
+    settings_input(mut scene, mut st, .Activate { id: next })
+    assert st.converter.batch.page == 1u64
+}

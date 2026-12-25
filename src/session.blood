@@ -1,7 +1,7 @@
 namespace picpaster
 
 fn session_idle(state: view AppState) -> bool {
-    !state.settings_visible && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
+    !state.settings_visible && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
 }
 
 @derive(std.Json)
@@ -41,7 +41,17 @@ fn suspend_images(mut state: AppState) needs { Win32Sys } {
     if state.origin_cache.last_original is .Some(src) {
         state.origin_cache.stored = store_image(0u32, src)
     }
-    if state.converter.stored is .None && state.converter.source is .Some(src) {
+    // A queue and a single preview are mutually exclusive. Use the same
+    // chunked slot so large file lists never overflow the fixed session map.
+    if !state.converter.batch.paths.is_empty() {
+        let data = std.bytes.of_str(std.json.encode(state.converter.batch))
+        if Win32Sys.save_image(1u32, data.view_of()) != 0i32 {
+            state.converter.stored_batch_size = data.len()
+        } else {
+            state.converter.status_message = "Could not retain the file list. Open the files again."
+            state.converter.status_is_error = true
+        }
+    } else if state.converter.stored is .None && state.converter.source is .Some(src) {
         state.converter.stored = store_image(1u32, src)
         if state.converter.stored is .None {
             state.converter.status_message = "Could not retain image. Open it again."
@@ -52,6 +62,21 @@ fn suspend_images(mut state: AppState) needs { Win32Sys } {
 
 fn resume_converter(mut state: AppState) -> bool needs { Win32Sys } {
     if !state.settings_visible || state.active_tab != .Convert || state.converter.source is .Some(_) { return false }
+    let size = state.converter.stored_batch_size
+    if size > 0u64 {
+        state.converter.stored_batch_size = 0u64
+        let data = alloc_zero_bytes(size)
+        if Win32Sys.load_image(1u32, mut data.items.slice_mut(0u64, size)) != 0i32 {
+            let json = bytes_to_str_lossy(data.view_of())
+            if (try std.json.decode<ConversionBatch>(json)) is .Ok(batch) {
+                state.converter.batch = move batch
+                return true
+            }
+        }
+        state.converter.status_message = "Could not restore the file list. Open the files again."
+        state.converter.status_is_error = true
+        return true
+    }
     let .Some(saved) = state.converter.stored else { return false }
     if load_image(1u32, saved) is .Some(src) {
         let (dims, preview) = decode_dims_and_preview(src, 320u32)
@@ -76,6 +101,9 @@ struct SessionState {
     tab: SettingsTab
     search: str
     format: OutputFormat
+    frame: FrameOptions
+    webp_lossy: bool
+    preset_name: str
     quality: u8
     compression: u8
     bg_hex: str
@@ -91,6 +119,10 @@ struct SessionState {
     origin: Option<StoredImage>
     output: str
     converter: Option<StoredImage>
+    batch_size: u64
+    source_path: str
+    output_dir: str
+    name_pattern: str
     message: str
     error: bool
 }
@@ -103,6 +135,9 @@ fn session_json(state: view AppState) -> str {
         tab: state.active_tab
         search: state.search_query.clone()
         format: state.converter.output_format
+        frame: state.converter.frame
+        webp_lossy: state.converter.webp_lossy
+        preset_name: state.converter.preset_name.clone()
         quality: state.converter.quality
         compression: state.converter.png_compression
         bg_hex: state.converter.bg_hex.clone()
@@ -118,6 +153,10 @@ fn session_json(state: view AppState) -> str {
         origin: state.origin_cache.stored.clone()
         output: state.origin_cache.last_output_path_lower.clone()
         converter: state.converter.stored.clone()
+        batch_size: state.converter.stored_batch_size
+        source_path: state.converter.source_path.clone()
+        output_dir: state.converter.output_dir.clone()
+        name_pattern: state.converter.name_pattern.clone()
         message: state.converter.status_message.clone()
         error: state.converter.status_is_error
     }
@@ -132,6 +171,9 @@ fn restore_session(mut state: AppState, json: str) -> bool {
     state.active_tab = saved.tab
     state.search_query = move saved.search
     state.converter.output_format = saved.format
+    state.converter.frame = saved.frame
+    state.converter.webp_lossy = saved.webp_lossy
+    state.converter.preset_name = move saved.preset_name
     state.converter.quality = saved.quality
     state.converter.png_compression = saved.compression
     state.converter.bg_hex = move saved.bg_hex
@@ -149,6 +191,10 @@ fn restore_session(mut state: AppState, json: str) -> bool {
     state.origin_cache.stored = move saved.origin
     state.origin_cache.last_output_path_lower = move saved.output
     state.converter.stored = move saved.converter
+    state.converter.stored_batch_size = saved.batch_size
+    state.converter.source_path = move saved.source_path
+    state.converter.output_dir = move saved.output_dir
+    state.converter.name_pattern = move saved.name_pattern
     state.converter.status_message = move saved.message
     state.converter.status_is_error = saved.error
     true

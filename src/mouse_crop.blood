@@ -1,0 +1,52 @@
+namespace picpaster
+
+fn crop_anchor(offset: f32, travel: u32) -> u32 {
+    if travel == 0u32 { return 50u32 }
+    std.f32.round(ui.clamp01(offset / travel.to_f32()) * 100.0).to_u32()
+}
+
+fn zoom_frame(base: FrameOptions, dims: (u32, u32), x: f32, y: f32, delta: f32) -> FrameOptions {
+    let (w, h) = dims
+    if w == 0u32 || h == 0u32 || delta == 0.0 { return base }
+    let before = plan_frame(w, h, base)
+    let next = base
+    let step = std.num.max(1i32, base.crop_percent.to_i32() / 10i32)
+    let change = if delta < 0.0 { -step } else { step }
+    next.crop_percent = std.num.clamp(base.crop_percent.to_i32() + change, 1i32, 100i32).to_u32()
+    let after = plan_frame(w, h, next)
+    let u = ui.clamp01((x * w.to_f32() - before.x.to_f32()) / before.w.to_f32())
+    let v = ui.clamp01((y * h.to_f32() - before.y.to_f32()) / before.h.to_f32())
+    next.anchor_x = crop_anchor(before.x.to_f32() + u * (before.w.to_f32() - after.w.to_f32()), w - after.w)
+    next.anchor_y = crop_anchor(before.y.to_f32() + v * (before.h.to_f32() - after.h.to_f32()), h - after.h)
+    next
+}
+
+// Derive each update from the press, so small pointer movements do not accumulate rounding errors.
+fn drag_frame(base: FrameOptions, dims: (u32, u32), ev: ui.DragEvent) -> FrameOptions {
+    let (w, h) = dims
+    if ev.kind is .Cancel || w == 0u32 || h == 0u32 || ev.rect.w <= 0.0 || ev.rect.h <= 0.0 { return base }
+    let sx = w.to_f32() / ev.rect.w
+    let sy = h.to_f32() / ev.rect.h
+    let x = (ev.start_x - ev.rect.x) * sx
+    let y = (ev.start_y - ev.rect.y) * sy
+    let old = plan_frame(w, h, base)
+    let next = base
+    if (old.w < w || old.h < h) && x >= old.x.to_f32() && x <= (old.x + old.w).to_f32() &&
+        y >= old.y.to_f32() && y <= (old.y + old.h).to_f32() {
+        next.anchor_x = crop_anchor(old.x.to_f32() + (ev.x - ev.start_x) * sx, w - old.w)
+        next.anchor_y = crop_anchor(old.y.to_f32() + (ev.y - ev.start_y) * sy, h - old.h)
+        return next
+    }
+    let end_x = std.num.clamp((ev.x - ev.rect.x) * sx, 0.0, w.to_f32())
+    let end_y = std.num.clamp((ev.y - ev.rect.y) * sy, 0.0, h.to_f32())
+    let rw = std.f32.abs(end_x - x)
+    let rh = std.f32.abs(end_y - y)
+    if rw < 2.0 * sx || rh < 2.0 * sy { return base }
+    next.ratio_w = std.num.max(1u32, std.f32.round(rw).to_u32())
+    next.ratio_h = std.num.max(1u32, std.f32.round(rh).to_u32())
+    next.crop_percent = std.num.clamp(std.f32.round(100.0 * std.num.max<f32>(rw / w.to_f32(), rh / h.to_f32())).to_u32(), 1u32, 100u32)
+    let frame = plan_frame(w, h, next)
+    next.anchor_x = crop_anchor(std.num.min<f32>(x, end_x), w - frame.w)
+    next.anchor_y = crop_anchor(std.num.min<f32>(y, end_y), h - frame.h)
+    next
+}

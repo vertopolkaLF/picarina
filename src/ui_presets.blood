@@ -1,0 +1,213 @@
+namespace picpaster
+
+fn draw_crop_preview(mut v: ui.View<Msg>, size: ui.Size, conv: view ManualConverterState) {
+    let (w, h) = conv.decoded_dims
+    let frame = plan_frame(w, h, conv.frame)
+    v.stack("crop_preview", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.image("conv_img", size, conv.preview_tex)
+        if frame.w < w || frame.h < h {
+            let sx = size.w / w.to_f32()
+            let sy = size.h / h.to_f32()
+            let edge = v.style(ui.Style { border: .Some(c_rgb(COL_ACCENT)), border_w: 1.5 })
+            let shade = v.style(ui.Style { bg: .Some(c_rgb(0x000000u32, 0.65)) })
+            v.col("mask_y", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.rect("top", ui.Box { w: .Fill, h: .Fixed { pt: frame.y.to_f32() * sy }, style: shade })
+                v.row("mask_x", ui.Box { w: .Fill, h: .Fixed { pt: frame.h.to_f32() * sy } }) { mut v =>
+                    v.rect("left", ui.Box { w: .Fixed { pt: frame.x.to_f32() * sx }, h: .Fill, style: shade })
+                    v.rect("keep", ui.Box { w: .Fixed { pt: frame.w.to_f32() * sx }, h: .Fill, style: edge })
+                    v.rect("right", ui.Box { w: .Fill, h: .Fill, style: shade })
+                }
+                v.rect("bottom", ui.Box { w: .Fill, h: .Fill, style: shade })
+            }
+        }
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("crop_hit", "", .Fill, .Fill, clear, .Noop)
+        v.on_drag { ev: ui.DragEvent => .Some(.EditOutput { edit: .Drag { event: ev } }) }
+        v.on_input { move ev =>
+            match ev.kind {
+                .Wheel { dy, .. } => {
+                    let x = ui.clamp01((ev.x - ev.rect.x) / ev.rect.w)
+                    let y = ui.clamp01((ev.y - ev.rect.y) / ev.rect.h)
+                    .Send(.EditOutput { edit: .Zoom { x, y, delta: dy } })
+                }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+fn frame_number(mut v: ui.View<Msg>, c: view ManualConverterState, key: str, hint: str, field: FrameField) {
+    form_input(mut v, c, key, hint, .Number { field }, .Fixed { pt: 78.0 }, 30.0)
+}
+
+fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v: ui.View<Msg>) {
+    let f = c.frame
+    let muted = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+    draw_section_heading(mut v, "frame_heading", "Crop & resize")
+    draw_grouped_card(mut v, "frame_options") { mut v =>
+        draw_setting_row(mut v, "crop", state.icons, .Sliders, "Crop ratio", "Set both sides or leave blank.") { mut v =>
+            v.row("ratio", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                frame_number(mut v, c, "rw", "Width", .RatioW)
+                v.text("by", "to", muted)
+                frame_number(mut v, c, "rh", "Height", .RatioH)
+            }
+        }
+        v.row("ratios", ui.Box { w: .Fill, h: .Hug, justify: .End, gap: 6.0, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
+            draw_btn_secondary(mut v, state.btn_fx, "original", "Original", .EditOutput { edit: .Ratio { w: 0u32, h: 0u32 } })
+            draw_btn_secondary(mut v, state.btn_fx, "square", "1:1", .EditOutput { edit: .Ratio { w: 1u32, h: 1u32 } })
+            draw_btn_secondary(mut v, state.btn_fx, "wide", "16:9", .EditOutput { edit: .Ratio { w: 16u32, h: 9u32 } })
+            draw_btn_secondary(mut v, state.btn_fx, "portrait", "4:5", .EditOutput { edit: .Ratio { w: 4u32, h: 5u32 } })
+        }
+        draw_setting_row(mut v, "coverage", state.icons, .Sliders, "Crop size", "Keep ${f.crop_percent}% of each side.") { mut v =>
+            draw_smooth_slider(mut v, "retain", f.crop_percent.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 100.0, step: 1.0, width: 180.0 }) { val =>
+                .EditOutput { edit: .Retain { value: val.to_u32() } }
+            }
+        }
+        if c.batch.paths.is_empty() && c.preview_tex.raw != 0u32 && c.decoded_dims.0 > 0u32 && c.decoded_dims.1 > 0u32 {
+            v.col("crop_workspace", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                let bounds = ui.Size { w: converter_row_width(v.width()), h: 300.0 }
+                draw_crop_preview(mut v, preview_fit(c.decoded_dims, bounds), c)
+                v.text("guide", "Drag a rectangle to crop. Drag inside to move. Scroll to zoom.", muted)
+            }
+        }
+        if (f.ratio_w > 0u32 && f.ratio_h > 0u32) || f.crop_percent < 100u32 {
+            let (w, h) = c.decoded_dims
+            let single = c.batch.paths.is_empty() && w > 0u32 && h > 0u32 && c.preview_tex.raw != 0u32
+            let frame = plan_frame(w, h, f)
+            v.row("crop_controls", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                if single && c.zoom_tex.raw != 0u32 {
+                    let bounds = ui.Size { w: std.num.min<f32>(220.0, converter_row_width(v.width()) - 210.0), h: 146.0 }
+                    v.image("zoom", preview_fit((frame.w, frame.h), bounds), c.zoom_tex)
+                }
+                v.col("pan", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .End }) { mut v =>
+                    if single { v.text("pixels", "${frame.w} x ${frame.h} px", muted) }
+                    if !single || frame.w < w {
+                        v.text("x", "Horizontal position   ${f.anchor_x}%", muted)
+                        draw_smooth_slider(mut v, "pan_x", f.anchor_x.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 180.0 }) { val =>
+                            .EditOutput { edit: .AnchorX { value: val.to_u32() } }
+                        }
+                    }
+                    if !single || frame.h < h {
+                        v.text("y", "Vertical position   ${f.anchor_y}%", muted)
+                        draw_smooth_slider(mut v, "pan_y", f.anchor_y.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 180.0 }) { val =>
+                            .EditOutput { edit: .AnchorY { value: val.to_u32() } }
+                        }
+                    }
+                }
+            }
+        }
+        if c.output_format != .Ico {
+            draw_hairline(mut v, "size_line")
+            let hint = "Fit inside, never enlarge."
+            if c.source is .Some(_) && c.batch.paths.is_empty() {
+                let frame = plan_frame(c.decoded_dims.0, c.decoded_dims.1, f)
+                hint = "Up to ${frame.out_w} x ${frame.out_h} px"
+            }
+            draw_setting_row(mut v, "resize", state.icons, .Sliders, "Maximum dimensions", hint) { mut v =>
+                v.row("bounds", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    frame_number(mut v, c, "mw", "Width", .Width)
+                    frame_number(mut v, c, "mh", "Height", .Height)
+                    v.text("px", "px", muted)
+                }
+            }
+        }
+        draw_hairline(mut v, "budget_line")
+        draw_setting_row(mut v, "budget", state.icons, .Sliders, "File size limit", "May reduce dimensions. Blank for no limit.") { mut v =>
+            v.row("bound", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                frame_number(mut v, c, "kb", "No limit", .Limit)
+                v.text("unit", "KB", muted)
+            }
+        }
+    }
+}
+
+fn draw_tab_presets(state: view AppState, mut v: ui.View<Msg>) {
+    draw_settings_notice(state, mut v)
+    if !state.preset_editor_open {
+        draw_section_heading(mut v, "saved_heading", "Saved presets")
+        draw_preset_library(state, mut v, true)
+        draw_explorer_options(state, mut v)
+        return
+    }
+    let value = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })
+    draw_grouped_card(mut v, "preset_identity") { mut v =>
+        v.row("name_row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 16.0, pad: ui.Insets.all(14.0) }) { mut v =>
+            v.text("label", "Preset name", value)
+            form_input(mut v, state.preset_draft, "name", "Enter a name", .PresetName, .Fill, 34.0)
+        }
+    }
+    draw_conversion_options(state, state.preset_draft, mut v, value)
+}
+
+fn draw_preset_library(state: view AppState, mut v: ui.View<Msg>, manage: bool) {
+    let c = state.converter
+    let muted = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+    draw_grouped_card(mut v, "library") { mut v =>
+        if !manage {
+            v.row("preset_tools", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                draw_btn_secondary(mut v, state.btn_fx, "choose", if c.presets_open { "Close list" } else { "Apply preset" }, .EditOutput { edit: .ToggleList })
+                let label = fit_label(mut v, c.preset_name, font_caption(), converter_row_width(v.width()) - 280.0)
+                v.text_box("current", label, .Fill, .Hug, muted)
+                draw_btn_secondary(mut v, state.btn_fx, "edit", "Manage", .SelectTab { tab: .Presets })
+                draw_btn_secondary(mut v, state.btn_fx, "reset", "Reset", .EditOutput { edit: .Reset })
+            }
+        }
+        if manage || c.presets_open {
+            if state.config.presets.is_empty() {
+                v.row("empty", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(16.0) }) { mut v =>
+                    v.text("hint", "No saved presets yet.", muted)
+                }
+            }
+            for index in 0u64..state.config.presets.len() {
+                let p = state.config.presets[index]
+                let id = p.id
+                let title = fit_label(mut v, p.name, font_row_title(), converter_row_width(v.width()) - 260.0)
+                if !manage || index > 0u64 { draw_hairline(mut v, "sep_p_$id") }
+                draw_setting_row(mut v, "p_$id", state.icons, .Convert, title, OutputFormat.label(p.format)) { mut v =>
+                    v.row("manage", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                        if !manage {
+                            draw_btn_secondary(mut v, state.btn_fx, "apply", "Apply", .EditOutput { edit: .Load { id } })
+                        } else {
+                            draw_btn_secondary(mut v, state.btn_fx, "edit", "Edit", .OpenPreset { id: .Some(id) })
+                            draw_btn_secondary(mut v, state.btn_fx, "bind", "Set shortcut", .NewHotkeyFor { kind: .PastePreset { id } })
+                            draw_delete_button(mut v, state, "delete", 32.0, .EditOutput { edit: .Delete { id } })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_explorer_options(state: view AppState, mut v: ui.View<Msg>) {
+    draw_section_heading(mut v, "menu_title", "File Explorer")
+    draw_grouped_card(mut v, "menu") { mut v =>
+        draw_setting_row(mut v, "menu_master", state.icons, .Explorer, "Convert with PicPaster", "Choose which items appear when you right-click an image.") { mut v =>
+            draw_pill_switch(mut v, state.btn_fx, "master", state.explorer_menu_enabled, .ToggleExplorerMenu)
+        }
+        let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })
+        let formats = all_output_formats()
+        for row in 0u64..3u64 {
+            draw_hairline(mut v, "line_$row")
+            v.row("formats_$row", ui.Box { w: .Fill, h: .Hug, gap: 20.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+                for col in 0u64..3u64 {
+                    let i = row * 3u64 + col
+                    let bit = 1u32 << i.to_u32()
+                    v.row("fmt_$i", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                        v.text_box("name", OutputFormat.label(formats[i]), .Fill, .Hug, label)
+                        draw_pill_switch(mut v, state.btn_fx, "show", (state.config.menu_formats & bit) != 0u32, .EditOutput { edit: .MenuFormat { bit } })
+                    }
+                }
+            }
+        }
+        for p in state.config.presets {
+            let id = p.id
+            draw_hairline(mut v, "preset_sep_$id")
+            v.row("preset_$id", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+                let name = fit_label(mut v, p.name, font_medium(12.0), converter_row_width(v.width()) - 150.0)
+                v.text_box("label", "Preset: $name", .Fill, .Hug, label)
+                draw_pill_switch(mut v, state.btn_fx, "show", p.in_menu, .EditOutput { edit: .MenuPreset { id } })
+            }
+        }
+    }
+}

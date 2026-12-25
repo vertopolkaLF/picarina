@@ -18,6 +18,7 @@ pub const VK_V: u16 = 0x56u16
 @derive(Copy, Eq, Show, std.Json)
 pub enum HotkeyAction {
     SelectFormatAndPaste
+    PastePreset { pub id: u64 }
     PasteAsFormat { pub format: OutputFormat }
     PasteAsFile
     OpenSettings
@@ -41,6 +42,8 @@ pub struct AppConfig {
     pub background_chooser: bool = true
     pub card_duration_secs: u32 = 3u32
     pub ui_scale_milli: u32 = 1000u32
+    pub menu_formats: u32 = 511u32
+    pub presets: Vec<ExportPreset> = starter_presets()
     pub hotkeys: Vec<HotkeyBinding> = []
 }
 
@@ -88,6 +91,8 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: cfg.card_duration_secs
         ui_scale_milli: cfg.ui_scale_milli
+        menu_formats: cfg.menu_formats
+        presets: clone_presets(cfg)
         hotkeys: move hks
     }
 }
@@ -160,6 +165,8 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: dur
         ui_scale_milli: scale
+        menu_formats: cfg.menu_formats
+        presets: move cfg.presets
         hotkeys: move out_hks
     }
 }
@@ -273,6 +280,7 @@ pub fn save_config(path: str, cfg: view AppConfig) needs { std.sys.Fs } fails { 
 pub fn action_label(action: HotkeyAction) -> str {
     match action {
         .SelectFormatAndPaste => "Select format and paste"
+        .PastePreset { id } => "Preset $id"
         .PasteAsFormat { format } => "Paste as ${OutputFormat.label(format)}"
         .PasteAsFile => "Paste as file"
         .OpenSettings => "Open settings"

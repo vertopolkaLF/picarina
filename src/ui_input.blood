@@ -1,0 +1,260 @@
+namespace picpaster
+
+@derive(Copy, Eq)
+pub enum InputTarget {
+    PresetName
+    Pattern
+    Hex
+    Number { pub field: FrameField }
+    Rename { pub id: u64 }
+}
+
+pub struct InputEditor {
+    pub target: InputTarget
+    pub text: ui.TextField = ui.TextField {}
+    pub focused: bool = false
+}
+
+pub enum InputEdit {
+    Change { pub change: ui.FieldChange }
+    Press { pub at: u64, pub x: f32, pub extend: bool, pub time: u64 }
+    Drag { pub at: u64 }
+    Release
+    Focus
+    Blur
+}
+
+fn input_value(c: view ManualConverterState, target: InputTarget) -> str {
+    match target {
+        .PresetName => c.preset_name.clone()
+        .Pattern => c.name_pattern.clone()
+        .Hex => c.bg_hex.clone()
+        .Number { field } => {
+            let n = match field {
+                .RatioW => c.frame.ratio_w
+                .RatioH => c.frame.ratio_h
+                .Width => c.frame.max_w
+                .Height => c.frame.max_h
+                .Limit => c.frame.limit_kb
+            }
+            if n == 0u32 { "" } else { "$n" }
+        }
+        .Rename { .. } => ""
+    }
+}
+
+fn apply_input_event(mut text: ui.TextField, move event: InputEdit) -> bool {
+    match move event {
+        .Change { change } => return text.apply_change(change) is .Changed
+        .Press { at, x, extend, time } => text.press(at, x, extend, time)
+        .Drag { at } => text.drag(at)
+        .Release => text.release()
+        .Blur => text.blur()
+        .Focus => ()
+    }
+    false
+}
+
+fn update_form_input(mut c: ManualConverterState, target: InputTarget, move event: InputEdit) {
+    if c.batch.running { return }
+    let i = 0u64
+    while i < c.editors.len() && c.editors[i].target != target { i += 1u64 }
+    if i == c.editors.len() { c.editors.push(InputEditor { target }) }
+    let raw = input_value(c, target)
+    if raw != c.editors[i].text.value {
+        c.editors[i].text = ui.TextField {}
+        c.editors[i].text.set(raw)
+    }
+    if event is .Focus || event is .Press { .. } { c.editors[i].focused = true }
+    if event is .Blur { c.editors[i].focused = false }
+    if !apply_input_event(mut c.editors[i].text, move event) { return }
+    let value = c.editors[i].text.value.clone()
+    match target {
+        .PresetName => c.preset_name = move value
+        .Pattern => {
+            if value.len() <= 1024u64 {
+                c.name_pattern = move value
+                reset_export_status(mut c)
+            }
+        }
+        .Hex => edit_parameters(mut c, .SetBgHex { hex: move value })
+        .Number { field } => edit_parameters(mut c, .Number { field, text: move value })
+        .Rename { .. } => ()
+    }
+}
+
+fn update_text_input(mut state: AppState, target: InputTarget, move event: InputEdit) {
+    if target is .Rename { id } {
+        if find_card_index(state, id) is .Some(i) && state.cards[i].renaming {
+            let _ = apply_input_event(mut state.cards[i].rename_draft, move event)
+        }
+    } else if state.preset_editor_open {
+        update_form_input(mut state.preset_draft, target, move event)
+    } else {
+        update_form_input(mut state.converter, target, move event)
+    }
+}
+
+fn input_active(c: view ManualConverterState) -> bool {
+    for ed in c.editors { if ed.focused { return true } }
+    false
+}
+
+const INPUT_PT: f32 = 12.0
+
+// Keep the caret and selection in the same line box as the glyphs.
+fn input_padding(height: f32) -> ui.Insets {
+    ui.Insets.xy(if height >= 32.0 { 14.0 } else { 10.0 }, (height - 16.0) * 0.5)
+}
+
+fn input_advance(mut v: ui.View<Msg>, text: view ui.TextField, pos: u64, font: ui.Font) -> f32 {
+    if text.byte_x(pos) is .Some(x) && text.byte_x(0u64) is .Some(start) { return x - start }
+    v.measure_text(slice_str(text.value, 0u64, pos), font)
+}
+
+// Hit-test on grapheme boundaries, accounting for the single-line editor's horizontal scroll.
+fn input_hit(mut v: ui.View<Msg>, text: view ui.TextField, font: ui.Font, x: f32, width: f32, focused: bool) -> u64 {
+    let end = text.value.len()
+    if end == 0u64 { return 0u64 }
+    let total = input_advance(mut v, text, end, font)
+    let room = std.num.max<f32>(0.0, width - 1.5)
+    let scroll = 0.0
+    if focused && total > room {
+        let head = input_advance(mut v, text, text.selection.caret, font)
+        scroll = std.num.clamp(head - room + std.num.min<f32>(14.0, room * 0.2), 0.0, total - room)
+    }
+    let target = x + scroll
+    if target <= 0.0 { return 0u64 }
+    if target >= total { return end }
+    let bytes = std.bytes.of_str(text.value)
+    let lo = 0u64
+    let hi = end
+    while lo < hi {
+        let mid = ui.snap_utf8_cluster(bytes.view_of(), 0u64, end, (lo + hi) / 2u64)
+        let next = ui.next_utf8_cluster(bytes.view_of(), mid, end)
+        let a = input_advance(mut v, text, mid, font)
+        let b = input_advance(mut v, text, next, font)
+        if target < (a + b) * 0.5 { hi = mid } else { lo = next }
+    }
+    lo
+}
+
+fn draw_text_input(mut v: ui.View<Msg>, key: str, hint: str, target: InputTarget, text: view ui.TextField,
+    width: ui.Sizing, height: f32, focused: bool, opacity: f32 = 1.0) {
+    let pad = input_padding(height)
+    let font = font_medium(INPUT_PT)
+    let style = v.style(ui.Style {
+        corners: .Capsule
+        bg: .Some(c_rgb(COL_CARD_DEEP))
+        border: .Some(c_rgb(if focused { 0x719FF8u32 } else { COL_BORDER_STRONG }))
+        border_w: 1.0
+        color: .Some(c_rgb(COL_TEXT))
+        font, pad, opacity
+    })
+    v.text_field(key, hint, text, ui.FieldSpec { w: width, h: .Fixed { pt: height }, style }) { move change =>
+        .InputEdit { target, event: .Change { change: move change } }
+    }
+    let at = 0u64
+    if v.input_request is .Some(req) && req.key == v.last_id().bits {
+        if req.event.kind is .Down { .. } || (req.event.kind is .Move && text.pointer.down) {
+            at = input_hit(mut v, text, font, req.event.x - pad.left, req.event.rect.w - pad.left - pad.right, focused)
+        }
+    }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Down { button: .Left, .. } => .Send(.InputEdit { target, event: .Press { at, x: ev.x, extend: ev.mods.shift, time: ev.time_ns } })
+            .Move => if text.pointer.down { .Send(.InputEdit { target, event: .Drag { at } }) } else { .Pass }
+            .Up { button: .Left } | .Cancel => .Send(.InputEdit { target, event: .Release })
+            .Focus => .Send(.InputEdit { target, event: .Focus })
+            .Blur => .Send(.InputEdit { target, event: .Blur })
+            _ => .Pass
+        }
+    }
+}
+
+fn form_input(mut v: ui.View<Msg>, c: view ManualConverterState, key: str, hint: str, target: InputTarget, width: ui.Sizing, height: f32) {
+    let value = input_value(c, target)
+    let focused = false
+    for editor in c.editors {
+        if editor.target == target {
+            focused = editor.focused
+            if editor.text.value == value {
+                draw_text_input(mut v, key, hint, target, editor.text, width, height, focused)
+                return
+            }
+        }
+    }
+    let initial = ui.TextField {}
+    if !value.is_empty() { initial.set(value) }
+    draw_text_input(mut v, key, hint, target, initial, width, height, focused)
+}
+
+// Supply measured grapheme stops. The scene owns the actual viewport and scrolling.
+fn shape_input(mut text: ui.TextField, host: u64) needs { ui.WindowHost } {
+    text.layout(host, ui.FieldFont { size: INPUT_PT, face: FACE_SANS_MEDIUM }, 0.0)
+}
+
+fn shape_inputs(mut c: ManualConverterState, host: u64) needs { ui.WindowHost } {
+    for i in 0u64..c.editors.len() {
+        shape_input(mut c.editors[i].text, host)
+    }
+}
+
+fn sync_input_cursor(mut slot: ui.app.WindowSlot<WinId, Msg>) needs { ui.WindowHost } {
+    let id = slot.session.scene.eph.hover
+    let is_text = !id.is_none() && ui.authority.lookup(slot.session.scene.latch.routes(), id.bits) is .Some(pick)
+        && ui.authority.field_route(slot.session.scene.latch.routes(), pick) is .Some(_)
+    let _ = slot.sh.set_cursor(if is_text { .Text } else { .Default })
+}
+
+fn menu_input_id(scene: view ui.Scene<Msg>, x: f32, y: f32, keyboard: bool) -> Option<ui.Id> {
+    if keyboard {
+        let id = scene.focused()
+        if scene.field_route(id) is .Some(_) { return .Some(id) }
+        return .None
+    }
+    let .Some(pick) = scene.pick(.Control, x, y) else { return .None }
+    if ui.authority.field_route(scene.latch.routes(), pick) is .None { return .None }
+    .Some(ui.Id { bits: pick.target.owner.key })
+}
+
+fn input_menu_event(mut state: AppState, mut scene: ui.Scene<Msg>, wid: WinId, input: ui.Input) {
+    scene.input_with(mut state, input, |s, mut v| draw_window(wid, s, mut v)) { mut s, move msg, move cmds =>
+        update_app(mut s, move msg, mut cmds)
+        cmds
+    }
+}
+
+fn poll_input_menu(mut state: AppState, mut runner: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
+    let point: [i32; 3] = [0i32, 0i32, 0i32]
+    let hwnd = Win32Sys.take_edit_menu(mut point)
+    if hwnd == 0u64 || state.hk_editor.open || state.confirm_reset_open { return false }
+    let wid = WinId.Settings
+    for card in state.cards {
+        if card.native_handle == hwnd {
+            if !card.renaming { return false }
+            wid = .Card { id: card.id }
+            break
+        }
+    }
+    let .Some(ix) = runner.find_slot(wid) else { return false }
+    let .Some(slot) = runner.take_slot(ix) else { return false }
+    defer runner.restore_slot(ix, move slot)
+    let scale = ui_scale_factor(state.config.ui_scale_milli)
+    let .Some(id) = menu_input_id(slot.session.scene, point[0].to_f32() / scale, point[1].to_f32() / scale, point[2] != 0i32) else { return false }
+    if slot.session.scene.focused() != id {
+        input_menu_event(mut state, mut slot.session.scene, wid, .Focus { id })
+    }
+    if slot.session.scene.field_route(id) is .None { return true }
+    let selected = slot.session.scene.eph.selection is .Some(sel) && sel.field == id && sel.head != sel.anchor
+    let cmd = Win32Sys.show_edit_menu(hwnd, if selected { 1i32 } else { 0i32 })
+    if cmd > 0i32 {
+        // Route through the same selection, clipboard and history paths as Ctrl+key.
+        let host = slot.sh.host_handle()
+        let ev = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: cmd, b: 0i32, t_ns: 0u64 }
+        ui.engine.sync_field_clipboard_in(mut slot.session.scene, host, ev)
+        input_menu_event(mut state, mut slot.session.scene, wid, .Key { key: .Char { ch: cmd.to_u32() }, mods: ui.Mods { cmd: true } })
+        ui.engine.sync_field_clipboard_out(mut slot.session.scene, host)
+    }
+    true
+}

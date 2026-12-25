@@ -85,6 +85,17 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
             let (dims, preview) = decode_dims_and_preview(src, 128u32)
             open_format_chooser_card(mut state, move src, dims, preview, target_window)
         }
+        .PastePreset { id } => {
+            let .Some(index) = preset_index(state.config, id) else { return }
+            let format = state.config.presets[index].format
+            let options = state.config.presets[index].options
+            let .Some(src) = read_clipboard_source(state, now_unix) else {
+                show_no_image_error(mut state)
+                return
+            }
+            let (dims, preview) = decode_dims_and_preview(src, 128u32)
+            start_paste_job(mut state, move src, .Some(format), dims, preview, now_unix, options)
+        }
         .PasteAsFormat { format } => {
             let .Some(src) = read_clipboard_source(state, now_unix) else {
                 show_no_image_error(mut state)
@@ -105,7 +116,7 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
 }
 
 fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) needs { Win32Sys, std.sys.Fs } {
-    let .Some(target_fmt) = OutputFormat.from_ext(format_ext) else {
+    let .Some((target_fmt, options)) = explorer_target(state.config, format_ext) else {
         show_error_card(mut state, "Convert file", "Unknown format: $format_ext")
         return
     }
@@ -135,7 +146,7 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
         original_ext: if ext.is_empty() { InputFormat.ext(fmt) } else { ascii_lower(ext) }
         source_size: sz
     }
-    start_side_by_side_job(mut state, path, move src, target_fmt, now_unix)
+    start_side_by_side_job(mut state, path, move src, target_fmt, now_unix, options)
 }
 
 fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.sys.Fs } {
@@ -160,18 +171,51 @@ fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.s
     }
 }
 
-fn load_converter_file(mut state: AppState, path: str) needs { Win32Sys, std.sys.Fs } {
-    if state.converter.batch.running { return }
-    if path.contains("\t") {
-        let paths = path.split("\t")
-        state.converter.batch = ConversionBatch { paths: move paths }
-        state.converter.status_message = ""
-        state.converter.status_is_error = false
-        return
+fn clear_converter_input(mut state: AppState) {
+    if state.converter.preview_tex.raw != 0u32 {
+        state.pending_release_settings_tex = .Some(state.converter.preview_tex)
+        state.converter.preview_tex = ui.ImageId.none()
     }
+    state.converter.source = .None
+    state.converter.source_path = ""
+    state.converter.stored = .None
+    state.converter.stored_batch_size = 0u64
+    state.converter.zoom_frame = .None
+    state.converter.preview_rgba = .None
+    state.converter.preview_uploaded = false
+    state.converter.batch = ConversionBatch {}
+    state.converter.name_pattern = ""
+    reset_export_status(mut state.converter)
+}
+
+fn load_converter_file(mut state: AppState, path: str, append: bool = false) needs { Win32Sys, std.sys.Fs } {
+    if state.converter.batch.running { return }
     if path.is_empty() {
         state.converter.status_message = "Could not read dropped files"
         state.converter.status_is_error = true
+        return
+    }
+    if path.contains("\t") || append {
+        let paths = path.split("\t")
+        let seen = std.Set.new<str>()
+        if append {
+            for file in state.converter.batch.paths { let _ = seen.insert(normalize_win_path_lower(file)) }
+            if !state.converter.source_path.is_empty() {
+                let _ = seen.insert(normalize_win_path_lower(state.converter.source_path))
+            }
+        }
+        let added: Vec<str> = []
+        for file in paths {
+            if !file.is_empty() && seen.insert(normalize_win_path_lower(file)) { added.push(file.clone()) }
+        }
+        if added.is_empty() { return }
+        if !append || state.converter.batch.paths.is_empty() {
+            let first = state.converter.source_path.clone()
+            clear_converter_input(mut state)
+            if append && !first.is_empty() { state.converter.batch.paths.push(move first) }
+        }
+        for file in added { state.converter.batch.paths.push(file.clone()) }
+        reset_export_status(mut state.converter)
         return
     }
     let bytes = try {
@@ -189,27 +233,21 @@ fn load_converter_file(mut state: AppState, path: str) needs { Win32Sys, std.sys
         return
     }
     load_converter_source(mut state, move src)
+    if !state.converter.status_is_error { state.converter.source_path = path.clone() }
 }
 
 fn load_converter_source(mut state: AppState, move src: ImageSource) needs { Win32Sys } {
+    if state.converter.batch.running { return }
     let (dims, preview) = decode_dims_and_preview(src, 320u32)
     if preview is .None {
         state.converter.status_message = "Could not decode this image"
         state.converter.status_is_error = true
         return
     }
-    if state.converter.preview_tex.raw != 0u32 {
-        state.pending_release_settings_tex = .Some(state.converter.preview_tex)
-        state.converter.preview_tex = ui.ImageId.none()
-    }
-    state.converter.batch = ConversionBatch {}
+    clear_converter_input(mut state)
     state.converter.source = .Some(move src)
-    state.converter.stored = .None
     state.converter.decoded_dims = dims
     state.converter.preview_rgba = move preview
-    state.converter.preview_uploaded = false
-    state.converter.status_message = ""
-    state.converter.status_is_error = false
 }
 
 fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs { Win32Sys, std.sys.Fs } {
@@ -231,11 +269,7 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
             return
         }
     }
-    let opts = ConvertOptions {
-        quality: state.converter.quality
-        png_compression: state.converter.png_compression
-        bg_rgb: state.converter.bg_rgb
-    }
+    let opts = converter_options(state.converter)
     let encoded = try {
         encode_image(decoded, state.converter.output_format, opts)?
     } catch {
@@ -246,7 +280,7 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
         }
     }
     let ext = OutputFormat.ext(state.converter.output_format)
-    let now_unix = win32_unix_secs()
+    let stem = export_stem(state.converter.name_pattern, src.stem, 0u64, false)
     if copy_to_clipboard {
         let dir = join_win_path(state.temp_dir, "PicPaster\\manual-copy")
         let dir_ok = try {
@@ -260,7 +294,6 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
             state.converter.status_is_error = true
             return
         }
-        let stem = sanitize_filename_stem(src.stem, now_unix)
         let out_path = join_win_path(dir, "$stem.$ext")
         let ok = try {
             std.sys.Fs.write(out_path, encoded)?
@@ -282,20 +315,12 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
             state.converter.status_is_error = true
         }
     } else {
-        let out_path = resolve_downloads_path(state.downloads_dir, now_unix, ext) { p =>
-            try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
-        }
-        let ok = try {
-            std.sys.Fs.write(out_path, encoded)?
-            true
-        } catch {
-            std.sys.IoError { .. } => false
-        }
-        if ok {
+        let dir = if state.converter.output_dir.is_empty() { state.downloads_dir.clone() } else { state.converter.output_dir.clone() }
+        if !dir.is_empty() && write_conversion(join_win_path(dir, "$stem.$ext"), encoded.view_of()) is .Some(out_path) {
             state.converter.status_message = "Saved to $out_path"
             state.converter.status_is_error = false
         } else {
-            state.converter.status_message = "Failed to save file to Downloads"
+            state.converter.status_message = "Cannot save file. Choose a writable folder or a shorter name."
             state.converter.status_is_error = true
         }
     }
@@ -308,7 +333,7 @@ fn run_worker_request(
 ) -> WorkerResult needs { Win32Sys, std.sys.Fs } {
     let job = match move request {
         .Card { job } => move job
-        .BatchFile { path, format, options } => {
+        .BatchFile { path, output, format, options } => {
             let bytes = try { std.sys.Fs.read(path)? } catch {
                 std.sys.IoError { .. } => {
                     return .Failed { card_id: 0u64, message: "Cannot read file" }
@@ -319,7 +344,7 @@ fn run_worker_request(
             }
             WorkerJob {
                 card_id: 0u64, source: move source, target: .Some(format), options,
-                stem: "", temp_dir: "", side_by_side_src_path: .Some(move path),
+                stem: "", temp_dir: "", side_by_side_src_path: .Some(move path), manual_output: move output,
                 should_paste: false, fallback_unix: 0u64
             }
         }
@@ -529,6 +554,7 @@ fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt
 fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost, Win32Sys } {
     let .Some(ix) = r.find_slot(.Settings) else { return false }
     let .Some(lw) = r.take_slot(ix) else { return false }
+    sync_input_cursor(mut lw)
     let (bottom, buttons) = settings_drag_regions(lw.session.scene, ui_scale_factor(state.config.ui_scale_milli))
     Win32Sys.set_drag_regions(bottom, buttons.view_of())
     let vp_rect = lw.session.scene.rect_of(settings_content_vp_id())
@@ -637,7 +663,7 @@ fn flush_side_effects(
     jobs_sink: view std.sync.Sink<WorkerRequest>,
     cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>,
 ) -> bool needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
-    let dirty = false
+    let dirty = poll_input_menu(mut state, mut r)
 
     // 1. Drain native Win32 events (tray, hotkeys, IPC, shortcut recorder).
     let polled: u32 = 0u32
@@ -681,9 +707,10 @@ fn flush_side_effects(
                 }
             }
             .ImageDrop { path } => {
-                if state.settings_visible && !state.confirm_reset_open && !state.hk_editor.open {
+                if state.settings_visible && !state.preset_editor_open && !state.confirm_reset_open && !state.hk_editor.open {
                     let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
-                    load_converter_file(mut state, path)
+                    let append = !state.converter.batch.paths.is_empty()
+                    load_converter_file(mut state, path, append)
                 }
             }
             .RecordLive { mods, vk, mouse_mask, hold_ms } => {
@@ -748,6 +775,10 @@ fn flush_side_effects(
         } catch {
             std.sys.IoError { .. } => false
         }
+        if saved && state.explorer_menu_enabled && sync_menu(state.config, 3i32) == 0i32 {
+            push_toast(mut state, "Could not refresh the File Explorer menu", true)
+            dirty = true
+        }
         if !saved {
             push_toast(mut state, "Failed to save config file", true)
             dirty = true
@@ -760,7 +791,7 @@ fn flush_side_effects(
     if state.pending_explorer_toggle {
         state.pending_explorer_toggle = false
         let enabled = !state.explorer_menu_enabled
-        if Win32Sys.explorer_menu(if enabled { 1i32 } else { 0i32 }) == 0i32 {
+        if sync_menu(state.config, if enabled { 1i32 } else { 0i32 }) == 0i32 {
             push_toast(mut state, "Could not update the File Explorer menu", true)
         }
         state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
@@ -815,12 +846,13 @@ fn flush_side_effects(
         state.pending_file_dialog = .None
         dirty = true
         match req {
-            .OpenImage => {
+            .OpenImage | .AddImages => {
                 if win32_open_file_dialog(DIALOG_IMAGES) is .Some(fp) {
                     let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
-                    load_converter_file(mut state, fp)
+                    load_converter_file(mut state, fp, req == .AddImages)
                 }
             }
+            .OutputFolder => choose_output_folder(mut state.converter)
             .ExportJson => {
                 if win32_save_file_dialog("picpaster-config.json") is .Some(fp) {
                     let text = export_config_json(state.config)
@@ -857,7 +889,11 @@ fn flush_side_effects(
                             let _ = win32_set_hotkeys(state.config)
                             let _ = win32_set_autostart(state.config.launch_with_windows)
                             if saved {
-                                push_toast(mut state, "Settings imported", false)
+                                if state.explorer_menu_enabled && sync_menu(state.config, 3i32) == 0i32 {
+                                    push_toast(mut state, "Could not refresh the File Explorer menu", true)
+                                } else {
+                                    push_toast(mut state, "Settings imported", false)
+                                }
                             } else {
                                 push_toast(mut state, "Imported, but failed to save config", true)
                             }
@@ -928,7 +964,7 @@ fn sync_window_controls(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
 
 fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
     let dirty = false
-    let accepts_files = state.settings_visible && !state.confirm_reset_open && !state.hk_editor.open && !state.converter.batch.running
+    let accepts_files = state.settings_visible && !state.preset_editor_open && !state.confirm_reset_open && !state.hk_editor.open && !state.converter.batch.running
     let count = Win32Sys.drag_count(if accepts_files { 1i32 } else { 0i32 })
     if count != state.drag_count {
         state.drag_count = count
@@ -988,6 +1024,16 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             dirty = true
         }
     }
+    if r.is_open(.Settings) && (state.active_tab == .Convert || state.preset_editor_open) {
+        let _ = r.with_window(.Settings) { mut win =>
+            let host = win.host_handle()
+            if state.preset_editor_open {
+                shape_inputs(mut state.preset_draft, host)
+            } else {
+                shape_inputs(mut state.converter, host)
+            }
+        }
+    }
     if state.pending_release_settings_tex is .Some(tex) {
         state.pending_release_settings_tex = .None
         if r.is_open(.Settings) {
@@ -1006,6 +1052,30 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             let _ = r.with_window(wid) { mut win => win.release_image(rel.tex) }
         }
     }
+    // Keep one reusable texture for the magnified selection, separate from the source.
+    if r.is_open(.Settings) {
+        let opts = state.converter.frame
+        let tex = state.converter.zoom_tex
+        let cropped = opts.crop_percent < 100u32 || (opts.ratio_w > 0u32 && opts.ratio_h > 0u32)
+        if !cropped || state.converter.preview_rgba is .None {
+            if tex.raw != 0u32 {
+                let _ = r.with_window(.Settings) { mut win => win.release_image(tex) }
+                state.converter.zoom_tex = ui.ImageId.none()
+            }
+            state.converter.zoom_frame = .None
+        } else if state.converter.zoom_frame != .Some(opts) {
+            if state.converter.preview_rgba is .Some(img) {
+                let part = crop_frame(img, plan_frame(img.w, img.h, opts))
+                let uploaded = ui.ImageId.none()
+                let _ = r.with_window(.Settings) { mut win =>
+                    uploaded = win.replace_image(tex, part.pixels.view_of(), part.w.to_u64(), part.h.to_u64())
+                }
+                state.converter.zoom_tex = uploaded
+                state.converter.zoom_frame = .Some(opts)
+                dirty = true
+            }
+        }
+    }
     if !state.converter.preview_uploaded && r.is_open(.Settings) {
         if state.converter.preview_rgba is .Some(img) {
             let uploaded = ui.ImageId.none()
@@ -1021,6 +1091,13 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
     let ci: u64 = 0u64
     while ci < state.cards.len() {
         let wid: WinId = .Card { id: state.cards[ci].id }
+        if r.find_slot(wid) is .Some(slot_ix) && r.take_slot(slot_ix) is .Some(slot) {
+            sync_input_cursor(mut slot)
+            if state.cards[ci].renaming {
+                shape_input(mut state.cards[ci].rename_draft, slot.sh.host_handle())
+            }
+            r.restore_slot(slot_ix, move slot)
+        }
         let path = card_drag_path(state.cards[ci])
         if path != state.cards[ci].drag_path && state.cards[ci].native_handle != 0u64 {
             let raw = std.bytes.of_str(path)
@@ -1098,7 +1175,8 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
         if args.len() == 1u64 && args[0u64] == "--register-explorer-menu" {
-            return if Win32Sys.explorer_menu(1i32) != 0i32 { 0u8 } else { 1u8 }
+            let cfg = load_config(join_win_path(win32_get_known_dir(DIR_APPDATA), "PicPaster\\config.json"))
+            return if sync_menu(cfg.config, 1i32) != 0i32 { 0u8 } else { 1u8 }
         }
         if args.len() == 1u64 && args[0u64] == "--unregister-explorer-menu" {
             return if Win32Sys.explorer_menu(0i32) != 0i32 { 0u8 } else { 1u8 }
@@ -1119,12 +1197,12 @@ pub fn main() -> u8 {
                 return 0u8
             }
             if cli is .QuitRunning { return 0u8 }
-            let _ = Win32Sys.explorer_menu(2i32)
             if !win32_init() { return 1u8 }
             defer win32_shutdown()
 
             let loaded = load_config(config_path)
             let cfg = move loaded.config
+            let _ = sync_menu(cfg, 2i32)
             if loaded.needs_save {
                 let saved = try {
                     save_config(config_path, cfg)?

@@ -62,6 +62,7 @@ int32_t pp_win_wait_keys_released(uint32_t timeout_ms);
 int32_t pp_win_send_ctrl_v(void);
 
 int32_t pp_win_get_autostart(void);
+int32_t pp_win_configure_menu(int32_t mode, uint32_t mask, const uint8_t *names, size_t len);
 int32_t pp_win_explorer_menu(int32_t mode);
 int32_t pp_win_set_autostart(int32_t enabled);
 int64_t pp_win_get_known_dir(int32_t which, uint8_t *buf, size_t buf_cap);
@@ -76,6 +77,8 @@ uint64_t pp_win_foreground(void);
 int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int32_t activate);
 int32_t pp_win_chooser_keys(uint64_t handle, int32_t enabled);
 int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len);
+uint64_t pp_win_take_edit_menu(int32_t *point, size_t count);
+int32_t pp_win_show_edit_menu(uint64_t owner, int32_t selected);
 void pp_win_set_drag_regions(float bottom, const float *buttons, size_t len);
 int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len);
@@ -87,6 +90,8 @@ int32_t pp_win_sync_settings_client_size(void);
 int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap);
 
 int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap);
+int64_t pp_win_choose_folder(const uint8_t *initial, size_t len, uint8_t *buf, size_t cap);
+int32_t pp_win_write_new(const uint8_t *path, size_t len, const uint8_t *data, size_t size);
 int64_t pp_win_save_file_dialog(
     const uint8_t *default_name,
     size_t default_len,

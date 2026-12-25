@@ -37,8 +37,10 @@ pub struct RgbaImage {
 }
 
 /// Encoding options for image conversion.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub struct ConvertOptions {
+    pub frame: FrameOptions = FrameOptions {}
+    pub webp_lossy: bool = false
     pub quality: u8 = 90u8
     pub png_compression: u8 = 6u8
     pub bg_rgb: u32 = 0xFFFFFFu32
@@ -812,7 +814,7 @@ priv fn quantize_for_gif(img: view RgbaImage) -> image.Image {
 }
 
 /// Encodes straight RGBA8 pixels to the requested output format.
-pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+fn encode_once(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     if img.w == 0u32 || img.h == 0u32 || img.pixels.is_empty() {
         fail CodecError.EmptyInput
     }
@@ -833,6 +835,7 @@ pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOpti
         }
         .Bmp => encode_bmp_24(img, opts.bg_rgb)?
         .Webp => {
+            if opts.webp_lossy { return encode_extended(img, 4u32, opts.quality)? }
             let src = to_pkg_image(img)
             try { image.webp_encode(src)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
         }
@@ -881,7 +884,9 @@ pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOpti
 }
 
 priv fn is_reserved_win_name(stem: str) -> bool {
-    let up = ascii_upper(stem)
+    // Windows device names stay reserved with additional extensions.
+    let parts = stem.split(".")
+    let up = ascii_upper(parts[0].trim())
     if up == "CON" || up == "PRN" || up == "AUX" || up == "NUL" { return true }
     if up.len() == 4u64 {
         let p = slice_str(up, 0u64, 3u64)

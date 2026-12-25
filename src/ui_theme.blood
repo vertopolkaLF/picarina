@@ -343,22 +343,23 @@ pub const COL_BTN_SEC_RIM: u32 = 0x343640u32
 // Sharp radial spoke edges (edge 0: a->b, edge 2: c->a); outer arc edge 1 (b->c) stays AA-smooth.
 priv const TRI_SHARP_SPOKES: u32 = 8u32 | 32u32
 
-// 24-segment unit circle cos/sin lookup (even count enables alternating winding for zero seams).
+// Offset the fan by half a segment so no shared edge runs down a pixel
+// column or row. Scale by sec(7.5 degrees) to preserve both axis radii.
 priv const GLOW24_COS: [f32; 24] = [
-    1.0, 0.9659258, 0.8660254, 0.7071068,
-    0.5, 0.2588190, 0.0, -0.2588190,
-    -0.5, -0.7071068, -0.8660254, -0.9659258,
-    -1.0, -0.9659258, -0.8660254, -0.7071068,
-    -0.5, -0.2588190, 0.0, 0.2588190,
-    0.5, 0.7071068, 0.8660254, 0.9659258,
+    1.0, 0.9318517, 0.8001992, 0.6140144,
+    0.3859856, 0.1316525, -0.1316525, -0.3859856,
+    -0.6140144, -0.8001992, -0.9318517, -1.0,
+    -1.0, -0.9318517, -0.8001992, -0.6140144,
+    -0.3859856, -0.1316525, 0.1316525, 0.3859856,
+    0.6140144, 0.8001992, 0.9318517, 1.0,
 ]
 priv const GLOW24_SIN: [f32; 24] = [
-    0.0, 0.2588190, 0.5, 0.7071068,
-    0.8660254, 0.9659258, 1.0, 0.9659258,
-    0.8660254, 0.7071068, 0.5, 0.2588190,
-    0.0, -0.2588190, -0.5, -0.7071068,
-    -0.8660254, -0.9659258, -1.0, -0.9659258,
-    -0.8660254, -0.7071068, -0.5, -0.2588190,
+    0.1316525, 0.3859856, 0.6140144, 0.8001992,
+    0.9318517, 1.0, 1.0, 0.9318517,
+    0.8001992, 0.6140144, 0.3859856, 0.1316525,
+    -0.1316525, -0.3859856, -0.6140144, -0.8001992,
+    -0.9318517, -1.0, -1.0, -0.9318517,
+    -0.8001992, -0.6140144, -0.3859856, -0.1316525,
 ]
 
 @derive(Copy)
@@ -728,7 +729,10 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
     let stage_st = v.style(ui.Style {
         pad: ui.Insets { left: 1.0, right: 1.0, top: 1.0, bottom: 1.0, specified: true }
     })
-    if show_halo && halo_a > 0.002 {
+    // Only a pill has a straight bottom edge for the horizontal highlight.
+    let span = (cur_w - cur_h) * 0.5
+    let light_bottom = span > 1.0
+    if light_bottom && show_halo && halo_a > 0.002 {
         v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
             v.canvas_static("halo_c", ui.Size { w: 2.0, h: 2.0 }) { mut c =>
                 paint_double_radial_glow(mut c, 1.0, 1.0, cur_w * 0.58, 13.0, halo_rgb, halo_a * 0.42, halo_a)
@@ -739,10 +743,10 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
     v.stack("pill_stage", ui.Box { w: .Fill, h: .Fill, style: stage_st }) { mut v =>
         v.stack("pill", ui.Box { w: .Fill, h: .Fill, style: pill_st }) { mut v =>
             v.canvas_static("fx_c", ui.Size { w: cur_w, h: cur_h }) { mut c =>
-                if dome_a > 0.002 {
+                if light_bottom && dome_a > 0.002 {
                     paint_double_radial_glow(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, dome_rgb, dome_a * 0.36, dome_a)
                 }
-                if core_a > 0.002 {
+                if light_bottom && core_a > 0.002 {
                     paint_radial_fan(mut c, cur_w * 0.5, cur_h + 0.5, cur_w * lerpf(0.42, 0.60, fill), cur_h * lerpf(0.34, 0.74, fill), core_rgb, core_a, 1u64)
                 }
                 let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
@@ -751,10 +755,9 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
         }
         // The clipped canvas ends inside the border. Light the rim itself
         // from the stage so the border cannot cut across the highlight.
-        let span = std.num.max<f32>((cur_w - cur_h) * 0.5, cur_h * 0.24)
         let bloom = ui.clamp01(bloom_a + fill * 0.14)
         let lip = ui.clamp01(lip_a + fill * 0.18)
-        if span > 1.0 && (bloom > 0.002 || lip > 0.002) {
+        if light_bottom && (bloom > 0.002 || lip > 0.002) {
             v.canvas_static("rim_light", ui.Size { w: cur_w, h: cur_h }) { mut c =>
                 let edge = cur_h - 0.5
                 paint_radial_fan(mut c, cur_w * 0.5, edge, span, 3.5, bloom_rgb, bloom * 0.85, 1u64)
@@ -779,6 +782,12 @@ fn draw_shortcut_button(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, labe
 fn draw_round_button(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: ui.ImageId, move action: Msg) {
     let metrics = NeonBtnMetrics { h: 26.0, pad_x: 0.0, min_w: 26.0, font: font_button(), show_halo: true }
     draw_neon_pill_core(mut v, fx, key, "", metrics, pal_btn_secondary(), move action, "", icon)
+}
+
+fn draw_delete_button(mut v: ui.View<Msg>, state: view AppState, key: str, diameter: f32, move action: Msg) {
+    let metrics = NeonBtnMetrics { h: diameter, pad_x: 0.0, min_w: diameter, font: font_button(), show_halo: false }
+    draw_neon_pill_core(mut v, state.btn_fx, key, "", metrics, pal_btn_danger(), move action, "",
+        IconAtlas.get(state.icons, .Trash, .Tile))
 }
 
 /// Luminous cobalt capsule primary button with crisp icy-blue bottom filament and bottom glow.
@@ -1007,18 +1016,19 @@ pub fn draw_section_heading(mut v: ui.View<Msg>, key: str, title: str) {
     v.text(key, title, st)
 }
 
-/// The bottom light follows the actual end of the group, including wrapped rows.
+/// Recessed graphite surface. Keep the bottom inset independent of the row contents.
 @inline
 pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: c_rgb(0x0F1219u32), to: c_rgb(0x10141Du32), vertical: true })
-        border: .Some(c_rgb(0x050810u32))
+        gradient: .Some(ui.Gradient { from: c_rgb(0x111318u32), to: c_rgb(0x13151Bu32), vertical: true })
+        border: .Some(c_rgb(0x08090Du32))
         border_w: 1.0
         radius: 12.0
         clip_children: true
         transition: TRANS_UI
     })
-    let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, style: st })
+    let pad = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 2.0, specified: true }
+    let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, pad, style: st })
     defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) {
         let w = settings_group_width(v.width())
@@ -1026,13 +1036,6 @@ pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>|
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 4.0), fill: c_rgb(0u32, 0.14) })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 2.0), fill: c_rgb(0u32, 0.24) })
         body(mut v)
-        v.canvas_static("edge", ui.Size { w, h: 2.0 }) { mut c =>
-            let mid = w * 0.5
-            paint_radial_fan(mut c, mid, 5.0, w * 0.48, 24.0, 0x397AFFu32, 0.085 * EDGE_LIGHT, 1u64)
-            paint_radial_fan(mut c, mid, 1.0, w * 0.43, 7.5, 0x386BFDu32, 0.28 * EDGE_LIGHT, 1u64)
-            paint_feathered_lip(mut c, mid, 0.5, w * 0.40, 1.0, 0xA4C9FFu32, 0.61 * EDGE_LIGHT, 1.0)
-        }
-        v.decorative()
     }
 }
 

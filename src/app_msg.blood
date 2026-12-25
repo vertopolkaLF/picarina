@@ -15,6 +15,7 @@ pub enum FormatOwner {
 
 pub enum Msg {
     Noop
+    InputEdit { pub target: InputTarget, pub event: InputEdit }
     HideSettings
     WindowStartDrag
     WindowMinimize
@@ -55,7 +56,17 @@ pub enum Msg {
     SaveHotkeyEditor
 
     // Manual converter
+    OpenPreset { pub id: Option<u64> }
+    SavePreset
+    CancelPreset
+    EditOutput { pub edit: OutputEdit }
     ConverterOpenFile
+    ConverterAddFiles
+    ConverterChooseFolder
+    ConverterDefaultFolder
+    ConverterSetName { pub pattern: str }
+    BatchPage { pub page: u64 }
+    BatchRemove { pub index: u64 }
     ConverterPasteClipboard
     ConverterSetFormat { pub format: OutputFormat }
     ConverterAdjustQuality { pub delta: i32 }
@@ -65,6 +76,7 @@ pub enum Msg {
     ConverterSetBgRgb { pub rgb: u32 }
     ConverterSetBgHex { pub hex: str }
     ConverterSave
+    ResumeBatch
     StopBatch
     ClearBatch
     ConverterCopy
@@ -77,7 +89,6 @@ pub enum Msg {
     CardDismiss { pub card_id: u64 }
     CardClickBody { pub card_id: u64 }
     CardBeginRename { pub card_id: u64 }
-    CardRenameInput { pub card_id: u64, pub change: ui.FieldChange }
     CardCommitRename { pub card_id: u64 }
     CardCancelRename { pub card_id: u64 }
 
@@ -91,6 +102,7 @@ pub enum Msg {
 pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Noop => ()
+        .InputEdit { target, event } => update_text_input(mut state, target, move event)
         .HideSettings => {
             state.settings_visible = false
             state.confirm_reset_open = false
@@ -118,7 +130,40 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 state.pending_config_save = true
             }
         }
+        .OpenPreset { id } => {
+            state.preset_draft = ManualConverterState {}
+            if id is .Some(key) {
+                let .Some(i) = preset_index(state.config, key) else { return }
+                let p = state.config.presets[i]
+                state.preset_draft.preset_name = p.name.clone()
+                apply_options(mut state.preset_draft, p.format, p.options)
+            }
+            // Borrow the source thumbnail for framing. The converter owns the texture.
+            if state.converter.batch.paths.is_empty() {
+                state.preset_draft.preview_tex = state.converter.preview_tex
+                state.preset_draft.decoded_dims = state.converter.decoded_dims
+            }
+            state.preset_edit_id = id
+            state.preset_editor_open = true
+            state.status_toast = ""
+            state.content_scroll_target = 0.0
+            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+        }
+        .SavePreset => {
+            if !state.preset_editor_open { return }
+            if save_preset(mut state) { state.preset_editor_open = false }
+            state.content_scroll_target = 0.0
+            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+        }
+        .CancelPreset => {
+            state.preset_editor_open = false
+            state.preset_draft = ManualConverterState {}
+            state.status_toast = ""
+            state.content_scroll_target = 0.0
+            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+        }
         .SelectTab { tab } => {
+            state.preset_editor_open = false
             state.active_tab = tab
             state.converter.format_scroll = .None
             state.confirm_reset_open = false
@@ -133,7 +178,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                         state.cards[i].format_scroll = .Some(x)
                     }
                 }
-                .Converter => state.converter.format_scroll = .Some(x)
+                .Converter => {
+                    if state.preset_editor_open { state.preset_draft.format_scroll = .Some(x) }
+                    else { state.converter.format_scroll = .Some(x) }
+                }
                 .Hotkey => state.hk_editor.format_scroll = .Some(x)
             }
         }
@@ -245,42 +293,49 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.hk_editor.format_scroll = .None
         }
         .SaveHotkeyEditor => save_hotkey_editor(mut state)
+        .EditOutput { edit } => edit_output(mut state, move edit)
         .ConverterOpenFile => {
             if !state.converter.batch.running { state.pending_file_dialog = .Some(.OpenImage) }
+        }
+        .ConverterAddFiles => {
+            if !state.converter.batch.running { state.pending_file_dialog = .Some(.AddImages) }
+        }
+        .ConverterChooseFolder => {
+            if !state.converter.batch.running { state.pending_file_dialog = .Some(.OutputFolder) }
+        }
+        .ConverterDefaultFolder => {
+            if state.converter.batch.running { return }
+            state.converter.output_dir = ""
+            reset_export_status(mut state.converter)
+        }
+        .ConverterSetName { pattern } => {
+            if state.converter.batch.running || pattern.len() > 1024u64 { return }
+            state.converter.name_pattern = move pattern
+            reset_export_status(mut state.converter)
+        }
+        .BatchPage { page } => {
+            let count = state.converter.batch.paths.len()
+            if count > 0u64 { state.converter.batch.page = std.num.min(page, (count - 1u64) / BATCH_PAGE_SIZE) }
+        }
+        .BatchRemove { index } => {
+            let count = state.converter.batch.paths.len()
+            if state.converter.batch.running || index >= count { return }
+            if count == 1u64 { clear_converter_input(mut state); return }
+            for i in index..(count - 1u64) { state.converter.batch.paths.swap(i, i + 1u64) }
+            try { let _ = state.converter.batch.paths.pop()? } catch { NotFound => return }
+            state.converter.batch.page = std.num.min(state.converter.batch.page, (count - 2u64) / BATCH_PAGE_SIZE)
+            reset_export_status(mut state.converter)
         }
         .ConverterPasteClipboard => {
             if !state.converter.batch.running { state.pending_clipboard_read_for_converter = true }
         }
-        .ConverterSetFormat { format } => {
-            state.converter.output_format = format
-            state.converter.format_scroll = .None
-            state.converter.status_message = ""
-            state.converter.status_is_error = false
-        }
-        .ConverterAdjustQuality { delta } => {
-            let next = std.num.clamp(state.converter.quality.to_i32() + delta, 1i32, 100i32).to_u8()
-            state.converter.quality = next
-        }
-        .ConverterSetQuality { value } => {
-            state.converter.quality = std.num.clamp(value, 1u8, 100u8)
-        }
-        .ConverterAdjustPngCompression { delta } => {
-            let next = std.num.clamp(state.converter.png_compression.to_i32() + delta, 0i32, 9i32).to_u8()
-            state.converter.png_compression = next
-        }
-        .ConverterSetPngCompression { value } => {
-            state.converter.png_compression = std.num.clamp(value, 0u8, 9u8)
-        }
-        .ConverterSetBgRgb { rgb } => {
-            state.converter.bg_rgb = rgb & 0xFFFFFFu32
-            state.converter.bg_hex = format_hex_rgb(state.converter.bg_rgb)
-        }
-        .ConverterSetBgHex { hex } => {
-            state.converter.bg_hex = hex.clone()
-            if parse_hex_rgb(hex) is .Some(rgb) {
-                state.converter.bg_rgb = rgb
-            }
-        }
+        .ConverterSetFormat { format } => edit_output(mut state, .SetFormat { format })
+        .ConverterAdjustQuality { delta } => edit_output(mut state, .AdjustQuality { delta })
+        .ConverterSetQuality { value } => edit_output(mut state, .SetQuality { value })
+        .ConverterAdjustPngCompression { delta } => edit_output(mut state, .AdjustPngCompression { delta })
+        .ConverterSetPngCompression { value } => edit_output(mut state, .SetPngCompression { value })
+        .ConverterSetBgRgb { rgb } => edit_output(mut state, .SetBgRgb { rgb })
+        .ConverterSetBgHex { hex } => edit_output(mut state, .SetBgHex { hex })
         .ConverterSave => {
             if state.converter.batch.paths.is_empty() {
                 state.pending_converter_save = true
@@ -289,20 +344,27 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 state.converter.batch = ConversionBatch { paths: move paths, running: true }
                 state.converter.status_message = ""
                 state.converter.status_is_error = false
+                state.content_scroll_target = 0.0
+                cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
             }
+        }
+        .ResumeBatch => {
+            if !can_resume_batch(state.converter.batch) { return }
+            state.converter.batch.stopping = false
+            state.converter.batch.running = true
+            state.converter.status_message = ""
+            state.converter.status_is_error = false
+            state.content_scroll_target = 0.0
+            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
         }
         .StopBatch => {
-            state.converter.batch.stopping = true
+            if state.converter.batch.running { state.converter.batch.stopping = true }
         }
         .ClearBatch => {
-            if !state.converter.batch.running {
-                state.converter.batch = ConversionBatch {}
-                state.converter.status_message = ""
-                state.converter.status_is_error = false
-            }
+            if !state.converter.batch.running { clear_converter_input(mut state) }
         }
         .ConverterCopy => {
-            state.pending_converter_copy = true
+            if state.converter.batch.paths.is_empty() { state.pending_converter_copy = true }
         }
         .CardSelectOption { card_id, idx } => {
             confirm_chooser_card(mut state, card_id, .Some(idx), state.last_tick_unix)
@@ -338,16 +400,6 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CardBeginRename { card_id } => {
             begin_card_rename(mut state, card_id)
             cmds.focus(card_rename_id(card_id))
-        }
-        .CardRenameInput { card_id, change } => {
-            let i: u64 = 0u64
-            while i < state.cards.len() {
-                if state.cards[i].id == card_id && state.cards[i].renaming {
-                    let _ = state.cards[i].rename_draft.apply_change(change)
-                    return
-                }
-                i += 1u64
-            }
         }
         .CardCommitRename { card_id } => {
             commit_card_rename(mut state, card_id, state.last_tick_unix)
