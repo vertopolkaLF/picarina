@@ -1058,6 +1058,9 @@ test "search for SVG offers Windows defaults independently of the Explorer menu"
     let id = card.child("row_viewer").child("btn_viewer")
     assert scene.rect_of(id) is .Some(_)
     assert scene.rect_of(card.child("row_explorer")) is .None
+    assert scene.rect_of(card.child("row_svg")) is .Some(_)
+    assert scene.rect_of(card.child("row_jxl")) is .None
+    assert scene.rect_of(card.child("row_pane")) is .Some(_)
     assert !st.pending_viewer_defaults
     scene.input_with(mut st, .Activate { id }, |s, mut v| draw_settings_window(s, mut v)) { mut s, move m, move c =>
         update_app(mut s, move m, mut c)
@@ -1065,6 +1068,29 @@ test "search for SVG offers Windows defaults independently of the Explorer menu"
     }
     assert st.pending_viewer_defaults
     assert !st.pending_explorer_toggle
+}
+
+test "Explorer preview switches send separate requests" {
+    let st = AppState.new(default_config())
+    st.search_query = "file explorer"
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_settings_window(s, mut v)
+    }
+    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let ids: Vec<ui.Id> = [card.child("row_svg").child("sw_svg"), card.child("row_jxl").child("sw_jxl"), card.child("row_pane").child("sw_pane")]
+    let group = 1i32
+    for id in ids {
+        assert scene.rect_of(id) is .Some(_)
+        scene.input_with(mut st, .Activate { id }, |s, mut v| draw_settings_window(s, mut v)) { mut s, move m, move c =>
+            update_app(mut s, move m, mut c)
+            c
+        }
+        assert st.pending_preview_toggle == group
+        assert !st.pending_explorer_toggle
+        group += 1i32
+    }
 }
 
 test "switch and duration buttons animate independently and act once per click" {

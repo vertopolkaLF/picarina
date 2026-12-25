@@ -76,6 +76,7 @@ int32_t pp_win_send_ctrl_v(void);
 int32_t pp_win_get_autostart(void);
 int32_t pp_win_configure_menu(int32_t mode, uint32_t mask, const uint8_t *names, size_t len);
 int32_t pp_win_explorer_menu(int32_t mode);
+int32_t pp_win_previews(int32_t group, int32_t mode);
 int32_t pp_win_set_autostart(int32_t enabled);
 int64_t pp_win_get_known_dir(int32_t which, uint8_t *buf, size_t buf_cap);
 int32_t pp_win_get_work_area(int32_t *xywh_dpi, size_t cap);

@@ -170,6 +170,28 @@ static int test_viewer_registration(HKEY root, const wchar_t *exe) {
     return 0;
 }
 
+static int test_previews(HKEY root, const wchar_t *exe) {
+    const wchar_t *svg = PP_EXT L".svg" PP_THUMB_KEY;
+    const wchar_t *jxl = PP_EXT L".jxl" PP_THUMB_KEY;
+    CHECK(menu_string(root, svg, NULL, L"Old provider"));
+    CHECK(menu_string(root, jxl, L"Other", L"untouched"));
+    CHECK(preview_servers(root, exe, L"C:\\picarina_shell.dll"));
+    CHECK(preview_change(root, 0, true));
+    CHECK(preview_change(root, 0, true));
+    CHECK(preview_enabled(root, 1) && preview_enabled(root, 2) && preview_enabled(root, 3));
+    CHECK(preview_change(root, 1, false));
+    CHECK(!preview_enabled(root, 1) && preview_enabled(root, 2) && preview_enabled(root, 3));
+    CHECK(viewer_matches(root, svg, NULL, L"Old provider"));
+    CHECK(menu_string(root, PP_EXT L".svg" PP_PANE_KEY, NULL, L"New provider"));
+    CHECK(preview_change(root, 0, false));
+    CHECK(preview_remove_unused(root));
+    CHECK(viewer_matches(root, PP_EXT L".svg" PP_PANE_KEY, NULL, L"New provider"));
+    CHECK(viewer_matches(root, jxl, L"Other", L"untouched"));
+    CHECK(RegGetValueW(root, jxl, NULL, RRF_RT_REG_SZ, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND);
+    CHECK(!viewer_matches(root, PP_PREV, L"Owner", exe));
+    return 0;
+}
+
 static int test_explorer_menu(void) {
     wchar_t path[128];
     swprintf(path, ARRAYSIZE(path), L"Software\\PicarinaMenuTest-%lu", GetCurrentProcessId());
@@ -180,6 +202,7 @@ static int test_explorer_menu(void) {
     CHECK(created == REG_CREATED_NEW_KEY);
     const wchar_t *exe = L"C:\\My Apps\\\u0424\u043e\u0442\u043e\\picarina.exe";
     CHECK(test_viewer_registration(root, exe) == 0);
+    CHECK(test_previews(root, exe) == 0);
     CHECK(!explorer_menu(root, exe, -1));
     CHECK(verb_entries(root, exe, 1, 8, false));
     CHECK(menu_entries(root, exe, -1, 8));

@@ -37,6 +37,12 @@ To open images by double-clicking, go to **General**, find **Default image viewe
 
 The viewer supports SVG and all of Picarina's conversion formats. Windows image codecs can add more types, including HEIF and camera RAW. After installing a codec, click **Choose defaults** to refresh the list.
 
+## File Explorer previews
+
+Under **General**, enable **SVG thumbnails**, **JPEG XL thumbnails**, or both. Choose medium or larger icons in File Explorer and allow thumbnails in Folder Options. Enable **File Explorer preview pane** to preview both formats with **Alt+P**.
+
+The switches apply to the current Windows user. Previews work with Picarina closed. Turn a switch off to restore the previous provider. Changing previews leaves your default apps and context menu alone.
+
 ## Convert existing files
 
 - **In File Explorer**, right-click an image and choose **Convert with Picarina**. On Windows 11, you may need to select **Show more options** first.
