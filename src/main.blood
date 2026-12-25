@@ -81,7 +81,7 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
     let now_unix = win32_unix_secs()
     match action {
         .CaptureArea | .CaptureDesktop => {
-            state.capturing = Win32Sys.screenshot(if action == .CaptureDesktop { 1i32 } else { 0i32 }) != 0i32
+            state.capturing = win32_screenshot(action == .CaptureDesktop, state.config.ui_scale_milli)
             if !state.capturing { show_error_card(mut state, "Screenshot", "Could not capture the screen") }
         }
         .OpenSettings => {

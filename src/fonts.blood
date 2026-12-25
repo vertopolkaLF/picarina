@@ -54,6 +54,11 @@ priv fn find_bundled_font(file_name: str) -> Option<str> needs { Win32Sys, std.s
     .None
 }
 
+fn bundled_font_dir() -> str needs { Win32Sys, std.sys.Fs } {
+    let .Some(path) = find_bundled_font("GoogleSans-Medium.ttf") else { return "" }
+    win_parent_dir(path)
+}
+
 priv fn register_face_from_bundle(
     mut fonts: ui.app.FontSet,
     face: u8,

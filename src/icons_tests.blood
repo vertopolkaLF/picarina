@@ -1,5 +1,15 @@
 namespace picarina
 
+test "capture overlay shares the popup palette, settings glyph and scale" {
+    let colors = screenshot_palette(1250u32)
+    assert colors.len() == 20u64 && colors[0] == 1250u32
+    assert colors[1] == CARD_RADIUS_PT.to_u32()
+    assert colors[2] == COL_CARD && colors[3] == COL_CARD_FLOAT
+    assert colors[6] == COL_ACCENT && colors[11] == COL_KEY_TOP
+    assert colors[19] == IconTone.rgb(.Tile, .CaptureArea)
+    assert ICON_RASTER_PX == 48u64
+}
+
 priv fn alpha_at(img: view RgbaImage, x: u64, y: u64) -> u8 {
     let idx = (y * img.w.to_u64() + x) * 4u64 + 3u64
     img.pixels[idx]

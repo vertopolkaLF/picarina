@@ -29,7 +29,7 @@ pub shareable extern service Win32Sys {
     fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
-    fn screenshot(desktop: i32) -> i32 = "pp_win_screenshot"
+    fn screenshot(desktop: i32, theme: [u32], icon: [u8], fonts: [u8]) -> i32 = "pp_win_screenshot"
     fn wait_keys_released(timeout_ms: u32) -> i32 = "pp_win_wait_keys_released"
     fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
     fn update_control(action: i32, version: [u8], mut result: [u8]) -> i32 = "pp_win_session_update"
@@ -232,6 +232,29 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
         return .ImageDrop { path: bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()]) }
     }
     .None
+}
+
+// Keep the order in sync with ShotPalette. The capture window paints in
+// its own DIB, but uses the settings tile, popup colors and keycap faces.
+fn screenshot_palette(scale: u32) -> Vec<u32> {
+    let tile = tile_palette(.CaptureArea)
+    [scale, CARD_RADIUS_PT.to_u32(), COL_CARD, COL_CARD_FLOAT, COL_CARD_DEEP,
+        COL_BORDER_FLOAT, COL_ACCENT, COL_TINT, COL_TEXT, COL_TEXT_SECONDARY, COL_TEXT_MUTED,
+        COL_KEY_TOP, COL_KEY_BOTTOM, COL_KEY_RIM, COL_KEY_TEXT,
+        tile.top, tile.bottom, tile.rim, tile.glow, tile.glyph]
+}
+
+fn win32_screenshot(desktop: bool, scale: u32) -> bool needs { Win32Sys, std.sys.Fs } {
+    let theme = screenshot_palette(scale)
+    let icon: Vec<u8> = []
+    let fonts: Vec<u8> = []
+    if !desktop {
+        if render_icon_mask(.CaptureArea, ICON_RASTER_PX) is .Some(mask) {
+            icon = move mask.pixels
+        }
+        fonts = std.bytes.of_str(bundled_font_dir())
+    }
+    Win32Sys.screenshot(if desktop { 1i32 } else { 0i32 }, theme.view_of(), icon.view_of(), fonts.view_of()) != 0i32
 }
 
 pub fn win32_clipboard_read() -> ClipboardRead needs { Win32Sys } {

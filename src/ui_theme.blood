@@ -31,6 +31,10 @@ pub const COL_ERR_HOVER: u32 = 0xDC2626u32
 pub const COL_WARN: u32 = 0xF59E0Bu32
 pub const COL_WARN_TEXT: u32 = 0xFBBF24u32
 pub const COL_SWITCH_OFF: u32 = 0x2A2A31u32
+pub const COL_KEY_TOP: u32 = 0x30323Bu32
+pub const COL_KEY_BOTTOM: u32 = 0x1C1D24u32
+pub const COL_KEY_RIM: u32 = 0x41434Du32
+pub const COL_KEY_TEXT: u32 = 0xDFE1EAu32
 
 pub fn c_rgb(rgb: u32, a: f32 = 1.0) -> ui.Color {
     ui.Color.from_rgb(rgb, a)
@@ -110,9 +114,9 @@ pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str, accent: bool = fal
     let font = font_keycap(if compact { 10.5 } else { 11.5 })
     let pad = if compact { 10.0 } else { 15.0 }
     let w = std.num.max<f32>(26.0, std.f32.ceil(v.measure_text(label, font)) + pad)
-    let top = if accent { mix_rgb(0x2C477Du32, 0x365BA0u32, light) } else { mix_rgb(0x30323Bu32, 0x393B46u32, light) }
-    let bottom = if accent { 0x192E58u32 } else { 0x1C1D24u32 }
-    let rim = if accent { mix_rgb(0x4769A4u32, 0x729EE1u32, light) } else { mix_rgb(0x41434Du32, 0x605D60u32, light) }
+    let top = if accent { mix_rgb(0x2C477Du32, 0x365BA0u32, light) } else { mix_rgb(COL_KEY_TOP, 0x393B46u32, light) }
+    let bottom = if accent { 0x192E58u32 } else { COL_KEY_BOTTOM }
+    let rim = if accent { mix_rgb(0x4769A4u32, 0x729EE1u32, light) } else { mix_rgb(COL_KEY_RIM, 0x605D60u32, light) }
     let st = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: top, to: c_rgb(bottom), vertical: true })
         border: .Some(rim)
@@ -124,7 +128,7 @@ pub fn draw_keycap(mut v: ui.View<Msg>, key: str, label: str, accent: bool = fal
         shadow_alpha: 0.42
     })
     let txt = v.style(ui.Style {
-        color: .Some(if accent { c_rgb(0xF4F8FFu32) } else { mix_rgb(0xDFE1EAu32, 0xFFFFFFu32, light) })
+        color: .Some(if accent { c_rgb(0xF4F8FFu32) } else { mix_rgb(COL_KEY_TEXT, 0xFFFFFFu32, light) })
         font
         text_trim: ui.TextTrim.Cap
     })

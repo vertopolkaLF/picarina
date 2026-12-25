@@ -76,7 +76,8 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
 
 int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, size_t buf_cap);
 int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len);
-int32_t pp_win_screenshot(int32_t desktop);
+int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
+    const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len);
 
 int32_t pp_win_wait_keys_released(uint32_t timeout_ms);
 int32_t pp_win_send_ctrl_v(void);

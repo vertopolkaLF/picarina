@@ -3,7 +3,7 @@
 static void shot_init_loupe(Screenshot *s) {
     const size_t side = SHOT_CELLS * SHOT_MAX_ZOOM;
     s->lens_pixels = malloc(side * side * sizeof(*s->lens_pixels));
-    LOGBRUSH brush = {BS_SOLID, RGB(255, 126, 40), 0};
+    LOGBRUSH brush = {BS_SOLID, shot_color(s->ui.palette.accent), 0};
     DWORD pattern[] = {2, 2};
     s->guides = ExtCreatePen(PS_COSMETIC | PS_USERSTYLE, 1, &brush, ARRAYSIZE(pattern), pattern);
 }
@@ -22,11 +22,10 @@ static void shot_guides(HDC dc, const Screenshot *s) {
 
 // Place the lens and its readout as one unit. Prefer a clear quadrant over
 // covering a small control, but don't oscillate between sides in a large window.
-static RECT shot_loupe_bounds(POINT p, RECT monitor, RECT help, RECT target, int u) {
+static RECT shot_loupe_bounds(POINT p, RECT monitor, RECT help, RECT target, int u, int readout) {
     int d = SHOT_CELLS * shot_zoom(monitor);
-    int readout = (IsRectEmpty(&target) ? 17 : 22)*u;
     int w = d > readout ? d : readout;
-    int h = d + (IsRectEmpty(&target) ? 5 : 7)*u;
+    int h = d + (IsRectEmpty(&target) ? 5 : 8)*u;
     if (w > monitor.right-monitor.left || h > monitor.bottom-monitor.top) return (RECT){0};
     RECT best = {0};
     int score = -1;
@@ -72,10 +71,9 @@ static void shot_loupe_pixels(const Screenshot *s, int scale) {
         for (int col = 0; col < SHOT_CELLS; ++col) {
             int x = s->pointer.x + col - mid;
             uint32_t c = x >= 0 && x < s->w && y >= 0 && y < s->h
-                ? s->original.pixels[y * s->w + x] & 0xffffffu : 0x171d29u;
+                ? s->original.pixels[y * s->w + x] & 0xffffffu : s->ui.palette.deep;
             if ((row == mid) != (col == mid)) {
-                // Tint the two axes amber but preserve the actual center color.
-                c = ((c >> 1) & 0x7f7f7fu) + ((c >> 2) & 0x3f3f3fu) + 0x401c04u;
+                c = shot_mix(c, s->ui.palette.accent, .32f);
             }
             uint32_t grid = c - ((c >> 3) & 0x1f1f1fu);
             for (int i = 0; i < scale; ++i) {
@@ -88,9 +86,49 @@ static void shot_loupe_pixels(const Screenshot *s, int scale) {
     }
 }
 
-static void shot_loupe(HDC dc, const Screenshot *s, RECT monitor, RECT help, RECT target, int u) {
+typedef struct {
+    wchar_t dims[48], coords[48];
+    const wchar_t *kind;
+    int inset, text_x, kind_width, width;
+} ShotReadout;
+
+// Measure the line we will actually draw. Long labels fall back to the
+// dimensions alone, so they must not leave an empty slot in the card.
+static ShotReadout shot_measure_readout(HDC dc, const Screenshot *s, RECT target) {
+    const ShotStyle *ui = &s->ui;
+    int u = ui->unit;
+    ShotReadout out = {.inset = 3*u/2, .width = ui->coords.w};
+    swprintf(out.coords, ARRAYSIZE(out.coords), L"X %ld    Y %ld", s->pointer.x+s->x, s->pointer.y+s->y);
+    if (IsRectEmpty(&target)) return out;
+
+    out.text_x = out.inset + (ui->tile.w ? ui->tile.w + 5*u/4 : 0);
+    swprintf(out.dims, ARRAYSIZE(out.dims), L"%ld x %ld px", target.right-target.left, target.bottom-target.top);
+    HGDIOBJ prev = SelectObject(dc, ui->title);
+    const wchar_t *kind = shot_label(s);
+    out.kind_width = shot_width(dc, kind);
+    int text_width = shot_width(dc, out.dims);
+    SelectObject(dc, ui->meta);
+    int combined = out.kind_width + u + shot_width(dc, out.dims);
+    if (out.text_x + combined + out.inset <= 24*u) {
+        out.kind = kind;
+        text_width = combined;
+    }
+    // Reserve the coordinate slots for the monitor, not the current pointer.
+    // Crossing 999/1000 or moving over a narrow digit must not resize the card.
+    int coord_width = shot_width(dc, L"X 0000    Y 0000");
+    if (s->x < 0) coord_width += shot_width(dc, L"-");
+    if (s->y < 0) coord_width += shot_width(dc, L"-");
+    if (s->w >= 10000) coord_width += shot_width(dc, L"0");
+    if (s->h >= 10000) coord_width += shot_width(dc, L"0");
+    SelectObject(dc, prev);
+    out.width = out.text_x + (text_width > coord_width ? text_width : coord_width) + out.inset;
+    return out;
+}
+
+static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT target, int u) {
     if (!s->lens_pixels) return;
-    RECT box = shot_loupe_bounds(s->pointer, monitor, help, target, u);
+    ShotReadout info_text = shot_measure_readout(dc, s, target);
+    RECT box = shot_loupe_bounds(s->pointer, monitor, help, target, u, info_text.width);
     if (IsRectEmpty(&box)) return;
     int scale = shot_zoom(monitor), d = SHOT_CELLS * scale;
     int x = box.left + (box.right - box.left - d)/2, y = box.top;
@@ -104,10 +142,8 @@ static void shot_loupe(HDC dc, const Screenshot *s, RECT monitor, RECT help, REC
     ExtSelectClipRgn(dc, circle, RGN_AND);
     SetDIBitsToDevice(dc, x, y, d, d, 0, 0, 0, d, s->lens_pixels, &info, DIB_RGB_COLORS);
     HBRUSH brush = GetStockObject(DC_BRUSH);
-    SetDCBrushColor(dc, RGB(26, 29, 36));
-    FrameRgn(dc, circle, brush, 2, 2);
-    SetDCBrushColor(dc, RGB(150, 156, 168));
-    FrameRgn(dc, circle, brush, 1, 1);
+    const ShotStyle *ui = &s->ui;
+    const ShotPalette *p = &ui->palette;
     DeleteObject(circle);
 
     int start = (d - scale) / 2;
@@ -115,30 +151,47 @@ static void shot_loupe(HDC dc, const Screenshot *s, RECT monitor, RECT help, REC
     SetDCBrushColor(dc, RGB(255, 255, 255));
     FrameRect(dc, &pixel, brush);
     InflateRect(&pixel, 1, 1);
-    SetDCBrushColor(dc, RGB(12, 18, 28));
+    SetDCBrushColor(dc, shot_color(p->deep));
     FrameRect(dc, &pixel, brush);
     RestoreDC(dc, saved);
+    shot_lens_rim(dc, &s->ui, x, y, d);
 
     bool selected = !IsRectEmpty(&target);
-    wchar_t coords[48];
-    swprintf(coords, ARRAYSIZE(coords), L"X  %ld     Y  %ld", s->pointer.x + s->x, s->pointer.y + s->y);
-    int width = selected ? 22*u : 17*u;
-    int left = box.left + (box.right - box.left - width)/2;
-    RECT label = {left, y + d + u, left + width, box.bottom};
-    shot_box(dc, label, u, RGB(24, 27, 34), RGB(68, 73, 84));
-    if (selected) {
-        wchar_t dims[48];
-        swprintf(dims, ARRAYSIZE(dims), L"%ld x %ld px", target.right-target.left, target.bottom-target.top);
-        const wchar_t *kind = shot_label(s);
-        int k = shot_width(dc, kind), size = shot_width(dc, dims);
-        int start = left + (width - k - size - u)/2;
-        RECT row = {start, label.top + u/2, start + k, label.top + 7*u/2};
-        shot_text(dc, row, kind, RGB(255, 176, 103));
-        row.left = row.right + u;
-        row.right = row.left + size;
-        shot_text(dc, row, dims, RGB(246, 247, 250));
-        label.top += 3*u;
-        label.bottom -= u/2;
+    ShotPanel *panel = selected ? &s->ui.readout : &s->ui.coords;
+    int width = info_text.width;
+    if (selected && panel->w != width) {
+        ShotPanel resized = {0};
+        if (!shot_panel(&resized, width, 7*u, p->radius*u/8.f, 2*u,
+                        shot_mix(p->card, p->accent, .034f), p->floating, p->rim, p->accent)) {
+            shot_release_surface(&resized.image);
+            return;
+        }
+        shot_release_surface(&panel->image);
+        *panel = resized;
     }
-    shot_text(dc, label, coords, RGB(184, 193, 209));
+    int left = box.left + (box.right - box.left - width)/2;
+    int top = y + d + u;
+    shot_place(dc, panel, left, top);
+    if (!selected) {
+        shot_text(dc, ui->meta, (RECT){left, top, left+width, box.bottom},
+                  info_text.coords, p->secondary, DT_CENTER);
+        return;
+    }
+    if (ui->tile.w)
+        shot_place(dc, &ui->tile, left + info_text.inset, top + (panel->h - ui->tile.h)/2);
+
+    // Center two equally spaced baselines against the icon. The quarter-unit
+    // adjustment accounts for the extra descent below the numeric text.
+    int text_top = top + (panel->h - 4*u)/2 + u/4;
+    RECT row = {left + info_text.text_x, text_top, left + width - info_text.inset, text_top + 2*u};
+    RECT meta = row;
+    OffsetRect(&meta, 0, 2*u);
+    if (info_text.kind) {
+        shot_text(dc, ui->title, row, info_text.kind, p->text, DT_LEFT);
+        row.left += info_text.kind_width + u;
+        shot_text(dc, ui->meta, row, info_text.dims, p->tint, DT_LEFT);
+    } else {
+        shot_text(dc, ui->title, row, info_text.dims, p->text, DT_LEFT);
+    }
+    shot_text(dc, ui->meta, meta, info_text.coords, p->secondary, DT_LEFT);
 }
