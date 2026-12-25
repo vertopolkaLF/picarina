@@ -1,0 +1,48 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Picarina · 30 эскизов</title><style>body{margin:0;font:14px system-ui;color:var(--foreground,#94939e)}nav{display:flex;gap:6px;align-items:center;margin-bottom:12px}strong{margin-right:auto}button{border:0;font:inherit;cursor:pointer;color:inherit;border-radius:13px;padding:8px;background:var(--secondary,#282631)}main{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}main button{background:#212131;color:#ebeaf6;padding:10px 1px}main.light button{background:#efeff5;color:#252436}main button[aria-pressed=true]{box-shadow:inset 0 0 0 3px #9376ff}svg{display:block;margin:auto;width:76%;max-width:98px}span{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;margin-top:7px}span svg{margin:0;width:16px;height:16px}b{opacity:.65;font:11px monospace}@media(max-width:640px){main{grid-template-columns:repeat(3,1fr)}span{font-size:11px;gap:3px;flex-wrap:wrap}nav{font-size:12px}}</style><nav><strong>Picarina · II</strong><button onclick="grid.classList.toggle('light')">Сменить фон</button><button id="fav">Избранное · 0</button></nav><main id="grid"></main><script>const palettes=[
+'80faff 168bff 1234c2 54edff','e0beff 8455fa 321095 f599ff','67ffea 00b8ba 02467c 89ffcf','ffacbc fa487f 8b1165 ffa054','8296ee 232c72 090e32 668aff','fff092 ff822e cb2253 ffea89','fcb1ff b12bdb 48169b ff80b6','b9fff2 2c96fb 5528cf 7affef','e3faff 99c1e8 496cb7 dbfaff','5af3ff 0d5ac2 10104d 45dbff'];
+const tile='M50 1C74 1 84 1 92 9S99 26 99 50 99 84 91 92 74 99 50 99 16 99 8 91 1 74 1 50 1 16 9 8 26 1 50 1Z';
+const A=[],P=(d,f='ice',a=1)=>`<path d="${d}" fill="url(#@${f})" opacity="${a}" stroke="url(#@rim)" stroke-width=".85" stroke-linejoin="round"/>`,
+C=(x,y,r,f='pearl',a=1)=>P(`M${x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 -${2*r} 0Z`,f,a),
+G=(s,t)=>`<g transform="${t}">${s}</g>`,R=(s,n)=>G(s,'rotate('+n+' 50 50)'),fan=(n,fn,step=360/n)=>Array.from({length:n},(_,i)=>R(fn(i),step*i)).join(''),
+star=(x,y,r,f='ice')=>G(P('M0 -31C4 -31 3 -15 11 -9S31 -4 31 0 16 4 10 10 4 31 0 31 -4 17 -10 10 -31 4 -31 0 -17 -4 -10 -10 -4 -31 0 -31Z',f),'translate('+x+' '+y+') scale('+r/31+')'),
+add=(name,k,s)=>A.push([name,k,s]);
+const petal='M50 53C29 43 34 15 50 14C66 15 71 43 50 53Z',leaf='M50 53Q24 33 50 12Q73 30 50 53Z',arc='M19 52C17 9 74 5 82 42C62 21 30 42 34 68Z';
+add('Нимб',0, R(P('M16 49C16 34 32 24 50 24S84 34 84 49 68 75 50 75 16 64 16 49ZM31 49C31 59 69 59 69 49S31 39 31 49Z','glass'),-38)+C(60,39,16))
+add('Лунный шёлк',1,P('M82 49A33 33 0 1 1 47 16C25 56 63 66 82 49Z')+star(64,33,17))
+add('Течение',2,fan(3,i=>P('M50 50C29 45 30 21 53 15C13 11 4 59 37 70Q35 56 50 50Z',i?'glass':'ice')))
+add('Оригами',3,P('M16 45L80 19L57 82Z','glass')+P('M16 45L80 19L38 55Z')+P('M39 55L80 19L57 82Z','ice',.77))
+add('Полярная',4,R(star(50,50,37,'accent'),45)+star(50,50,36)+C(50,50,7))
+add('Роса',7,P('M50 13C42 27 21 43 22 57A28 27 0 0 0 78 57C78 42 58 25 50 13Z','glass')+C(45,57,17))
+add('Веер',0,G(Array.from({length:5},(_,i)=>G(P('M40 71V28A10 10 0 0 1 60 28V71A10 10 0 0 1 40 71Z',i==4?'ice':'glass'),'rotate('+(i-2)*30+' 50 71)')).join(''),'translate(12 9) scale(.76)'))
+add('Бабочка',6,fan(2,i=>G(P('M50 53C35 15 10 16 16 41Q19 52 36 53C9 69 42 93 50 53Z','ice',.94),i?'scale(1 -1) translate(0 -100)':'')))
+add('Сатурн',9,C(50,49,26)+R(P('M22 40C-15 63 113 60 78 40C138 73 -38 73 22 40Z','ice'),-29))
+add('Жемчужина',8,C(50,50,34,'accent')+C(50,50,25,'glass')+C(48,47,17))
+add('Ракушка',5,G(Array.from({length:7},(_,i)=>G(P('M50 77Q27 18 50 16Q73 18 50 77Z',i%2?'glass':'ice',.84),'rotate('+(i-3)*17+' 50 77)')).join(''),'translate(12 9) scale(.76)')+C(50,62,8))
+add('Глубина',4, [35,27,19,11].map((r,i)=>C(50,50+i*2,r,i==3?'pearl':'glass')).join(''))
+add('Лента',0,P('M19 66Q20 24 47 20L74 24L56 51Z','glass')+P('M19 66C43 69 51 14 74 24Q88 30 78 49Q57 92 25 76Z'))
+add('Аврора',7, [0,1,2].map(i=>G(P('M17 47C42 52 53 9 83 26Q58 31 44 51Q24 71 17 47Z',i===2?'ice':'glass'),'translate(0 '+i*10+')')).join(''))
+add('Камея',3,fan(5,i=>P(petal,'glass'))+C(50,50,13))
+add('Окно',9,P('M20 78V47A30 30 0 0 1 80 47V78Z','glass')+P('M33 78V48A17 17 0 0 1 67 48V78Z','accent')+star(50,50,13)+P('M33 78L52 66H67L55 78Z'))
+add('Пламя',5,P('M46 12C89 37 87 81 51 84Q10 80 25 37L36 52Q51 36 46 12Z','glass')+P('M51 81Q26 72 55 42Q77 72 51 81Z'))
+add('Север',2,R(P('M50 12L69 50L50 88L31 50Z','glass')+P('M50 12L69 50L31 50Z')+P('M50 12V88L31 50Z','ice',.55),32))
+add('Шлейф',1,P('M15 78Q35 16 73 23Q91 31 71 53Q58 69 15 78Z','glass')+P('M15 78Q39 35 65 37L66 53Z','ice',.6)+C(62,39,18))
+add('Иней',0,fan(6,i=>P(leaf,'glass'))+star(50,50,21))
+add('Складка',8,P('M19 72L40 20Q43 14 51 21L80 70Z','accent')+P('M19 72L40 20Q43 14 51 21L58 33Z')+P('M19 72L58 33L80 70Z','glass'))
+add('Двойник',6,R(C(37,50,23,'glass')+C(63,50,23,'glass')+P('M50 31A23 23 0 0 1 50 69A23 23 0 0 1 50 31Z'),-40))
+add('Гребень',9,P('M15 60C28 62 29 21 58 24Q78 24 84 51C61 33 47 88 15 60Z','glass')+P('M15 60Q30 74 53 50Q75 31 85 57C66 47 51 97 15 60Z'))
+add('Циклон',2,fan(4,i=>P('M50 50Q6 41 33 17Q50 7 66 22Q34 22 50 50Z',i%2?'glass':'ice')))
+add('Сердцевина',3,P('M50 81C-23 30 31 1 50 33C69 1 123 30 50 81Z','glass')+P('M50 81C-23 30 31 1 50 33Q69 56 50 81Z','ice',.8))
+add('Осколок',1,P('M17 37L35 18H65L83 37L50 83Z','glass')+P('M17 37H83L65 18H35Z','ice',.7)+P('M35 37L50 83L65 37Z','ice',.8)+P('M35 37L50 18L65 37Z'))
+add('Перо',7,P('M20 81L26 45Q35 15 81 17Q80 42 69 50L51 52L61 58Q54 68 20 81Z','glass')+P('M20 81L81 17Q35 15 26 45Z'))
+add('Пульс',0,[24,37,50,63,76].map((x,i)=>{let h=[10,21,32,17,8][i];return P('M'+(x-5)+' '+(50-h)+'a5 5 0 0 1 10 0v'+h*2+'a5 5 0 0 1 -10 0Z',i%2?'glass':'ice')}).join(''))
+add('Монограмма',4,P('M27 78V34Q27 18 43 18H56C91 18 91 64 56 64H45V78Q36 87 27 78ZM45 34V49H56C68 49 68 34 56 34Z')+C(36,73,10,'glass'))
+add('Сияние',6,fan(3,i=>R(star(50,50,36,'glass'),i*30),0)+C(50,50,11))
+function icon(k,s,id){
+const [a,b,c,d]=palettes[k].split(' ');
+function grad(n,colors,rad=false){let tag=rad?'radialGradient':'linearGradient';return '<'+tag+' id="@'+n+'" '+(rad?'cx="28%" cy="14%" r="98%"':'x1="20%" y1="0%" x2="68%" y2="100%"')+'>'+colors.split(' ').map((s,i,l)=>'<stop offset="'+i/(l.length-1)+'" stop-color="#'+s+'"/>').join('')+'</'+tag+'>'}
+return (`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>`+grad('base',a+' '+b+' '+c,true)+grad('rim','ffffffed ffffff55 ffffff0f ffffff79')+grad('ice','ffffff f3ffff e0f8ff '+a+'ee')+grad('glass','ffffffec e5fbff88 '+a+'72 ffffffd9')+grad('accent',d+' '+b+' '+c)+grad('pearl','ffffff f8ffff '+a+' '+b,true)+grad('shine','ffffff55 ffffff00')+`<filter id="@s" x="-45%" y="-45%" width="190%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#090b55" flood-opacity=".38"/></filter></defs>`+P(tile,'base')+G(P(tile,'shine',.45),'translate(2 2) scale(.96 .94)')+'<g filter="url(#@s)" fill-rule="evenodd">'+s+'</g></svg>').replaceAll('@','i'+id+'-')}
+let grid=document.querySelector('main'),fav=document.querySelector('#fav'),only=false;
+function refresh(){let n=0;for(let el of grid.children){let on=el.ariaPressed==='true';n+=on;el.hidden=only&&!on}fav.textContent=only?'Все 30':'Избранное · '+n}
+fav.onclick=()=>{if(only||grid.querySelector('[aria-pressed=true]'))only=!only;refresh()}
+A.forEach(([name,k,s],i)=>{let el=document.createElement('button');el.innerHTML=icon(k,s,i)+'<span><b>'+String(i+1).padStart(2,'0')+'</b>'+icon(k,s,i+30)+name+'</span>';el.ariaPressed='false';el.onclick=()=>{el.ariaPressed=el.ariaPressed==='true'?'false':'true';refresh()};grid.append(el)})
+</script></html>

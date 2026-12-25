@@ -1,0 +1,39 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Picarina · 30 эскизов</title><style>body{margin:0;font:14px system-ui;color:var(--foreground,#94939e)}nav{display:flex;gap:6px;align-items:center;margin-bottom:12px}strong{margin-right:auto}button{border:0;font:inherit;cursor:pointer;color:inherit;border-radius:13px;padding:8px;background:var(--secondary,#282631)}main{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}main button{background:#212131;color:#ebeaf6;padding:10px 1px}main.light button{background:#efeff5;color:#252436}main button[aria-pressed=true]{box-shadow:inset 0 0 0 3px #9376ff}svg{display:block;margin:auto;width:76%;max-width:104px}span{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;margin-top:7px}span svg{margin:0;width:16px;height:16px}b{opacity:.65;font:11px monospace}@media(max-width:640px){main{grid-template-columns:repeat(3,1fr)}span{font-size:11px;gap:3px;flex-wrap:wrap}nav{font-size:12px}}</style><nav><strong>Picarina</strong><button onclick="grid.classList.toggle('light')">Сменить фон</button><button id="fav">Избранное · 0</button></nav><main id="grid"></main><script>const ink='#211932',w='#fff3d6',y='#ffce53',r='#ff6359',p='#ff8fc5',v='#aa8aff',b='#5897ff',m='#58e4bc',g='#b9eb53',t='#164755',o='#ff933d';
+const D=(c,d)=>'<path fill="'+c+'" d="'+d+'"/>',E=(c,x,h,a,f=a)=>'<ellipse fill="'+c+'" cx="'+x+'" cy="'+h+'" rx="'+a+'" ry="'+f+'"/>',L=(c,n,d)=>'<path fill="none" stroke="'+c+'" stroke-width="'+n+'" stroke-linecap="round" stroke-linejoin="round" d="'+d+'"/>',S=(x,h,a,c=w)=>'<g transform="translate('+x+' '+h+') scale('+a/20+')">'+D(c,'M0 -21 Q3 -3 19 0 Q3 3 0 21 Q-3 3 -19 0 Q-3 -3 0 -21')+'</g>',F=(x,h,c=ink)=>E(c,x-9,h,3.5,7)+E(c,x+9,h,3.5,7),M=s=>s+'<g transform="translate(100 0) scale(-1 1)">'+s+'</g>',A=[];
+function add(name,svg){A.push([name,svg])}
+add('Ночной гость',D(v,'M7 69Q10 47 32 38Q44 4 88 8Q62 23 73 45Q95 56 93 81Q79 95 63 82Q47 99 32 83Q8 93 7 69')+E(ink,48,63,30,19)+F(44,62,y)+S(80,29,13,y))
+add('Фенёк',M(D(o,'M50 33Q38 31 6 9Q2 40 15 58L6 61Q25 83 50 91')+D('#aa3548','M30 36L13 21L20 46')+D(w,'M50 79Q38 54 12 61L50 91')+E(ink,33,53,5,7))+D(ink,'M42 74H58Q50 88 42 74'))
+add('Лунный кит',D(b,'M5 55Q14 22 45 32Q75 46 77 23Q70 21 66 9Q81 7 84 18L96 9Q97 25 86 29Q86 82 40 86Q5 87 5 55')+D('#97f5ee','M6 60Q43 85 81 53Q68 89 32 85Q10 82 6 60')+E(ink,28,51,5)+S(47,17,12,y))
+add('Мухомор',D(w,'M38 44Q13 94 50 92Q87 92 62 44')+F(50,72)+D(r,'M6 48Q19 6 57 8Q85 10 95 48Q94 60 53 54Q1 67 6 48')+E(w,30,36,9)+E(w,59,22,8)+E(w,77,41,5))
+add('Клякса',L(p,20,'M17 36L81 70M36 14L63 87M14 64L88 35M34 84L63 15')+E(p,50,50,32)+E(ink,50,50,28,19)+F(55,49,w))
+add('Шмель',M(E('#a6edff',32,30,19,22))+E(y,50,59,43,28)+D(ink,'M29 35Q14 59 29 83L42 87Q28 58 43 31M53 31Q39 56 53 87Q92 85 94 59Q92 35 53 31')+F(72,57,w))
+add('Звездочёт',D('#6945cb','M6 78Q19 66 28 40Q44 -6 91 15L65 30L78 60L96 67Q60 95 6 78')+D(v,'M6 78L21 61L78 53L96 67Q62 86 6 78')+S(46,41,15,y)+E(ink,53,78,24,15)+F(55,78,y))
+add('Груша',D(g,'M46 25Q64 17 72 47C100 72 79 93 49 93C15 93 5 65 29 48Q36 31 46 25')+D(m,'M52 27Q51 3 82 7Q78 30 52 27')+L(t,6,'M51 30Q49 15 38 10')+F(44,63)+E(r,68,69,8,5))
+add('Мотылёк',M(D(m,'M50 48Q29 14 5 16Q2 49 25 55Q6 74 30 91L50 64')+D(t,'M40 48Q21 49 16 29Q33 32 40 48')+E(t,32,68,9)+E(y,32,68,5)+L(m,4,'M50 40L40 13'))+E(w,50,55,7,26))
+add('Улитка',D(o,'M5 79Q9 68 53 64Q67 61 71 35L94 37Q94 88 70 88H8Z')+E(v,38,51,33)+L('#50338e',7,'M66 63C78 19 14 12 17 53C19 83 59 69 50 48Q44 36 34 47')+E(o,73,28,9)+E(o,89,23,9)+E(ink,76,27,4)+E(ink,92,22,4))
+add('Солнечный заяц',D(y,'M24 50C-5 4 25 -13 41 39L50 38C53 -8 95 -2 68 44C110 76 66 101 34 90Q1 80 24 50')+F(54,59)+E(r,54,72,5,4)+S(80,28,12,w))
+add('Ворон',D('#6a69d9','M6 87L21 61Q18 17 54 17L46 6L70 14Q86 23 83 47L67 68Q57 96 6 87')+D(y,'M67 38Q87 36 97 55L64 54')+E(w,53,38,12)+E(ink,57,38,7)+D('#39347a','M8 86Q16 52 51 53Q47 80 8 86'))
+add('Чертёнок',M(D(r,'M50 24L32 28L14 6Q8 33 14 46Q-2 85 50 91')+D(ink,'M21 46L44 54Q42 71 28 65Q22 62 21 46')+D(w,'M31 74L41 75L37 84')))
+add('Бутон',M(D(p,'M50 85Q8 80 10 19L34 34L50 6')+D('#dc407c','M50 85Q12 80 10 37Q40 45 50 69')+D(m,'M50 92Q12 96 6 66Q33 65 50 85'))+F(50,49))
+add('Кот-комета',D('#4fbccc','M8 68Q21 50 16 22L36 33L59 16L60 36Q82 33 93 8Q100 88 39 91Q13 91 8 68')+D(t,'M12 64L20 33L37 44L54 30L61 60Q62 82 33 81Q15 81 12 64')+F(35,61,g)+S(78,58,12,w))
+add('Затмение',E('#50429d',47,52,41)+D(y,'M65 15A41 41 0 1 0 85 69A36 36 0 0 1 65 15')+S(69,36,26,w)+S(42,56,9,p))
+add('Эликсир',D('#b5eeff','M33 16H67V35C118 73 71 94 50 94S-18 73 33 35Z')+D('#7445d1','M22 58C44 40 57 74 79 51C101 93 11 100 22 58')+D(o,'M32 7H68L64 24H36Z')+S(50,67,17,w)+E(p,67,48,6))
+add('Птичка',D(r,'M4 49L25 39C49 -8 87 23 77 55L96 63L66 73Q31 106 16 55Z')+D('#932147','M37 52Q49 30 93 17Q79 67 37 64')+E(ink,35,34,5)+D(y,'M4 49L21 41L18 57Z'))
+add('Лисий огонь',D('#f84a3f','M23 23L32 46Q58 28 49 4C93 23 91 62 76 80Q51 106 21 81Q0 59 23 23')+D(y,'M32 83Q17 67 48 46L48 62L68 36Q81 72 55 86Z')+S(49,73,15,w))
+add('Портал',D(v,'M9 87V47A41 41 0 0 1 91 47V87Z')+D('#342653','M24 87V47A26 26 0 0 1 76 47V87Z')+D('#f688ac','M24 87L46 67H76L61 87Z')+S(52,44,18,y))
+add('Змейка',L(g,22,'M22 73C62 106 97 48 47 53C6 56 12 10 65 23')+E(g,69,24,21,15)+E(ink,75,21,5)+D(t,'M24 64L39 69L32 76M61 61L72 55L76 68M22 33L37 30L31 42'))
+add('Алый узел',M(D('#ff5467','M50 34C16 -25 -17 54 30 59L50 50L32 41C8 45 29 6 50 50'))+'<g transform="rotate(180 50 50)">'+M(D(o,'M50 34C16 -25 -17 54 30 59L50 50L32 41C8 45 29 6 50 50'))+'</g>'+S(50,50,24,w))
+add('Морская луна',D('#87dffa','M8 53C7 -8 90 -8 92 53Q80 64 8 53')+L(v,10,'M23 55C4 80 38 73 18 87M50 55C32 74 68 72 45 91M76 55C60 73 90 70 75 85')+D(b,'M8 53Q50 34 92 53Q83 68 8 53')+E(w,32,26,9,6))
+add('Перышко',D(m,'M12 84L18 45L29 54L29 31Q46 5 90 8Q94 31 78 50L55 53L70 61L47 77Z')+D(t,'M9 89L72 24L20 92Z')+S(71,71,16,y))
+add('Кристалл',D(v,'M50 4L88 36L77 75L50 96L14 68L9 33Z')+D('#603dc0','M9 33L39 43L50 96L14 68Z')+D('#f29af6','M50 4L39 43L88 36Z')+D('#a9eaff','M9 33L50 4L39 43Z')+S(59,56,17,w))
+add('Орбита',E(o,50,50,35)+E(r,48,57,30)+L('#fedb8e',8,'M15 49C-23 106 119 42 89 28')+S(65,24,19,w)+E(y,19,20,7))
+add('Сон-трава',M(D('#7d5beb','M50 87Q14 77 5 36Q35 37 50 61')+D(m,'M50 92Q24 96 9 70L50 82'))+D(p,'M50 6Q88 48 50 75Q12 48 50 6')+S(50,44,19,w))
+add('Печать',D(r,'M22 14L47 7L68 13L88 25L94 53L83 76L62 91L32 89L9 70L6 40Z')+E('#a62442',50,50,34)+D(y,'M31 80V25H57C87 25 86 65 48 61V73Z')+S(54,43,13,'#a62442'))
+add('Призма',D(b,'M6 77L43 10L66 10L30 77Z')+D(p,'M43 10H66L95 77H70Z')+D(m,'M6 77L18 56L85 56L95 77Z')+D('#5448ab','M18 56H42L30 77H6Z')+D(y,'M61 56H85L95 77H70Z'))
+add('Дикая звезда',D(y,'M43 8Q59 -2 59 31Q98 9 93 38L68 53Q109 78 76 84L55 67Q46 112 29 87L35 64Q-5 78 8 49L32 42Q1 16 30 15L44 31Z')+E('#eb572c',50,50,16)+S(50,50,13,w))
+
+let only=false;const grid=document.querySelector('main'),fav=document.querySelector('#fav');
+function refresh(){let n=0;for(let el of grid.children){let on=el.ariaPressed==='true';n+=on;el.hidden=only&&!on}fav.textContent=only?'Все 30':'Избранное · '+n}
+fav.onclick=()=>{if(only||grid.querySelector('[aria-pressed=true]'))only=!only;refresh()}
+A.forEach(([name,s],i)=>{let el=document.createElement('button'),svg='<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">'+s+'</svg>';el.innerHTML=svg+'<span><b>'+String(i+1).padStart(2,'0')+'</b>'+svg+name+'</span>';el.ariaPressed='false';el.onclick=()=>{el.ariaPressed=el.ariaPressed==='true'?'false':'true';refresh()};grid.append(el)})
+</script></html>
