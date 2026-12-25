@@ -41,8 +41,39 @@ static int child(const char *handle) {
     return 0;
 }
 
+static int test_explorer_menu(void) {
+    wchar_t path[128];
+    swprintf(path, ARRAYSIZE(path), L"Software\\PicPasterMenuTest-%lu", GetCurrentProcessId());
+    HKEY root;
+    DWORD created;
+    CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, NULL, REG_OPTION_NON_VOLATILE,
+                          KEY_ALL_ACCESS, NULL, &root, &created) == ERROR_SUCCESS);
+    CHECK(created == REG_CREATED_NEW_KEY);
+    const wchar_t *exe = L"C:\\My Apps\\\u0424\u043e\u0442\u043e\\picpaster.exe";
+    CHECK(!explorer_menu(root, exe, -1));
+    CHECK(explorer_menu(root, exe, 1));
+    CHECK(explorer_menu(root, exe, 1));
+    CHECK(explorer_menu(root, L"C:\\Other.exe", 0));
+    CHECK(explorer_menu(root, exe, -1));
+    const wchar_t *formats[] = {L"png", L"jpg", L"webp", L"bmp", L"gif", L"ico"};
+    for (unsigned i = 0; i < ARRAYSIZE(formats); ++i) {
+        wchar_t key[200], expected[200], actual[200];
+        swprintf(key, ARRAYSIZE(key), L"Software\\Classes\\SystemFileAssociations\\.svg\\shell\\PicPaster.Convert\\shell\\%02u%ls\\command", i, formats[i]);
+        swprintf(expected, ARRAYSIZE(expected), L"\"%ls\" --convert-file %ls \"%%1\"", exe, formats[i]);
+        DWORD size = sizeof(actual);
+        CHECK(RegGetValueW(root, key, NULL, RRF_RT_REG_SZ, NULL, actual, &size) == ERROR_SUCCESS);
+        CHECK(!wcscmp(actual, expected));
+    }
+    CHECK(explorer_menu(root, exe, 0));
+    CHECK(!explorer_menu(root, exe, -1));
+    RegCloseKey(root);
+    CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, path) == ERROR_SUCCESS);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
+    CHECK(test_explorer_menu() == 0);
     CHECK(argc == 1 && session_init());
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;

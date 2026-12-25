@@ -1,5 +1,20 @@
 namespace picpaster
 
+test "Explorer verbs forward every supported extension and the full path to the tray" {
+    let path = "C:\\My Pictures\\Фото 1.svg"
+    let extensions: Vec<str> = ["png", "jpg", "webp", "bmp", "gif", "ico"]
+    let formats = phase1_output_formats()
+    assert formats.len() == extensions.len()
+    let i = 0u64
+    for ext in extensions {
+        assert OutputFormat.ext(formats[i]) == ext
+        let args: Vec<str> = ["--convert-file", ext.clone(), path.clone()]
+        let action = parse_cli_args(args.view_of())
+        assert cli_command(action) == "convert-file\t$ext\t$path"
+        i += 1u64
+    }
+}
+
 test "tray does not mount a settings window or suspend pending work" {
     let st = AppState.new(default_config())
     assert !session_idle(st)

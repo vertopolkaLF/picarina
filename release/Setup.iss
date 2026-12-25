@@ -22,6 +22,16 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{userprograms}\PicPaster"; Filename: "{app}\picpaster.exe"
 
+[Tasks]
+Name: "explorer"; Description: "Add ""Convert with PicPaster"" to the File Explorer context menu"
+
+[Run]
+Filename: "{app}\picpaster.exe"; Parameters: "--register-explorer-menu"; Tasks: explorer; Flags: runhidden waituntilterminated
+Filename: "{app}\picpaster.exe"; Parameters: "--unregister-explorer-menu"; Tasks: not explorer; Flags: runhidden waituntilterminated
+
+[UninstallRun]
+Filename: "{app}\picpaster.exe"; Parameters: "--unregister-explorer-menu"; RunOnceId: "ExplorerMenu"; Flags: runhidden waituntilterminated skipifdoesntexist
+
 [UninstallDelete]
 Type: files; Name: "{app}\.PicPaster.Worker.exe"
 

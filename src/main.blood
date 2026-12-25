@@ -631,6 +631,15 @@ fn flush_side_effects(
         state.pending_hotkey_sync = false
         let _ = win32_set_hotkeys(state.config)
     }
+    if state.pending_explorer_toggle {
+        state.pending_explorer_toggle = false
+        let enabled = !state.explorer_menu_enabled
+        if Win32Sys.explorer_menu(if enabled { 1i32 } else { 0i32 }) == 0i32 {
+            push_toast(mut state, "Could not update the File Explorer menu", true)
+        }
+        state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
+        dirty = true
+    }
     if state.pending_autostart_sync is .Some(en) {
         state.pending_autostart_sync = .None
         let _ = win32_set_autostart(en)
@@ -972,6 +981,12 @@ priv fn pop_first_rename(mut items: Vec<RenameIntent>) -> Option<RenameIntent> {
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
+        if args.len() == 1u64 && args[0u64] == "--register-explorer-menu" {
+            return if Win32Sys.explorer_menu(1i32) != 0i32 { 0u8 } else { 1u8 }
+        }
+        if args.len() == 1u64 && args[0u64] == "--unregister-explorer-menu" {
+            return if Win32Sys.explorer_menu(0i32) != 0i32 { 0u8 } else { 1u8 }
+        }
         let cli = parse_cli_args(args.view_of())
 
         let appdata = win32_get_known_dir(DIR_APPDATA)
@@ -1021,6 +1036,7 @@ pub fn main() -> u8 {
             return run_tray(mut state, config_path)
         }
         state.config_path = move config_path
+        state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
         state.temp_dir = win32_get_known_dir(DIR_TEMP)
         state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
         state.work_area = win32_get_work_area()

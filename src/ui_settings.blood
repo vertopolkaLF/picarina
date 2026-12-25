@@ -383,7 +383,8 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
-    if show_auto || show_dur {
+    let show_menu = matches_search(q, "file explorer context menu right click convert with picpaster")
+    if show_auto || show_menu || show_dur {
         v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
             draw_section_heading(mut v, "sh_behavior", "Behavior")
             draw_grouped_card(mut v, "behavior_card") { mut v =>
@@ -397,6 +398,14 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         "Start in the system tray when you sign in.",
                     ) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_auto", state.config.launch_with_windows, .ToggleAutostart)
+                    }
+                    need_sep = true
+                }
+                if show_menu {
+                    if need_sep { draw_hairline(mut v, "sep_explorer") }
+                    draw_setting_row(mut v, "row_explorer", IconAtlas.get(state.icons, .Explorer, .Secondary),
+                        "File Explorer menu", "Show “Convert with PicPaster” on images.") { mut v =>
+                        draw_pill_switch(mut v, state.btn_fx, "sw_explorer", state.explorer_menu_enabled, .ToggleExplorerMenu)
                     }
                     need_sep = true
                 }

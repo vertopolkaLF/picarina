@@ -22,6 +22,7 @@ pub shareable extern service Win32Sys {
     fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
     fn update_control(action: i32, version: [u8], mut result: [u8]) -> i32 = "pp_win_session_update"
     fn get_autostart() -> i32 = "pp_win_get_autostart"
+    fn explorer_menu(mode: i32) -> i32 = "pp_win_explorer_menu"
     fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
     fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"
     fn get_work_area(mut xywh_dpi: [i32]) -> i32 = "pp_win_get_work_area"
