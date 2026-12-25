@@ -124,9 +124,13 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
 fn draw_tab_presets(state: view AppState, mut v: ui.View<Msg>) {
     draw_settings_notice(state, mut v)
     if !state.preset_editor_open {
-        draw_section_heading(mut v, "saved_heading", "Saved presets")
-        draw_preset_library(state, mut v, true)
-        draw_explorer_options(state, mut v)
+        v.col("sec_saved", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+            draw_section_heading(mut v, "saved_heading", "Saved presets")
+            draw_preset_library(state, mut v, true)
+        }
+        v.col("sec_explorer", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+            draw_explorer_options(state, mut v)
+        }
         return
     }
     let value = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })

@@ -141,11 +141,18 @@ test "preset list and editor are separate screens and Escape discards the draft"
     let scene = ui.Scene.open<Msg>(2048u64, 900.0, 760.0)
     let sh = ui.FakeShell {}
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
-    assert scene.rect_of(body.child("library")) is .Some(_)
-    assert scene.rect_of(body.child("menu")) is .Some(_)
+    let saved = body.child("sec_saved")
+    let explorer = body.child("sec_explorer")
+    let .Some(title) = scene.rect_of(saved.child("saved_heading")) else { assert false; return }
+    let .Some(library) = scene.rect_of(saved.child("library")) else { assert false; return }
+    let .Some(menu_title) = scene.rect_of(explorer.child("menu_title")) else { assert false; return }
+    let .Some(menu) = scene.rect_of(explorer.child("menu")) else { assert false; return }
+    assert library.y == title.y + title.h + 10.0
+    assert menu_title.y == library.y + library.h + 22.0
+    assert menu.y == menu_title.y + menu_title.h + 10.0
     assert scene.rect_of(body.child("sec_conv_opts")) is .None
     assert scene.rect_of(body.child("preset_identity")) is .None
-    let .Some(edit) = scene.rect_of(body.child("library").child("p_1").child("manage").child("edit")) else { assert false; return }
+    let .Some(edit) = scene.rect_of(saved.child("library").child("p_1").child("manage").child("edit")) else { assert false; return }
     let x = edit.x + edit.w * 0.5
     let y = edit.y + edit.h * 0.5
     settings_input(mut scene, mut st, .Down { x, y })
@@ -153,8 +160,8 @@ test "preset list and editor are separate screens and Escape discards the draft"
     assert st.preset_editor_open && st.preset_edit_id == .Some(1u64)
     assert scene.rect_of(body.child("preset_identity")) is .Some(_)
     assert scene.rect_of(body.child("sec_conv_opts")) is .Some(_)
-    assert scene.rect_of(body.child("library")) is .None
-    assert scene.rect_of(body.child("menu")) is .None
+    assert scene.rect_of(saved.child("library")) is .None
+    assert scene.rect_of(explorer.child("menu")) is .None
     let cmds = ui.Cmds.new<Msg>()
     update_app(mut st, .ConverterSetQuality { value: 12u8 }, mut cmds)
     assert st.preset_draft.quality == 12u8 && st.converter.quality == 64u8
@@ -190,7 +197,7 @@ test "preset delete is circular, aligned to shortcut and cancels on drag out" {
     let scene = ui.Scene.open<Msg>(2048u64, 740.0, 640.0)
     let sh = ui.FakeShell {}
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
-    let row = settings_content_body_id().child("library").child("p_1").child("manage")
+    let row = settings_content_body_id().child("sec_saved").child("library").child("p_1").child("manage")
     let .Some(del) = scene.rect_of(row.child("delete")) else { assert false; return }
     let .Some(bind) = scene.rect_of(row.child("bind")) else { assert false; return }
     assert del.w == del.h && del.h == bind.h && del.y == bind.y
