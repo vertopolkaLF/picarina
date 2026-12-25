@@ -29,6 +29,7 @@ pub shareable extern service Win32Sys {
     fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
+    fn screenshot(desktop: i32) -> i32 = "pp_win_screenshot"
     fn wait_keys_released(timeout_ms: u32) -> i32 = "pp_win_wait_keys_released"
     fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
     fn update_control(action: i32, version: [u8], mut result: [u8]) -> i32 = "pp_win_session_update"
@@ -95,6 +96,11 @@ pub enum NativeEvent {
     None
     TrayOpenSettings
     TrayPastePng
+    TrayCaptureArea
+    TrayCaptureDesktop
+    Screenshot { pub w: u32, pub h: u32, pub preview: RgbaImage }
+    ScreenshotCancelled
+    ScreenshotFailed
     TrayUpdates
     TrayExit
     HotkeyFired { pub binding_id: u64 }
@@ -210,6 +216,18 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
     }
     if kind == 9u64 { return .RecordCancelled }
     if kind == 12u64 { return .ChooserKey { handle: meta[1], action: meta[2], target: meta[3] } }
+    if kind == 13u64 { return .TrayCaptureArea }
+    if kind == 14u64 { return .TrayCaptureDesktop }
+    if kind == 15u64 {
+        let preview = RgbaImage {
+            w: meta[3].to_u32()
+            h: meta[4].to_u32()
+            pixels: take_prefix_bytes(move buf, rc.to_u64())
+        }
+        return .Screenshot { w: meta[1].to_u32(), h: meta[2].to_u32(), preview: move preview }
+    }
+    if kind == 16u64 { return .ScreenshotCancelled }
+    if kind == 17u64 { return .ScreenshotFailed }
     if kind == 11u64 {
         return .ImageDrop { path: bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()]) }
     }

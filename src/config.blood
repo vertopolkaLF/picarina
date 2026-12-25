@@ -22,6 +22,8 @@ pub enum HotkeyAction {
     PasteAsFormat { pub format: OutputFormat }
     PasteAsFile
     OpenSettings
+    CaptureArea
+    CaptureDesktop
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -284,6 +286,8 @@ pub fn action_label(action: HotkeyAction) -> str {
         .PasteAsFormat { format } => "Paste as ${OutputFormat.label(format)}"
         .PasteAsFile => "Paste as file"
         .OpenSettings => "Open settings"
+        .CaptureArea => "Capture area"
+        .CaptureDesktop => "Capture full desktop"
     }
 }
 
@@ -368,7 +372,7 @@ pub fn format_binding_combo(b: HotkeyBinding) -> str {
 }
 
 /// Packs hotkey bindings into 16-byte little-endian records for `pp_win_set_hotkeys`:
-/// `[u64 id, u8 mods, u8 mouse_mask, u8 modifiers_only, u8 chooser, u16 vk, u16 pad]`.
+/// `[u64 id, u8 mods, u8 mouse_mask, u8 modifiers_only, u8 shortcut_mode, u16 vk, u16 pad]`.
 pub fn pack_hotkeys_for_win32(cfg: view AppConfig) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(cfg.hotkeys.len() * 16u64)
     let i: u64 = 0u64
@@ -383,7 +387,11 @@ pub fn pack_hotkeys_for_win32(cfg: view AppConfig) -> Vec<u8> {
         out.push(b.mods)
         out.push(b.mouse_mask)
         out.push(if b.modifiers_only { 1u8 } else { 0u8 })
-        out.push(if b.action is .SelectFormatAndPaste { 1u8 } else { 0u8 })
+        out.push(match b.action {
+            .SelectFormatAndPaste => 1u8
+            .CaptureArea | .CaptureDesktop => 2u8
+            _ => 0u8
+        })
         out.push((b.vk & 0xFFu16).to_u8())
         out.push(((b.vk >> 8u16) & 0xFFu16).to_u8())
         out.push(0u8)

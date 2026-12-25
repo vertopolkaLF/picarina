@@ -31,6 +31,8 @@ pub enum ActionKind {
     PastePreset { pub id: u64 }
     PasteAsFile
     OpenSettings
+    CaptureArea
+    CaptureDesktop
 }
 
 @derive(Copy, Eq, Show)
@@ -52,6 +54,7 @@ pub enum CardStatus {
     ChoosingFormat { pub selected_idx: u64, pub allow_file_option: bool }
     Running { pub target_label: str, pub progress: f32 }
     Done { pub target_label: str, pub output_path: str, pub output_size: u64 }
+    ScreenshotCopied
     Error { pub message: str, pub is_no_image: bool }
     Cancelled
 }
@@ -243,6 +246,7 @@ pub struct AppState {
     pub btn_fx: BtnFxState
     pub updates: Updates = Updates {}
     pub quit_requested: bool = false
+    pub capturing: bool = false
     pub last_tick_ns: u64 = 0u64
     pub last_tick_unix: u64 = 0u64
 
@@ -345,7 +349,7 @@ fn card_target_height(card: view ProgressCard) -> f32 {
     match card.status {
         .ChoosingFormat { .. } => 158.0
         .Running { .. } => 116.0
-        .Done { .. } => 108.0
+        .Done { .. } | .ScreenshotCopied => 108.0
         .Error { is_no_image: true, .. } => EMPTY_CLIPBOARD_TILE_PT + 2.0 * CARD_PAD_X_PT
         .Error { .. } => 108.0
         .Cancelled => 108.0
@@ -466,6 +470,20 @@ pub fn show_no_image_error(mut state: AppState) {
         src_format_label: "EMPTY"
         status: .Error { message: "No image in clipboard", is_no_image: true }
         remaining_ms: ERROR_DURATION_MS
+        should_paste: false
+    })
+}
+
+fn screenshot_copied(mut state: AppState, w: u32, h: u32, move preview: RgbaImage) {
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    state.cards.push(ProgressCard {
+        id
+        stem: "Screenshot"
+        src_dims: (w, h)
+        preview_rgba: .Some(move preview)
+        status: .ScreenshotCopied
+        remaining_ms: card_done_duration_ms(state.config)
         should_paste: false
     })
 }
@@ -998,7 +1016,7 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
         }
         if advance_card_signal(mut state.cards[i], dt_ms) { any_active = true }
         let counts_down = match state.cards[i].status {
-            .Done { .. } | .Error { .. } | .Cancelled => true
+            .Done { .. } | .ScreenshotCopied | .Error { .. } | .Cancelled => true
             .ChoosingFormat { .. } | .Running { .. } => false
         }
         if counts_down && !state.cards[i].hovered && !state.cards[i].renaming {
@@ -1220,6 +1238,8 @@ pub fn save_hotkey_editor(mut state: AppState) {
         .PasteAsFormat => .PasteAsFormat { format: state.hk_editor.target_format }
         .PasteAsFile => .PasteAsFile
         .OpenSettings => .OpenSettings
+        .CaptureArea => .CaptureArea
+        .CaptureDesktop => .CaptureDesktop
     }
     let id = match state.hk_editor.editing_id {
         .Some(existing) => existing
@@ -1304,6 +1324,8 @@ fn hotkey_editor_selection(action: HotkeyAction) -> (ActionKind, OutputFormat) {
         .PasteAsFormat { format } => (ActionKind.PasteAsFormat, format)
         .PasteAsFile => (ActionKind.PasteAsFile, OutputFormat.Png)
         .OpenSettings => (ActionKind.OpenSettings, OutputFormat.Png)
+        .CaptureArea => (ActionKind.CaptureArea, OutputFormat.Png)
+        .CaptureDesktop => (ActionKind.CaptureDesktop, OutputFormat.Png)
     }
 }
 

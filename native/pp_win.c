@@ -54,13 +54,15 @@ __asm__(".section .drectve\n"
 #define PP_MENU_OPEN_SETTINGS 102u
 #define PP_MENU_CHECK_UPDATES 103u
 #define PP_MENU_EXIT          104u
+#define PP_MENU_REGION        105u
+#define PP_MENU_DESKTOP       106u
 #define PP_EV_TRAY_MENU       10u  // handled natively in the UI session
 
 #define PP_COPYDATA_CMD 0x5050434DuLL
 
 #define PP_MAX_HOTKEYS 128u
 #define PP_EV_QUEUE_CAP 128u
-#define PP_MAX_CLIP_BYTES (256u * 1024u * 1024u)
+#include "screenshot.h"
 
 static const wchar_t *kMutexName = L"Local\\Picarina_SingleInstance_v1";
 static const wchar_t *kWindowClass = L"PicarinaIpcWindow";
@@ -70,12 +72,14 @@ static const wchar_t *kUserShellFolders = L"Software\\Microsoft\\Windows\\Curren
 static const wchar_t *kDownloadsGuid = L"{374DE290-123F-4565-9164-39C4925E467B}";
 static const wchar_t *kCurrentVersionKey = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 
+enum { PP_SHORTCUT_CHOOSER = 1, PP_SHORTCUT_SCREENSHOT = 2 };
+
 typedef struct {
     uint64_t id;
     uint8_t mods;
     uint8_t mouse_mask;
     uint8_t modifiers_only;
-    uint8_t chooser;
+    uint8_t shortcut_mode;
     uint16_t vk;
     bool registered;
 } pp_hotkey_t;
@@ -481,7 +485,7 @@ static LRESULT CALLBACK kbd_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
             if (hk->modifiers_only == 0u && hk->mouse_mask == 0u && hk->vk == vk && hk->mods == g_mods) {
                 if (hk->registered) break; // WM_HOTKEY owns this chord.
                 bool is_repeat = (g_active_binding_id == hk->id && g_active_vk == vk);
-                if (!is_repeat || hk->chooser) {
+                if (!is_repeat || hk->shortcut_mode == PP_SHORTCUT_CHOOSER) {
                     g_active_binding_id = hk->id;
                     g_active_vk = vk;
                     g_active_mouse = 0u;
@@ -489,6 +493,9 @@ static LRESULT CALLBACK kbd_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
                     InterlockedExchange(&g_last_fired_vk_shared, (LONG)vk);
                     push_event(PP_EV_HOTKEY_FIRED, hk->id, 0uLL, 0uLL, 0uLL, NULL, 0u);
                 }
+                // A user-assigned Print Screen must not also replace our image
+                // with the Windows screenshot when RegisterHotKey was unavailable.
+                if (vk == VK_SNAPSHOT && hk->shortcut_mode == PP_SHORTCUT_SCREENSHOT) return 1;
                 // Swallow Alt+Space so the Windows system menu does not pop up.
                 if (hk->mods == PP_MOD_ALT && hk->vk == VK_SPACE) {
                     return 1;
@@ -589,7 +596,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
             const pp_hotkey_t *hk = &g_hotkeys[i];
             if (hk->modifiers_only == 0u && hk->mouse_mask != 0u && hk->mouse_mask == g_mouse_mask && hk->mods == g_mods) {
                 bool is_repeat = (g_active_binding_id == hk->id && g_active_mouse == g_mouse_mask);
-                if (!is_repeat || hk->chooser) {
+                if (!is_repeat || hk->shortcut_mode == PP_SHORTCUT_CHOOSER) {
                     g_active_binding_id = hk->id;
                     g_active_vk = 0u;
                     g_active_mouse = g_mouse_mask;
@@ -626,6 +633,10 @@ static uint64_t show_tray_menu(POINT pt) {
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, session->menu_title);
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_PASTE_PNG, L"Paste as PNG");
+    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
+    AppendMenuW(menu, MF_STRING, PP_MENU_REGION, L"Capture area...");
+    AppendMenuW(menu, MF_STRING, PP_MENU_DESKTOP, L"Capture full desktop");
+    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
     AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, session->update_available ? L"Update available..." : L"Check for updates...");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
@@ -634,7 +645,7 @@ static uint64_t show_tray_menu(POINT pt) {
     SetForegroundWindow(hwnd);
     UINT cmd = (UINT)TrackPopupMenu(
         menu,
-        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_NOANIMATION,
         pt.x,
         pt.y,
         0,
@@ -647,6 +658,8 @@ static uint64_t show_tray_menu(POINT pt) {
 
     switch (cmd) {
         case PP_MENU_PASTE_PNG: return PP_EV_TRAY_PASTE_PNG;
+        case PP_MENU_REGION: return PP_EV_TRAY_REGION;
+        case PP_MENU_DESKTOP: return PP_EV_TRAY_DESKTOP;
         case PP_MENU_OPEN_SETTINGS: return PP_EV_TRAY_OPEN_SETTINGS;
         case PP_MENU_CHECK_UPDATES: return PP_EV_TRAY_CHECK_UPDATES;
         case PP_MENU_EXIT: return PP_EV_TRAY_EXIT;
@@ -654,9 +667,9 @@ static uint64_t show_tray_menu(POINT pt) {
     }
 }
 
-// A registered shortcut gives the chooser a foreground activation opportunity.
+// A registered shortcut lets the chooser or capture overlay take focus.
 // Keep hook dispatch for mouse chords, modifier-only triggers and unavailable shortcuts.
-static void unregister_chooser_keys(HWND hwnd) {
+static void unregister_shortcuts(HWND hwnd) {
     for (size_t i = 0; i < g_hotkey_count; ++i) {
         if (g_hotkeys[i].registered) UnregisterHotKey(hwnd, (int)i);
     }
@@ -720,16 +733,19 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             pp_hotkey_t *arr = (pp_hotkey_t *)lParam;
             size_t cnt = (size_t)wParam;
             if (cnt > PP_MAX_HOTKEYS) cnt = PP_MAX_HOTKEYS;
-            unregister_chooser_keys(hwnd);
+            unregister_shortcuts(hwnd);
             g_hotkey_count = cnt;
             if (arr && cnt > 0u) {
                 memcpy(g_hotkeys, arr, cnt * sizeof(pp_hotkey_t));
                 for (size_t i = 0; i < cnt; ++i) {
                     pp_hotkey_t *hk = &g_hotkeys[i];
-                    if (!hk->chooser || hk->modifiers_only || hk->mouse_mask || !hk->vk || !hk->mods) continue;
+                    if (!hk->shortcut_mode || hk->modifiers_only || hk->mouse_mask || !hk->vk) continue;
+                    if (!hk->mods && !(hk->shortcut_mode == PP_SHORTCUT_SCREENSHOT && hk->vk == VK_SNAPSHOT)) continue;
                     // Never register the app's own synthetic paste chord.
                     if (hk->mods == PP_MOD_CTRL && hk->vk == 'V') continue;
-                    hk->registered = RegisterHotKey(hwnd, (int)i, win_hotkey_mods(hk->mods), hk->vk) != FALSE;
+                    UINT mods = win_hotkey_mods(hk->mods);
+                    if (hk->shortcut_mode == PP_SHORTCUT_SCREENSHOT) mods |= MOD_NOREPEAT;
+                    hk->registered = RegisterHotKey(hwnd, (int)i, mods, hk->vk) != FALSE;
                 }
             }
             free(arr);
@@ -830,7 +846,7 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
         g_tray_icon = NULL;
     }
     if (g_hwnd) {
-        unregister_chooser_keys(g_hwnd);
+        unregister_shortcuts(g_hwnd);
         DestroyWindow(g_hwnd);
         g_hwnd = NULL;
     }
@@ -983,7 +999,7 @@ int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count) {
             arr[i].mods = r[8];
             arr[i].mouse_mask = r[9];
             arr[i].modifiers_only = r[10];
-            arr[i].chooser = r[11];
+            arr[i].shortcut_mode = r[11];
             arr[i].vk = (uint16_t)r[12] | ((uint16_t)r[13] << 8u);
         }
     }
@@ -1068,6 +1084,7 @@ static void picker_key(UINT action) {
 }
 
 int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap) {
+    if (shot_result.kind && meta && meta_cap >= 5) return shot_poll(meta, buf, buf_cap);
     if (picker_window && (picker_steps || picker_action) && meta && meta_cap >= 5) {
         meta[0] = PP_EV_CHOOSER_KEY;
         meta[1] = (uintptr_t)picker_window;

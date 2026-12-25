@@ -25,6 +25,11 @@ extern "C" {
 #define PP_EV_RECORD_CANCELLED   9u
 #define PP_EV_IMAGE_DROP        11u
 #define PP_EV_CHOOSER_KEY       12u
+#define PP_EV_TRAY_REGION       13u
+#define PP_EV_TRAY_DESKTOP      14u
+#define PP_EV_SCREENSHOT        15u
+#define PP_EV_SHOT_CANCELLED    16u
+#define PP_EV_SHOT_FAILED       17u
 
 // Clipboard kinds written to out_kind[0] by pp_win_clipboard_read.
 #define PP_CLIP_EMPTY 0
@@ -32,6 +37,7 @@ extern "C" {
 #define PP_CLIP_BMP   2
 #define PP_CLIP_SVG   3
 #define PP_CLIP_FILE  4
+#define PP_MAX_CLIP_BYTES (256u * 1024u * 1024u)
 
 // Known directories for pp_win_get_known_dir.
 #define PP_DIR_APPDATA   0
@@ -70,6 +76,7 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
 
 int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, size_t buf_cap);
 int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len);
+int32_t pp_win_screenshot(int32_t desktop);
 
 int32_t pp_win_wait_keys_released(uint32_t timeout_ms);
 int32_t pp_win_send_ctrl_v(void);

@@ -77,8 +77,13 @@ fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32),
 }
 
 fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win32Sys, std.sys.Fs } {
+    if state.capturing { return }
     let now_unix = win32_unix_secs()
     match action {
+        .CaptureArea | .CaptureDesktop => {
+            state.capturing = Win32Sys.screenshot(if action == .CaptureDesktop { 1i32 } else { 0i32 }) != 0i32
+            if !state.capturing { show_error_card(mut state, "Screenshot", "Could not capture the screen") }
+        }
         .OpenSettings => {
             state.settings_visible = true
             state.pending_focus_settings = true
@@ -479,7 +484,7 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
         let id = state.cards[i].id
         let interactive = state.cards[i].renaming || state.cards[i].status is .ChoosingFormat { .. }
         let handle = state.cards[i].native_handle
-        let background = state.config.background_chooser && !state.hk_editor.recording &&
+        let background = state.config.background_chooser && !state.hk_editor.recording && !state.capturing &&
             !state.cards[i].renaming && state.cards[i].status is .ChoosingFormat { .. } &&
             state.cards[i].exit_ms is .None && state.cards[i].height_anim.x >= 0.0 && handle != 0u64
         if !background { state.cards[i].keys_unavailable = false }
@@ -489,6 +494,7 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
             state.cards[i].keys_unavailable = background && !ok
             state.cards[i].focus_requested = interactive
         }
+        if state.capturing { continue }
         if state.cards[i].background_keys {
             let active = Win32Sys.foreground()
             if active != 0u64 { state.cards[i].return_window = active }
@@ -686,6 +692,17 @@ fn flush_side_effects(
                 state.pending_focus_settings = true
             }
             .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+            .TrayCaptureArea => trigger_hotkey_action(mut state, .CaptureArea)
+            .TrayCaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
+            .Screenshot { w, h, preview } => {
+                state.capturing = false
+                screenshot_copied(mut state, w, h, move preview)
+            }
+            .ScreenshotCancelled => state.capturing = false
+            .ScreenshotFailed => {
+                state.capturing = false
+                show_error_card(mut state, "Screenshot", "Could not copy to clipboard")
+            }
             .TrayUpdates => {
                 state.settings_visible = true
                 state.pending_focus_settings = true
@@ -1135,6 +1152,9 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
                 state.cards[ci].icon_chevron = upload_card_icon(mut win, .ChevronRight)
                 state.cards[ci].icon_left = upload_card_icon(mut win, .ChevronLeft)
                 state.cards[ci].icon_close = upload_card_icon(mut win, .Close)
+                if state.cards[ci].status is .ScreenshotCopied {
+                    state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT)
+                }
                 if state.cards[ci].status is .Error { is_no_image: true, .. } {
                     state.cards[ci].icon_warning = upload_card_icon(mut win, .Warning, COL_ERR_TEXT)
                 }

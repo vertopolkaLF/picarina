@@ -1,7 +1,7 @@
 namespace picarina
 
 fn session_idle(state: view AppState) -> bool {
-    !state.settings_visible && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
+    !state.capturing && !state.settings_visible && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
 }
 
 @derive(std.Json)

@@ -1,5 +1,51 @@
 namespace picarina
 
+test "screenshot shortcuts survive editing, JSON round trips and native packing" {
+    let st = AppState.new(default_config())
+    let actions: Vec<ActionKind> = [.CaptureArea, .CaptureDesktop]
+    for kind in actions {
+        assert quick_setup_actions(st.config).contains(kind)
+        open_hotkey_editor_new(mut st)
+        st.hk_editor.recording = false
+        st.hk_editor.action_kind = kind
+        st.hk_editor.mods = MOD_CTRL | MOD_SHIFT
+        st.hk_editor.vk = if kind == .CaptureArea { 0x41u16 } else { 0x44u16 }
+        save_hotkey_editor(mut st)
+        assert !quick_setup_actions(st.config).contains(kind)
+    }
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg.hotkeys.len() == 3u64
+    assert cfg.hotkeys[1].action == .CaptureArea && cfg.hotkeys[2].action == .CaptureDesktop
+    let packed = pack_hotkeys_for_win32(cfg)
+    assert packed[27] == 2u8 && packed[43] == 2u8
+    for i in 0u64..2u64 {
+        open_hotkey_editor_edit(mut st, cfg.hotkeys[i + 1u64].id)
+        assert st.hk_editor.action_kind == actions[i]
+    }
+}
+
+test "area selection keeps the UI session alive and a copied screenshot expires without a paste" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    st.capturing = true
+    assert !session_idle(st) && !update_idle(st)
+    st.capturing = false
+    assert session_idle(st)
+    screenshot_copied(mut st, 1200u32, 1200u32, RgbaImage { w: 1u32, h: 1u32, pixels: [1u8, 2u8, 3u8, 255u8] })
+    assert !session_idle(st) && st.cards.len() == 1u64
+    assert st.cards[0].status is .ScreenshotCopied
+    assert st.cards[0].src_dims == (1200u32, 1200u32)
+    assert !card_can_rename(st.cards[0]) && card_drag_path(st.cards[0]).is_empty()
+    assert !st.cards[0].should_paste && st.pending_jobs.is_empty()
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    assert scene.rect_of(ui.key("card_1").child("surface").child("result").child("verb")) is .Some(_)
+    let _ = tick_cards(mut st, 3000u64)
+    assert session_idle(st)
+}
+
 test "quick setup hides assigned actions until their last shortcut is removed" {
     let st = AppState.new(default_config())
     let b = st.config.hotkeys[0]
@@ -13,7 +59,7 @@ test "quick setup hides assigned actions until their last shortcut is removed" {
     assert suggestions.contains(ActionKind.PastePreset { id: 2u64 })
     st.config.presets.clear()
     delete_hotkey(mut st, 2u64)
-    let extra: Vec<HotkeyAction> = [.PasteAsFile, .OpenSettings, .PasteAsFormat { format: .Png }, .PasteAsFormat { format: .Jpeg }]
+    let extra: Vec<HotkeyAction> = [.PasteAsFile, .OpenSettings, .PasteAsFormat { format: .Png }, .PasteAsFormat { format: .Jpeg }, .CaptureArea, .CaptureDesktop]
     for action in extra {
         b.id += 1u64
         b.vk += 1u16

@@ -15,6 +15,20 @@
 
 You can change the shortcut in Settings or assign a separate shortcut to your favorite format to skip the picker.
 
+## Take a screenshot
+
+Right-click the Picarina tray icon and choose **Capture area**. Point at a window, panel or control and click to copy the highlighted rectangle. The label shows the target and its size in pixels. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
+
+- Scroll up to select a larger enclosing panel or window. Scroll down to return to a smaller element. Hold **Shift** for the whole window.
+- Drag in any direction to select an exact area, even across monitors. Release to copy it.
+- Press **Space** to copy the monitor under the pointer or **Enter** to copy all monitors. Press **Esc** or right-click to cancel.
+
+Picarina uses native window bounds and Windows UI Automation. Apps that don't expose individual controls may only highlight a panel or the entire window.
+
+Choose **Capture full desktop** in the tray to copy all monitors immediately. Assign either action under **Settings** > **Hotkeys** > **Quick setup**. Both shortcuts start unassigned.
+
+Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). Picarina shows a thumbnail after copying and only creates a file when you ask it to.
+
 ## View images
 
 Right-click an image and choose **View with Picarina**, or use **Open with** and select **Picarina**. The image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.

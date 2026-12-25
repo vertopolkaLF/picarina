@@ -16,7 +16,7 @@ pub struct Updates {
 }
 
 fn update_idle(state: view AppState) -> bool {
-    !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64 && !state.hk_editor.open && !state.confirm_reset_open
+    !state.capturing && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64 && !state.hk_editor.open && !state.confirm_reset_open
 }
 
 fn update_command(action: i32) -> (i32, str) needs { Win32Sys } {

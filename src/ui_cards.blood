@@ -30,7 +30,7 @@ fn size_change_color(before: u64, after: u64) -> u32 {
 fn card_accent(card: view ProgressCard) -> u32 {
     match card.status {
         .ChoosingFormat { .. } | .Running { .. } => COL_ACCENT
-        .Done { .. } => COL_OK_TEXT
+        .Done { .. } | .ScreenshotCopied => COL_OK_TEXT
         .Error { .. } => COL_ERR_TEXT
         .Cancelled => COL_WARN_TEXT
     }
@@ -123,7 +123,9 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
                 }
             }
             v.row("meta", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, gap: 8.0, align: .Center }) { mut v =>
-                if card.src_size > 0u64 {
+                if card.status is .ScreenshotCopied {
+                    v.text("dims", "${card.src_dims.0} x ${card.src_dims.1} px", meta)
+                } else if card.src_size > 0u64 {
                     let separator = v.style(ui.Style { bg: .Some(c_rgb(0x40424Du32)) })
                     let divider = ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 10.0 }, style: separator }
                     if card.preview_rgba is .Some(_) || card.preview_tex.raw != 0u32 {
@@ -177,6 +179,10 @@ priv fn draw_card_result(mut v: ui.View<Msg>, card: view ProgressCard) {
     v.row("result", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center, style: v.style(card_row_motion(0.56)) }) { mut v =>
         v.on_click(.CardClickBody { card_id })
         match card.status {
+            .ScreenshotCopied => {
+                draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
+                v.text("verb", "Copied to clipboard", status)
+            }
             .Done { output_size, target_label, .. } => {
                 draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
                 let verb = if card.should_paste { "Pasted as file" } else { "Saved next to source" }

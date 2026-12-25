@@ -390,7 +390,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             while i < state.cards.len() {
                 if state.cards[i].id == card_id {
                     let dismissible = match state.cards[i].status {
-                        .Done { .. } | .Error { .. } | .Cancelled => true
+                        .Done { .. } | .ScreenshotCopied | .Error { .. } | .Cancelled => true
                         _ => false
                     }
                     if dismissible && !state.cards[i].renaming {

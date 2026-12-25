@@ -26,6 +26,8 @@ priv fn action_icon(action: HotkeyAction) -> UiIcon {
         .PastePreset { .. } | .PasteAsFormat { .. } => .Convert
         .PasteAsFile => .Explorer
         .OpenSettings => .General
+        .CaptureArea => .CaptureArea
+        .CaptureDesktop => .Desktop
     }
 }
 
@@ -584,7 +586,7 @@ fn quick_setup_actions(cfg: view AppConfig) -> Vec<ActionKind> {
         assigned.push(kind)
     }
     let actions: Vec<ActionKind> = []
-    let defaults: Vec<ActionKind> = [.PasteAsFormat, .PasteAsFile, .SelectFormatAndPaste, .OpenSettings]
+    let defaults: Vec<ActionKind> = [.CaptureArea, .CaptureDesktop, .PasteAsFormat, .PasteAsFile, .SelectFormatAndPaste, .OpenSettings]
     for kind in defaults {
         if !assigned.contains(kind) { actions.push(kind) }
     }
@@ -610,6 +612,8 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                     if shown > 0u64 { draw_hairline(mut v, "hk_sep_$i") }
                     let hint = if b.action is .SelectFormatAndPaste {
                         "Pick a format before pasting."
+                    } else if b.action is .CaptureArea | .CaptureDesktop {
+                        "Copy a screenshot to the clipboard."
                     } else {
                         "Runs once per press."
                     }
@@ -639,6 +643,8 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
             for idx in 0u64..actions.len() {
                 let kind = actions[idx]
                 let (icon, label, detail) = match kind {
+                    .CaptureArea => (UiIcon.CaptureArea, "Capture area", "Click a window or control, or drag an area.")
+                    .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop", "Copy all monitors to the clipboard.")
                     .PastePreset { id } => (UiIcon.Convert, preset_action_label(state.config, .PastePreset { id }), "Apply saved settings.")
                     .PasteAsFormat => (UiIcon.Convert, "Paste in a fixed format", "Choose a format once and skip the picker.")
                     .PasteAsFile => (UiIcon.Explorer, "Paste the original file", "Keep the original encoding.")
@@ -1121,6 +1127,8 @@ priv fn draw_recorded_keys(mut v: ui.View<Msg>, ed: view HotkeyEditorState) -> b
 
 priv fn draw_hotkey_action(state: view AppState, mut v: ui.View<Msg>, key: str, kind: ActionKind, width: f32) {
     let (icon, label) = match kind {
+        .CaptureArea => (UiIcon.CaptureArea, "Capture area")
+        .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop")
         .SelectFormatAndPaste => (UiIcon.Mica, "Choose format on paste")
         .PastePreset { .. } => (UiIcon.Convert, "Paste preset")
         .PasteAsFormat => (UiIcon.Convert, "Paste as format")
@@ -1291,6 +1299,10 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                 v.row("other", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                     draw_hotkey_action(state, mut v, "file", .PasteAsFile, width)
                     draw_hotkey_action(state, mut v, "settings", .OpenSettings, width)
+                }
+                v.row("screenshots", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    draw_hotkey_action(state, mut v, "area", .CaptureArea, width)
+                    draw_hotkey_action(state, mut v, "desktop", .CaptureDesktop, width)
                 }
             }
 
