@@ -406,7 +406,7 @@ test "card keyboard edits the selected name, returns to formats and pastes once"
     card_input(mut scene, mut st, .Key { key: .Enter })
     assert st.cards[0].stem == "x" && st.pending_jobs.is_empty()
     card_input(mut scene, mut st, .Key { key: .Tab, mods: ui.Mods { shift: true } })
-    assert st.cards[0].status is .ChoosingFormat { selected_idx: 5u64, .. }
+    assert st.cards[0].status is .ChoosingFormat { selected_idx: 8u64, .. }
     card_input(mut scene, mut st, .Key { key: .Tab })
     card_input(mut scene, mut st, .Key { key: .Right })
     card_input(mut scene, mut st, .Key { key: .Enter })
@@ -424,7 +424,7 @@ test "card keyboard edits the selected name, returns to formats and pastes once"
 priv fn long_format_view(st: view AppState, mut v: ui.View<Msg>) {
     let card = st.cards[0]
     let .ChoosingFormat { selected_idx, .. } = card.status else { return }
-    let formats = phase1_output_formats()
+    let formats = all_output_formats()
     let labels: Vec<str> = []
     for i in 0u64..30u64 { labels.push(OutputFormat.label(formats[i % formats.len()])) }
     let rail = FormatRail { owner: .Card { id: card.id }, width: v.width(), offset: card.format_scroll }
@@ -489,7 +489,7 @@ test "long format rail scrolls independently and keyboard selection reveals the 
     let x = last.x + last.w * 0.5
     long_format_input(mut scene, mut st, .Down { x, y: 16.0 })
     long_format_input(mut scene, mut st, .Up { x, y: 16.0 })
-    assert st.pending_jobs.len() == 1u64 && st.pending_jobs[0].target == .Some(.Ico)
+    assert st.pending_jobs.len() == 1u64 && st.pending_jobs[0].target == .Some(.Webp)
 }
 
 test "one format pill moves, stretches and retargets while labels stay still" {
@@ -497,8 +497,9 @@ test "one format pill moves, stretches and retargets while labels stay still" {
     open_format_chooser_card(mut st, make_sample_png_src(true), (2u32, 2u32), .None)
     let scene = ui.Scene.open<Msg>(512u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
     let rail = ui.key("card_1").child("surface").child("picker").child("fmt_row")
-    let pill = rail.child("slide").child("pill")
-    let choices = rail.child("choices")
+    let track = rail.child("viewport").child("offset").child("track")
+    let pill = track.child("slide").child("pill")
+    let choices = track.child("choices")
     card_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
     let .Some(png) = scene.rect_of(choices.child("opt_0")) else { assert false; return }
     let .Some(jpeg) = scene.rect_of(choices.child("opt_1")) else { assert false; return }
@@ -521,15 +522,15 @@ test "one format pill moves, stretches and retargets while labels stay still" {
     // Clicking ahead of the moving pill still confirms the label under the pointer.
     card_input(mut scene, mut st, .Key { key: .Left })
     card_input(mut scene, mut st, .Tick { now_ns: 690_000_000u64 })
-    let .Some(ico) = scene.rect_of(choices.child("opt_5")) else { assert false; return }
-    let x = ico.x + ico.w * 0.5
-    let y = ico.y + ico.h * 0.5
+    let .Some(bmp) = scene.rect_of(choices.child("opt_3")) else { assert false; return }
+    let x = bmp.x + bmp.w * 0.5
+    let y = bmp.y + bmp.h * 0.5
     card_input(mut scene, mut st, .Down { x, y })
     card_input(mut scene, mut st, .Up { x, y })
-    assert st.pending_jobs.len() == 1u64 && st.pending_jobs[0].target == .Some(.Ico)
+    assert st.pending_jobs.len() == 1u64 && st.pending_jobs[0].target == .Some(.Bmp)
 }
 
-test "card fits seven formats, keycaps and long names without shifting the controls" {
+test "card fits a scrolling format rail, keycaps and long names without shifting the controls" {
     let st = AppState.new(default_config())
     let src = make_sample_png_src(false)
     src.stem = "Очень длинное имя изображения для проверки ширины заголовка 2026"
@@ -543,16 +544,19 @@ test "card fits seven formats, keycaps and long names without shifting the contr
     let .Some(name) = scene.rect_of(title.child("stem_txt")) else { assert false; return }
     let .Some(edit) = scene.rect_of(title.child("rename")) else { assert false; return }
     assert name.x + name.w <= edit.x && edit.x + edit.w <= CARD_WIDTH_PT - 12.0
-    let rail = surface.child("picker").child("fmt_row").child("choices")
+    let row = surface.child("picker").child("fmt_row")
+    let .Some(viewport) = scene.rect_of(row.child("viewport")) else { assert false; return }
+    let rail = row.child("viewport").child("offset").child("track").child("choices")
     let right = 0.0
-    for idx in 0u64..7u64 {
+    for idx in 0u64..chooser_option_count(true) {
+        if right >= viewport.x + viewport.w - 0.1 { break }
         let .Some(opt) = scene.rect_of(rail.child("opt_$idx")) else { assert false; return }
         let .Some(label) = scene.rect_of(rail.child("opt_$idx").child("label")) else { assert false; return }
         assert opt.x >= right && opt.w >= 44.0
         assert label.x >= opt.x && label.x + label.w <= opt.x + opt.w
         right = opt.x + opt.w
     }
-    assert right <= CARD_WIDTH_PT - 14.0
+    assert viewport.x + viewport.w <= CARD_WIDTH_PT - 14.0
     let actions = surface.child("picker").child("actions")
     let .Some(nav) = scene.rect_of(actions.child("navigate")) else { assert false; return }
     let .Some(cancel) = scene.rect_of(actions.child("cancel")) else { assert false; return }
@@ -1052,7 +1056,7 @@ test "compact converter keeps every output format on the same row and selects th
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
     let rail = settings_content_body_id().child("sec_conv_opts").child("conv_opts_card").child("row_out_fmt").child("formats")
     let .Some(box) = scene.rect_of(rail) else { assert false; return }
-    let formats = phase1_output_formats()
+    let formats = all_output_formats()
     for i in 0u64..formats.len() {
         let .Some(option) = scene.rect_of(rail.child("choices").child("opt_$i")) else { assert false; return }
         assert option.x >= box.x && option.x + option.w <= box.x + box.w

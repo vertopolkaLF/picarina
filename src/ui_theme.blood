@@ -1259,7 +1259,7 @@ fn draw_format_selector(mut v: ui.View<Msg>, key: str, rail: FormatRail, labels:
 }
 
 fn draw_output_formats(mut v: ui.View<Msg>, key: str, rail: FormatRail, current: OutputFormat, select: |OutputFormat| -> Msg) {
-    let formats = phase1_output_formats()
+    let formats = all_output_formats()
     let active = 0u64
     for i in 0u64..formats.len() {
         if formats[i] == current { active = i }

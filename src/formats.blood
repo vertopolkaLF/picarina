@@ -84,7 +84,7 @@ pub fn OutputFormat.label(f: OutputFormat) -> str {
 
 pub fn OutputFormat.has_quality(f: OutputFormat) -> bool {
     match f {
-        .Jpeg | .Webp | .Avif | .Jxl => true
+        .Jpeg | .Webp | .Avif => true
         _ => false
     }
 }
@@ -93,13 +93,6 @@ pub fn OutputFormat.flattens_alpha(f: OutputFormat) -> bool {
     match f {
         .Jpeg | .Bmp => true
         _ => false
-    }
-}
-
-pub fn OutputFormat.is_phase1_supported(f: OutputFormat) -> bool {
-    match f {
-        .Png | .Jpeg | .Webp | .Bmp | .Gif | .Ico => true
-        .Avif | .Tiff | .Jxl => false
     }
 }
 
@@ -118,28 +111,7 @@ pub fn OutputFormat.from_ext(raw: str) -> Option<OutputFormat> {
 }
 
 pub fn all_output_formats() -> Vec<OutputFormat> {
-    let out: Vec<OutputFormat> = []
-    out.push(.Png)
-    out.push(.Jpeg)
-    out.push(.Webp)
-    out.push(.Avif)
-    out.push(.Bmp)
-    out.push(.Tiff)
-    out.push(.Gif)
-    out.push(.Ico)
-    out.push(.Jxl)
-    out
-}
-
-pub fn phase1_output_formats() -> Vec<OutputFormat> {
-    let out: Vec<OutputFormat> = []
-    out.push(.Png)
-    out.push(.Jpeg)
-    out.push(.Webp)
-    out.push(.Bmp)
-    out.push(.Gif)
-    out.push(.Ico)
-    out
+    [.Png, .Jpeg, .Webp, .Bmp, .Gif, .Ico, .Avif, .Tiff, .Jxl]
 }
 
 pub fn InputFormat.ext(f: InputFormat) -> str {
@@ -549,16 +521,42 @@ priv fn decode_svg(bytes: [u8]) -> RgbaImage fails { CodecError } {
     RgbaImage { w: surf.width.to_u32(), h: surf.height.to_u32(), pixels: move surf.pixels }
 }
 
+// Zero dimensions request decoding. Both calls must run on the same thread.
+priv fn extended_codec(bytes: [u8], format: u32, quality: u32, mut dims: Vec<u32>) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+    let decoding = dims[0] == 0u32
+    let n = Win32Sys.convert(format, quality, bytes, mut dims.items.slice_mut(0u64, 2u64))
+    if n > 0i64 {
+        let data = alloc_zero_bytes(n.to_u64())
+        if Win32Sys.take_pixels(mut data.items.slice_mut(0u64, data.len())) != 0i32 {
+            return move data
+        }
+    }
+    let detail = if n < 0i64 { "Could not load picpaster_codecs.dll" } else { "Image conversion failed" }
+    if decoding { fail CodecError.DecodeFailed { detail } }
+    fail CodecError.EncodeFailed { detail }
+}
+
+priv fn decode_extended(bytes: [u8], format: u32) -> RgbaImage needs { Win32Sys } fails { CodecError } {
+    let dims: Vec<u32> = [0u32, 0u32]
+    let pixels = extended_codec(bytes, format, 0u32, mut dims)?
+    RgbaImage { w: dims[0], h: dims[1], pixels: move pixels }
+}
+
+priv fn encode_extended(img: view RgbaImage, format: u32, quality: u8) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+    let dims: Vec<u32> = [img.w, img.h]
+    extended_codec(img.pixels.view_of(), format, quality.to_u32(), mut dims)?
+}
+
 /// Decodes raw image bytes into tightly packed straight RGBA8 pixels.
-pub fn decode_image(bytes: [u8], fmt: InputFormat) -> RgbaImage fails { CodecError } {
+pub fn decode_image(bytes: [u8], fmt: InputFormat) -> RgbaImage needs { Win32Sys } fails { CodecError } {
     if bytes.is_empty() { fail CodecError.EmptyInput }
     match fmt {
         .Png | .Jpeg | .Webp | .Bmp | .Gif => decode_via_pkg_image(bytes)?
         .Ico => decode_ico(bytes)?
         .Svg => decode_svg(bytes)?
-        .Avif => fail CodecError.UnsupportedFormat { format: "AVIF" }
-        .Jxl => fail CodecError.UnsupportedFormat { format: "JXL" }
-        .Tiff => fail CodecError.UnsupportedFormat { format: "TIFF" }
+        .Avif => decode_extended(bytes, 1u32)?
+        .Jxl => decode_extended(bytes, 3u32)?
+        .Tiff => decode_extended(bytes, 2u32)?
     }
 }
 
@@ -814,7 +812,7 @@ priv fn quantize_for_gif(img: view RgbaImage) -> image.Image {
 }
 
 /// Encodes straight RGBA8 pixels to the requested output format.
-pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> fails { CodecError } {
+pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     if img.w == 0u32 || img.h == 0u32 || img.pixels.is_empty() {
         fail CodecError.EmptyInput
     }
@@ -871,9 +869,14 @@ pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOpti
             }
             out
         }
-        .Avif => fail CodecError.UnsupportedFormat { format: "AVIF" }
-        .Jxl => fail CodecError.UnsupportedFormat { format: "JXL" }
-        .Tiff => fail CodecError.UnsupportedFormat { format: "TIFF" }
+        .Avif => encode_extended(img, 1u32, opts.quality)?
+        .Jxl => {
+            if img.w < 2u32 || img.h < 2u32 {
+                fail CodecError.EncodeFailed { detail: "JXL requires at least 2 pixels on each side" }
+            }
+            encode_extended(img, 3u32, opts.quality)?
+        }
+        .Tiff => encode_extended(img, 2u32, opts.quality)?
     }
 }
 

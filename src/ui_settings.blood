@@ -615,7 +615,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                     draw_output_formats(mut v, "formats", rail, conv.output_format) { format => .ConverterSetFormat { format } }
                 }
 
-                if conv.output_format == .Jpeg {
+                if conv.output_format == .Jpeg || conv.output_format == .Avif {
                     draw_hairline(mut v, "sep_q")
                     draw_setting_row(mut v, "row_q", IconAtlas.get(state.icons, .Sliders, .Secondary), "Quality", "Higher quality makes a larger file.") { mut v =>
                         v.row("q_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
@@ -711,7 +711,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
             draw_postcards(mut v, state.postcards_tex, 176.0)
             v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
                 v.text("dz_title", "Choose an image to convert", title_st)
-                v.text("dz_sub", "PNG, JPEG, WebP, BMP, GIF, ICO and SVG", sub_st)
+                v.text("dz_sub", "PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, JXL and SVG", sub_st)
             }
             v.row("dz_actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 draw_btn_primary(mut v, state.btn_fx, "dz_open", "Open file", .ConverterOpenFile)

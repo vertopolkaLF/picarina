@@ -2,6 +2,8 @@ namespace picpaster
 
 /// Thin safe Blood wrapper over native/pp_win.c (zero std.Unsafe, zero C callbacks).
 pub shareable extern service Win32Sys {
+    fn convert(format: u32, quality: u32, bytes: [u8], mut dims: [u32]) -> i64 = "pp_win_convert"
+    fn take_pixels(mut bytes: [u8]) -> i32 = "pp_win_take_pixels"
     fn try_become_primary() -> i32 = "pp_win_try_become_primary"
     fn send_ipc(msg: [u8]) -> i32 = "pp_win_send_ipc"
     fn init() -> i32 = "pp_win_init"
@@ -91,7 +93,7 @@ pub enum ClipboardRead {
     File { pub path: str }
 }
 
-priv fn alloc_zero_bytes(n: u64) -> Vec<u8> {
+fn alloc_zero_bytes(n: u64) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(n)
     let i: u64 = 0u64
     while i < n {

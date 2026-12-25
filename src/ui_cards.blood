@@ -285,7 +285,7 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                         left: card.icon_left
                         right: card.icon_chevron
                     }
-                    let labels = format_labels(phase1_output_formats(), p.allow_file)
+                    let labels = format_labels(all_output_formats(), p.allow_file)
                     draw_format_selector(mut v, "fmt_row", rail, labels.view_of(), p.selected, card.renaming) { idx =>
                         if exiting { Msg.Noop } else { Msg.CardSelectOption { card_id, idx } }
                     }

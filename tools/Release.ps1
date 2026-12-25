@@ -23,6 +23,11 @@ if ($LASTEXITCODE) { throw 'Updater compilation failed' }
 & $csc /nologo /platform:x64 @refs /main:UpdaterTests "/out:$work\Tests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
 if ($LASTEXITCODE) { throw 'Test compilation failed' }
 if ($TestOnly) {
+    & "$PSScriptRoot\Codecs.ps1" -Destination $payload -Test
+    blood build codeccheck.main --release -o "$payload\CodecCheck.exe"
+    if ($LASTEXITCODE) { throw 'Codec integration build failed' }
+    & "$payload\CodecCheck.exe"
+    if ($LASTEXITCODE) { throw "Codec integration failed ($LASTEXITCODE)" }
     gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32
     if ($LASTEXITCODE) { throw 'Session test compilation failed' }
     & "$work\SessionTests.exe"

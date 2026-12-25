@@ -53,7 +53,7 @@ fn read_clipboard_source(state: view AppState, fallback_unix: u64) -> Option<Ima
     }
 }
 
-fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32), Option<RgbaImage>) {
+fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32), Option<RgbaImage>) needs { Win32Sys } {
     let decoded_opt: Option<RgbaImage> = try {
         Option<RgbaImage>.Some(decode_image(src.raw_bytes.view_of(), src.input_format)?)
     } catch {
@@ -109,10 +109,6 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
         show_error_card(mut state, "Convert file", "Unknown format: $format_ext")
         return
     }
-    if !OutputFormat.is_phase1_supported(target_fmt) {
-        show_error_card(mut state, "Convert file", "Unsupported format: ${OutputFormat.label(target_fmt)}")
-        return
-    }
     let bytes_opt: Option<Vec<u8>> = try {
         Option<Vec<u8>>.Some(std.sys.Fs.read(path)?)
     } catch {
@@ -164,7 +160,7 @@ fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.s
     }
 }
 
-fn load_converter_source(mut state: AppState, move src: ImageSource) {
+fn load_converter_source(mut state: AppState, move src: ImageSource) needs { Win32Sys } {
     let (dims, preview) = decode_dims_and_preview(src, 320u32)
     if state.converter.preview_tex.raw != 0u32 {
         state.pending_release_settings_tex = .Some(state.converter.preview_tex)
@@ -1003,6 +999,7 @@ pub fn main() -> u8 {
                 return 0u8
             }
             if cli is .QuitRunning { return 0u8 }
+            let _ = Win32Sys.explorer_menu(2i32)
             if !win32_init() { return 1u8 }
             defer win32_shutdown()
 

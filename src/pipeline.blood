@@ -241,7 +241,7 @@ pub struct RenameIntent {
 
 /// Number of selectable options in a `ChoosingFormat` card.
 pub fn chooser_option_count(allow_file_option: bool) -> u64 {
-    let base = phase1_output_formats().len()
+    let base = all_output_formats().len()
     if allow_file_option { base + 1u64 } else { base }
 }
 
@@ -249,12 +249,12 @@ pub fn chooser_option_count(allow_file_option: bool) -> u64 {
 pub fn chooser_option_label(allow_file_option: bool, idx: u64) -> str {
     if allow_file_option {
         if idx == 0u64 { return "File" }
-        let fmts = phase1_output_formats()
+        let fmts = all_output_formats()
         let fi = idx - 1u64
         if fi < fmts.len() { return OutputFormat.label(fmts[fi]) }
         return "PNG"
     }
-    let fmts = phase1_output_formats()
+    let fmts = all_output_formats()
     if idx < fmts.len() { return OutputFormat.label(fmts[idx]) }
     "PNG"
 }
@@ -263,12 +263,12 @@ pub fn chooser_option_label(allow_file_option: bool, idx: u64) -> str {
 pub fn chooser_option_format(allow_file_option: bool, idx: u64) -> Option<OutputFormat> {
     if allow_file_option {
         if idx == 0u64 { return .None }
-        let fmts = phase1_output_formats()
+        let fmts = all_output_formats()
         let fi = idx - 1u64
         if fi < fmts.len() { return .Some(fmts[fi]) }
         return .Some(.Png)
     }
-    let fmts = phase1_output_formats()
+    let fmts = all_output_formats()
     if idx < fmts.len() { return .Some(fmts[idx]) }
     .Some(.Png)
 }
@@ -889,7 +889,7 @@ pub fn execute_worker_job(
     file_exists: |str| -> bool,
     make_dir: |str| -> bool,
     clip_write_and_paste: |str| -> bool,
-) -> WorkerResult {
+) -> WorkerResult needs { Win32Sys } {
     if is_cancelled() { return .Cancelled { card_id: job.card_id } }
     emit_progress(0.25)
 

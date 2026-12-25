@@ -51,11 +51,14 @@ static int test_explorer_menu(void) {
     CHECK(created == REG_CREATED_NEW_KEY);
     const wchar_t *exe = L"C:\\My Apps\\\u0424\u043e\u0442\u043e\\picpaster.exe";
     CHECK(!explorer_menu(root, exe, -1));
+    CHECK(menu_entries(root, exe, 1, 8));
+    CHECK(menu_entries(root, exe, -1, 8));
+    CHECK(!explorer_menu(root, exe, -1));
     CHECK(explorer_menu(root, exe, 1));
     CHECK(explorer_menu(root, exe, 1));
     CHECK(explorer_menu(root, L"C:\\Other.exe", 0));
     CHECK(explorer_menu(root, exe, -1));
-    const wchar_t *formats[] = {L"png", L"jpg", L"webp", L"bmp", L"gif", L"ico"};
+    const wchar_t *formats[] = {L"png", L"jpg", L"webp", L"bmp", L"gif", L"ico", L"avif", L"tiff", L"jxl"};
     for (unsigned i = 0; i < ARRAYSIZE(formats); ++i) {
         wchar_t key[200], expected[200], actual[200];
         swprintf(key, ARRAYSIZE(key), L"Software\\Classes\\SystemFileAssociations\\.svg\\shell\\PicPaster.Convert\\shell\\%02u%ls\\command", i, formats[i]);

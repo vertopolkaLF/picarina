@@ -2,8 +2,8 @@ namespace picpaster
 
 test "Explorer verbs forward every supported extension and the full path to the tray" {
     let path = "C:\\My Pictures\\Фото 1.svg"
-    let extensions: Vec<str> = ["png", "jpg", "webp", "bmp", "gif", "ico"]
-    let formats = phase1_output_formats()
+    let extensions: Vec<str> = ["png", "jpg", "webp", "bmp", "gif", "ico", "avif", "tiff", "jxl"]
+    let formats = all_output_formats()
     assert formats.len() == extensions.len()
     let i = 0u64
     for ext in extensions {

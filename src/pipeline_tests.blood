@@ -4,7 +4,7 @@ fn make_sample_png_src(came_from_file: bool) -> ImageSource {
     let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8, 0u8, 255u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8, 255u8, 255u8, 0u8, 255u8]
     let img = RgbaImage { w: 2u32, h: 2u32, pixels: move px }
     let encoded = try {
-        encode_image(img, .Png, ConvertOptions.hotkey_default())?
+        image.png_encode(to_pkg_image(img))?
     } catch {
         e => {
             assert false
@@ -114,38 +114,40 @@ test "card dismiss countdown pauses on hover and rename" {
 }
 
 test "execute_worker_job converts paste-as-format and side-by-side" {
-    let src = make_sample_png_src(false)
-    let job = WorkerJob {
-        card_id: 7u64
-        source: move src
-        target: .Some(.Jpeg)
-        stem: "my:pic"
-        temp_dir: "C:\\Temp\\PicPaster\\hotkey-paste"
-        side_by_side_src_path: .None
-        should_paste: true
-        fallback_unix: 100u64
-    }
-    let wrote_path = ""
-    let pasted_path = ""
-    let res = execute_worker_job(
-        move job,
-        || false,
-        |_p| (),
-        |p, _b| { wrote_path = p.clone(); true },
-        |_p| false,
-        |_d| true,
-        |p| { pasted_path = p.clone(); true },
-    )
-    assert wrote_path == "C:\\Temp\\PicPaster\\hotkey-paste\\mypic.jpg"
-    assert pasted_path == wrote_path
-    match move res {
-        .Done { card_id, target_label, dims, .. } => {
-            assert card_id == 7u64
-            assert target_label == "JPEG"
-            assert dims.0 == 2u32
-            assert dims.1 == 2u32
+    provide { Win32Sys } {
+        let src = make_sample_png_src(false)
+        let job = WorkerJob {
+            card_id: 7u64
+            source: move src
+            target: .Some(.Jpeg)
+            stem: "my:pic"
+            temp_dir: "C:\\Temp\\PicPaster\\hotkey-paste"
+            side_by_side_src_path: .None
+            should_paste: true
+            fallback_unix: 100u64
         }
-        _ => assert false
+        let wrote_path = ""
+        let pasted_path = ""
+        let res = execute_worker_job(
+            move job,
+            || false,
+            |_p| (),
+            |p, _b| { wrote_path = p.clone(); true },
+            |_p| false,
+            |_d| true,
+            |p| { pasted_path = p.clone(); true },
+        )
+        assert wrote_path == "C:\\Temp\\PicPaster\\hotkey-paste\\mypic.jpg"
+        assert pasted_path == wrote_path
+        match move res {
+            .Done { card_id, target_label, dims, .. } => {
+                assert card_id == 7u64
+                assert target_label == "JPEG"
+                assert dims.0 == 2u32
+                assert dims.1 == 2u32
+            }
+            _ => assert false
+        }
     }
 }
 

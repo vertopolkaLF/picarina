@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "explorer.h"
+#include "codecs.h"
 
 // Synthetic input marker stamped on SendInput events so LL hooks ignore our own Ctrl+V.
 #define PP_SYNTHETIC_TAG 0x50504153ULL

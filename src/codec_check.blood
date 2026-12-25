@@ -1,0 +1,35 @@
+namespace picpaster
+
+// Headless integration check against the DLL staged next to the test executable.
+pub fn check_codecs() -> u8 needs { Win32Sys, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let png = std.sys.Fs.read("assets/app-32.png")?
+        let src = decode_image(png.view_of(), .Png)?
+        let formats: Vec<OutputFormat> = [.Avif, .Tiff, .Jxl]
+        for format in formats {
+            let bytes = encode_image(src, format, ConvertOptions.hotkey_default())?
+            let .Some(input) = detect_format(bytes.view_of(), "") else { return 2u8 }
+            if InputFormat.ext(input) != OutputFormat.ext(format) { return 3u8 }
+            let decoded = decode_image(bytes.view_of(), input)?
+            if decoded.w != src.w || decoded.h != src.h || decoded.pixels.len() != src.pixels.len() { return 4u8 }
+            for i in 0u64..src.pixels.len() {
+                if (format != .Avif || i % 4u64 == 3u64) && src.pixels[i] != decoded.pixels[i] { return 5u8 }
+            }
+        }
+        0u8
+    } catch {
+        std.sys.IoError { .. } => 6u8
+        e => {
+            std.sys.Stdio.eprintln("Codec check failed: $e")
+            1u8
+        }
+    }
+}
+
+namespace codeccheck
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, picpaster.Win32Sys } {
+        picpaster.check_codecs()
+    }
+}

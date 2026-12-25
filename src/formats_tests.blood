@@ -27,108 +27,122 @@ fn make_test_rgba() -> RgbaImage {
 }
 
 test "png round trip at levels 0, 6, 9" {
-    let src = make_test_rgba()
-    let levels: Vec<u8> = [0u8, 6u8, 9u8]
-    for lvl in levels {
-        let opts = ConvertOptions { quality: 90u8, png_compression: lvl, bg_rgb: 0xFFFFFFu32 }
-        let encoded = encode_image(src, .Png, opts)?
-        let fmt = detect_format(encoded.view_of(), "")
-        assert fmt == .Some(.Png)
-        let decoded = decode_image(encoded.view_of(), .Png)?
-        assert decoded.w == 4u32
-        assert decoded.h == 4u32
-        assert decoded.pixels[3] == 0u8
-        assert decoded.pixels[7] == 255u8
+    provide { Win32Sys } {
+        let src = make_test_rgba()
+        let levels: Vec<u8> = [0u8, 6u8, 9u8]
+        for lvl in levels {
+            let opts = ConvertOptions { quality: 90u8, png_compression: lvl, bg_rgb: 0xFFFFFFu32 }
+            let encoded = encode_image(src, .Png, opts)?
+            let fmt = detect_format(encoded.view_of(), "")
+            assert fmt == .Some(.Png)
+            let decoded = decode_image(encoded.view_of(), .Png)?
+            assert decoded.w == 4u32
+            assert decoded.h == 4u32
+            assert decoded.pixels[3] == 0u8
+            assert decoded.pixels[7] == 255u8
+        }
     }
 }
 
 test "jpeg flattens alpha onto background color" {
-    let src = make_test_rgba()
-    let opts = ConvertOptions { quality: 90u8, png_compression: 6u8, bg_rgb: 0xFFFFFFu32 }
-    let encoded = encode_image(src, .Jpeg, opts)?
-    assert detect_format(encoded.view_of(), "") == .Some(.Jpeg)
-    let decoded = decode_image(encoded.view_of(), .Jpeg)?
-    assert decoded.w == 4u32
-    assert decoded.h == 4u32
-    // Top-left transparent pixel flattened onto white should be bright.
-    assert decoded.pixels[0] > 200u8
-    assert decoded.pixels[1] > 200u8
-    assert decoded.pixels[2] > 200u8
-    assert decoded.pixels[3] == 255u8
+    provide { Win32Sys } {
+        let src = make_test_rgba()
+        let opts = ConvertOptions { quality: 90u8, png_compression: 6u8, bg_rgb: 0xFFFFFFu32 }
+        let encoded = encode_image(src, .Jpeg, opts)?
+        assert detect_format(encoded.view_of(), "") == .Some(.Jpeg)
+        let decoded = decode_image(encoded.view_of(), .Jpeg)?
+        assert decoded.w == 4u32
+        assert decoded.h == 4u32
+        // Top-left transparent pixel flattened onto white should be bright.
+        assert decoded.pixels[0] > 200u8
+        assert decoded.pixels[1] > 200u8
+        assert decoded.pixels[2] > 200u8
+        assert decoded.pixels[3] == 255u8
+    }
 }
 
 test "bmp writes opaque 24-bit file flattened onto background" {
-    let src = make_test_rgba()
-    let opts = ConvertOptions { quality: 90u8, png_compression: 6u8, bg_rgb: 0x112233u32 }
-    let encoded = encode_image(src, .Bmp, opts)?
-    assert detect_format(encoded.view_of(), "") == .Some(.Bmp)
-    // BITMAPINFOHEADER biBitCount at offset 28 must be 24.
-    assert encoded[28] == 24u8
-    assert encoded[29] == 0u8
-    let decoded = decode_image(encoded.view_of(), .Bmp)?
-    assert decoded.pixels[0] == 0x11u8
-    assert decoded.pixels[1] == 0x22u8
-    assert decoded.pixels[2] == 0x33u8
-    assert decoded.pixels[3] == 255u8
+    provide { Win32Sys } {
+        let src = make_test_rgba()
+        let opts = ConvertOptions { quality: 90u8, png_compression: 6u8, bg_rgb: 0x112233u32 }
+        let encoded = encode_image(src, .Bmp, opts)?
+        assert detect_format(encoded.view_of(), "") == .Some(.Bmp)
+        // BITMAPINFOHEADER biBitCount at offset 28 must be 24.
+        assert encoded[28] == 24u8
+        assert encoded[29] == 0u8
+        let decoded = decode_image(encoded.view_of(), .Bmp)?
+        assert decoded.pixels[0] == 0x11u8
+        assert decoded.pixels[1] == 0x22u8
+        assert decoded.pixels[2] == 0x33u8
+        assert decoded.pixels[3] == 255u8
+    }
 }
 
 test "webp lossless round trip" {
-    let src = make_test_rgba()
-    let encoded = encode_image(src, .Webp, ConvertOptions.hotkey_default())?
-    assert detect_format(encoded.view_of(), "") == .Some(.Webp)
-    let decoded = decode_image(encoded.view_of(), .Webp)?
-    assert decoded.w == 4u32
-    assert decoded.h == 4u32
+    provide { Win32Sys } {
+        let src = make_test_rgba()
+        let encoded = encode_image(src, .Webp, ConvertOptions.hotkey_default())?
+        assert detect_format(encoded.view_of(), "") == .Some(.Webp)
+        let decoded = decode_image(encoded.view_of(), .Webp)?
+        assert decoded.w == 4u32
+        assert decoded.h == 4u32
+    }
 }
 
 test "gif quantizes over 256 colors and preserves transparency" {
-    let px: Vec<u8> = []
-    let y: u32 = 0u32
-    while y < 20u32 {
-        let x: u32 = 0u32
-        while x < 20u32 {
-            if x == 0u32 && y == 0u32 {
-                px.push(10u8)
-                px.push(20u8)
-                px.push(30u8)
-                px.push(0u8)
-            } else {
-                px.push(((x * 13u32) % 256u32).to_u8())
-                px.push(((y * 17u32) % 256u32).to_u8())
-                px.push((((x + y) * 19u32) % 256u32).to_u8())
-                px.push(255u8)
+    provide { Win32Sys } {
+        let px: Vec<u8> = []
+        let y: u32 = 0u32
+        while y < 20u32 {
+            let x: u32 = 0u32
+            while x < 20u32 {
+                if x == 0u32 && y == 0u32 {
+                    px.push(10u8)
+                    px.push(20u8)
+                    px.push(30u8)
+                    px.push(0u8)
+                } else {
+                    px.push(((x * 13u32) % 256u32).to_u8())
+                    px.push(((y * 17u32) % 256u32).to_u8())
+                    px.push((((x + y) * 19u32) % 256u32).to_u8())
+                    px.push(255u8)
+                }
+                x += 1u32
             }
-            x += 1u32
+            y += 1u32
         }
-        y += 1u32
+        let src = RgbaImage { w: 20u32, h: 20u32, pixels: move px }
+        let encoded = encode_image(src, .Gif, ConvertOptions.hotkey_default())?
+        assert detect_format(encoded.view_of(), "") == .Some(.Gif)
+        let decoded = decode_image(encoded.view_of(), .Gif)?
+        assert decoded.w == 20u32
+        assert decoded.h == 20u32
+        assert decoded.pixels[3] == 0u8
     }
-    let src = RgbaImage { w: 20u32, h: 20u32, pixels: move px }
-    let encoded = encode_image(src, .Gif, ConvertOptions.hotkey_default())?
-    assert detect_format(encoded.view_of(), "") == .Some(.Gif)
-    let decoded = decode_image(encoded.view_of(), .Gif)?
-    assert decoded.w == 20u32
-    assert decoded.h == 20u32
-    assert decoded.pixels[3] == 0u8
 }
 
 test "ico always resizes to 256x256 and decodes back" {
-    let src = make_test_rgba()
-    let encoded = encode_image(src, .Ico, ConvertOptions.hotkey_default())?
-    assert detect_format(encoded.view_of(), "") == .Some(.Ico)
-    let decoded = decode_image(encoded.view_of(), .Ico)?
-    assert decoded.w == 256u32
-    assert decoded.h == 256u32
+    provide { Win32Sys } {
+        let src = make_test_rgba()
+        let encoded = encode_image(src, .Ico, ConvertOptions.hotkey_default())?
+        assert detect_format(encoded.view_of(), "") == .Some(.Ico)
+        let decoded = decode_image(encoded.view_of(), .Ico)?
+        assert decoded.w == 256u32
+        assert decoded.h == 256u32
+    }
 }
 
 test "svg extraction from html and rasterization" {
-    let html = "<div>hello<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"16\"><rect width=\"24\" height=\"16\" fill=\"#ff0000\"/></svg>bye</div>"
-    let raw = std.bytes.of_str(html)
-    assert detect_format(raw.view_of(), "") == .Some(.Svg)
-    let decoded = decode_image(raw.view_of(), .Svg)?
-    assert decoded.w == 24u32
-    assert decoded.h == 16u32
-    assert decoded.pixels[0] == 255u8
-    assert decoded.pixels[1] == 0u8
+    provide { Win32Sys } {
+        let html = "<div>hello<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"16\"><rect width=\"24\" height=\"16\" fill=\"#ff0000\"/></svg>bye</div>"
+        let raw = std.bytes.of_str(html)
+        assert detect_format(raw.view_of(), "") == .Some(.Svg)
+        let decoded = decode_image(raw.view_of(), .Svg)?
+        assert decoded.w == 24u32
+        assert decoded.h == 16u32
+        assert decoded.pixels[0] == 255u8
+        assert decoded.pixels[1] == 0u8
+    }
 }
 
 test "sanitize filename stem strips forbidden chars and reserved names" {
