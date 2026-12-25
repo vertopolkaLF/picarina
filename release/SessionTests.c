@@ -53,6 +53,24 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
     return (HDROP)mem;
 }
 
+static int test_picker_commands(void) {
+    // Simulate WM_HOTKEY messages without registering keys on the user's desktop.
+    HWND window = (HWND)(uintptr_t)42;
+    picker_window = window;
+    uint64_t meta[5] = {0};
+    for (unsigned i = 0; i < ARRAYSIZE(picker_keys); ++i) {
+        if (picker_keys[i].vk == VK_RIGHT || picker_keys[i].vk == VK_RETURN)
+            card_proc(window, WM_HOTKEY, PICK_BASE + i, 0, 0, 0);
+    }
+    CHECK(pp_win_poll_event(meta, 5, NULL, 0) == 0);
+    CHECK(meta[0] == PP_EV_CHOOSER_KEY && meta[1] == 42 && meta[2] == PICK_NEXT);
+    CHECK(pp_win_poll_event(meta, 5, NULL, 0) == 0);
+    CHECK(meta[2] == PICK_ACCEPT && !picker_action && !picker_steps);
+    picker_window = NULL;
+    picker_target = 0;
+    return 0;
+}
+
 static int test_drop(void) {
     const wchar_t path[] = L"C:\\My Pictures\\\u0424\u043e\u0442\u043e.png\0";
     const wchar_t multiple[] = L"C:\\a.png\0C:\\b.jpg\0";
@@ -144,6 +162,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
     CHECK(test_explorer_menu() == 0);
     CHECK(test_drop() == 0);
+    CHECK(test_picker_commands() == 0);
     CHECK(argc == 1 && session_init());
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;

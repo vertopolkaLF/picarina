@@ -34,6 +34,7 @@ pub shareable extern service Win32Sys {
     fn setup_card(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_card"
     fn reveal_card(handle: u64) = "pp_win_reveal_card"
     fn card_input(handle: u64) -> u32 = "pp_win_card_input"
+    fn chooser_keys(handle: u64, enabled: i32) -> i32 = "pp_win_chooser_keys"
     fn card_file(handle: u64, path: [u8]) -> i32 = "pp_win_card_file"
     fn foreground() -> u64 = "pp_win_foreground"
     fn card_focus(title: [u8], target: u64, activate: i32) -> i32 = "pp_win_card_focus"
@@ -82,6 +83,7 @@ pub enum NativeEvent {
     HotkeyFired { pub binding_id: u64 }
     IpcCommand { pub payload: str }
     ImageDrop { pub path: str }
+    ChooserKey { pub handle: u64, pub action: u64, pub target: u64 }
     RecordLive { pub mods: u8, pub vk: u16, pub mouse_mask: u8, pub hold_ms: u64 }
     RecordCaptured { pub mods: u8, pub vk: u16, pub mouse_mask: u8, pub modifiers_only: bool }
     RecordCancelled
@@ -190,6 +192,7 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
         }
     }
     if kind == 9u64 { return .RecordCancelled }
+    if kind == 12u64 { return .ChooserKey { handle: meta[1], action: meta[2], target: meta[3] } }
     if kind == 11u64 {
         return .ImageDrop { path: bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()]) }
     }

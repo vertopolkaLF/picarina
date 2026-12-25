@@ -446,6 +446,21 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
     for i in 0u64..state.cards.len() {
         let id = state.cards[i].id
         let interactive = state.cards[i].renaming || state.cards[i].status is .ChoosingFormat { .. }
+        let handle = state.cards[i].native_handle
+        let background = state.config.background_chooser && !state.hk_editor.recording &&
+            !state.cards[i].renaming && state.cards[i].status is .ChoosingFormat { .. } &&
+            state.cards[i].exit_ms is .None && state.cards[i].height_anim.x >= 0.0 && handle != 0u64
+        if !background { state.cards[i].keys_unavailable = false }
+        if background != state.cards[i].background_keys && !state.cards[i].keys_unavailable {
+            let ok = Win32Sys.chooser_keys(handle, if background { 1i32 } else { 0i32 }) != 0i32
+            state.cards[i].background_keys = background && ok
+            state.cards[i].keys_unavailable = background && !ok
+            state.cards[i].focus_requested = interactive
+        }
+        if state.cards[i].background_keys {
+            let active = Win32Sys.foreground()
+            if active != 0u64 { state.cards[i].return_window = active }
+        }
         let restore = !interactive && state.cards[i].return_window != 0u64
         if state.cards[i].native_handle != 0u64 && !state.cards[i].focus_requested && !restore { continue }
         if !r.is_open(.Card { id }) { continue }
@@ -457,7 +472,8 @@ fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) need
             // Keep the request until the first submitted frame is revealed.
             if state.cards[i].height_anim.x < 0.0 { continue }
             if state.cards[i].return_window == 0u64 { state.cards[i].return_window = Win32Sys.foreground() }
-            let _ = Win32Sys.card_focus(title.view_of(), state.cards[i].return_window, 1i32)
+            let activate = !state.cards[i].background_keys && !state.hk_editor.recording
+            let _ = Win32Sys.card_focus(title.view_of(), state.cards[i].return_window, if activate { 1i32 } else { 0i32 })
         } else if restore {
             let _ = Win32Sys.card_focus(title.view_of(), state.cards[i].return_window, 0i32)
             state.cards[i].return_window = 0u64
@@ -659,6 +675,11 @@ fn flush_side_effects(
                 }
             }
             .IpcCommand { payload } => handle_ipc_command(mut state, payload)
+            .ChooserKey { handle, action, target } => {
+                if handle_chooser_key(mut state, handle, action, target) is .Some(id) {
+                    let _ = r.send(mut state, .Card { id }, .CardBeginRename { card_id: id }, update_app)
+                }
+            }
             .ImageDrop { path } => {
                 if state.settings_visible && !state.confirm_reset_open && !state.hk_editor.open {
                     let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)

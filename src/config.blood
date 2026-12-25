@@ -38,6 +38,7 @@ pub struct AppConfig {
     pub schema_version: u32 = 1u32
     pub auto_update: bool = true
     pub launch_with_windows: bool = true
+    pub background_chooser: bool = true
     pub card_duration_secs: u32 = 3u32
     pub ui_scale_milli: u32 = 1000u32
     pub hotkeys: Vec<HotkeyBinding> = []
@@ -83,6 +84,7 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
     AppConfig {
         schema_version: cfg.schema_version
         auto_update: cfg.auto_update
+        background_chooser: cfg.background_chooser
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: cfg.card_duration_secs
         ui_scale_milli: cfg.ui_scale_milli
@@ -154,6 +156,7 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
     AppConfig {
         schema_version: 1u32
         auto_update: cfg.auto_update
+        background_chooser: cfg.background_chooser
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: dur
         ui_scale_milli: scale

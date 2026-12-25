@@ -5,11 +5,13 @@ test "config json round trip and normalization" {
     assert cfg.hotkeys.len() == 1u64
     assert format_binding_combo(cfg.hotkeys[0]) == "Ctrl + Alt + V"
     cfg.card_duration_secs = 99u32
+    cfg.background_chooser = false
     let norm = normalize_config(move cfg)
     assert norm.card_duration_secs == 15u32
     let encoded = export_config_json(norm)
     let decoded = import_config_json(encoded)?
     assert decoded.card_duration_secs == 15u32
+    assert !decoded.background_chooser
     assert decoded.ui_scale_milli == 1000u32
     assert decoded.hotkeys.len() == 1u64
     assert decoded.hotkeys[0].vk == VK_V
@@ -19,6 +21,7 @@ test "config json round trip and normalization" {
 test "config without ui_scale_milli keeps default scale" {
     let decoded = import_config_json("{\"schema_version\":1,\"launch_with_windows\":true,\"card_duration_secs\":3,\"hotkeys\":[]}")?
     assert decoded.ui_scale_milli == 1000u32
+    assert decoded.background_chooser
 }
 
 test "config ui scale is clamped" {

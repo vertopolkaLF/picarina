@@ -63,6 +63,8 @@ pub struct ProgressCard {
     pub rename_draft: ui.TextField = ui.TextField {}
     pub return_window: u64 = 0u64
     pub focus_requested: bool = false
+    pub background_keys: bool = false
+    pub keys_unavailable: bool = false
     pub native_handle: u64 = 0u64
     pub drag_path: str = ""
     pub src_dims: (u32, u32) = zero_dims()
@@ -596,6 +598,30 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
         should_paste: true
         fallback_unix
     })
+}
+
+// Only rename needs the window runner to focus an actual text field.
+// The destination travels with the confirmation, not with the opening shortcut.
+fn handle_chooser_key(mut state: AppState, handle: u64, action: u64, target: u64) -> Option<u64> {
+    if !state.config.background_chooser || state.hk_editor.recording { return .None }
+    for i in 0u64..state.cards.len() {
+        if handle != state.cards[i].native_handle || !state.cards[i].background_keys { continue }
+        if state.cards[i].renaming || state.cards[i].exit_ms is .Some(_) || !(state.cards[i].status is .ChoosingFormat { .. }) { break }
+        let id = state.cards[i].id
+        if action == 1u64 || action == 2u64 {
+            move_chooser_selection(mut state, id, if action == 1u64 { -1i64 } else { 1i64 })
+        } else if action == 3u64 && target != 0u64 {
+            state.cards[i].return_window = target
+            confirm_chooser_card(mut state, id, .None, state.last_tick_unix)
+        } else if action == 4u64 {
+            cancel_card(mut state, id)
+        } else if action == 5u64 {
+            if target != 0u64 { state.cards[i].return_window = target }
+            return .Some(id)
+        }
+        break
+    }
+    .None
 }
 
 pub fn move_chooser_selection(mut state: AppState, card_id: u64, delta: i64) {

@@ -1,5 +1,36 @@
 namespace picpaster
 
+test "background chooser uses the window active at confirmation exactly once" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(true), (2u32, 2u32), .None, 111u64)
+    st.cards[0].native_handle = 99u64
+    st.cards[0].background_keys = true
+    let _ = handle_chooser_key(mut st, 99u64, 2u64, 0u64)
+    let _ = handle_chooser_key(mut st, 99u64, 3u64, 0u64)
+    assert st.pending_jobs.is_empty()
+    let _ = handle_chooser_key(mut st, 99u64, 3u64, 222u64)
+    let _ = handle_chooser_key(mut st, 99u64, 3u64, 333u64)
+    assert st.pending_jobs.len() == 1u64
+    assert st.pending_jobs[0].paste_window == 222u64 && st.pending_jobs[0].target == .Some(.Jpeg)
+}
+
+test "background commands ignore stale panels and rename fields, Escape cancels without pasting" {
+    let st = AppState.new(default_config())
+    open_format_chooser_card(mut st, make_sample_png_src(true), (2u32, 2u32), .None, 111u64)
+    st.cards[0].native_handle = 99u64
+    st.cards[0].background_keys = true
+    let _ = handle_chooser_key(mut st, 98u64, 4u64, 0u64)
+    st.cards[0].renaming = true
+    let _ = handle_chooser_key(mut st, 99u64, 3u64, 222u64)
+    st.cards[0].renaming = false
+    st.config.background_chooser = false
+    let _ = handle_chooser_key(mut st, 99u64, 4u64, 0u64)
+    assert st.cards[0].status is .ChoosingFormat { .. }
+    st.config.background_chooser = true
+    let _ = handle_chooser_key(mut st, 99u64, 4u64, 0u64)
+    assert st.cards[0].status is .Cancelled && st.pending_jobs.is_empty()
+}
+
 fn make_sample_png_src(came_from_file: bool) -> ImageSource {
     let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8, 0u8, 255u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8, 255u8, 255u8, 0u8, 255u8]
     let img = RgbaImage { w: 2u32, h: 2u32, pixels: move px }

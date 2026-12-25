@@ -20,6 +20,7 @@ extern "C" {
 #define PP_EV_RECORD_CAPTURED    8u
 #define PP_EV_RECORD_CANCELLED   9u
 #define PP_EV_IMAGE_DROP        11u
+#define PP_EV_CHOOSER_KEY       12u
 
 // Clipboard kinds written to out_kind[0] by pp_win_clipboard_read.
 #define PP_CLIP_EMPTY 0
@@ -73,6 +74,7 @@ uint32_t pp_win_card_input(uint64_t handle);
 int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len);
 uint64_t pp_win_foreground(void);
 int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int32_t activate);
+int32_t pp_win_chooser_keys(uint64_t handle, int32_t enabled);
 int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len);
 void pp_win_set_drag_regions(float bottom, const float *buttons, size_t len);
 int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len);

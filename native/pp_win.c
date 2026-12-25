@@ -993,7 +993,71 @@ static bool append_file_path(uint8_t *buf, size_t cap, int64_t *used, const wcha
     return n != 0;
 }
 
+// Only reserve unmodified navigation keys while the visible picker owns them.
+// RegisterHotKey delivers WM_HOTKEY directly to the panel's UI thread.
+enum { PICK_PREV = 1, PICK_NEXT, PICK_ACCEPT, PICK_CANCEL, PICK_RENAME, PICK_BASE = 0x6100 };
+static const struct { UINT vk, mods, action; } picker_keys[] = {
+    {VK_LEFT, 0, PICK_PREV}, {VK_UP, 0, PICK_PREV}, {VK_TAB, MOD_SHIFT, PICK_PREV},
+    {VK_RIGHT, 0, PICK_NEXT}, {VK_DOWN, 0, PICK_NEXT}, {VK_TAB, 0, PICK_NEXT},
+    {VK_RETURN, 0, PICK_ACCEPT}, {VK_SPACE, 0, PICK_ACCEPT},
+    {VK_ESCAPE, 0, PICK_CANCEL}, {VK_F2, 0, PICK_RENAME}
+};
+static HWND picker_window;
+static int picker_steps;
+static UINT picker_action;
+static uint64_t picker_target;
+
+int32_t pp_win_chooser_keys(uint64_t handle, int32_t enabled) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd) return 0;
+    if (!enabled) {
+        if (picker_window == hwnd) {
+            for (int i = 0; i < (int)ARRAYSIZE(picker_keys); ++i)
+                UnregisterHotKey(hwnd, PICK_BASE + i);
+            picker_window = NULL;
+            picker_steps = picker_action = 0;
+            picker_target = 0;
+        }
+        return 1;
+    }
+    if (picker_window) return picker_window == hwnd;
+    if (!IsWindowVisible(hwnd) || !GetPropW(hwnd, L"PicPaster.Card")) return 0;
+    for (int i = 0; i < (int)ARRAYSIZE(picker_keys); ++i) {
+        UINT mods = picker_keys[i].mods;
+        if (picker_keys[i].action >= PICK_ACCEPT) mods |= MOD_NOREPEAT;
+        if (!RegisterHotKey(hwnd, PICK_BASE + i, mods, picker_keys[i].vk)) {
+            while (i > 0) UnregisterHotKey(hwnd, PICK_BASE + --i);
+            return 0;
+        }
+    }
+    picker_window = hwnd;
+    return 1;
+}
+
+static void picker_key(UINT action) {
+    if (picker_action) return;
+    if (action == PICK_PREV) --picker_steps;
+    else if (action == PICK_NEXT) ++picker_steps;
+    else {
+        picker_target = pp_win_foreground();
+        picker_action = action;
+    }
+}
+
 int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap) {
+    if (picker_window && (picker_steps || picker_action) && meta && meta_cap >= 5) {
+        meta[0] = PP_EV_CHOOSER_KEY;
+        meta[1] = (uintptr_t)picker_window;
+        if (picker_steps) {
+            meta[2] = picker_steps < 0 ? PICK_PREV : PICK_NEXT;
+            picker_steps += picker_steps < 0 ? 1 : -1;
+        } else {
+            meta[2] = picker_action;
+            meta[3] = picker_target;
+            picker_action = 0;
+        }
+        return 0;
+    }
     if (g_image_drop && meta && meta_cap >= 5) {
         meta[0] = PP_EV_IMAGE_DROP;
         int64_t n = 0;
@@ -1649,6 +1713,13 @@ static bool card_drag_area(HWND hwnd, UINT_PTR width, DWORD_PTR geometry, POINT 
 
 static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                   UINT_PTR width, DWORD_PTR geometry) {
+    if (msg == WM_HOTKEY && wp >= PICK_BASE && wp < PICK_BASE + ARRAYSIZE(picker_keys)) {
+        if (hwnd == picker_window) picker_key(picker_keys[wp - PICK_BASE].action);
+        return 0;
+    }
+    if (hwnd == picker_window && msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (hwnd == picker_window && msg == WM_NCDESTROY)
+        pp_win_chooser_keys((uintptr_t)hwnd, 0);
     if ((msg == WM_LBUTTONDOWN || msg == WM_SETCURSOR) && GetPropW(hwnd, L"PicPaster.File")) {
         POINT p = { (short)LOWORD(lp), (short)HIWORD(lp) };
         if (msg == WM_SETCURSOR) {
