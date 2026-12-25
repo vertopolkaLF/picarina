@@ -21,9 +21,13 @@ Right-click an image and choose **View with Picarina**, or use **Open with** and
 
 The filmstrip shows images in the same folder, ordered by last modification time from oldest on the left to newest on the right. Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file.
 
-Scroll to zoom around the pointer. Drag with the left mouse button to pan. Double-click to reset the view and press **Esc** to close. The viewer shows a single still frame and leaves the file untouched.
+Scroll to zoom around the pointer. Drag from anywhere outside recognized words to pan. Double-click outside text to reset the view and press **Esc** to close. The viewer shows a single still frame and leaves the file untouched.
 
-Use the top toolbar to zoom, see actual pixels (**1**), fit the image (**0**) or rotate the view clockwise (**R**). Hover over the image to see the original pixel color. Click the color value or press **Ctrl+C** to copy it. For repeated sampling, toggle the eyedropper with **I** and click pixels to copy them. **Esc** exits the eyedropper first.
+Picarina reads text in the background using the OCR languages installed in Windows. Once the pointer becomes a text cursor, click a word or drag across words and lines. Press **Ctrl+A** to select all recognized text, **Ctrl+C** to copy the selection and **Esc** to clear it. Moving across text during a pan keeps panning.
+
+Recognition runs locally. Picarina caches up to 128 results encrypted for your Windows account. To clear them, close the viewer and delete the files in `%LOCALAPPDATA%\Picarina\OCR`.
+
+Use the top toolbar to zoom, see actual pixels (**1**), fit the image (**0**) or rotate the view clockwise (**R**). Hover over the image to see the original pixel color. Click the color value or press **Ctrl+C** with no text selected to copy it. For repeated sampling, toggle the eyedropper with **I** and click pixels to copy them. **Esc** exits the eyedropper first.
 
 The color menu defaults to HEX. Your last choice of HEX, HEXA, RGB, RGBA or HSL is saved for future windows. HEXA and RGBA include the pixel's original opacity.
 

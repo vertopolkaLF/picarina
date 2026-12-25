@@ -293,6 +293,7 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
             next->bar.dpi = pic->bar.dpi;
             next->bar.font = pic->bar.font;
             pic->bar = next->bar;
+            schedule_ocr(hwnd, pic);
             pic->scale = pic->dx = pic->dy = 0;
             pic->tools.sampled = false;
             pic->tools.notice = NULL;

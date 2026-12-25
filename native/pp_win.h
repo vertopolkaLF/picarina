@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
+typedef int32_t (*OcrEmit)(void *, uint32_t, const float *, const uint16_t *, size_t);
+int32_t pp_viewer_ocr(const uint8_t *gray, uint32_t w, uint32_t h, void *ctx, OcrEmit emit);
+
 #ifdef __cplusplus
 extern "C" {
 #endif

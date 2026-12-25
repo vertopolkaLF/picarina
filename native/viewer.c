@@ -17,6 +17,7 @@
 
 typedef struct {
     wchar_t format[20], dimensions[40], size[32], ratio[24];
+    const wchar_t *ocr;
     bool transparent;
     UINT dpi;
     HFONT font;
@@ -226,7 +227,8 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     row.left += dimensions;
     SetTextColor(dc, RGB(183, 190, 205));
     SetDCBrushColor(dc, RGB(66, 70, 82));
-    const wchar_t *fields[] = {bar->size, bar->ratio, bar->transparent ? L"Transparency" : L""};
+    const wchar_t *fields[] = {bar->size, bar->ratio, bar->transparent ? L"Transparency" : L"",
+                                bar->ocr ? bar->ocr : L""};
     for (unsigned i = 0; i < ARRAYSIZE(fields); ++i) {
         if (!*fields[i]) continue;
         int width = text_width(dc, fields[i]);
@@ -289,7 +291,9 @@ static void image_spans(const Picture *pic, RECT client, Span *x, Span *y) {
 static void toggle_screen(HWND hwnd, Picture *pic);
 static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail);
 static void prepare_pixels(Picture *pic, bool rgba);
+static void rotate_ocr(HWND hwnd, Picture *pic);
 #include "viewer_toolbar.h"
+#include "viewer_ocr.h"
 #include "viewer_gallery.h"
 
 static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
@@ -328,6 +332,7 @@ static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
     SetBrushOrgEx(dc, 0, 0, NULL);
     int lines = StretchDIBits(dc, x.pos, y.pos, x.length, y.length, x.first, 0, x.count, y.count,
                               pic->pixels + 4 * pic->w * y.first, &info, DIB_RGB_COLORS, SRCCOPY);
+    paint_selection(dc, pic, x, y);
     // Paint only the margins. Never clear the image to black during resize.
     ExcludeClipRect(dc, x.pos, y.pos, x.pos + x.length, y.pos + y.length);
     SetDCBrushColor(dc, CANVAS);
@@ -363,6 +368,9 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)lp)->lpCreateParams);
         break;
     case WM_ERASEBKGND: return 1;
+    case WM_OCR_READY:
+        finish_ocr(hwnd, pic);
+        return 0;
     case WM_VIEWER_FRAME:
         pic->frame_queued = false;
         present_frame(hwnd, pic);
@@ -400,6 +408,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (pic->tools.picking && PtInRect(&client, point)) {
                 SetCursor(LoadCursorW(NULL, IDC_CROSS));
+                return TRUE;
+            }
+            if (word_at(pic, client, point, false) >= 0) {
+                SetCursor(LoadCursorW(NULL, IDC_IBEAM));
                 return TRUE;
             }
         }
@@ -465,6 +477,16 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             redraw_toolbar(hwnd, pic);
         } else if (PtInRect(&client, point)) {
             DWORD color;
+            if (!pic->tools.picking) {
+                int word = word_at(pic, client, point, false);
+                select_words(hwnd, pic, word, word);
+                if (word >= 0) {
+                    ocr.selecting = true;
+                    SetCapture(hwnd);
+                    SetCursor(LoadCursorW(NULL, IDC_IBEAM));
+                    return 0;
+                }
+            }
             if (pic->fullscreen && !sample_pixel(pic, client, point, &color)) {
                 pic->background_press = true;
                 pic->last = point;
@@ -487,6 +509,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE:
         if (!pic->pixels) return 0;
+        if (ocr.selecting) {
+            int word = word_at(pic, image_area(hwnd, pic), point, true);
+            if (word >= 0) select_words(hwnd, pic, ocr.anchor, word);
+            return 0;
+        }
         if (pic->background_press && (abs(point.x - pic->last.x) > dp(pic, 4) ||
                                       abs(point.y - pic->last.y) > dp(pic, 4))) {
             pic->background_press = false;
@@ -528,6 +555,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         redraw_toolbar(hwnd, pic);
         return 0;
     case WM_LBUTTONUP: {
+        if (ocr.selecting) {
+            int word = word_at(pic, image_area(hwnd, pic), point, true);
+            if (word >= 0) select_words(hwnd, pic, ocr.anchor, word);
+        }
         Tool tool = pic->tools.pressed;
         int item = gallery.pressed;
         bool background = pic->background_press;
@@ -546,14 +577,21 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (GetCapture() == hwnd) ReleaseCapture();
         break;
     case WM_CAPTURECHANGED:
+        ocr.selecting = false;
         gallery.pressed = -1;
         pic->background_press = false;
         pic->dragging = false;
         pic->tools.pressed = TOOL_NONE;
         redraw_toolbar(hwnd, pic);
-        SetCursor(LoadCursorW(NULL, pic->tools.hot ? IDC_HAND : IDC_ARROW));
+        SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         return 0;
     case WM_TIMER:
+        if (wp == ocr_timer) { start_ocr(hwnd, pic); return 0; }
+        if (wp == ocr_progress_timer) {
+            KillTimer(hwnd, ocr_progress_timer);
+            if (ocr.busy) ocr_status(hwnd, pic, L"Reading text...");
+            return 0;
+        }
         if (wp != notice_timer) break;
         KillTimer(hwnd, notice_timer);
         pic->tools.notice = NULL;
@@ -583,12 +621,32 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             select_file(hwnd, pic, gallery.wanted + (wp == VK_LEFT ? -1 : 1));
             return 0;
         }
-        if (wp == VK_ESCAPE && !pic->tools.picking) { DestroyWindow(hwnd); return 0; }
+        if (wp == VK_ESCAPE && !pic->tools.picking) {
+            if (ocr.anchor >= 0) {
+                if (ocr.selecting) ReleaseCapture();
+                select_words(hwnd, pic, -1, -1);
+            } else DestroyWindow(hwnd);
+            return 0;
+        }
         if (wp == VK_ESCAPE || wp == 'I') {
             if (!(lp & (1L << 30))) use_tool(hwnd, pic, TOOL_PICK);
             return 0;
         }
-        if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000)) { use_tool(hwnd, pic, TOOL_SAMPLE); return 0; }
+        if (GetKeyState(VK_CONTROL) & 0x8000) {
+            if (wp == 'A' && ocr.result && ocr.result->count && !pic->tools.picking) {
+                select_words(hwnd, pic, 0, ocr.result->count - 1);
+                return 0;
+            }
+            if (wp == 'C') {
+                if (ocr.anchor >= 0 && !pic->tools.picking) {
+                    wchar_t *text = selected_text();
+                    if (text) copy_text(hwnd, pic, text);
+                    else toolbar_notice(hwnd, pic, L"Not enough memory");
+                    free(text);
+                } else use_tool(hwnd, pic, TOOL_SAMPLE);
+                return 0;
+            }
+        }
         if (wp == 'R') { use_tool(hwnd, pic, TOOL_ROTATE); return 0; }
         if (wp == '1') { use_tool(hwnd, pic, TOOL_ACTUAL); return 0; }
         if (wp == '0') { use_tool(hwnd, pic, TOOL_FIT); return 0; }
@@ -596,6 +654,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) { use_tool(hwnd, pic, TOOL_OUT); return 0; }
         break;
     case WM_DESTROY:
+        KillTimer(hwnd, ocr_timer);
+        KillTimer(hwnd, ocr_progress_timer);
+        free_ocr(ocr.result);
+        ocr.result = NULL;
+        ocr.anchor = -1;
         if (gallery.wake) pp_win_gallery_stop();
         release_overlay(&pic->overlay);
         if (pic->bar.font) DeleteObject(pic->bar.font);
@@ -646,6 +709,7 @@ static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
     if (pic->fullscreen) present_frame(hwnd, pic);
     else UpdateWindow(hwnd);
     if (pic->pixels && IsWindow(hwnd)) {
+        schedule_ocr(hwnd, pic);
         start_gallery(hwnd, path);
         init_tooltips(hwnd, pic);
     }

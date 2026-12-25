@@ -1,6 +1,8 @@
 // Load only on first use in a worker, never from the current image's directory.
 typedef size_t (*CodecConvert)(uint32_t, uint32_t, const uint8_t *, size_t, uint32_t *);
 typedef int32_t (*CodecTake)(uint8_t *, size_t);
+typedef int32_t (*CodecOcr)(const uint8_t *, uint32_t, uint32_t, void *, OcrEmit);
+static CodecOcr codec_ocr;
 static CodecConvert codec_convert;
 static CodecTake codec_take;
 static INIT_ONCE codec_once = INIT_ONCE_STATIC_INIT;
@@ -37,9 +39,17 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     if (!module) return FALSE;
     codec_convert = (CodecConvert)(void *)GetProcAddress(module, "pp_convert");
     codec_take = (CodecTake)(void *)GetProcAddress(module, "pp_take");
-    if (codec_convert && codec_take) return TRUE;
+    if (codec_convert && codec_take) {
+        codec_ocr = (CodecOcr)(void *)GetProcAddress(module, "pp_ocr");
+        return TRUE;
+    }
     FreeLibrary(module);
     return FALSE;
+}
+
+int32_t pp_viewer_ocr(const uint8_t *gray, uint32_t w, uint32_t h, void *ctx, OcrEmit emit) {
+    return InitOnceExecuteOnce(&codec_once, load_codecs, NULL, NULL) && codec_ocr
+        && codec_ocr(gray, w, h, ctx, emit);
 }
 
 int64_t pp_win_convert(uint32_t format, uint32_t quality, const uint8_t *bytes, size_t len,

@@ -1,5 +1,16 @@
 // No visible windows or clipboard writes. Use a private HKCU subkey for preference tests.
+#define COBJMACROS
+#include <windows.h>
+static HGLOBAL copied;
+static BOOL ctrl;
+// Keep keyboard and clipboard state private even on the inactive desktop.
+#define GetKeyState(key) ((key) == VK_CONTROL && ctrl ? 0x8000 : 0)
+#define OpenClipboard(hwnd) TRUE
+#define EmptyClipboard() TRUE
+#define SetClipboardData(format, data) ((format) == CF_UNICODETEXT ? (copied = (data)) : NULL)
+#define CloseClipboard() ((void)0)
 #include "../native/viewer.c"
+#include "../native/codecs.h"
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Viewer test failed at line %d\n", __LINE__); return 1; } } while (0)
 #include <stdio.h>
 
@@ -59,6 +70,69 @@ static bool dispatch_frame(HWND hwnd) {
     return true;
 }
 
+static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
+    OcrJob *job = calloc(1, sizeof(*job));
+    CHECK(job);
+    job->w = pic->w;
+    job->h = pic->h;
+    job->success = true;
+    CHECK(add_word(job, 0, (float[]){30, 45, 80, 65}, L"Hello", 5));
+    CHECK(add_word(job, 0, (float[]){95, 45, 150, 65}, L"world", 5));
+    CHECK(add_word(job, 1, (float[]){30, 85, 80, 105}, L"\u043c\u0438\u0440", 3));
+    // OCR becoming ready mid-pan must not capture the rest of the gesture.
+    LPARAM first = MAKELPARAM(cx - 45, cy - 20), last = MAKELPARAM(cx - 45, cy + 20);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, first);
+    InterlockedExchangePointer(&ocr.delivery, job);
+    SendMessageW(hwnd, WM_OCR_READY, 0, 0);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, last);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, last);
+    CHECK(pic->dy == 40 && ocr.anchor == -1);
+    use_tool(hwnd, pic, TOOL_ACTUAL);
+    CHECK(dispatch_frame(hwnd));
+    RECT area = image_area(hwnd, pic);
+    CHECK(word_at(pic, area, (POINT){cx - 12, cy - 20}, false) == -1);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, last);
+    CHECK(ocr.selecting && !pic->dragging);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, first);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+    CHECK(!ocr.selecting && ocr.anchor == 2 && ocr.end == 0 && !pic->dx && !pic->dy);
+    wchar_t *text = selected_text();
+    CHECK(text && !wcscmp(text, L"Hello world\r\n\u043c\u0438\u0440"));
+    ctrl = TRUE;
+    select_words(hwnd, pic, 1, 1);
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"world"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    SendMessageW(hwnd, WM_KEYDOWN, 'A', 0);
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    CHECK(copied && !wcscmp(GlobalLock(copied), text));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    ctrl = FALSE;
+    free(text);
+    CHECK(dispatch_frame(hwnd));
+    DWORD *row = pic->overlay.bits + (cy - 20) * pic->overlay.w;
+    CHECK(row[cx - 45] != 0xff959595 && row[cx - 12] == 0xff959595);
+    DWORD sample;
+    CHECK(sample_pixel(pic, area, (POINT){cx - 45, cy - 20}, &sample) && sample == 0x95959595);
+    use_tool(hwnd, pic, TOOL_ROTATE);
+    CHECK(word_at(pic, area, (POINT){cx + 20, cy - 45}, false) == 0);
+    pic->scale = 2.5;
+    pic->dx = 20;
+    CHECK(word_at(pic, area, (POINT){cx + 70, cy - 112}, false) == 0);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(IsWindow(hwnd) && ocr.anchor < 0);
+    // A result from a skipped gallery item must not publish any words.
+    ocr.busy = true;
+    schedule_ocr(hwnd, pic);
+    CHECK(ocr.superseded && !ocr.result);
+    InterlockedExchangePointer(&ocr.delivery, calloc(1, sizeof(OcrJob)));
+    SendMessageW(hwnd, WM_OCR_READY, 0, 0);
+    CHECK(!ocr.busy && !ocr.result && !ocr.superseded);
+    return 0;
+}
+
 static int test_overlay_input(void) {
     wchar_t name[64];
     swprintf(name, ARRAYSIZE(name), L"PicarinaOverlayTest-%lu", GetCurrentProcessId());
@@ -106,6 +180,7 @@ static int test_overlay_input(void) {
     SendMessageW(hwnd, WM_LBUTTONUP, 0, pos);
     CHECK(dispatch_frame(hwnd) && pic.scale == 1 && row[cx + 185] == 0xD0000000u);
     CHECK(*tile == 0xFF010203u && *metadata == 0xFF010203u);
+    CHECK(test_ocr_input(hwnd, &pic, cx, cy) == 0);
     CHECK(!IsWindowVisible(hwnd));
     DestroyWindow(hwnd);
     UnregisterClassW(cls.lpszClassName, instance);
@@ -155,7 +230,7 @@ int main(void) {
     RegCloseKey(root);
     CHECK(!RegDeleteTreeW(HKEY_CURRENT_USER, key));
     CHECK(test_overlay_input() == 0);
-    puts("Viewer colors, first frame and layered input without WM_PAINT passed");
+    puts("Viewer colors, first frame, layered input and OCR selection/copy passed");
     return 0;
 }
 

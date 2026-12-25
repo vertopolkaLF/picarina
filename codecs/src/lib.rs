@@ -2,6 +2,9 @@ use image::{DynamicImage, ImageDecoder};
 use std::{cell::RefCell, io::Cursor};
 use zune_core::{bit_depth::BitDepth, colorspace::ColorSpace, options::EncoderOptions};
 
+#[cfg(windows)]
+mod ocr;
+
 const AVIF: u32 = 1;
 const TIFF: u32 = 2;
 const JXL: u32 = 3;

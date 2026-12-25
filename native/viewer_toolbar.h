@@ -81,10 +81,7 @@ static void toolbar_notice(HWND hwnd, Picture *pic, const wchar_t *text) {
     redraw_toolbar(hwnd, pic);
 }
 
-static void copy_sample(HWND hwnd, Picture *pic) {
-    if (!pic->tools.sampled) return;
-    wchar_t value[64];
-    color_text(pic->tools.bgra, pic->tools.format, value);
+static void copy_text(HWND hwnd, Picture *pic, const wchar_t *value) {
     size_t bytes = (wcslen(value) + 1) * sizeof(wchar_t);
     HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes);
     void *dst = data ? GlobalLock(data) : NULL;
@@ -99,6 +96,13 @@ static void copy_sample(HWND hwnd, Picture *pic) {
     }
     if (!ok && data) GlobalFree(data);
     toolbar_notice(hwnd, pic, ok ? L"Copied" : L"Clipboard unavailable");
+}
+
+static void copy_sample(HWND hwnd, Picture *pic) {
+    if (!pic->tools.sampled) return;
+    wchar_t value[64];
+    color_text(pic->tools.bgra, pic->tools.format, value);
+    copy_text(hwnd, pic, value);
 }
 
 static void toolbar_layout(HWND hwnd, Picture *pic);
@@ -150,6 +154,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
         UINT old_w = pic->w;
         pic->w = pic->h;
         pic->h = old_w;
+        rotate_ocr(hwnd, pic);
         pic->tools.sampled = false;
         redraw_toolbar(hwnd, pic);
         pic->scale = pic->dx = pic->dy = 0;
@@ -173,8 +178,8 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
     POINT point;
     if (GetCursorPos(&point) && ScreenToClient(hwnd, &point)) {
         sample_at(hwnd, pic, point);
-        if (PtInRect(&area, point))
-            SetCursor(LoadCursorW(NULL, pic->tools.picking ? IDC_CROSS : IDC_ARROW));
+        if (PtInRect(&area, point) && !GetCapture() && GetForegroundWindow() == hwnd)
+            SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
     }
     if (tool != TOOL_PICK) redraw_transform(hwnd, pic);
 }

@@ -18,6 +18,8 @@ blood test
 
 For a local build with an empty repository name, omit `-RequireRepo`. The packaging script builds the update helper, verifies the ZIP with the updater's own extraction code, and creates the installer. The offline tests simulate a download in a separate process and check file replacement, rollback, registry updates under a temporary HKCU key, and background restart.
 
+Run `python tools/ViewerOcrTests.py dist/picarina.exe` with the English and Russian Windows OCR packs to check recognition, selection and cache recovery on an inactive desktop. It uses a temporary cache and leaves the clipboard alone.
+
 ## File Explorer integration
 
 Setup registers the viewer under the current user's **Default apps** and **Open with** entries, independently of the context menu. The optional final step opens Windows Settings. Only Windows changes the user's defaults. Registration includes the built-in formats and image extensions advertised by installed WIC decoders.
