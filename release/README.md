@@ -36,6 +36,19 @@ AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly af
 
 Disable the menu before moving or deleting a portable copy. For automation, use `picarina.exe --register-explorer-menu` and `picarina.exe --unregister-explorer-menu`.
 
+### Explorer thumbnails and preview pane
+
+The three switches in General are opt-in. Use `picarina.exe --register-previews` to enable all three and `picarina.exe --unregister-previews` before deleting a portable copy. Setup removes registrations owned by its executable on uninstall. Per-user overrides take precedence over machine registrations. Picarina preserves existing user providers and leaves subsequent changes intact.
+
+The codec DLL also exports the COM factories for Windows x64. Explorer loads a versioned copy in `%LOCALAPPDATA%\Picarina\Shell` so the updater can replace the original. The tray refreshes opted-in registrations at startup. The shell consumes streams up to 64 MiB, limits SVG to 8 MiB of UTF-8 XML, ignores external SVG image paths and renders to at most 2048 pixels on the longer side. Windows handles thumbnail caching.
+
+For a live smoke test after opting in, use fresh SVG and JXL copies to avoid cached thumbnails. This test checks the selected providers, thumbnail-only requests and a hidden preview hosted by Windows.
+
+```powershell
+g++ -D_WIN32_WINNT=0x0A00 -Wall -Wextra -municode -static release/PreviewTests.cpp -o dist/PreviewTests.exe -lshlwapi -lshell32 -lgdi32 -lole32 -luuid
+.\dist\PreviewTests.exe "$PWD\sample.svg" "$PWD\sample.jxl"
+```
+
 ## Build and measure memory use
 
 The viewer toolbar and filmstrip use unmodified SVGs from [MingCute](https://github.com/Richard9394/MingCute) (mingcute_icon 2.9.72, Apache 2.0) in `assets/viewer`. After updating these assets, run `python tools/BuildViewerIcons.py` with Pillow and resvg-py to regenerate the embedded masks. The regular build uses the checked-in header and bundles the license with the third-party notices.

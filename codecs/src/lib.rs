@@ -1,3 +1,4 @@
+mod shell;
 use image::{DynamicImage, ImageDecoder};
 use std::{cell::RefCell, io::Cursor};
 use zune_core::{bit_depth::BitDepth, colorspace::ColorSpace, options::EncoderOptions};

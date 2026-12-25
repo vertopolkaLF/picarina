@@ -802,6 +802,16 @@ fn flush_side_effects(
             dirty = true
         }
     }
+    if state.pending_preview_toggle != 0i32 {
+        let group = state.pending_preview_toggle
+        state.pending_preview_toggle = 0i32
+        let enabled = Win32Sys.previews(group, -1i32) != 0i32
+        if Win32Sys.previews(group, if enabled { 0i32 } else { 1i32 }) == 0i32 {
+            push_toast(mut state, "Could not update File Explorer previews", true)
+        }
+        refresh_previews(mut state)
+        dirty = true
+    }
     if state.pending_explorer_toggle {
         state.pending_explorer_toggle = false
         let enabled = !state.explorer_menu_enabled
@@ -1185,10 +1195,20 @@ priv fn pop_first_rename(mut items: Vec<RenameIntent>) -> Option<RenameIntent> {
     try { Option<RenameIntent>.Some(items.pop()?) } catch { NotFound => Option<RenameIntent>.None }
 }
 
+priv fn refresh_previews(mut state: AppState) needs { Win32Sys } {
+    state.svg_thumbnails = Win32Sys.previews(1i32, -1i32) != 0i32
+    state.jxl_thumbnails = Win32Sys.previews(2i32, -1i32) != 0i32
+    state.preview_pane = Win32Sys.previews(3i32, -1i32) != 0i32
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
         if args.len() == 1u64 {
+            if args[0] == "--register-previews" || args[0] == "--unregister-previews" {
+                let mode = if args[0] == "--register-previews" { 1i32 } else { 0i32 }
+                return if Win32Sys.previews(0i32, mode) != 0i32 { 0u8 } else { 1u8 }
+            }
             let action = match args[0] {
                 "--unregister-viewer" => 0i32
                 "--register-viewer" => 1i32
@@ -1243,6 +1263,7 @@ pub fn main() -> u8 {
             let loaded = load_config(config_path)
             let cfg = move loaded.config
             let _ = Win32Sys.viewer_registration(2i32)
+            let _ = Win32Sys.previews(0i32, 2i32)
             let _ = sync_menu(cfg, 2i32)
             if loaded.needs_save {
                 let saved = try {
@@ -1272,6 +1293,7 @@ pub fn main() -> u8 {
             return run_tray(mut state, config_path)
         }
         state.config_path = move config_path
+        refresh_previews(mut state)
         state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
         state.temp_dir = win32_get_known_dir(DIR_TEMP)
         state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)

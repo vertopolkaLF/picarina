@@ -32,6 +32,7 @@ Filename: "{app}\picarina.exe"; Parameters: "--unregister-explorer-menu"; Tasks:
 Filename: "{app}\picarina.exe"; Parameters: "--viewer-defaults"; Description: "Choose image types for Picarina in Windows Settings"; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
+Filename: "{app}\picarina.exe"; Parameters: "--unregister-previews"; RunOnceId: "ExplorerPreviews"; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-viewer"; RunOnceId: "ImageViewer"; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-explorer-menu"; RunOnceId: "ExplorerMenu"; Flags: runhidden waituntilterminated skipifdoesntexist
 
