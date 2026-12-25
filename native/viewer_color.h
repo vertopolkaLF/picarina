@@ -85,12 +85,30 @@ static DWORD mean_color(const Picture *pic, RECT r) {
     return result;
 }
 
+// Compare adjacent samples so gradual changes never accumulate into an edge.
+// The composited image hides RGB noise under transparent pixels; keep alpha
+// as a fourth channel so a dark shape still has edges on a dark canvas.
+static const int ruler_thresholds[] = {96, 64, 40, 24, 12, 8, 5, 3, 2, 1};
+enum { RULER_LEVELS = ARRAYSIZE(ruler_thresholds) };
+
+static int ruler_run(const DWORD *origin, int stride, int limit, int threshold) {
+    int n = 0;
+    while (n < limit && color_distance(*origin, origin[stride]) < threshold) {
+        origin += stride;
+        ++n;
+    }
+    return n;
+}
+
 static RECT measure_gap(const Picture *pic, POINT p) {
-    DWORD c = source_pixel(pic, p.x, p.y);
-    RECT r = {p.x, p.y, p.x+1, p.y+1};
-    while (r.left && color_distance(c, source_pixel(pic, r.left-1, p.y)) <= 12) --r.left;
-    while (r.right < (int)pic->w && color_distance(c, source_pixel(pic, r.right, p.y)) <= 12) ++r.right;
-    while (r.top && color_distance(c, source_pixel(pic, p.x, r.top-1)) <= 12) --r.top;
-    while (r.bottom < (int)pic->h && color_distance(c, source_pixel(pic, p.x, r.bottom)) <= 12) ++r.bottom;
-    return r;
+    int level = view_max(1, view_min(RULER_LEVELS, pic->ruler_level));
+    int threshold = ruler_thresholds[level-1];
+    int w = (int)pic->w, h = (int)pic->h;
+    const DWORD *at = (const DWORD *)pic->pixels + p.y*w + p.x;
+    return (RECT){
+        p.x - ruler_run(at, -1, p.x, threshold),
+        p.y - ruler_run(at, -w, p.y, threshold),
+        p.x + 1 + ruler_run(at, 1, w-p.x-1, threshold),
+        p.y + 1 + ruler_run(at, w, h-p.y-1, threshold)
+    };
 }

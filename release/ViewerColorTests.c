@@ -184,10 +184,46 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
 
 static int test_inspectors(HWND hwnd, Picture *pic, int cx, int cy) {
     DWORD *pixels = (DWORD *)pic->pixels;
+    // A gradient with a weak edge in the middle and strong outer edges.
+    for (int y = 0; y < 150; ++y)
+        for (int x = 0; x < 200; ++x)
+            pixels[y*200+x] = x >= 10 && x < 190 && y >= 10 && y < 140 ?
+                0xff000000 | (DWORD)(y << 8) | (DWORD)(x + (x >= 120 ? 8 : 0)) : 0;
+    LPARAM center = MAKELPARAM(cx, cy), edge = MAKELPARAM(cx+8, cy);
+    POINT wheel = {cx,cy};
+    ClientToScreen(hwnd, &wheel);
+    LPARAM pos = MAKELPARAM(wheel.x, wheel.y);
+    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, center);
+    RECT gradient = {10,10,190,140}, faint = {10,10,120,140};
+    CHECK(pic->ruler_level == 5 && EqualRect(&pic->inspect.span, &gradient));
+    double scale = pic->scale, dx = pic->dx, dy = pic->dy;
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,60), pos);
+    CHECK(pic->ruler_level == 5);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,60), pos);
+    CHECK(pic->ruler_level == 6 && EqualRect(&pic->inspect.span, &faint));
+    CHECK(pic->inspect.show_sensitivity && dispatch_frame(hwnd));
+    CHECK(wcsstr(pic->inspect.result, L"110 px"));
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, center);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,-120), MAKELPARAM(wheel.x+60,wheel.y));
+    CHECK(pic->inspect.locked && pic->inspect.cursor.x == 100);
+    CHECK(pic->ruler_level == 5 && EqualRect(&pic->inspect.span, &gradient));
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,2400), pos);
+    CHECK(pic->ruler_level == RULER_LEVELS && pic->inspect.span.right-pic->inspect.span.left == 1);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,-2400), pos);
+    CHECK(pic->ruler_level == 1 && EqualRect(&pic->inspect.span, &gradient));
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,480), pos);
+    CHECK(pic->scale == scale && pic->dx == dx && pic->dy == dy);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0,120), pos);
+    CHECK(pic->ruler_level == 5 && pic->scale > scale);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    SendMessageW(hwnd, WM_KEYDOWN, '1', 0);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT,120), pos);
+    CHECK(pic->ruler_level == 5 && pic->scale > 1);
+    SendMessageW(hwnd, WM_KEYDOWN, '1', 0);
     for (int y = 0; y < 150; ++y)
         for (int x = 0; x < 200; ++x)
             pixels[y*200+x] = x >= 92 && x < 108 && y >= 65 && y < 85 ? 0xffffffff : 0xff000000;
-    LPARAM center = MAKELPARAM(cx, cy), edge = MAKELPARAM(cx+8, cy);
     CHECK(pic->tools.bounds[TOOL_QR].right && pic->tools.bounds[TOOL_PIN].right);
     SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
     SendMessageW(hwnd, WM_MOUSEMOVE, 0, center);

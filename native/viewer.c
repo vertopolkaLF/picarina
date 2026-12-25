@@ -33,6 +33,8 @@ typedef enum { BROWSE, PICK_PIXEL, PICK_TEXT, PICK_MEAN, CONTRAST, RULER, SCAN_Q
 typedef struct {
     InspectMode mode;
     bool locked, measuring, valid;
+    bool show_sensitivity;
+    int wheel_remainder;
     POINT start, cursor;
     RECT span; // Half-open bounds in source pixels.
     DWORD reference;
@@ -82,6 +84,7 @@ typedef struct {
     StatusBar bar;
     Toolbar tools;
     Inspector inspect;
+    int ruler_level;
     Pin pin;
 } Picture;
 
@@ -506,6 +509,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT cursor = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(hwnd, &cursor);
             client = image_area(hwnd, pic);
+            if (msg == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) &&
+                pic->inspect.mode == RULER) {
+                adjust_ruler(hwnd, pic, cursor, GET_WHEEL_DELTA_WPARAM(wp));
+                return 0;
+            }
             RECT strip = strip_rect(hwnd, pic);
             if (PtInRect(&strip, cursor)) {
                 if (pic->inspect.mode) return 0;
@@ -653,6 +661,15 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         return 0;
     case WM_TIMER:
+        if (wp == ruler_timer) {
+            KillTimer(hwnd, ruler_timer);
+            if (pic->inspect.show_sensitivity) {
+                pic->inspect.show_sensitivity = false;
+                client = image_area(hwnd, pic);
+                viewer_redraw(hwnd, pic, &client);
+            }
+            return 0;
+        }
         if (wp == gif_timer) { advance_gif(hwnd, pic); return 0; }
         if (wp == ocr_timer) { start_ocr(hwnd, pic); return 0; }
         if (wp == ocr_progress_timer) {
@@ -761,6 +778,7 @@ static void prepare_first_frame(HWND hwnd, Picture *pic, const wchar_t *path) {
     read_stats(pic, path, pic->title);
     status_dpi(&pic->bar, pic->bar.dpi);
     pic->tools.format = read_color_format(HKEY_CURRENT_USER);
+    pic->ruler_level = 5;
     toolbar_layout(hwnd, pic);
     gallery.preview = current_thumbnail(pic);
 }

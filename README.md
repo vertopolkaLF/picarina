@@ -47,7 +47,7 @@ Use the toolbar or these shortcuts to inspect an image. Right-click the eyedropp
 
 | Key | Tool | How to use it |
 | --- | --- | --- |
-| **L** | Ruler | Hover over a gap or solid object. The lines stop at changes in color or opacity. Measurements use original image pixels at any zoom. Click to lock or unlock and use **Ctrl+C** to copy the dimensions. |
+| **L** | Ruler | Hover over a gap or object to measure it in source pixels. **Shift+wheel** up detects subtler edges, down ignores more noise. The level starts at 5 of 10 per window. Click to lock or unlock the measuring point. **Ctrl+C** copies the dimensions. Scroll without Shift to zoom. |
 | **I** | Pixel | Click to copy the original pixel color. |
 | **T** | Text color | Click near a letter to copy a contrasting stroke from the surrounding 17 by 17 pixels. Works best on plain backgrounds. |
 | **A** | Average color | Drag over a rectangle and release to copy the mean of its color and alpha channels. |

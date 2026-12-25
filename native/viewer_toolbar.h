@@ -267,7 +267,7 @@ static void init_tooltips(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
     static const wchar_t *const names[TOOL_COUNT] = {NULL, L"Zoom out", L"Actual size (1)",
         L"Zoom in", L"Fit image (0)", L"Rotate clockwise (R)", L"Pin on top (P) - wheel to resize, Ctrl+wheel for opacity",
-        L"Measure pixel gaps (L)", L"Read QR codes (Q)", L"Pick a pixel (I) - right-click for more tools",
+        L"Measure gaps (L) - Shift+wheel for sensitivity", L"Read QR codes (Q)", L"Pick a pixel (I) - right-click for more tools",
         L"Copy color (Ctrl+C)", L"Color format and picker modes", L"Toggle full screen (F11)", L"Close (Esc)"};
     INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_WIN95_CLASSES};
     InitCommonControlsEx(&controls);

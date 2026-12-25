@@ -1,5 +1,6 @@
 // Inspectors replace the filmstrip temporarily, leaving the image geometry intact.
 #define WM_QR_READY (WM_APP + 205)
+static const UINT_PTR ruler_timer = 5;
 typedef struct {
     HWND hwnd;
     BYTE *gray;
@@ -98,6 +99,35 @@ static DWORD displayed_color(const Picture *pic, POINT p) {
     return c;
 }
 
+static void update_dimensions(Inspector *i) {
+    swprintf(i->result, 96, L"Width %ld px      Height %ld px",
+             i->span.right-i->span.left, i->span.bottom-i->span.top);
+}
+
+static void adjust_ruler(HWND hwnd, Picture *pic, POINT cursor, int delta) {
+    Inspector *i = &pic->inspect;
+    i->wheel_remainder += delta;
+    int steps = i->wheel_remainder / WHEEL_DELTA;
+    i->wheel_remainder %= WHEEL_DELTA;
+    if (!steps) return;
+    pic->ruler_level = view_max(1, view_min(RULER_LEVELS, pic->ruler_level + steps));
+    RECT area = image_area(hwnd, pic);
+    // A locked measurement stays anchored to its source pixel, even after zooming.
+    POINT at;
+    if (!i->locked && image_point(pic, area, cursor, &at)) {
+        i->cursor = at;
+        i->valid = true;
+    }
+    if (i->valid) {
+        i->span = measure_gap(pic, i->cursor);
+        update_dimensions(i);
+        i->show_sensitivity = SetTimer(hwnd, ruler_timer, 1300, NULL) != 0;
+        viewer_redraw(hwnd, pic, &area);
+    }
+    RECT strip = strip_rect(hwnd, pic);
+    viewer_redraw(hwnd, pic, &strip);
+}
+
 static void inspect_hover(HWND hwnd, Picture *pic, POINT point) {
     Inspector *i = &pic->inspect;
     if (!((i->mode == RULER && !i->locked) || i->measuring ||
@@ -123,8 +153,7 @@ static void inspect_hover(HWND hwnd, Picture *pic, POINT point) {
         POINT a = i->start;
         i->span = i->mode == RULER ? measure_gap(pic, at) :
             (RECT){view_min(a.x,at.x), view_min(a.y,at.y), view_max(a.x,at.x)+1, view_max(a.y,at.y)+1};
-        swprintf(i->result, 96, L"Width %ld px      Height %ld px",
-                 i->span.right-i->span.left, i->span.bottom-i->span.top);
+        update_dimensions(i);
         viewer_redraw(hwnd, pic, &area);
     }
     RECT strip = strip_rect(hwnd, pic);
@@ -220,6 +249,15 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
     int gap = dp(pic, 10), w = text_width(dc, size) + 2*gap, h = dp(pic, 26);
     int left = view_max(0, x.pos), top = view_max(area.top, y.pos);
     int right = view_min(area.right, x.pos+x.length), bottom = view_min(area.bottom, y.pos+y.length);
+    wchar_t sensitivity[48];
+    swprintf(sensitivity, 48, L"Sensitivity %d/%d", pic->ruler_level, RULER_LEVELS);
+    int expanded = view_max(w, text_width(dc, sensitivity) + 2*gap);
+    bool details = i->show_sensitivity && expanded+gap <= view_max(right-cx, cx-left) &&
+                   h+dp(pic, 20)+gap <= view_max(bottom-cy, cy-top);
+    if (details) {
+        w = expanded;
+        h += dp(pic, 20);
+    }
     int bx = cx+gap+w <= right ? cx+gap : cx-gap-w;
     int by = cy+gap+h <= bottom ? cy+gap : cy-gap-h;
     if (bx >= left && by >= top && bx+w <= right && by+h <= bottom && cx >= left && cy >= top &&
@@ -231,7 +269,15 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
         RoundRect(dc, bx, by, bx+w, by+h, gap, gap);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(177,232,255));
-        DrawTextW(dc, size, -1, &box, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        UINT flags = DT_SINGLELINE | DT_CENTER | DT_VCENTER;
+        box.bottom = by + dp(pic, 26);
+        DrawTextW(dc, size, -1, &box, flags);
+        if (details) {
+            box.top += dp(pic, 20);
+            box.bottom = by+h;
+            SetTextColor(dc, RGB(216,225,239));
+            DrawTextW(dc, sensitivity, -1, &box, flags);
+        }
     }
     RestoreDC(dc, saved);
 }
@@ -251,9 +297,11 @@ static void paint_inspector(HDC dc, RECT r, const Picture *pic) {
         } else hint = L"Esc to exit";
         break;
     case RULER:
-        if (!i->valid) value = L"Hover over a gap to measure it";
-        hint = i->locked ? L"Click to unlock    /    Ctrl+C to copy    /    Esc to exit" :
-                           L"Click to lock    /    Ctrl+C to copy    /    Esc to exit";
+        swprintf(label, 128, L"%ls      Sensitivity %d/%d",
+                 i->valid ? i->result : L"Hover over a gap", pic->ruler_level, RULER_LEVELS);
+        value = label;
+        hint = i->locked ? L"Shift+wheel to adjust    /    Click to unlock    /    Ctrl+C to copy    /    Esc to exit" :
+                           L"Shift+wheel to adjust    /    Click to lock    /    Ctrl+C to copy    /    Esc to exit";
         break;
     case PICK_MEAN:
         if (!i->valid) value = L"Average color";
