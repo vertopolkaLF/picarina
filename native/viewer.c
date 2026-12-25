@@ -1,0 +1,813 @@
+// One viewer window per process, independent of the tray and converter.
+#define COBJMACROS
+#include "pp_win.h"
+#include <windows.h>
+#include <windowsx.h>
+#include <commctrl.h>
+#include <wincodec.h>
+#include <dwmapi.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#define CANVAS RGB(20, 20, 23)
+#define MAX_PIXELS (64u * 1024u * 1024u)
+
+typedef struct {
+    wchar_t format[20], dimensions[40], size[32], ratio[24];
+    bool transparent;
+    UINT dpi;
+    HFONT font;
+} StatusBar;
+
+typedef enum {
+    TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE,
+    TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
+} Tool;
+
+typedef struct {
+    RECT bounds[TOOL_COUNT];
+    Tool hot, pressed;
+    HWND tips;
+    DWORD format;
+    bool picking, sampled, tracking;
+    DWORD bgra;
+    const wchar_t *notice;
+} Toolbar;
+
+typedef struct {
+    HDC dc;
+    HBITMAP bitmap;
+    HGDIOBJ old;
+    DWORD *bits;
+    int w, h;
+} Overlay;
+
+typedef struct {
+    UINT w, h;
+    BYTE *pixels;
+    BYTE *source; // Original BGRA when transparency requires a composited DIB.
+    bool painted;
+    bool owned, fullscreen, background_press;
+    bool frame_queued, zoom_dirty;
+    RECT dirty;
+    const wchar_t *title;
+    Overlay overlay;
+    double scale; // Zero tracks fit-to-window until the user zooms.
+    double dx, dy; // Image centre relative to the client centre, in pixels.
+    bool dragging;
+    POINT last;
+    StatusBar bar;
+    Toolbar tools;
+} Picture;
+
+#define WM_VIEWER_FRAME (WM_APP + 203)
+
+// A per-pixel layered window owns its surface. WM_PAINT may be delayed or
+// have an empty update region, so queue presentations directly on input.
+// Keep at most one frame queued and merge damage from the same input event.
+static void viewer_redraw(HWND hwnd, Picture *pic, const RECT *area) {
+    if (!pic->fullscreen) {
+        InvalidateRect(hwnd, area, FALSE);
+        return;
+    }
+    if (area) UnionRect(&pic->dirty, &pic->dirty, area);
+    else GetClientRect(hwnd, &pic->dirty);
+    if (!pic->frame_queued && !IsRectEmpty(&pic->dirty))
+        pic->frame_queued = PostMessageW(hwnd, WM_VIEWER_FRAME, 0, 0) != FALSE;
+}
+
+static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) {
+    StatusBar *bar = &pic->bar;
+    // Some optional Windows decoders share a container ID (HEIC, AVIF).
+    const wchar_t *dot = wcsrchr(title, L'.');
+    if (!*bar->format && dot && dot[1] && wcslen(dot + 1) < ARRAYSIZE(bar->format)) {
+        wcscpy_s(bar->format, ARRAYSIZE(bar->format), dot + 1);
+        CharUpperBuffW(bar->format, (DWORD)wcslen(bar->format));
+    }
+    swprintf(bar->dimensions, ARRAYSIZE(bar->dimensions), L"%u \u00d7 %u px", pic->w, pic->h);
+    UINT a = pic->w, b = pic->h;
+    while (b) {
+        UINT remainder = a % b;
+        a = b;
+        b = remainder;
+    }
+    // Skip unwieldy ratios on arbitrary crops and screenshots.
+    if (pic->w / a < 100 && pic->h / a < 100)
+        swprintf(bar->ratio, ARRAYSIZE(bar->ratio), L"%u:%u", pic->w / a, pic->h / a);
+
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &data)) {
+        uint64_t bytes = ((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+        if (bytes < 1024) {
+            swprintf(bar->size, ARRAYSIZE(bar->size), L"%u B", (UINT)bytes);
+        } else {
+            static const wchar_t *units[] = {L"KB", L"MB", L"GB"};
+            double value = (double)bytes / 1024;
+            unsigned i = 0;
+            while (value >= 1024 && i + 1 < ARRAYSIZE(units)) { value /= 1024; ++i; }
+            swprintf(bar->size, ARRAYSIZE(bar->size), L"%.1f %ls", value, units[i]);
+        }
+    }
+}
+
+static void status_dpi(StatusBar *bar, UINT dpi) {
+    if (bar->font) DeleteObject(bar->font);
+    bar->dpi = dpi;
+    bar->font = CreateFontW(-MulDiv(13, dpi, 96), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
+                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+}
+
+// Paint and input must use the same origin and bounds at every DPI.
+static RECT image_area(HWND hwnd, const Picture *pic) {
+    RECT r;
+    GetClientRect(hwnd, &r);
+    if (pic->pixels) {
+        r.top = MulDiv(46, pic->bar.dpi, 96);
+        r.bottom -= MulDiv(34, pic->bar.dpi, 96) + MulDiv(82, pic->bar.dpi, 96);
+        if (r.bottom < r.top) r.bottom = r.top;
+    }
+    return r;
+}
+
+static double fit_scale(const Picture *pic, RECT client) {
+    return fmin(1.0, fmin((double)client.right / pic->w, (double)(client.bottom - client.top) / pic->h));
+}
+
+static double view_scale(const Picture *pic, RECT client) {
+    return pic->scale > 0 ? pic->scale : fit_scale(pic, client);
+}
+
+static int text_width(HDC dc, const wchar_t *text) {
+    SIZE extent = {0};
+    GetTextExtentPoint32W(dc, text, (int)wcslen(text), &extent);
+    return extent.cx;
+}
+
+// Keep a fixed slot for the percentage. Changing its digit count must not
+// shift the metadata or invalidate the filmstrip between it and the image.
+static RECT zoom_slot(RECT row, const StatusBar *bar) {
+    row.left = row.right - MulDiv(72, bar->dpi, 96);
+    if (row.left < 0) row.left = 0;
+    row.top++;
+    return row;
+}
+
+static void redraw_transform(HWND hwnd, Picture *pic) {
+    RECT area = image_area(hwnd, pic);
+    if (pic->fullscreen) {
+        // A bounding-box union with the percentage would include the strip.
+        pic->zoom_dirty = true;
+    } else {
+        RECT row;
+        GetClientRect(hwnd, &row);
+        row.top = row.bottom - MulDiv(34, pic->bar.dpi, 96);
+        RECT slot = zoom_slot(row, &pic->bar);
+        InvalidateRect(hwnd, &slot, FALSE);
+    }
+    viewer_redraw(hwnd, pic, &area);
+}
+
+static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
+    if (!RectVisible(dc, &row)) return;
+    int saved = SaveDC(dc);
+    HBRUSH brush = GetStockObject(DC_BRUSH);
+    COLORREF base = RGB(28, 29, 34);
+    SetDCBrushColor(dc, RGB(49, 51, 59));
+    RECT line = {0, row.top, row.right, row.top + 1};
+    FillRect(dc, &line, brush);
+    SelectObject(dc, bar->font ? bar->font : GetStockObject(DEFAULT_GUI_FONT));
+    SetBkMode(dc, TRANSPARENT);
+    int gap = MulDiv(14, bar->dpi, 96);
+    int mid = (row.top + row.bottom) / 2;
+    int tick = MulDiv(6, bar->dpi, 96);
+    int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+    RECT slot = zoom_slot(row, bar);
+    if (RectVisible(dc, &slot)) {
+        wchar_t zoom[32];
+        double percent = scale * 100;
+        if (percent < 0.1) wcscpy_s(zoom, ARRAYSIZE(zoom), L"<0.1%");
+        else swprintf(zoom, ARRAYSIZE(zoom), percent < 10 ? L"%.1f%%" : L"%.0f%%", percent);
+        SIZE size = {0};
+        int len = (int)wcslen(zoom);
+        GetTextExtentPoint32W(dc, zoom, len, &size);
+        SetBkColor(dc, base);
+        SetTextColor(dc, RGB(196, 209, 232));
+        ExtTextOutW(dc, slot.right - gap - size.cx, mid - size.cy / 2,
+                    ETO_OPAQUE | ETO_CLIPPED, &slot, zoom, len, NULL);
+    }
+    row.right = slot.left;
+    row.top++;
+    if (!RectVisible(dc, &row)) {
+        RestoreDC(dc, saved);
+        return;
+    }
+    SetDCBrushColor(dc, base);
+    FillRect(dc, &row, brush);
+    row.left += gap;
+    int dimensions = text_width(dc, bar->dimensions);
+    int badge = text_width(dc, bar->format) + 2 * tick;
+    if (*bar->format && row.right - row.left >= badge + gap + dimensions) {
+        int h = MulDiv(10, bar->dpi, 96);
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        SelectObject(dc, brush);
+        SetDCBrushColor(dc, RGB(39, 55, 82));
+        RoundRect(dc, row.left, mid - h, row.left + badge, mid + h, tick * 2, tick * 2);
+        RECT label = {row.left, row.top, row.left + badge, row.bottom};
+        SetTextColor(dc, RGB(160, 198, 255));
+        DrawTextW(dc, bar->format, -1, &label, flags | DT_CENTER);
+        row.left += badge + gap;
+    }
+    SetTextColor(dc, RGB(236, 237, 241));
+    DrawTextW(dc, bar->dimensions, -1, &row, flags | DT_END_ELLIPSIS);
+    row.left += dimensions;
+    SetTextColor(dc, RGB(183, 190, 205));
+    SetDCBrushColor(dc, RGB(66, 70, 82));
+    const wchar_t *fields[] = {bar->size, bar->ratio, bar->transparent ? L"Transparency" : L""};
+    for (unsigned i = 0; i < ARRAYSIZE(fields); ++i) {
+        if (!*fields[i]) continue;
+        int width = text_width(dc, fields[i]);
+        if (row.left + gap * 2 + width > row.right) break;
+        RECT separator = {row.left + gap, mid - tick, row.left + gap + 1, mid + tick};
+        FillRect(dc, &separator, brush);
+        row.left += gap * 2;
+        DrawTextW(dc, fields[i], -1, &row, flags);
+        row.left += width;
+    }
+    RestoreDC(dc, saved);
+}
+
+// Keep a grab area visible, including when the picture is smaller than the window.
+static double limit_pan(double offset, double length, int viewport) {
+    double margin = fmin(32, fmin(length, viewport) / 2);
+    double limit = (viewport + length) / 2 - margin;
+    return fmax(-limit, fmin(limit, offset));
+}
+
+static void clamp_pan(Picture *pic, RECT client) {
+    double scale = view_scale(pic, client);
+    pic->dx = limit_pan(pic->dx, pic->w * scale, client.right);
+    pic->dy = limit_pan(pic->dy, pic->h * scale, client.bottom - client.top);
+}
+
+static void zoom_at(Picture *pic, RECT client, POINT cursor, int delta) {
+    if (client.right <= 0 || client.bottom <= client.top || !delta) return;
+    double previous = view_scale(pic, client);
+    double next = previous * pow(1.2, (double)delta / WHEEL_DELTA);
+    pic->scale = fmax(fit_scale(pic, client) / 8, fmin(32, next));
+    // Preserve the source pixel under the pointer across the scale change.
+    double ratio = pic->scale / previous;
+    pic->dx += (cursor.x - client.right * 0.5 - pic->dx) * (1 - ratio);
+    pic->dy += (cursor.y - (client.top + client.bottom) * 0.5 - pic->dy) * (1 - ratio);
+    clamp_pan(pic, client);
+}
+
+// Only stretch visible source pixels. At high zoom, stretching the whole
+// image would ask GDI for a destination many times the size of the screen.
+typedef struct { int first, count, pos, length; } Span;
+
+static Span visible_span(UINT pixels, int viewport, double offset, double scale) {
+    double origin = (viewport - pixels * scale) * 0.5 + offset;
+    int first = (int)fmax(0, floor(-origin / scale));
+    int end = (int)fmin(pixels, ceil((viewport - origin) / scale));
+    int pos = (int)round(origin + first * scale);
+    int length = (int)round(origin + end * scale) - pos;
+    return (Span){first, end - first, pos, length > 0 ? length : 1};
+}
+
+// Sampling and drawing share clipping and rounding, including fractional zoom.
+static void image_spans(const Picture *pic, RECT client, Span *x, Span *y) {
+    double scale = view_scale(pic, client);
+    *x = visible_span(pic->w, client.right, pic->dx, scale);
+    *y = visible_span(pic->h, client.bottom - client.top, pic->dy, scale);
+    y->pos += client.top;
+}
+
+static void toggle_screen(HWND hwnd, Picture *pic);
+static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail);
+static void prepare_pixels(Picture *pic, bool rgba);
+#include "viewer_toolbar.h"
+#include "viewer_gallery.h"
+
+static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
+    RECT client = image_area(hwnd, pic);
+    if (!client.right || !client.bottom) return false;
+    HBRUSH bg = GetStockObject(DC_BRUSH);
+    if (!pic->pixels) {
+        SetDCBrushColor(dc, CANVAS);
+        FillRect(dc, &client, bg);
+        SetTextColor(dc, RGB(225, 225, 230));
+        SetBkMode(dc, TRANSPARENT);
+        SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+        DrawTextW(dc, L"Could not open this image.", -1, &client, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        return false;
+    }
+    double scale = view_scale(pic, client);
+    RECT top = {0, 0, client.right, client.top};
+    if (RectVisible(dc, &top)) paint_toolbar(dc, top, pic);
+    RECT row;
+    GetClientRect(hwnd, &row);
+    row.top = row.bottom - dp(pic, 34);
+    RECT strip = {0, client.bottom, row.right, row.top};
+    if (RectVisible(dc, &strip)) paint_gallery(dc, strip, pic);
+    paint_status(dc, row, &pic->bar, scale);
+    if (IntersectClipRect(dc, 0, client.top, client.right, client.bottom) == NULLREGION) return false;
+    Span x, y;
+    image_spans(pic, client, &x, &y);
+    if (x.count <= 0 || y.count <= 0) return false;
+    BITMAPINFO info = {0};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = pic->w;
+    info.bmiHeader.biHeight = -y.count;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    SetStretchBltMode(dc, scale > 1 ? COLORONCOLOR : HALFTONE);
+    SetBrushOrgEx(dc, 0, 0, NULL);
+    int lines = StretchDIBits(dc, x.pos, y.pos, x.length, y.length, x.first, 0, x.count, y.count,
+                              pic->pixels + 4 * pic->w * y.first, &info, DIB_RGB_COLORS, SRCCOPY);
+    // Paint only the margins. Never clear the image to black during resize.
+    ExcludeClipRect(dc, x.pos, y.pos, x.pos + x.length, y.pos + y.length);
+    SetDCBrushColor(dc, CANVAS);
+    FillRect(dc, &client, bg);
+    return lines > 0;
+}
+
+#include "viewer_overlay.h"
+
+static void first_paint(HWND hwnd, Picture *pic, bool drawn) {
+    if (drawn && !pic->painted && GdiFlush()) {
+        pic->painted = true;
+        SetPropW(hwnd, L"Picarina.FirstPaint", (HANDLE)1);
+    }
+}
+
+static void present_frame(HWND hwnd, Picture *pic) {
+    RECT dirty = pic->dirty;
+    bool zoom_dirty = pic->zoom_dirty;
+    pic->zoom_dirty = false;
+    SetRectEmpty(&pic->dirty);
+    if (!pic->fullscreen || IsRectEmpty(&dirty)) return;
+    first_paint(hwnd, pic, paint_overlay(hwnd, pic, dirty, zoom_dirty));
+}
+
+static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    Picture *pic = (Picture *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!pic && msg != WM_NCCREATE) return DefWindowProcW(hwnd, msg, wp, lp);
+    POINT point = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+    RECT client;
+    switch (msg) {
+    case WM_NCCREATE:
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)lp)->lpCreateParams);
+        break;
+    case WM_ERASEBKGND: return 1;
+    case WM_VIEWER_FRAME:
+        pic->frame_queued = false;
+        present_frame(hwnd, pic);
+        return 0;
+    case WM_FOLDER_READY:
+        gallery.total = gallery.count;
+        gallery.active = gallery.wanted = gallery.initial;
+        if (gallery.preview.pixels) {
+            gallery.preview.item = gallery.active + 1;
+            gallery.cache[gallery.active % THUMB_SLOTS] = gallery.preview;
+            gallery.preview = (Thumbnail){0};
+        }
+        scroll_gallery(hwnd, pic, 0);
+        refresh_strip(hwnd, pic);
+        return 0;
+    case WM_IMAGE_READY: {
+        Picture *ready = InterlockedExchangePointer(&gallery.delivery, NULL);
+        if (ready) gallery_result(hwnd, pic, gallery.job, ready);
+        return 0;
+    }
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO *limits = (MINMAXINFO *)lp;
+        limits->ptMinTrackSize.x = dp(pic, 370);
+        limits->ptMinTrackSize.y = dp(pic, 260);
+        return 0;
+    }
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && pic->pixels) {
+            GetCursorPos(&point);
+            ScreenToClient(hwnd, &point);
+            client = image_area(hwnd, pic);
+            if (tool_at(&pic->tools, point) || tile_at(strip_rect(hwnd, pic), pic, point) != -1) {
+                SetCursor(LoadCursorW(NULL, IDC_HAND));
+                return TRUE;
+            }
+            if (pic->tools.picking && PtInRect(&client, point)) {
+                SetCursor(LoadCursorW(NULL, IDC_CROSS));
+                return TRUE;
+            }
+        }
+        break;
+    case WM_DPICHANGED: {
+        status_dpi(&pic->bar, HIWORD(wp));
+        if (pic->fullscreen) {
+            position_viewer(hwnd, pic);
+            return 0;
+        }
+        const RECT *r = (const RECT *)lp;
+        SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        toolbar_layout(hwnd, pic);
+        viewer_redraw(hwnd, pic, NULL);
+        return 0;
+    }
+    case WM_DISPLAYCHANGE:
+        if (pic->fullscreen) position_viewer(hwnd, pic);
+        return 0;
+    case WM_SIZE:
+        if (pic->pixels && wp != SIZE_MINIMIZED) {
+            clamp_pan(pic, image_area(hwnd, pic));
+            toolbar_layout(hwnd, pic);
+            if (pic->fullscreen) viewer_redraw(hwnd, pic, NULL);
+            if (gallery.total) refresh_strip(hwnd, pic);
+            POINT cursor;
+            if (pic->painted && GetCursorPos(&cursor) && ScreenToClient(hwnd, &cursor))
+                sample_at(hwnd, pic, cursor);
+        }
+        return 0;
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        if (pic->pixels) {
+            POINT cursor = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd, &cursor);
+            client = image_area(hwnd, pic);
+            RECT strip = strip_rect(hwnd, pic);
+            if (PtInRect(&strip, cursor)) {
+                scroll_gallery(hwnd, pic, GET_WHEEL_DELTA_WPARAM(wp) * (msg == WM_MOUSEWHEEL ? -1 : 1));
+                gallery.hover = tile_at(strip, pic, cursor);
+                return 0;
+            }
+            if (msg == WM_MOUSEHWHEEL) return 0;
+            if (!PtInRect(&client, cursor)) return 0;
+            zoom_at(pic, client, cursor, GET_WHEEL_DELTA_WPARAM(wp));
+            sample_at(hwnd, pic, cursor);
+            redraw_transform(hwnd, pic);
+        }
+        return 0;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+        if (!pic->pixels) return 0;
+        client = image_area(hwnd, pic);
+        gallery.pressed = tile_at(strip_rect(hwnd, pic), pic, point);
+        if (gallery.pressed != -1) {
+            SetCapture(hwnd);
+            return 0;
+        }
+        pic->tools.pressed = tool_at(&pic->tools, point);
+        if (pic->tools.pressed) {
+            SetCapture(hwnd);
+            redraw_toolbar(hwnd, pic);
+        } else if (PtInRect(&client, point)) {
+            DWORD color;
+            if (pic->fullscreen && !sample_pixel(pic, client, point, &color)) {
+                pic->background_press = true;
+                pic->last = point;
+                SetCapture(hwnd);
+                return 0;
+            }
+            if (pic->tools.picking) {
+                if (sample_at(hwnd, pic, point)) copy_sample(hwnd, pic);
+                return 0;
+            }
+            if (msg == WM_LBUTTONDBLCLK) {
+                use_tool(hwnd, pic, TOOL_FIT);
+                return 0;
+            }
+            pic->dragging = true;
+            pic->last = point;
+            SetCapture(hwnd);
+            SetCursor(LoadCursorW(NULL, IDC_SIZEALL));
+        }
+        return 0;
+    case WM_MOUSEMOVE:
+        if (!pic->pixels) return 0;
+        if (pic->background_press && (abs(point.x - pic->last.x) > dp(pic, 4) ||
+                                      abs(point.y - pic->last.y) > dp(pic, 4))) {
+            pic->background_press = false;
+            pic->dragging = true;
+        }
+        if (pic->dragging) {
+            pic->dx += point.x - pic->last.x;
+            pic->dy += point.y - pic->last.y;
+            pic->last = point;
+            client = image_area(hwnd, pic);
+            clamp_pan(pic, client);
+            viewer_redraw(hwnd, pic, &client);
+        }
+        if (!pic->tools.tracking) {
+            TRACKMOUSEEVENT tm = {sizeof(tm), TME_LEAVE, hwnd, 0};
+            pic->tools.tracking = TrackMouseEvent(&tm);
+        }
+        Tool hot = tool_at(&pic->tools, point);
+        RECT strip = strip_rect(hwnd, pic);
+        int tile = tile_at(strip, pic, point);
+        if (gallery.hover != tile) {
+            gallery.hover = tile;
+            viewer_redraw(hwnd, pic, &strip);
+        }
+        if (pic->tools.hot != hot) {
+            pic->tools.hot = hot;
+            redraw_toolbar(hwnd, pic);
+        }
+        sample_at(hwnd, pic, point);
+        return 0;
+    case WM_MOUSELEAVE:
+        if (gallery.hover != -1) {
+            gallery.hover = -1;
+            RECT r = strip_rect(hwnd, pic);
+            viewer_redraw(hwnd, pic, &r);
+        }
+        pic->tools.tracking = false;
+        pic->tools.hot = TOOL_NONE;
+        redraw_toolbar(hwnd, pic);
+        return 0;
+    case WM_LBUTTONUP: {
+        Tool tool = pic->tools.pressed;
+        int item = gallery.pressed;
+        bool background = pic->background_press;
+        if (GetCapture() == hwnd) ReleaseCapture();
+        if (item != -1 && item == tile_at(strip_rect(hwnd, pic), pic, point)) {
+            int target = item >= 0 ? item : gallery.wanted + (item == -2 ? -1 : 1);
+            select_file(hwnd, pic, target);
+        } else if (background) {
+            client = image_area(hwnd, pic);
+            DWORD color;
+            if (PtInRect(&client, point) && !sample_pixel(pic, client, point, &color)) toggle_screen(hwnd, pic);
+        } else if (tool && tool == tool_at(&pic->tools, point)) use_tool(hwnd, pic, tool);
+        return 0;
+    }
+    case WM_CANCELMODE:
+        if (GetCapture() == hwnd) ReleaseCapture();
+        break;
+    case WM_CAPTURECHANGED:
+        gallery.pressed = -1;
+        pic->background_press = false;
+        pic->dragging = false;
+        pic->tools.pressed = TOOL_NONE;
+        redraw_toolbar(hwnd, pic);
+        SetCursor(LoadCursorW(NULL, pic->tools.hot ? IDC_HAND : IDC_ARROW));
+        return 0;
+    case WM_TIMER:
+        if (wp != notice_timer) break;
+        KillTimer(hwnd, notice_timer);
+        pic->tools.notice = NULL;
+        redraw_toolbar(hwnd, pic);
+        return 0;
+    case WM_PRINTCLIENT:
+        if (pic->fullscreen && pic->overlay.dc) {
+            BitBlt((HDC)wp, 0, 0, pic->overlay.w, pic->overlay.h, pic->overlay.dc, 0, 0, SRCCOPY);
+            return 0;
+        }
+        break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        bool drawn = !pic->fullscreen && dc && paint(hwnd, dc, pic);
+        EndPaint(hwnd, &ps);
+        // Windows retains the last submitted layered surface on exposure.
+        if (!pic->fullscreen) first_paint(hwnd, pic, drawn);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_F11) {
+            if (!(lp & (1L << 30))) toggle_screen(hwnd, pic);
+            return 0;
+        }
+        if (wp == VK_LEFT || wp == VK_RIGHT) {
+            select_file(hwnd, pic, gallery.wanted + (wp == VK_LEFT ? -1 : 1));
+            return 0;
+        }
+        if (wp == VK_ESCAPE && !pic->tools.picking) { DestroyWindow(hwnd); return 0; }
+        if (wp == VK_ESCAPE || wp == 'I') {
+            if (!(lp & (1L << 30))) use_tool(hwnd, pic, TOOL_PICK);
+            return 0;
+        }
+        if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000)) { use_tool(hwnd, pic, TOOL_SAMPLE); return 0; }
+        if (wp == 'R') { use_tool(hwnd, pic, TOOL_ROTATE); return 0; }
+        if (wp == '1') { use_tool(hwnd, pic, TOOL_ACTUAL); return 0; }
+        if (wp == '0') { use_tool(hwnd, pic, TOOL_FIT); return 0; }
+        if (wp == VK_OEM_PLUS || wp == VK_ADD) { use_tool(hwnd, pic, TOOL_IN); return 0; }
+        if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) { use_tool(hwnd, pic, TOOL_OUT); return 0; }
+        break;
+    case WM_DESTROY:
+        if (gallery.wake) pp_win_gallery_stop();
+        release_overlay(&pic->overlay);
+        if (pic->bar.font) DeleteObject(pic->bar.font);
+        RemovePropW(hwnd, L"Picarina.FirstPaint");
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void prepare_first_frame(HWND hwnd, Picture *pic, const wchar_t *path) {
+    read_stats(pic, path, pic->title);
+    status_dpi(&pic->bar, pic->bar.dpi);
+    pic->tools.format = read_color_format(HKEY_CURRENT_USER);
+    toolbar_layout(hwnd, pic);
+    gallery.preview = current_thumbnail(pic);
+}
+
+static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
+    HINSTANCE instance = GetModuleHandleW(NULL);
+    WNDCLASSW cls = {
+        .style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, .lpfnWndProc = viewer_proc,
+        .hInstance = instance, .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)),
+        .hCursor = LoadCursorW(NULL, IDC_ARROW), .lpszClassName = L"PicarinaViewer"
+    };
+    if (!RegisterClassW(&cls)) return -1;
+    const wchar_t *title = path;
+    for (const wchar_t *p = path; *p; ++p)
+        if (*p == L'\\' || *p == L'/') title = p + 1;
+    pic->title = title;
+    HWND hwnd = CreateWindowExW(0, cls.lpszClassName, title, WS_OVERLAPPEDWINDOW,
+        work.left, work.top, 320, 200, NULL, NULL, instance, pic);
+    if (!hwnd) return -1;
+    // ShowWindow can synchronously publish a layered frame. The image,
+    // controls, metadata and selected thumbnail must all be ready by then.
+    pic->bar.dpi = GetDpiForWindow(hwnd);
+    if (pic->pixels) {
+        prepare_first_frame(hwnd, pic, path);
+        toggle_screen(hwnd, pic);
+        POINT point;
+        if (GetCursorPos(&point) && ScreenToClient(hwnd, &point)) sample_at(hwnd, pic, point);
+    } else position_viewer(hwnd, pic);
+    BOOL on = TRUE;
+    DwmSetWindowAttribute(hwnd, 20 /* immersive dark mode */, &on, sizeof(on));
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &on, sizeof(on));
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    viewer_redraw(hwnd, pic, NULL);
+    if (pic->fullscreen) present_frame(hwnd, pic);
+    else UpdateWindow(hwnd);
+    if (pic->pixels && IsWindow(hwnd)) {
+        start_gallery(hwnd, path);
+        init_tooltips(hwnd, pic);
+    }
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    free(gallery.preview.pixels);
+    return pic->pixels ? 1 : -1;
+}
+
+static WICBitmapTransformOptions jpeg_orientation(IWICBitmapFrameDecode *frame) {
+    static const WICBitmapTransformOptions transforms[] = {
+        0, 0, WICBitmapTransformFlipHorizontal, WICBitmapTransformRotate180,
+        WICBitmapTransformFlipVertical, WICBitmapTransformRotate90 | WICBitmapTransformFlipHorizontal,
+        WICBitmapTransformRotate90, WICBitmapTransformRotate90 | WICBitmapTransformFlipVertical,
+        WICBitmapTransformRotate270
+    };
+    IWICMetadataQueryReader *reader = NULL;
+    UINT orientation = 0;
+    if (SUCCEEDED(IWICBitmapFrameDecode_GetMetadataQueryReader(frame, &reader))) {
+        PROPVARIANT value = {0};
+        if (SUCCEEDED(IWICMetadataQueryReader_GetMetadataByName(reader, L"/app1/ifd/{ushort=274}", &value))
+            && value.vt == VT_UI2 && value.uiVal < ARRAYSIZE(transforms)) orientation = value.uiVal;
+        PropVariantClear(&value);
+        IWICMetadataQueryReader_Release(reader);
+    }
+    return transforms[orientation];
+}
+
+// Decode straight into a top-down DIB. Release the decoder (and its file
+// handle) before showing the window so the original can be moved or deleted.
+static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail) {
+    IWICImagingFactory *factory = NULL;
+    IWICBitmapDecoder *decoder = NULL;
+    IWICBitmapFrameDecode *frame = NULL;
+    IWICBitmapScaler *scaler = NULL;
+    IWICBitmapFlipRotator *rotator = NULL;
+    IWICFormatConverter *converter = NULL;
+    GUID container;
+    int status = 0;
+    if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return 0;
+#define TRY_WIC(expr) do { if (FAILED(expr)) goto done; } while (0)
+    TRY_WIC(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                             &IID_IWICImagingFactory, (void **)&factory));
+    TRY_WIC(IWICImagingFactory_CreateDecoderFromFilename(factory, path, NULL, GENERIC_READ,
+                            WICDecodeMetadataCacheOnDemand, &decoder));
+    TRY_WIC(IWICBitmapDecoder_GetContainerFormat(decoder, &container));
+    TRY_WIC(IWICBitmapDecoder_GetFrame(decoder, 0, &frame));
+    IWICBitmapSource *source = (IWICBitmapSource *)frame;
+    UINT w, h;
+    TRY_WIC(IWICBitmapSource_GetSize(source, &w, &h));
+    if (!w || !h || (uint64_t)w * h > MAX_PIXELS) { status = -1; goto done; }
+    bool jpeg = IsEqualGUID(&container, &GUID_ContainerFormatJpeg);
+    if (thumbnail && (w > 144 || h > 144)) {
+        UINT longest = w > h ? w : h;
+        UINT tw = MulDiv(w, 144, longest), th = MulDiv(h, 144, longest);
+        TRY_WIC(IWICImagingFactory_CreateBitmapScaler(factory, &scaler));
+        TRY_WIC(IWICBitmapScaler_Initialize(scaler, source, tw ? tw : 1, th ? th : 1,
+                                           WICBitmapInterpolationModeLinear));
+        source = (IWICBitmapSource *)scaler;
+    }
+    if (jpeg) {
+        WICBitmapTransformOptions transform = jpeg_orientation(frame);
+        if (transform) {
+            TRY_WIC(IWICImagingFactory_CreateBitmapFlipRotator(factory, &rotator));
+            TRY_WIC(IWICBitmapFlipRotator_Initialize(rotator, source, transform));
+            source = (IWICBitmapSource *)rotator;
+        }
+    }
+    TRY_WIC(IWICBitmapSource_GetSize(source, &w, &h));
+    TRY_WIC(IWICImagingFactory_CreateFormatConverter(factory, &converter));
+    TRY_WIC(IWICFormatConverter_Initialize(converter, source, &GUID_WICPixelFormat32bppBGRA,
+            WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom));
+    pic->pixels = malloc(w * h * 4);
+    if (!pic->pixels) { status = -1; goto done; }
+    TRY_WIC(IWICFormatConverter_CopyPixels(converter, NULL, w * 4, w * h * 4, pic->pixels));
+    pic->w = w;
+    pic->h = h;
+    static const struct { const GUID *id; const wchar_t *label; } formats[] = {
+        {&GUID_ContainerFormatJpeg, L"JPEG"}, {&GUID_ContainerFormatPng, L"PNG"},
+        {&GUID_ContainerFormatBmp, L"BMP"}, {&GUID_ContainerFormatTiff, L"TIFF"},
+        {&GUID_ContainerFormatGif, L"GIF"}, {&GUID_ContainerFormatIco, L"ICO"},
+        {&GUID_ContainerFormatWebp, L"WebP"}
+    };
+    for (unsigned i = 0; i < ARRAYSIZE(formats); ++i) {
+        if (IsEqualGUID(&container, formats[i].id)) {
+            wcscpy_s(pic->bar.format, ARRAYSIZE(pic->bar.format), formats[i].label);
+            break;
+        }
+    }
+    status = jpeg ? 2 : 1;
+done:
+#undef TRY_WIC
+    if (converter) IWICFormatConverter_Release(converter);
+    if (rotator) IWICBitmapFlipRotator_Release(rotator);
+    if (scaler) IWICBitmapScaler_Release(scaler);
+    if (frame) IWICBitmapFrameDecode_Release(frame);
+    if (decoder) IWICBitmapDecoder_Release(decoder);
+    if (factory) IWICImagingFactory_Release(factory);
+    CoUninitialize();
+    return status;
+}
+
+static void prepare_pixels(Picture *pic, bool rgba) {
+    if (rgba) {
+        for (UINT i = 0; i < pic->w * pic->h; ++i) {
+            BYTE *p = pic->pixels + 4 * i;
+            BYTE r = p[0]; p[0] = p[2]; p[2] = r;
+        }
+    }
+    for (UINT i = 0; i < pic->w * pic->h; ++i) {
+        BYTE *p = pic->pixels + 4 * i;
+        UINT a = p[3];
+        if (a == 255) continue;
+        if (!pic->source) {
+            pic->bar.transparent = true;
+            size_t size = 4 * pic->w * pic->h;
+            pic->source = malloc(size);
+            if (!pic->source) return;
+            memcpy(pic->source, pic->pixels, size);
+        }
+        p[0] = (p[0] * a + GetBValue(CANVAS) * (255 - a) + 127) / 255;
+        p[1] = (p[1] * a + GetGValue(CANVAS) * (255 - a) + 127) / 255;
+        p[2] = (p[2] * a + GetRValue(CANVAS) * (255 - a) + 127) / 255;
+    }
+}
+
+static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
+    if (!len || len > INT_MAX) return -1;
+    wchar_t *name = calloc(len + 1, sizeof(*name));
+    if (!name) return -1;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path, len, name, len)) {
+        free(name);
+        return -1;
+    }
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    POINT cursor = {0};
+    GetCursorPos(&cursor);
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitor);
+    pic.owned = native;
+    int status = native ? decode_wic(name, &pic, false) : 1;
+    if (status == 1) prepare_pixels(&pic, !native);
+    if (status != 0) status = show_picture(name, &pic, monitor.rcWork);
+    free(pic.source);
+    if (pic.owned) free(pic.pixels);
+    free(name);
+    return status;
+}
+
+int32_t pp_win_view_file(const uint8_t *path, size_t len) {
+    return view(path, len, (Picture){0}, true);
+}
+
+int32_t pp_win_view_pixels(const uint8_t *path, size_t len, uint8_t *rgba, size_t size,
+                           uint32_t w, uint32_t h, const uint8_t *label, size_t label_len) {
+    if ((uint64_t)w * h > MAX_PIXELS || size != (uint64_t)w * h * 4) return -1;
+    Picture pic = {.w = w, .h = h, .pixels = size ? rgba : NULL};
+    if (label_len && label_len < ARRAYSIZE(pic.bar.format))
+        MultiByteToWideChar(CP_UTF8, 0, (const char *)label, (int)label_len,
+                            pic.bar.format, ARRAYSIZE(pic.bar.format) - 1);
+    return view(path, len, pic, false);
+}

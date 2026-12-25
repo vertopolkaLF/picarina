@@ -125,6 +125,51 @@ static int test_drop(void) {
     return 0;
 }
 
+static int test_viewer_registration(HKEY root, const wchar_t *exe) {
+    ViewerTypes types = {0};
+    viewer_types(&types);
+    CHECK(types.count >= ARRAYSIZE(menu_inputs));
+    CHECK(viewer_has(&types, L".SVG"));
+    CHECK(viewer_has(&types, L".jxl"));
+    CHECK(viewer_has(&types, L".png"));
+    unsigned count = types.count;
+    viewer_add(&types, L".PNG");
+    viewer_add(&types, L".bad\\path");
+    viewer_add(&types, L".");
+    CHECK(types.count == count);
+    const wchar_t *key = L"Software\\Classes\\.svg\\OpenWithProgids";
+    CHECK(menu_string(root, key, L"Other.Viewer", L""));
+    CHECK(menu_string(root, L"Software\\Classes\\.svg", NULL, L"Other.Viewer"));
+    viewer_add(&types, L".testimage");
+    CHECK(viewer_register(root, exe, &types));
+    CHECK(viewer_matches(root, VIEW_APPS, L"Picarina", VIEW_CAPS));
+    wchar_t wanted[200];
+    swprintf(wanted, ARRAYSIZE(wanted), L"\"%ls\" --view \"%%1\"", exe);
+    CHECK(viewer_matches(root, VIEW_CLASS L"\\shell\\open\\command", NULL, wanted));
+    for (unsigned i = 0; i < types.count; ++i) {
+        wchar_t path[100];
+        swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\%ls\\OpenWithProgids", types.ext[i]);
+        CHECK(viewer_matches(root, VIEW_TYPES, types.ext[i], VIEW_PROGID));
+        CHECK(!RegGetValueW(root, path, VIEW_PROGID, RRF_RT_REG_NONE, NULL, NULL, NULL));
+    }
+    types.count = count;
+    CHECK(viewer_register(root, exe, &types));
+    CHECK(!viewer_matches(root, VIEW_TYPES, L".testimage", VIEW_PROGID));
+    CHECK(RegGetValueW(root, L"Software\\Classes\\.testimage\\OpenWithProgids",
+                       VIEW_PROGID, RRF_RT_REG_NONE, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND);
+    CHECK(viewer_unregister(root, L"C:\\Other.exe"));
+    CHECK(viewer_matches(root, VIEW_APPS, L"Picarina", VIEW_CAPS));
+    CHECK(viewer_matches(root, L"Software\\Classes\\.svg", NULL, L"Other.Viewer"));
+    CHECK(viewer_unregister(root, exe));
+    CHECK(viewer_unregister(root, exe));
+    CHECK(!viewer_matches(root, VIEW_APPS, L"Picarina", VIEW_CAPS));
+    CHECK(!viewer_matches(root, VIEW_CLASS L"\\shell\\open\\command", NULL, wanted));
+    CHECK(RegGetValueW(root, key, VIEW_PROGID, RRF_RT_REG_NONE, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND);
+    CHECK(viewer_matches(root, key, L"Other.Viewer", L""));
+    CHECK(viewer_matches(root, L"Software\\Classes\\.svg", NULL, L"Other.Viewer"));
+    return 0;
+}
+
 static int test_explorer_menu(void) {
     wchar_t path[128];
     swprintf(path, ARRAYSIZE(path), L"Software\\PicarinaMenuTest-%lu", GetCurrentProcessId());
@@ -134,14 +179,24 @@ static int test_explorer_menu(void) {
                           KEY_ALL_ACCESS, NULL, &root, &created) == ERROR_SUCCESS);
     CHECK(created == REG_CREATED_NEW_KEY);
     const wchar_t *exe = L"C:\\My Apps\\\u0424\u043e\u0442\u043e\\picarina.exe";
+    CHECK(test_viewer_registration(root, exe) == 0);
     CHECK(!explorer_menu(root, exe, -1));
-    CHECK(menu_entries(root, exe, 1, 8));
+    CHECK(verb_entries(root, exe, 1, 8, false));
     CHECK(menu_entries(root, exe, -1, 8));
     CHECK(!explorer_menu(root, exe, -1));
-    CHECK(explorer_menu(root, exe, 1));
+    CHECK(verb_entries(root, exe, 1, ARRAYSIZE(menu_inputs), false));
+    CHECK(explorer_menu(root, exe, -1));
+    CHECK(!explorer_menu(root, exe, -2));
     CHECK(explorer_menu(root, exe, 1));
     CHECK(explorer_menu(root, L"C:\\Other.exe", 0));
     CHECK(explorer_menu(root, exe, -1));
+    CHECK(explorer_menu(root, exe, -2));
+    const wchar_t *view = L"Software\\Classes\\SystemFileAssociations\\.png\\shell\\Picarina.View\\command";
+    wchar_t command[200], wanted[200];
+    DWORD bytes = sizeof(command);
+    swprintf(wanted, ARRAYSIZE(wanted), L"\"%ls\" --view \"%%1\"", exe);
+    CHECK(!RegGetValueW(root, view, NULL, RRF_RT_REG_SZ, NULL, command, &bytes));
+    CHECK(!wcscmp(command, wanted));
     const wchar_t *formats[] = {L"png", L"jpg", L"webp", L"bmp", L"gif", L"ico", L"avif", L"tiff", L"jxl"};
     for (unsigned i = 0; i < ARRAYSIZE(formats); ++i) {
         wchar_t key[200], expected[200], actual[200];
@@ -153,6 +208,7 @@ static int test_explorer_menu(void) {
     }
     CHECK(explorer_menu(root, exe, 0));
     CHECK(!explorer_menu(root, exe, -1));
+    CHECK(RegGetValueW(root, view, NULL, RRF_RT_REG_SZ, NULL, command, &bytes) == ERROR_FILE_NOT_FOUND);
     RegCloseKey(root);
     CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, path) == ERROR_SUCCESS);
     return 0;

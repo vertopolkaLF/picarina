@@ -1,7 +1,5 @@
 // Per-user static cascading verbs. Keep other applications' file associations intact.
-static const wchar_t *const menu_inputs[] = {
-    L"png", L"jpg", L"jpeg", L"webp", L"bmp", L"gif", L"ico", L"svg", L"avif", L"tif", L"tiff", L"jxl"
-};
+#include "viewer_types.h"
 
 static bool menu_string(HKEY key, const wchar_t *subkey, const wchar_t *name,
                         const wchar_t *value) {
@@ -74,17 +72,29 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
            RegSetValueExW(key, L"FormatMask", 0, REG_DWORD, (const BYTE *)&menu_mask, sizeof(menu_mask)) == ERROR_SUCCESS;
 }
 
+static bool write_view_menu(HKEY key, const wchar_t *exe) {
+    wchar_t value[MAX_PATH * 2 + 64];
+    swprintf(value, ARRAYSIZE(value), L"\"%ls\",0", exe);
+    if (!menu_string(key, NULL, L"MUIVerb", L"View with Picarina") ||
+        !menu_string(key, NULL, L"Icon", value) ||
+        !menu_string(key, NULL, L"MultiSelectModel", L"Single")) return false;
+    swprintf(value, ARRAYSIZE(value), L"\"%ls\" --view \"%%1\"", exe);
+    return menu_string(key, L"command", NULL, value) &&
+           menu_string(key, NULL, L"PicarinaPath", exe);
+}
+
 // Check ownership before removal so uninstalling a second copy leaves the active one alone.
-static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count) {
+static bool verb_entries(HKEY root, const wchar_t *exe, int mode, unsigned count, bool viewer) {
     bool ok = true;
     for (unsigned i = 0; i < count; ++i) {
         wchar_t path[128], owner[MAX_PATH * 2];
-        swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\SystemFileAssociations\\.%ls\\shell\\Picarina.Convert", menu_inputs[i]);
+        swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\SystemFileAssociations\\.%ls\\shell\\Picarina.%ls",
+                 menu_inputs[i], viewer ? L"View" : L"Convert");
         if (mode == 1) {
             HKEY key;
             if (RegCreateKeyExW(root, path, 0, NULL, 0, KEY_WRITE | KEY_READ | DELETE, NULL, &key, NULL) != ERROR_SUCCESS)
                 return false;
-            bool written = write_menu(key, exe);
+            bool written = viewer ? write_view_menu(key, exe) : write_menu(key, exe);
             RegCloseKey(key);
             if (!written) return false;
         } else {
@@ -96,7 +106,7 @@ static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count
                     ok = false;
                 continue;
             }
-            if (mode == -2) {
+            if (mode == -2 && !viewer) {
                 HKEY key;
                 if (result != ERROR_SUCCESS || RegOpenKeyExW(root, path, 0, KEY_READ, &key)) return false;
                 bool current = menu_current(key);
@@ -107,6 +117,14 @@ static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count
         }
     }
     return ok;
+}
+
+static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count) {
+    // Older builds only registered Convert. Recognize that opt-in during
+    // startup, then include the viewer when checking for a complete menu.
+    bool ok = verb_entries(root, exe, mode, count, false);
+    if (mode == -1) return ok;
+    return verb_entries(root, exe, mode, count, true) && ok;
 }
 
 static bool explorer_menu(HKEY root, const wchar_t *exe, int mode) {

@@ -255,6 +255,7 @@ pub struct AppState {
     pub pending_autostart_sync: Option<bool> = .None
     pub explorer_menu_enabled: bool = false
     pub pending_explorer_toggle: bool = false
+    pub pending_viewer_defaults: bool = false
     pub pending_open_url: Option<str> = .None
     pub pending_file_dialog: Option<FileDialogReq> = .None
     pub pending_recording: Option<bool> = .None

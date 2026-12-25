@@ -21,6 +21,7 @@ __asm__(".section .drectve\n"
 #include <stdlib.h>
 #include <string.h>
 #include "explorer.h"
+#include "associations.h"
 #include "codecs.h"
 
 // Synthetic input marker stamped on SendInput events so LL hooks ignore our own Ctrl+V.

@@ -20,7 +20,13 @@ For a local build with an empty repository name, omit `-RequireRepo`. The packag
 
 ## File Explorer integration
 
-The installer offers to add **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
+Setup registers the viewer under the current user's **Default apps** and **Open with** entries, independently of the context menu. The optional final step opens Windows Settings. Only Windows changes the user's defaults. Registration includes the built-in formats and image extensions advertised by installed WIC decoders.
+
+Use `picarina.exe --register-viewer` to refresh registration or `picarina.exe --viewer-defaults` to register and open Windows Settings. Before removing a portable copy, run `picarina.exe --unregister-viewer`. Uninstalling a copy leaves registration owned by another path intact.
+
+The installer offers to add **View with Picarina** and **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
+
+Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a single file directly. Run `python tools/ViewerTests.py dist/picarina.exe` to check window sizing, zoom, pan and reset. To measure the time from process launch through the first successful GDI image paint, run `python tools/ViewerBench.py dist/picarina.exe`. Both tools use an inactive desktop and can run alongside the tray. The benchmark excludes Explorer and monitor refresh latency.
 
 The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JXL) output. Picarina can open all of these formats plus SVG. It saves copies beside the originals and adds a suffix if a name is taken.
 
@@ -31,6 +37,8 @@ AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly af
 Disable the menu before moving or deleting a portable copy. For automation, use `picarina.exe --register-explorer-menu` and `picarina.exe --unregister-explorer-menu`.
 
 ## Build and measure memory use
+
+The viewer toolbar and filmstrip use unmodified SVGs from [MingCute](https://github.com/Richard9394/MingCute) (mingcute_icon 2.9.72, Apache 2.0) in `assets/viewer`. After updating these assets, run `python tools/BuildViewerIcons.py` with Pillow and resvg-py to regenerate the embedded masks. The regular build uses the checked-in header and bundles the license with the third-party notices.
 
 Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and integrates `native/software.c` into the Blood UI Windows host. The shared package cache stays unchanged.
 

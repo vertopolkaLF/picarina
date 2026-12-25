@@ -1,0 +1,301 @@
+"""Check real viewer windows and rendered pixels on an inactive desktop."""
+import argparse
+import ctypes
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import win32api
+import win32con as wc
+import win32gui as gui
+from PIL import Image
+
+from Benchmark import Bench, wait_for
+from ViewerBench import open_once
+
+WM_MOUSEHWHEEL = getattr(wc, "WM_MOUSEHWHEEL", 0x020E)
+
+
+def check_gallery(bench, folder, count=80):
+    # Deliberately oppose alphabetical and modification order. Equal
+    # timestamps use natural name order, including numeric components.
+    folder.mkdir()
+    files = []
+    for i in range(count):
+        file = folder / f"Photo {count - i}.png"
+        if i == count - 2:
+            file = file.with_suffix(".svg")
+            file.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">'
+                            '<rect width="50" height="50" fill="blue"/></svg>', encoding="utf-8")
+        else:
+            Image.new("RGB", (80, 60), (3 * i, 255 - 3 * i, 60)).save(file)
+        os.utime(file, (1700000000 + i, 1700000000 + i))
+        files.append(file)
+    (folder / "ignore.txt").write_text("Not an image", encoding="utf-8")
+    (folder / "nested").mkdir()
+    Image.new("RGB", (1, 1)).save(folder / "nested" / "nested.png")
+
+    def check(hwnd):
+        import win32ui
+        dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
+        def dp(value):
+            return (value * dpi + 48) // 96
+
+        def click(x, y):
+            point = win32api.MAKELONG(x, y)
+            gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, point)
+            gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, point)
+
+        def selected(index):
+            return gui.GetWindowText(hwnd) == files[index].name
+
+        def wheel(delta, horizontal=False):
+            _, _, w, h = gui.GetClientRect(hwnd)
+            pos = win32api.MAKELONG(*gui.ClientToScreen(hwnd, (w // 2, h - dp(75))))
+            gui.SendMessage(hwnd, WM_MOUSEHWHEEL if horizontal else wc.WM_MOUSEWHEEL,
+                            delta << 16, pos)
+
+        def centered(index):
+            if not selected(index):
+                return False
+            _, _, w, h = gui.GetClientRect(hwnd)
+            hdc = gui.GetDC(hwnd)
+            dc = win32ui.CreateDCFromHandle(hdc)
+            memory = dc.CreateCompatibleDC()
+            bitmap = win32ui.CreateBitmap()
+            bitmap.CreateCompatibleBitmap(dc, w, h)
+            old = memory.SelectObject(bitmap)
+            try:
+                assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
+                cx, cy = w // 2, h - dp(34) - dp(82) + dp(82) // 2
+                top = cy - dp(58) // 2
+                i = index % count
+                expected = (0, 0, 255) if i == count - 2 else (3 * i, 255 - 3 * i, 60)
+                pixel = lambda x, y: gui.GetPixel(memory.GetSafeHdc(), x, y)
+                return (pixel(cx, top - 2) == win32api.RGB(120, 168, 255)
+                        and pixel(cx, cy) == win32api.RGB(*expected))
+            finally:
+                memory.SelectObject(old)
+                gui.DeleteObject(bitmap.GetHandle())
+                memory.DeleteDC()
+                gui.ReleaseDC(hwnd, hdc)
+
+        def key(vk):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, vk, 0)
+
+        full = gui.GetWindowRect(hwnd)
+        assert gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED
+        assert full == win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd))["Monitor"]
+        _, _, w, h = gui.GetClientRect(hwnd)
+        wait_for(lambda: centered(-1))
+        # Wheel alone must change the file, including while the scan starts.
+        wheel(120)
+        wait_for(lambda: centered(-2))
+        wheel(120)
+        wait_for(lambda: centered(-3))
+        wheel(120 * 90)
+        wait_for(lambda: centered(0))
+        wheel(60, horizontal=True)
+        assert selected(0)
+        wheel(60, horizontal=True)
+        wait_for(lambda: centered(1))
+        click(w // 2 + dp(86), h - dp(75))
+        wait_for(lambda: centered(2))
+        wheel(-120 * 90)
+        wait_for(lambda: centered(-1))
+        key(wc.VK_LEFT)
+        wait_for(lambda: centered(-2))
+        key(wc.VK_RIGHT)
+        wait_for(lambda: centered(-1))
+        for _ in range(8):
+            wheel(120)
+        target = max(0, count - 9)
+        wait_for(lambda: centered(target))
+        # Clicking the picture does not exit the overlay. Clicking a
+        # margin does, and neither operation changes the selected file.
+        click(w // 2, (h - dp(34) - dp(82) + dp(46)) // 2)
+        assert gui.GetWindowRect(hwnd) == full
+        click(dp(15), h // 2)
+        assert not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED
+        assert gui.GetWindowRect(hwnd) != full
+        wait_for(lambda: centered(target))
+        # Expanding a strip near the end of the folder must never read
+        # beyond the final thumbnail, even during the resize itself.
+        gui.ShowWindow(hwnd, wc.SW_MAXIMIZE)
+        wait_for(lambda: gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+        wait_for(lambda: centered(target))
+        wheel(-120)
+        wait_for(lambda: centered(target + 1))
+        key(wc.VK_F11)
+        assert gui.GetWindowRect(hwnd) == full
+        wait_for(lambda: centered(target + 1))
+
+    open_once(bench, files[-1], False, check)
+
+
+def check_controls(hwnd):
+    # Importing win32ui creates a hidden window, so switch desktops first.
+    import win32ui
+    _, _, w, h = gui.GetClientRect(hwnd)
+    dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
+    bar_top = h - (34 * dpi + 48) // 96
+    def dp(value):
+        return (value * dpi + 48) // 96
+
+    cx, cy = w // 2, (bar_top - dp(82) + dp(46)) // 2
+    hdc = gui.GetDC(hwnd)
+    dc = win32ui.CreateDCFromHandle(hdc)
+    memory = dc.CreateCompatibleDC()
+    bitmap = win32ui.CreateBitmap()
+    bitmap.CreateCompatibleBitmap(dc, w, h)
+    old = memory.SelectObject(bitmap)
+
+    def sample():
+        # PW_CLIENTONLY | PW_RENDERFULLCONTENT works without activating the desktop.
+        assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
+        return [gui.GetPixel(memory.GetSafeHdc(), cx + x, cy + y)
+                for x, y in [(-115, 0), (-50, 0), (5, 0), (105, 0), (0, -65)]]
+
+    def bar_pixels():
+        sample()
+        return bitmap.GetBitmapBits(True)[bar_top * w * 4:]
+
+    def post_mouse(message, x, y, buttons=0):
+        # Route through hit testing and the viewer's real message loop on
+        # the private desktop. Never move the physical pointer.
+        screen = gui.ClientToScreen(hwnd, (x, y))
+        target = gui.WindowFromPoint(screen)
+        assert target == hwnd
+        pos = win32api.MAKELONG(*screen)
+        assert gui.SendMessageTimeout(target, wc.WM_NCHITTEST, 0, pos, 2, 2000)[1] == wc.HTCLIENT
+        gui.PostMessage(target, message, buttons, pos if message == wc.WM_MOUSEWHEEL
+                        else win32api.MAKELONG(x, y))
+
+    def wheel(delta, y=cy):
+        post_mouse(wc.WM_MOUSEWHEEL, cx - 50, y, delta << 16)
+
+    def click(x):
+        post_mouse(wc.WM_LBUTTONDOWN, dp(x), dp(23), wc.MK_LBUTTON)
+        post_mouse(wc.WM_LBUTTONUP, dp(x), dp(23))
+
+    def swatch(x, y):
+        gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(cx + x, cy + y))
+        sample()
+        # The readout grows with the selected format. Find the swatch without
+        # assuming a format or modifying the user's preference.
+        colors = (win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0))
+        for col in range(w - dp(380), w - dp(120), 4):
+            value = gui.GetPixel(memory.GetSafeHdc(), col, dp(23))
+            if value in colors:
+                return value
+
+    try:
+        red, green = win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0)
+        # F11 changes the backing surface. Wait for its initial windowed paint.
+        badge = (round(17 * dpi / 96), (bar_top + h) // 2)
+        if not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED:
+            wait_for(lambda: sample() and gui.GetPixel(memory.GetSafeHdc(), *badge)
+                     == win32api.RGB(39, 55, 82))
+        start = sample()
+        assert gui.GetPixel(memory.GetSafeHdc(), *badge) == win32api.RGB(39, 55, 82)
+        assert any((gui.GetPixel(memory.GetSafeHdc(), x, dp(23)) & 255) > 120
+                   for x in range(dp(13), dp(42)))
+        bg = start[0]
+        assert bg not in (red, green) and start == [bg, red, green, bg, green]
+        if not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED:
+            assert bg == win32api.RGB(20, 20, 23)
+        initial = bar_pixels()
+        assert swatch(-45, 0) == red and swatch(45, 0) == green
+        click(125)  # zoom in
+        wait_for(lambda: sample() == [red, red, green, green, green])
+        click(73)  # actual size
+        wait_for(lambda: sample() == start)
+        click(208)  # rotate clockwise
+        wait_for(lambda: swatch(0, -50) == red and swatch(0, 50) == green)
+        for _ in range(3):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("R"), 0)
+        wait_for(lambda: sample() == start)
+        gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("I"), 0)
+        gui.SendMessage(hwnd, wc.WM_KEYDOWN, wc.VK_ESCAPE, 0)
+        assert gui.IsWindow(hwnd)
+        assert gui.GetPixel(memory.GetSafeHdc(), cx, h - 2) != bg
+        # The status bar is outside the interactive image area.
+        wheel(120, h - 2)
+        assert sample() == start and bar_pixels() == initial
+        # Zoom around -50. Edges move to -110 and +130, the colour split to +10.
+        wheel(120)
+        wait_for(lambda: sample() == [bg, red, red, green, red])
+        zoomed = bar_pixels()
+        assert zoomed != initial
+        # Left-side metadata is independent of zoom.
+        for row in range(h - bar_top):
+            left = slice(row * w * 4, (row * w + cx) * 4)
+            assert zoomed[left] == initial[left]
+        wheel(-120)
+        wait_for(lambda: sample() == start)
+        center = win32api.MAKELONG(cx, cy)
+        end = win32api.MAKELONG(cx + 80, cy + 40)
+        post_mouse(wc.WM_LBUTTONDOWN, cx, cy, wc.MK_LBUTTON)
+        for step in range(1, 9):
+            post_mouse(wc.WM_MOUSEMOVE, cx + 10 * step, cy + 5 * step, wc.MK_LBUTTON)
+        post_mouse(wc.WM_LBUTTONUP, cx + 80, cy + 40)
+        post_mouse(wc.WM_MOUSEMOVE, cx, cy)
+        wait_for(lambda: sample() == [bg, bg, red, green, bg])
+        gui.SendMessage(hwnd, wc.WM_LBUTTONDBLCLK, wc.MK_LBUTTON, center)
+        wait_for(lambda: sample() == start)
+        assert bar_pixels() == initial
+        # Magnify far beyond the window and drag the cropped colour boundary.
+        gui.SendMessage(hwnd, wc.WM_MOUSEWHEEL, (120 * 24) << 16,
+                        win32api.MAKELONG(*gui.ClientToScreen(hwnd, (cx, cy))))
+        wait_for(lambda: sample() == [red, red, green, green, green])
+        before_drag = bar_pixels()
+        gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, center)
+        gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, end)
+        gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, end)
+        wait_for(lambda: sample() == [red, red, red, green, red])
+        assert swatch(10, 0) == red and swatch(120, 0) == green
+        assert bar_pixels() == before_drag
+        click(170)  # fit
+        wait_for(lambda: sample() == start)
+    finally:
+        memory.SelectObject(old)
+        gui.DeleteObject(bitmap.GetHandle())
+        memory.DeleteDC()
+        gui.ReleaseDC(hwnd, hdc)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    args = parser.parse_args()
+    ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    with TemporaryDirectory(prefix="picarina-controls-") as tmp:
+        folder = Path(tmp)
+        bench = Bench(args.exe.resolve(strict=True), folder, 0)
+        sizes = set()
+
+        def size(hwnd):
+            assert gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, wc.VK_F11, 0)
+            assert not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED
+            sizes.add(gui.GetClientRect(hwnd)[2:])
+
+        for dims in [(24, 24), (1000, 2400), (3840, 2160)]:
+            path = folder / "sample.jpg"
+            Image.new("RGB", dims, "orange").save(path)
+            open_once(bench, path, False, size)
+        assert len(sizes) == 1, sizes
+        path = folder / "pan.png"
+        image = Image.new("RGB", (200, 150), "red")
+        image.paste((0, 255, 0), (100, 0, 200, 150))
+        image.save(path)
+        open_once(bench, path, True, check_controls)
+        def windowed(hwnd):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, wc.VK_F11, 0)
+            wait_for(lambda: not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED)
+            check_controls(hwnd)
+        open_once(bench, path, True, windowed)
+        check_gallery(bench, folder / "Gallery")
+        check_gallery(bench, folder / "Short gallery", 3)
+        print("Centering, file order, wheel, clicks, keyboard and resize passed for 3 and 80 images")
+        print(f"Fixed client size {sizes.pop()}, status bar, zoom, drag, reset and Esc passed")

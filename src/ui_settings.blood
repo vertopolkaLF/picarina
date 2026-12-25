@@ -431,9 +431,10 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
-    let show_menu = matches_search(q, "file explorer context menu right click convert with picarina")
+    let show_menu = matches_search(q, "file explorer context menu right click view convert with picarina")
+    let show_viewer = matches_search(q, "default image viewer choose defaults windows open with file associations formats jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw")
     let show_picker = matches_search(q, "background keyboard chooser picker focus format paste active app")
-    if show_auto || show_menu || show_picker || show_dur {
+    if show_auto || show_menu || show_viewer || show_picker || show_dur {
         v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
             draw_section_heading(mut v, "sh_behavior", "Behavior")
             draw_grouped_card(mut v, "behavior_card") { mut v =>
@@ -453,8 +454,16 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 if show_menu {
                     if need_sep { draw_hairline(mut v, "sep_explorer") }
                     draw_setting_row(mut v, "row_explorer", state.icons, .Explorer,
-                        "File Explorer menu", "Show “Convert with Picarina” on images.") { mut v =>
+                        "File Explorer menu", "Show View and Convert on images.") { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_explorer", state.explorer_menu_enabled, .ToggleExplorerMenu)
+                    }
+                    need_sep = true
+                }
+                if show_viewer {
+                    if need_sep { draw_hairline(mut v, "sep_viewer") }
+                    draw_setting_row(mut v, "row_viewer", state.icons, .Mica,
+                        "Default image viewer", "Choose file types in Windows Settings.") { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_viewer", "Choose defaults", .ChooseViewerDefaults)
                     }
                     need_sep = true
                 }

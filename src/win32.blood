@@ -2,6 +2,14 @@ namespace picarina
 
 /// Thin safe Blood wrapper over native/pp_win.c (zero std.Unsafe, zero C callbacks).
 pub shareable extern service Win32Sys {
+    fn view_file(path: [u8]) -> i32 = "pp_win_view_file"
+    fn gallery_init() -> i32 = "pp_win_gallery_init"
+    fn gallery_next(mut path: [u8]) -> i32 = "pp_win_gallery_next"
+    fn gallery_supply(rgba: [u8], w: u32, h: u32, label: [u8]) = "pp_win_gallery_supply"
+    fn gallery_stop() = "pp_win_gallery_stop"
+    fn gallery_close() = "pp_win_gallery_close"
+    fn viewer_registration(action: i32) -> i32 = "pp_win_viewer_registration"
+    fn view_pixels(path: [u8], mut rgba: [u8], w: u32, h: u32, label: [u8]) -> i32 = "pp_win_view_pixels"
     fn drag_count(enabled: i32) -> u32 = "pp_win_drag_count"
     fn convert(format: u32, quality: u32, bytes: [u8], mut dims: [u32]) -> i64 = "pp_win_convert"
     fn take_pixels(mut bytes: [u8]) -> i32 = "pp_win_take_pixels"

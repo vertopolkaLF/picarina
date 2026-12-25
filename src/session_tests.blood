@@ -1,5 +1,19 @@
 namespace picarina
 
+test "a single image goes directly to the viewer without tray IPC" {
+    let file = "C:\\My Pictures\\Фото 1.png"
+    let plain: Vec<str> = [file.clone()]
+    let explicit: Vec<str> = ["--view", file.clone()]
+    let direct = parse_cli_args(plain.view_of())
+    assert direct is .ViewFile { path } && path == file
+    assert cli_command(direct).is_empty()
+    assert parse_cli_args(explicit.view_of()) is .ViewFile { path } && path == file
+    let session: Vec<str> = ["--ui-session", "123"]
+    assert parse_cli_args(session.view_of()) is .OpenSettings
+    let empty: Vec<str> = []
+    assert parse_cli_args(empty.view_of()) is .OpenSettings
+}
+
 test "background relaunch sends no command to the running tray" {
     let args: Vec<str> = ["--background"]
     assert cli_command(parse_cli_args(args.view_of())).is_empty()

@@ -1,0 +1,42 @@
+namespace picarina
+
+priv fn viewer_decode(path: str) -> Option<(RgbaImage, str)> needs { Win32Sys, std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { _ => return .None }
+    let .Some(fmt) = detect_format(bytes.view_of(), path) else { return .None }
+    try {
+        Option<(RgbaImage, str)>.Some((decode_image(bytes.view_of(), fmt)?, InputFormat.label(fmt)))
+    } catch { _ => .None }
+}
+
+// WIC handles most requests in the worker. Use the same fallback as the
+// initial image for SVG and formats without an installed Windows decoder.
+fn gallery_worker() needs { Win32Sys, std.sys.Fs } {
+    let buf = alloc_zero_bytes(98304u64)
+    loop {
+        let n = Win32Sys.gallery_next(mut buf.items.slice_mut(0u64, buf.len()))
+        if n == 0i32 { break }
+        let count = if n > 0i32 { n } else { -n }
+        let path = bytes_to_str_lossy(buf.view_of()[0u64..count.to_u64()])
+        let (img, format) = viewer_decode(path).unwrap_or((RgbaImage { w: 0u32, h: 0u32, pixels: [] }, ""))
+        let label = std.bytes.of_str(format)
+        if n < 0i32 && img.w > 0u32 {
+            let small = make_preview_rgba(img, 144u32)
+            Win32Sys.gallery_supply(small.pixels.view_of(), small.w, small.h, label.view_of())
+        } else {
+            Win32Sys.gallery_supply(img.pixels.view_of(), img.w, img.h, label.view_of())
+        }
+    }
+}
+
+fn view_file(path: str) -> u8 needs { Win32Sys, std.sys.Fs } {
+    let name = std.bytes.of_str(path)
+    // Native decoding writes directly into the display buffer. Use Picarina's
+    // codecs for formats missing from Windows, including SVG and JPEG XL.
+    let result = Win32Sys.view_file(name.view_of())
+    if result != 0i32 { return if result > 0i32 { 0u8 } else { 1u8 } }
+    let (img, format) = viewer_decode(path).unwrap_or((RgbaImage { w: 0u32, h: 0u32, pixels: [] }, ""))
+    let label = std.bytes.of_str(format)
+    let n = img.pixels.len()
+    let ok = Win32Sys.view_pixels(name.view_of(), mut img.pixels.items.slice_mut(0u64, n), img.w, img.h, label.view_of())
+    if ok > 0i32 { 0u8 } else { 1u8 }
+}

@@ -34,6 +34,7 @@ pub enum Msg {
     InstallUpdate
     ToggleAutostart
     ToggleExplorerMenu
+    ChooseViewerDefaults
     ToggleBackgroundChooser
     AdjustCardDuration { pub delta: i32 }
     RequestExportConfig
@@ -216,6 +217,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CheckUpdates => state.updates.check = true
         .InstallUpdate => state.updates.install = true
         .ToggleExplorerMenu => state.pending_explorer_toggle = true
+        .ChooseViewerDefaults => state.pending_viewer_defaults = true
         .ToggleBackgroundChooser => {
             state.config.background_chooser = !state.config.background_chooser
             state.pending_config_save = true

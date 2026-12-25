@@ -39,6 +39,8 @@ try {
         if (!$files) { throw "Missing license for $($pkg.name)" }
         foreach ($file in $files) { [IO.File]::ReadAllText($file.FullName) }
     }
+    $notices += 'MingCute icons (mingcute_icon 2.9.72) - https://github.com/Richard9394/MingCute'
+    $notices += [IO.File]::ReadAllText("$root\assets\viewer\LICENSE")
     $notices | Set-Content (Join-Path $Destination 'Codecs-LICENSES.txt') -Encoding UTF8
 } finally {
     $env:_CL_ = $oldCl

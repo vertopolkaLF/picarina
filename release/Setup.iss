@@ -23,13 +23,16 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{userprograms}\Picarina"; Filename: "{app}\picarina.exe"
 
 [Tasks]
-Name: "explorer"; Description: "Add ""Convert with Picarina"" to the File Explorer context menu"
+Name: "explorer"; Description: "Add View and Convert commands to the File Explorer context menu"
 
 [Run]
+Filename: "{app}\picarina.exe"; Parameters: "--register-viewer"; Flags: runhidden waituntilterminated
 Filename: "{app}\picarina.exe"; Parameters: "--register-explorer-menu"; Tasks: explorer; Flags: runhidden waituntilterminated
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-explorer-menu"; Tasks: not explorer; Flags: runhidden waituntilterminated
+Filename: "{app}\picarina.exe"; Parameters: "--viewer-defaults"; Description: "Choose image types for Picarina in Windows Settings"; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
+Filename: "{app}\picarina.exe"; Parameters: "--unregister-viewer"; RunOnceId: "ImageViewer"; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-explorer-menu"; RunOnceId: "ExplorerMenu"; Flags: runhidden waituntilterminated skipifdoesntexist
 
 [UninstallDelete]

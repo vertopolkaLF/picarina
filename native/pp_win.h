@@ -35,6 +35,15 @@ extern "C" {
 #define PP_DIR_TEMP      2
 
 int32_t pp_win_try_become_primary(void);
+int32_t pp_win_viewer_registration(int32_t action);
+int32_t pp_win_view_file(const uint8_t *path, size_t len);
+int32_t pp_win_gallery_init(void);
+void pp_win_gallery_stop(void);
+void pp_win_gallery_close(void);
+int32_t pp_win_gallery_next(uint8_t *path, size_t cap);
+void pp_win_gallery_supply(const uint8_t *rgba, size_t size, uint32_t w, uint32_t h, const uint8_t *label, size_t len);
+int32_t pp_win_view_pixels(const uint8_t *path, size_t len, uint8_t *rgba, size_t size,
+                           uint32_t w, uint32_t h, const uint8_t *label, size_t label_len);
 uint32_t pp_win_drag_count(int32_t enabled);
 int64_t pp_win_convert(uint32_t format, uint32_t quality, const uint8_t *bytes, size_t len, uint32_t *dims, size_t count);
 int32_t pp_win_take_pixels(uint8_t *bytes, size_t len);

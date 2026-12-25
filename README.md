@@ -15,6 +15,24 @@
 
 You can change the shortcut in Settings or assign a separate shortcut to your favorite format to skip the picker.
 
+## View images
+
+Right-click an image and choose **View with Picarina**, or use **Open with** and select **Picarina**. The image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
+
+The filmstrip shows images in the same folder, ordered by last modification time from oldest on the left to newest on the right. Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file.
+
+Scroll to zoom around the pointer. Drag with the left mouse button to pan. Double-click to reset the view and press **Esc** to close. The viewer shows a single still frame and leaves the file untouched.
+
+Use the top toolbar to zoom, see actual pixels (**1**), fit the image (**0**) or rotate the view clockwise (**R**). Hover over the image to see the original pixel color. Click the color value or press **Ctrl+C** to copy it. For repeated sampling, toggle the eyedropper with **I** and click pixels to copy them. **Esc** exits the eyedropper first.
+
+The color menu defaults to HEX. Your last choice of HEX, HEXA, RGB, RGBA or HSL is saved for future windows. HEXA and RGBA include the pixel's original opacity.
+
+The bottom bar shows the format, pixel dimensions, file size and current zoom. It also shows simple aspect ratios and flags images with transparent pixels. Narrow windows give priority to dimensions and zoom.
+
+To open images by double-clicking, go to **General**, find **Default image viewer** and click **Choose defaults**. Select Picarina for the file types you want in Windows Settings. The installer registers Picarina automatically. Portable users can register it with the same button.
+
+The viewer supports SVG and all of Picarina's conversion formats. Windows image codecs can add more types, including HEIF and camera RAW. After installing a codec, click **Choose defaults** to refresh the list.
+
 ## Convert existing files
 
 - **In File Explorer**, right-click an image and choose **Convert with Picarina**. On Windows 11, you may need to select **Show more options** first.

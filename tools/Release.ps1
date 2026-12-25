@@ -37,10 +37,14 @@ if ($TestOnly) {
     if ($check.ExitCode) { throw "Codec integration failed ($($check.ExitCode))" }
     if ([IO.File]::ReadAllText("$batch\a.tiff") -ne 'keep' -or !(Test-Path "$batch\a-converted.tiff") -or
         !(Test-Path "$batch\$second.tiff") -or (Test-Path "$batch\bad.tiff")) { throw 'Batch output mismatch' }
-    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32
+    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32 -lwindowscodecs
     if ($LASTEXITCODE) { throw 'Session test compilation failed' }
     & "$work\SessionTests.exe"
     if ($LASTEXITCODE) { throw "Session tests failed ($LASTEXITCODE)" }
+    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ViewerColorTests.c -o "$work\ViewerColorTests.exe" -luser32 -ladvapi32 -lgdi32 -lole32 -ldwmapi -luuid -lcomctl32 -lwindowscodecs
+    if ($LASTEXITCODE) { throw 'Viewer test compilation failed' }
+    & "$work\ViewerColorTests.exe"
+    if ($LASTEXITCODE) { throw "Viewer tests failed ($LASTEXITCODE)" }
     & "$work\Tests.exe"
     if ($LASTEXITCODE) { throw 'Updater tests failed' }
     & $csc /nologo /platform:x64 @refs /main:TestFeed "/out:$payload\Picarina.Update.exe" release\Updater.cs release\TestFeed.cs "$work\Build.cs"
