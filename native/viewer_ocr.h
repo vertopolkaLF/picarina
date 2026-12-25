@@ -30,9 +30,9 @@ typedef struct {
 static struct {
     OcrJob *result;
     void *volatile delivery;
-    bool busy, superseded, selecting, whole_words;
-    OcrPosition anchor, end;
-} ocr = {.anchor.word = -1};
+    bool busy, superseded, whole_words;
+    OcrPosition pressed, anchor, end;
+} ocr = {.pressed.word = -1, .anchor.word = -1};
 
 static void free_ocr(OcrJob *job) {
     if (!job) return;
@@ -173,7 +173,7 @@ static void ocr_status(HWND hwnd, Picture *pic, const wchar_t *label) {
 }
 
 static void schedule_ocr(HWND hwnd, Picture *pic) {
-    if (ocr.selecting && GetCapture() == hwnd) ReleaseCapture();
+    if (ocr.pressed.word >= 0 && GetCapture() == hwnd) ReleaseCapture();
     free_ocr(ocr.result);
     ocr.result = NULL;
     ocr.anchor.word = -1;
@@ -338,9 +338,18 @@ static void select_text(HWND hwnd, Picture *pic, OcrPosition anchor, OcrPosition
     viewer_redraw(hwnd, pic, &area);
 }
 
+static void clear_selection(HWND hwnd, Picture *pic) {
+    OcrPosition none = {-1, 0};
+    select_text(hwnd, pic, none, none, false);
+}
+
 static void extend_selection(HWND hwnd, Picture *pic, POINT point) {
+    // Ignore click jitter until a drag begins. Returning to the starting
+    // letter after crossing the threshold still selects that letter.
+    if (ocr.anchor.word < 0 && abs(point.x - pic->last.x) < dp(pic, 2) &&
+        abs(point.y - pic->last.y) < dp(pic, 2)) return;
     OcrPosition end = letter_at(pic, image_area(hwnd, pic), point, true);
-    if (end.word >= 0) select_text(hwnd, pic, ocr.anchor, end, ocr.whole_words);
+    if (end.word >= 0) select_text(hwnd, pic, ocr.pressed, end, ocr.whole_words);
 }
 
 static OcrRange selection_range(void) {

@@ -69,6 +69,11 @@ def check_selection(hwnd):
             return False
 
         wait_for(ready)
+        # A click on selected text clears it and a second click stays clear.
+        for p in (start, end):
+            gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, p)
+            gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, p)
+            wait_for(lambda: highlighted([], [(60, 35), (210, 95)]))
         # Probe actual glyph centres. In particular, the two narrow i's in
         # Picarina should be selectable without including either neighbour.
         font = ImageFont.truetype("arial.ttf", 42)
@@ -77,8 +82,11 @@ def check_selection(hwnd):
             centres = [(20 + int((a + b) / 2), dy) for a, b in zip(edges, edges[1:])]
             for i, (dx, _) in enumerate(centres):
                 p = win32api.MAKELONG(x + dx, y + dy)
+                # Drag vertically within the same glyph, even for a narrow i.
+                q = win32api.MAKELONG(x + dx, y + dy + dp(3))
                 gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, p)
-                gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, p)
+                gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, q)
+                gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, q)
                 wait_for(lambda: highlighted([centres[i]], centres[:i] + centres[i+1:]))
             gui.SendMessage(hwnd, wc.WM_LBUTTONDBLCLK, wc.MK_LBUTTON, p)
             gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, p)

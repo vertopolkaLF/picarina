@@ -484,9 +484,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DWORD color;
             if (!pic->tools.picking) {
                 OcrPosition at = letter_at(pic, client, point, false);
-                select_text(hwnd, pic, at, at, msg == WM_LBUTTONDBLCLK);
+                if (at.word >= 0 && msg == WM_LBUTTONDBLCLK) select_text(hwnd, pic, at, at, true);
+                else clear_selection(hwnd, pic);
                 if (at.word >= 0) {
-                    ocr.selecting = true;
+                    ocr.pressed = at;
+                    pic->last = point;
                     SetCapture(hwnd);
                     SetCursor(LoadCursorW(NULL, IDC_IBEAM));
                     return 0;
@@ -514,7 +516,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE:
         if (!pic->pixels) return 0;
-        if (ocr.selecting) {
+        if (ocr.pressed.word >= 0) {
             extend_selection(hwnd, pic, point);
             return 0;
         }
@@ -559,7 +561,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         redraw_toolbar(hwnd, pic);
         return 0;
     case WM_LBUTTONUP: {
-        if (ocr.selecting) extend_selection(hwnd, pic, point);
+        if (ocr.pressed.word >= 0) extend_selection(hwnd, pic, point);
         Tool tool = pic->tools.pressed;
         int item = gallery.pressed;
         bool background = pic->background_press;
@@ -578,7 +580,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (GetCapture() == hwnd) ReleaseCapture();
         break;
     case WM_CAPTURECHANGED:
-        ocr.selecting = false;
+        ocr.pressed.word = -1;
         gallery.pressed = -1;
         pic->background_press = false;
         pic->dragging = false;
@@ -628,9 +630,9 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_ESCAPE && !pic->tools.picking) {
-            if (ocr.anchor.word >= 0) {
-                if (ocr.selecting) ReleaseCapture();
-                select_text(hwnd, pic, (OcrPosition){-1, 0}, (OcrPosition){-1, 0}, false);
+            if (ocr.anchor.word >= 0 || ocr.pressed.word >= 0) {
+                if (ocr.pressed.word >= 0) ReleaseCapture();
+                clear_selection(hwnd, pic);
             } else DestroyWindow(hwnd);
             return 0;
         }
@@ -640,6 +642,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (GetKeyState(VK_CONTROL) & 0x8000) {
             if (wp == 'A' && ocr.result && ocr.result->count && !pic->tools.picking) {
+                if (ocr.pressed.word >= 0) ReleaseCapture();
                 select_text(hwnd, pic, (OcrPosition){0}, (OcrPosition){ocr.result->count - 1, 0}, true);
                 return 0;
             }

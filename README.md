@@ -25,7 +25,7 @@ Scroll to zoom around the pointer. Drag from anywhere outside recognized words t
 
 Animated GIFs play automatically. Press **Space** to pause, resume or replay a finished animation. Pause on a frame to select text or sample a color. Filmstrip thumbnails stay still.
 
-Picarina reads text in the background using the OCR languages installed in Windows. Once the pointer becomes a text cursor, click a character or drag to select part of a word or multiple lines. Double-click to select a whole word. Press **Ctrl+A** to select all recognized text, **Ctrl+C** to copy the selection and **Esc** to clear it. Moving across text during a pan keeps panning.
+Picarina reads text in the background using the OCR languages installed in Windows. Once the pointer becomes a text cursor, drag to select a character, part of a word or multiple lines. A single click clears the selection. Double-click to select a whole word. Press **Ctrl+A** to select all recognized text, **Ctrl+C** to copy the selection and **Esc** to clear it. Moving across text during a pan keeps panning.
 
 Recognition runs locally. Picarina caches up to 128 results encrypted for your Windows account. To clear them, close the viewer and delete the files in `%LOCALAPPDATA%\Picarina\OCR`.
 

@@ -93,10 +93,10 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     RECT area = image_area(hwnd, pic);
     CHECK(word_at(pic, area, (POINT){cx - 12, cy - 20}, false) == -1);
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, last);
-    CHECK(ocr.selecting && !pic->dragging);
+    CHECK(ocr.pressed.word == 2 && ocr.anchor.word < 0 && !pic->dragging);
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, first);
     SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
-    CHECK(!ocr.selecting && ocr.anchor.word == 2 && ocr.end.word == 0 && !pic->dx && !pic->dy);
+    CHECK(ocr.pressed.word < 0 && ocr.anchor.word == 2 && ocr.end.word == 0 && !pic->dx && !pic->dy);
     wchar_t *text = selected_text();
     CHECK(text && !wcscmp(text, L"Hello world\r\n\u043c\u0438\u0440"));
     ctrl = TRUE;
@@ -112,7 +112,23 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     DWORD *partial = pic->overlay.bits + (cy - 20) * pic->overlay.w;
     CHECK(partial[cx - 69] == 0xff959595 && partial[cx - 50] != 0xff959595 &&
           partial[cx - 35] != 0xff959595 && partial[cx - 21] == 0xff959595);
+    // Clicking an already selected letter clears the highlight immediately.
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, second);
+    CHECK(!selected_text() && dispatch_frame(hwnd) && partial[cx - 50] == 0xff959595);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, second);
+    CHECK(ocr.pressed.word < 0 && !selected_text());
+    LPARAM jitter = MAKELPARAM(cx - 49, cy - 19);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, second);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, jitter);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, jitter);
+    CHECK(!selected_text() && !pic->dx && !pic->dy);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, second);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(IsWindow(hwnd) && ocr.pressed.word < 0 && !selected_text());
+    // Once dragging, returning to the start selects just one character.
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, second);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, fourth);
+    CHECK(ocr.anchor.word == 0 && ocr.end.letter == 3);
     SendMessageW(hwnd, WM_LBUTTONUP, 0, second);
     SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
     CHECK(copied && !wcscmp(GlobalLock(copied), L"e"));
