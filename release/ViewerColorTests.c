@@ -79,14 +79,15 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(add_word(job, 0, (float[]){30, 45, 80, 65}, L"Hello", 5));
     CHECK(add_word(job, 0, (float[]){95, 45, 150, 65}, L"world", 5));
     CHECK(add_word(job, 1, (float[]){30, 85, 80, 105}, L"\u043c\u0438\u0440", 3));
+    CHECK(layout_ocr(job));
     // OCR becoming ready mid-pan must not capture the rest of the gesture.
-    LPARAM first = MAKELPARAM(cx - 45, cy - 20), last = MAKELPARAM(cx - 45, cy + 20);
+    LPARAM first = MAKELPARAM(cx - 69, cy - 20), last = MAKELPARAM(cx - 21, cy + 20);
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, first);
     InterlockedExchangePointer(&ocr.delivery, job);
     SendMessageW(hwnd, WM_OCR_READY, 0, 0);
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, last);
     SendMessageW(hwnd, WM_LBUTTONUP, 0, last);
-    CHECK(pic->dy == 40 && ocr.anchor == -1);
+    CHECK(pic->dy == 40 && ocr.anchor.word == -1);
     use_tool(hwnd, pic, TOOL_ACTUAL);
     CHECK(dispatch_frame(hwnd));
     RECT area = image_area(hwnd, pic);
@@ -95,11 +96,37 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(ocr.selecting && !pic->dragging);
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, first);
     SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
-    CHECK(!ocr.selecting && ocr.anchor == 2 && ocr.end == 0 && !pic->dx && !pic->dy);
+    CHECK(!ocr.selecting && ocr.anchor.word == 2 && ocr.end.word == 0 && !pic->dx && !pic->dy);
     wchar_t *text = selected_text();
     CHECK(text && !wcscmp(text, L"Hello world\r\n\u043c\u0438\u0440"));
     ctrl = TRUE;
-    select_words(hwnd, pic, 1, 1);
+    LPARAM second = MAKELPARAM(cx - 50, cy - 20), fourth = MAKELPARAM(cx - 35, cy - 20);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, fourth);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, second);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, second);
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"ell"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    CHECK(dispatch_frame(hwnd));
+    DWORD *partial = pic->overlay.bits + (cy - 20) * pic->overlay.w;
+    CHECK(partial[cx - 69] == 0xff959595 && partial[cx - 50] != 0xff959595 &&
+          partial[cx - 35] != 0xff959595 && partial[cx - 21] == 0xff959595);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, second);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, second);
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"e"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, fourth);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(cx - 45, cy + 20));
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"lo world\r\n\u043c\u0438"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    LPARAM middle = MAKELPARAM(cx + 20, cy - 20);
+    SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON, middle);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, middle);
     SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
     CHECK(copied && !wcscmp(GlobalLock(copied), L"world"));
     GlobalUnlock(copied);
@@ -118,11 +145,17 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(sample_pixel(pic, area, (POINT){cx - 45, cy - 20}, &sample) && sample == 0x95959595);
     use_tool(hwnd, pic, TOOL_ROTATE);
     CHECK(word_at(pic, area, (POINT){cx + 20, cy - 45}, false) == 0);
+    CHECK(letter_at(pic, area, (POINT){cx + 20, cy - 50}, false).letter == 1);
     pic->scale = 2.5;
     pic->dx = 20;
     CHECK(word_at(pic, area, (POINT){cx + 70, cy - 112}, false) == 0);
+    CHECK(letter_at(pic, area, (POINT){cx + 70, cy - 125}, false).letter == 1);
+    use_tool(hwnd, pic, TOOL_ROTATE);
+    CHECK(letter_at(pic, area, (POINT){cx + 50, cy + 20}, false).letter == 1);
+    use_tool(hwnd, pic, TOOL_ROTATE);
+    CHECK(letter_at(pic, area, (POINT){cx - 20, cy + 50}, false).letter == 1);
     SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
-    CHECK(IsWindow(hwnd) && ocr.anchor < 0);
+    CHECK(IsWindow(hwnd) && ocr.anchor.word < 0);
     // A result from a skipped gallery item must not publish any words.
     ocr.busy = true;
     schedule_ocr(hwnd, pic);
@@ -192,6 +225,10 @@ static int test_overlay_input(void) {
 }
 
 int main(void) {
+    OcrWord joined = {.text = L"e\u0301\U0001F600x"};
+    CHECK(layout_word(&(OcrJob){0}, &joined, NULL));
+    CHECK(joined.letters == 3 && joined.cuts[1].offset == 2 && joined.cuts[2].offset == 4);
+    free(joined.cuts);
     CHECK(test_first_frame() == 0);
     wchar_t value[64];
     const wchar_t *expected[] = {

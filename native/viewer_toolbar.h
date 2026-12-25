@@ -59,6 +59,7 @@ static bool sample_pixel(const Picture *pic, RECT area, POINT point, DWORD *bgra
     if (col >= pic->w || row >= pic->h) return false;
     const BYTE *src = pic->source ? pic->source : pic->pixels;
     memcpy(bgra, src + 4 * (row * pic->w + col), 4);
+    if (pic->gif && !(*bgra >> 24)) *bgra = 0;
     return true;
 }
 
@@ -154,6 +155,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
         UINT old_w = pic->w;
         pic->w = pic->h;
         pic->h = old_w;
+        rotate_gif(pic);
         rotate_ocr(hwnd, pic);
         pic->tools.sampled = false;
         redraw_toolbar(hwnd, pic);

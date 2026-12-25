@@ -176,10 +176,22 @@ static int test_previews(HKEY root, const wchar_t *exe) {
     CHECK(menu_string(root, svg, NULL, L"Old provider"));
     CHECK(menu_string(root, jxl, L"Other", L"untouched"));
     CHECK(preview_servers(root, exe, L"C:\\picarina_shell.dll"));
+    CHECK(preview_needs_refresh(root, 0, 1, 1) && preview_needs_refresh(root, 0, 1, 2));
+    CHECK(preview_needs_refresh(root, 1, 1, 1) && !preview_needs_refresh(root, 1, 1, 2));
+    CHECK(preview_needs_refresh(root, 2, 1, 2) && !preview_needs_refresh(root, 2, 1, 1));
+    for (int format = 1; format <= 2; ++format) {
+        CHECK(!preview_needs_refresh(root, 3, 1, format));
+        CHECK(!preview_needs_refresh(root, 0, 0, format));
+        CHECK(!preview_needs_refresh(root, 0, 2, format));
+    }
+    CHECK(preview_change(root, 2, true));
+    CHECK(preview_needs_refresh(root, 0, 1, 1) && !preview_needs_refresh(root, 0, 1, 2));
     CHECK(preview_change(root, 0, true));
+    CHECK(!preview_needs_refresh(root, 0, 1, 1) && !preview_needs_refresh(root, 0, 1, 2));
     CHECK(preview_change(root, 0, true));
     CHECK(preview_enabled(root, 1) && preview_enabled(root, 2) && preview_enabled(root, 3));
     CHECK(preview_change(root, 1, false));
+    CHECK(preview_needs_refresh(root, 1, 1, 1));
     CHECK(!preview_enabled(root, 1) && preview_enabled(root, 2) && preview_enabled(root, 3));
     CHECK(viewer_matches(root, svg, NULL, L"Old provider"));
     CHECK(menu_string(root, PP_EXT L".svg" PP_PANE_KEY, NULL, L"New provider"));
@@ -189,6 +201,12 @@ static int test_previews(HKEY root, const wchar_t *exe) {
     CHECK(viewer_matches(root, jxl, L"Other", L"untouched"));
     CHECK(RegGetValueW(root, jxl, NULL, RRF_RT_REG_SZ, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND);
     CHECK(!viewer_matches(root, PP_PREV, L"Owner", exe));
+    CHECK(!refresh_local_path(L"\\\\server\\folder\\image.svg"));
+    CHECK(!refresh_local_path(L"relative.jxl"));
+    ThumbnailRefresh job = {.directories = {L"C:\\Pictures"}, .count = 1};
+    CHECK(refresh_seen(&job, L"C:\\PICTURES\\icon.svg", 11));
+    CHECK(!refresh_seen(&job, L"C:\\Pictures2\\icon.svg", 12));
+    CHECK(!refresh_seen(&job, L"C:\\Pictures\\sub\\icon.svg", 15));
     return 0;
 }
 

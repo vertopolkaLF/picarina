@@ -44,6 +44,8 @@ The three switches in General are opt-in. Use `picarina.exe --register-previews`
 
 The codec DLL also exports the COM factories for Windows x64. Explorer loads a versioned copy in `%LOCALAPPDATA%\Picarina\Shell` so the updater can replace the original. The tray refreshes opted-in registrations at startup. The shell consumes streams up to 64 MiB, limits SVG to 8 MiB of UTF-8 XML, ignores external SVG image paths and renders to at most 2048 pixels on the longer side. Windows handles thumbnail caching.
 
+Enabling a thumbnail provider starts a low-priority cache refresh for that format. The worker checks open folders and the desktop first, then queries Windows Search if available. It skips cache misses, network drives, offline files and reparse points. To repeat a pass, run the registered executable with `--refresh-svg-thumbnails` or `--refresh-jxl-thumbnails`.
+
 For a live smoke test after opting in, use fresh SVG and JXL copies to avoid cached thumbnails. This test checks the selected providers, thumbnail-only requests and a hidden preview hosted by Windows.
 
 ```powershell

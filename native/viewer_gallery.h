@@ -144,6 +144,7 @@ static void deliver_image(Picture *image) {
     // The window takes the buffers it wants before returning.
     free(image->pixels);
     free(image->source);
+    free_gif(image->gif);
 }
 
 // A positive job is a selection, a negative job is a thumbnail. Return
@@ -284,6 +285,10 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
             const wchar_t *title = file_title(file);
             if (pic->owned) free(pic->pixels);
             free(pic->source);
+            KillTimer(hwnd, gif_timer);
+            free_gif(pic->gif);
+            pic->gif = next->gif;
+            next->gif = NULL;
             pic->owned = true;
             pic->pixels = next->pixels;
             pic->source = next->source;
@@ -293,6 +298,7 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
             next->bar.dpi = pic->bar.dpi;
             next->bar.font = pic->bar.font;
             pic->bar = next->bar;
+            start_gif(hwnd, pic);
             schedule_ocr(hwnd, pic);
             pic->scale = pic->dx = pic->dy = 0;
             pic->tools.sampled = false;

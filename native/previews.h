@@ -150,6 +150,28 @@ static bool preview_change(HKEY root, int group, bool enable) {
     return true;
 }
 
+// The settings session can exit at any time. Run each format in its own
+// low-priority process, independent of the tray, the UI and the installer.
+static void preview_start_refresh(const wchar_t *exe, int group) {
+    wchar_t command[2*MAX_PATH + 64];
+    swprintf(command, ARRAYSIZE(command), L"\"%ls\" --refresh-%ls-thumbnails",
+             exe, group == 1 ? L"svg" : L"jxl");
+    STARTUPINFOW startup = {0};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION process;
+    if (CreateProcessW(exe, command, NULL, NULL, FALSE, CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS,
+                       NULL, NULL, &startup, &process)) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+}
+
+static bool preview_needs_refresh(HKEY root, int group, int mode, int format) {
+    return mode == 1 && (group == 0 || group == format) && !preview_enabled(root, format);
+}
+
 // group 0 = all, 1 = SVG, 2 = JXL, 3 = pane. Mode 2 refreshes an opted-in copy.
 int32_t pp_win_previews(int32_t group, int32_t mode) {
     HKEY root = HKEY_CURRENT_USER;
@@ -168,9 +190,13 @@ int32_t pp_win_previews(int32_t group, int32_t mode) {
         }
         if (!preview_servers(root, exe, dll)) return 0;
     }
+    bool svg = preview_needs_refresh(root, group, mode, 1);
+    bool jxl = preview_needs_refresh(root, group, mode, 2);
     bool ok = mode == 2 || preview_change(root, group, mode == 1);
     if (!preview_remove_unused(root)) ok = false;
     preview_cleanup();
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    if (ok && svg) preview_start_refresh(exe, 1);
+    if (ok && jxl) preview_start_refresh(exe, 2);
     return ok;
 }

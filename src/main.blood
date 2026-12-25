@@ -1205,6 +1205,10 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
         if args.len() == 1u64 {
+            if args[0] == "--refresh-svg-thumbnails" || args[0] == "--refresh-jxl-thumbnails" {
+                let group = if args[0] == "--refresh-svg-thumbnails" { 1i32 } else { 2i32 }
+                return if Win32Sys.refresh_thumbnails(group) != 0i32 { 0u8 } else { 1u8 }
+            }
             if args[0] == "--register-previews" || args[0] == "--unregister-previews" {
                 let mode = if args[0] == "--register-previews" { 1i32 } else { 0i32 }
                 return if Win32Sys.previews(0i32, mode) != 0i32 { 0u8 } else { 1u8 }

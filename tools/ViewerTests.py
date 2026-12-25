@@ -4,6 +4,7 @@ import ctypes
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import sleep
 
 import win32api
 import win32con as wc
@@ -14,6 +15,108 @@ from Benchmark import Bench, wait_for
 from ViewerBench import open_once
 
 WM_MOUSEHWHEEL = getattr(wc, "WM_MOUSEHWHEEL", 0x020E)
+
+
+def check_gif(bench, folder):
+    folder.mkdir()
+    animated = folder / "animation.gif"
+    still = folder / "still.gif"
+    finite = folder / "finite.gif"
+    once = folder / "once.gif"
+
+    def frame(i):
+        image = Image.new("P", (120, 60))
+        image.putpalette([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0])
+        x = [0, 40, 80, 40][i - 1]
+        image.paste(i, (x, 0, x + 40, 60))
+        return image
+
+    # Transparent subframes. Green restores the previous canvas, then blue
+    # clears its rectangle. The left red block must survive both operations.
+    frame(1).save(animated, save_all=True, append_images=[frame(i) for i in (2, 3, 4)],
+                  duration=[240, 160, 240, 160], loop=0, disposal=[1, 3, 2, 1],
+                  transparency=0, optimize=False)
+    Image.new("RGB", (120, 60), "white").save(still)
+    for file, options in [(finite, {"loop": 1}), (once, {})]:
+        Image.new("RGB", (120, 60), "red").save(
+            file, save_all=True, append_images=[Image.new("RGB", (120, 60), "blue")],
+            duration=[180, 140], **options)
+    for i, file in enumerate((animated, still, finite, once)):
+        os.utime(file, (1700000000 + i, 1700000000 + i))
+
+    def check(hwnd):
+        import win32ui
+        hdc = gui.GetDC(hwnd)
+        dc = win32ui.CreateDCFromHandle(hdc)
+        memory = dc.CreateCompatibleDC()
+        _, _, w, h = gui.GetClientRect(hwnd)
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(dc, w, h)
+        old = memory.SelectObject(bitmap)
+        dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
+        dp = lambda n: (n * dpi + 48) // 96
+        rotated = False
+
+        def sample():
+            _, _, w, h = gui.GetClientRect(hwnd)
+            cx, cy = w // 2, (h - dp(34) - dp(82) + dp(46)) // 2
+            assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
+            return tuple(gui.GetPixel(memory.GetSafeHdc(), cx if rotated else cx + d,
+                                      cy + d if rotated else cy) for d in (-40, 0, 40))
+
+        def expect(*colors):
+            wait_for(lambda: sample() == colors, 3)
+
+        def key(vk):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, vk, 0)
+
+        red, green, blue = win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0), win32api.RGB(0, 0, 255)
+        bg, yellow = win32api.RGB(20, 20, 23), win32api.RGB(255, 255, 0)
+        try:
+            expect(red, green, bg)
+            key(wc.VK_SPACE)
+            moved = animated.rename(folder / "renamed.tmp")
+            sleep(.35)
+            assert sample() == (red, green, bg)
+            key(ord("R"))
+            rotated = True
+            expect(red, green, bg)
+            key(wc.VK_SPACE)
+            expect(red, bg, blue)
+            expect(red, yellow, bg)
+            expect(red, bg, bg)
+            moved.rename(animated)
+            key(wc.VK_F11)
+            expect(red, green, bg)
+            key(wc.VK_RIGHT)
+            rotated = False
+            expect(0xffffff, 0xffffff, 0xffffff)
+            sleep(.35)
+            assert sample() == (0xffffff,) * 3
+            key(wc.VK_LEFT)
+            expect(red, green, bg)
+            expect(red, bg, blue)
+            key(wc.VK_RIGHT)
+            expect(0xffffff, 0xffffff, 0xffffff)
+            key(wc.VK_RIGHT)
+            for color in [red, blue, red, blue]:
+                expect(color, color, color)
+            sleep(.23)
+            assert sample() == (blue,) * 3
+            key(wc.VK_SPACE)
+            expect(red, red, red)
+            key(wc.VK_RIGHT)
+            wait_for(lambda: gui.GetWindowText(hwnd) == once.name)
+            expect(blue, blue, blue)
+            sleep(.23)
+            assert sample() == (blue,) * 3
+        finally:
+            memory.SelectObject(old)
+            gui.DeleteObject(bitmap.GetHandle())
+            memory.DeleteDC()
+            gui.ReleaseDC(hwnd, hdc)
+
+    open_once(bench, animated, True, check)
 
 
 def check_gallery(bench, folder, count=80):
@@ -273,6 +376,8 @@ if __name__ == "__main__":
         folder = Path(tmp)
         bench = Bench(args.exe.resolve(strict=True), folder, 0)
         sizes = set()
+        check_gif(bench, folder / "GIF")
+        print("GIF playback, disposal, pause, rotation, gallery and repeat counts passed")
 
         def size(hwnd):
             assert gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED

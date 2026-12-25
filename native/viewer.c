@@ -17,7 +17,7 @@
 
 typedef struct {
     wchar_t format[20], dimensions[40], size[32], ratio[24];
-    const wchar_t *ocr;
+    const wchar_t *ocr, *playback;
     bool transparent;
     UINT dpi;
     HFONT font;
@@ -50,6 +50,7 @@ typedef struct {
     UINT w, h;
     BYTE *pixels;
     BYTE *source; // Original BGRA when transparency requires a composited DIB.
+    struct Gif *gif;
     bool painted;
     bool owned, fullscreen, background_press;
     bool frame_queued, zoom_dirty;
@@ -227,7 +228,8 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     row.left += dimensions;
     SetTextColor(dc, RGB(183, 190, 205));
     SetDCBrushColor(dc, RGB(66, 70, 82));
-    const wchar_t *fields[] = {bar->size, bar->ratio, bar->transparent ? L"Transparency" : L"",
+    const wchar_t *fields[] = {bar->playback ? bar->playback : L"", bar->size, bar->ratio,
+                                bar->transparent ? L"Transparency" : L"",
                                 bar->ocr ? bar->ocr : L""};
     for (unsigned i = 0; i < ARRAYSIZE(fields); ++i) {
         if (!*fields[i]) continue;
@@ -292,8 +294,11 @@ static void toggle_screen(HWND hwnd, Picture *pic);
 static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail);
 static void prepare_pixels(Picture *pic, bool rgba);
 static void rotate_ocr(HWND hwnd, Picture *pic);
+static bool gif_playing(const Picture *pic);
+static void rotate_gif(Picture *pic);
 #include "viewer_toolbar.h"
 #include "viewer_ocr.h"
+#include "viewer_gif.h"
 #include "viewer_gallery.h"
 
 static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
@@ -478,9 +483,9 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else if (PtInRect(&client, point)) {
             DWORD color;
             if (!pic->tools.picking) {
-                int word = word_at(pic, client, point, false);
-                select_words(hwnd, pic, word, word);
-                if (word >= 0) {
+                OcrPosition at = letter_at(pic, client, point, false);
+                select_text(hwnd, pic, at, at, msg == WM_LBUTTONDBLCLK);
+                if (at.word >= 0) {
                     ocr.selecting = true;
                     SetCapture(hwnd);
                     SetCursor(LoadCursorW(NULL, IDC_IBEAM));
@@ -510,8 +515,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE:
         if (!pic->pixels) return 0;
         if (ocr.selecting) {
-            int word = word_at(pic, image_area(hwnd, pic), point, true);
-            if (word >= 0) select_words(hwnd, pic, ocr.anchor, word);
+            extend_selection(hwnd, pic, point);
             return 0;
         }
         if (pic->background_press && (abs(point.x - pic->last.x) > dp(pic, 4) ||
@@ -555,10 +559,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         redraw_toolbar(hwnd, pic);
         return 0;
     case WM_LBUTTONUP: {
-        if (ocr.selecting) {
-            int word = word_at(pic, image_area(hwnd, pic), point, true);
-            if (word >= 0) select_words(hwnd, pic, ocr.anchor, word);
-        }
+        if (ocr.selecting) extend_selection(hwnd, pic, point);
         Tool tool = pic->tools.pressed;
         int item = gallery.pressed;
         bool background = pic->background_press;
@@ -586,6 +587,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         return 0;
     case WM_TIMER:
+        if (wp == gif_timer) { advance_gif(hwnd, pic); return 0; }
         if (wp == ocr_timer) { start_ocr(hwnd, pic); return 0; }
         if (wp == ocr_progress_timer) {
             KillTimer(hwnd, ocr_progress_timer);
@@ -613,6 +615,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
+        if (wp == VK_SPACE && pic->gif) {
+            if (!(lp & (1L << 30))) toggle_gif(hwnd, pic);
+            return 0;
+        }
         if (wp == VK_F11) {
             if (!(lp & (1L << 30))) toggle_screen(hwnd, pic);
             return 0;
@@ -622,9 +628,9 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_ESCAPE && !pic->tools.picking) {
-            if (ocr.anchor >= 0) {
+            if (ocr.anchor.word >= 0) {
                 if (ocr.selecting) ReleaseCapture();
-                select_words(hwnd, pic, -1, -1);
+                select_text(hwnd, pic, (OcrPosition){-1, 0}, (OcrPosition){-1, 0}, false);
             } else DestroyWindow(hwnd);
             return 0;
         }
@@ -634,11 +640,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (GetKeyState(VK_CONTROL) & 0x8000) {
             if (wp == 'A' && ocr.result && ocr.result->count && !pic->tools.picking) {
-                select_words(hwnd, pic, 0, ocr.result->count - 1);
+                select_text(hwnd, pic, (OcrPosition){0}, (OcrPosition){ocr.result->count - 1, 0}, true);
                 return 0;
             }
             if (wp == 'C') {
-                if (ocr.anchor >= 0 && !pic->tools.picking) {
+                if (ocr.anchor.word >= 0 && !pic->tools.picking) {
                     wchar_t *text = selected_text();
                     if (text) copy_text(hwnd, pic, text);
                     else toolbar_notice(hwnd, pic, L"Not enough memory");
@@ -654,11 +660,12 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) { use_tool(hwnd, pic, TOOL_OUT); return 0; }
         break;
     case WM_DESTROY:
+        KillTimer(hwnd, gif_timer);
         KillTimer(hwnd, ocr_timer);
         KillTimer(hwnd, ocr_progress_timer);
         free_ocr(ocr.result);
         ocr.result = NULL;
-        ocr.anchor = -1;
+        ocr.anchor.word = -1;
         if (gallery.wake) pp_win_gallery_stop();
         release_overlay(&pic->overlay);
         if (pic->bar.font) DeleteObject(pic->bar.font);
@@ -709,6 +716,7 @@ static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
     if (pic->fullscreen) present_frame(hwnd, pic);
     else UpdateWindow(hwnd);
     if (pic->pixels && IsWindow(hwnd)) {
+        start_gif(hwnd, pic);
         schedule_ocr(hwnd, pic);
         start_gallery(hwnd, path);
         init_tooltips(hwnd, pic);
@@ -759,6 +767,11 @@ static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail) {
     TRY_WIC(IWICImagingFactory_CreateDecoderFromFilename(factory, path, NULL, GENERIC_READ,
                             WICDecodeMetadataCacheOnDemand, &decoder));
     TRY_WIC(IWICBitmapDecoder_GetContainerFormat(decoder, &container));
+    if (!thumbnail && IsEqualGUID(&container, &GUID_ContainerFormatGif) &&
+        load_gif(path, decoder, pic)) {
+        status = 2; // Already composited for the display.
+        goto done;
+    }
     TRY_WIC(IWICBitmapDecoder_GetFrame(decoder, 0, &frame));
     IWICBitmapSource *source = (IWICBitmapSource *)frame;
     UINT w, h;
@@ -855,7 +868,12 @@ static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
     pic.owned = native;
     int status = native ? decode_wic(name, &pic, false) : 1;
     if (status == 1) prepare_pixels(&pic, !native);
-    if (status != 0) status = show_picture(name, &pic, monitor.rcWork);
+    if (status != 0) {
+        HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        status = show_picture(name, &pic, monitor.rcWork);
+        free_gif(pic.gif);
+        if (SUCCEEDED(init)) CoUninitialize();
+    }
     free(pic.source);
     if (pic.owned) free(pic.pixels);
     free(name);

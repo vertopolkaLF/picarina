@@ -45,13 +45,13 @@ def check_selection(hwnd):
     bitmap.CreateCompatibleBitmap(dc, w, h)
     old = memory.SelectObject(bitmap)
 
-    def highlighted():
+    def highlighted(include, exclude):
         assert c.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
         # A blue tint over grayscale pixels is visible even over black ink.
         def blue(dx, dy):
             color = gui.GetPixel(memory.GetSafeHdc(), x + dx, y + dy)
             return (color >> 16) - (color & 255) > 40
-        return blue(60, 35) and blue(210, 95) and not blue(350, 95)
+        return all(blue(*p) for p in include) and not any(blue(*p) for p in exclude)
 
     try:
         start = win32api.MAKELONG(x + 60, y + 35)
@@ -63,14 +63,28 @@ def check_selection(hwnd):
             gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, start)
             gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, end)
             gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, end)
-            if highlighted():
+            if highlighted([(60, 35), (210, 95)], [(33, 35), (260, 95), (350, 95)]):
                 return True
             gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("0"), 0)
             return False
 
         wait_for(ready)
+        # Probe actual glyph centres. In particular, the two narrow i's in
+        # Picarina should be selectable without including either neighbour.
+        font = ImageFont.truetype("arial.ttf", 42)
+        for word, dy in [("Привет", 35), ("Picarina", 95)]:
+            edges = [font.getlength(word[:i]) for i in range(len(word) + 1)]
+            centres = [(20 + int((a + b) / 2), dy) for a, b in zip(edges, edges[1:])]
+            for i, (dx, _) in enumerate(centres):
+                p = win32api.MAKELONG(x + dx, y + dy)
+                gui.SendMessage(hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, p)
+                gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, p)
+                wait_for(lambda: highlighted([centres[i]], centres[:i] + centres[i+1:]))
+            gui.SendMessage(hwnd, wc.WM_LBUTTONDBLCLK, wc.MK_LBUTTON, p)
+            gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, p)
+            wait_for(lambda: highlighted(centres, []))
         gui.SendMessage(hwnd, wc.WM_KEYDOWN, wc.VK_ESCAPE, 0)
-        wait_for(lambda: not highlighted())
+        wait_for(lambda: highlighted([], centres))
         assert gui.IsWindow(hwnd)
     finally:
         memory.SelectObject(old)

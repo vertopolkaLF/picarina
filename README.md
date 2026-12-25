@@ -21,9 +21,11 @@ Right-click an image and choose **View with Picarina**, or use **Open with** and
 
 The filmstrip shows images in the same folder, ordered by last modification time from oldest on the left to newest on the right. Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file.
 
-Scroll to zoom around the pointer. Drag from anywhere outside recognized words to pan. Double-click outside text to reset the view and press **Esc** to close. The viewer shows a single still frame and leaves the file untouched.
+Scroll to zoom around the pointer. Drag from anywhere outside recognized words to pan. Double-click outside text to reset the view and press **Esc** to close. The viewer leaves the file untouched.
 
-Picarina reads text in the background using the OCR languages installed in Windows. Once the pointer becomes a text cursor, click a word or drag across words and lines. Press **Ctrl+A** to select all recognized text, **Ctrl+C** to copy the selection and **Esc** to clear it. Moving across text during a pan keeps panning.
+Animated GIFs play automatically. Press **Space** to pause, resume or replay a finished animation. Pause on a frame to select text or sample a color. Filmstrip thumbnails stay still.
+
+Picarina reads text in the background using the OCR languages installed in Windows. Once the pointer becomes a text cursor, click a character or drag to select part of a word or multiple lines. Double-click to select a whole word. Press **Ctrl+A** to select all recognized text, **Ctrl+C** to copy the selection and **Esc** to clear it. Moving across text during a pan keeps panning.
 
 Recognition runs locally. Picarina caches up to 128 results encrypted for your Windows account. To clear them, close the viewer and delete the files in `%LOCALAPPDATA%\Picarina\OCR`.
 
@@ -40,6 +42,8 @@ The viewer supports SVG and all of Picarina's conversion formats. Windows image 
 ## File Explorer previews
 
 Under **General**, enable **SVG thumbnails**, **JPEG XL thumbnails**, or both. Choose medium or larger icons in File Explorer and allow thumbnails in Folder Options. Enable **File Explorer preview pane** to preview both formats with **Alt+P**.
+
+When you enable thumbnails, Picarina refreshes existing thumbnails for that format in the background. It checks the desktop, open File Explorer folders and files indexed by Windows Search on local fixed drives. Files in closed, unindexed folders may keep older thumbnails. Open the folder and toggle the format off and on to refresh them.
 
 The switches apply to the current Windows user. Previews work with Picarina closed. Turn a switch off to restore the previous provider. Changing previews leaves your default apps and context menu alone.
 

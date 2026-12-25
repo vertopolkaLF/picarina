@@ -36,6 +36,7 @@ pub shareable extern service Win32Sys {
     fn configure_menu(mode: i32, mask: u32, names: [u8]) -> i32 = "pp_win_configure_menu"
     fn explorer_menu(mode: i32) -> i32 = "pp_win_explorer_menu"
     fn previews(group: i32, mode: i32) -> i32 = "pp_win_previews"
+    fn refresh_thumbnails(group: i32) -> i32 = "pp_win_refresh_thumbnails"
     fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
     fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"
     fn get_work_area(mut xywh_dpi: [i32]) -> i32 = "pp_win_get_work_area"
