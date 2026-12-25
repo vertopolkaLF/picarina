@@ -281,6 +281,8 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
             draw_btn_primary(mut v, state.btn_fx, "update_badge", "Update available", .SelectTab { tab: .About })
         }
 
+        draw_settings_notice(state, mut v)
+
         // Keep the footer aligned with the brand.
         v.row(
             "sidebar_footer",
@@ -424,7 +426,6 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 draw_btn_primary(mut v, state.btn_fx, "st_paste_png", "Paste PNG", .QuickPastePng)
             }
         }
-        draw_settings_notice(state, mut v)
     }
 
     // Behavior grouped card
@@ -526,13 +527,18 @@ priv fn draw_settings_notice(state: view AppState, mut v: ui.View<Msg>) {
     if !state.status_toast.is_empty() {
         let tone = if state.status_toast_error { COL_ERR_TEXT } else { COL_OK_TEXT }
         let toast_st = v.style(ui.Style { color: .Some(c_rgb(tone)), font: font_caption() })
-        v.row("hk_toast", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            draw_status_dot(mut v, "hk_tdot", c_rgb(if state.status_toast_error { COL_ERR } else { COL_OK }))
-            v.text("hk_ttxt", state.status_toast, toast_st)
-            draw_icon_btn(mut v, "hk_tx", IconAtlas.get(state.icons, .Close, .Secondary), false, .DismissToast)
+        v.row("notice", ui.Box {
+            w: .Fill
+            h: .Hug
+            gap: 6.0
+            align: .Center
+            pad: ui.Insets { left: 10.0, top: 6.0, right: 0.0, bottom: 6.0, specified: true }
+        }) { mut v =>
+            draw_status_dot(mut v, "dot", c_rgb(if state.status_toast_error { COL_ERR } else { COL_OK }))
+            v.text_box("message", state.status_toast, .Fill, .Hug, toast_st)
+            draw_icon_btn(mut v, "dismiss", IconAtlas.get(state.icons, .Close, .Secondary), false, .DismissToast)
         }
     }
-
 }
 
 fn quick_setup_actions(cfg: view AppConfig) -> Vec<ActionKind> {
@@ -555,7 +561,6 @@ fn quick_setup_actions(cfg: view AppConfig) -> Vec<ActionKind> {
 
 priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
-    draw_settings_notice(state, mut v)
     v.col("bindings", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
         draw_section_heading(mut v, "global", "Global shortcuts")
         draw_grouped_card(mut v, "hk_list_card") { mut v =>

@@ -1420,3 +1420,28 @@ test "compact sidebar keeps shortcut hints inside the tab and routes a click onc
         assert btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
     }
 }
+
+test "sidebar notice wraps above the footer and can be dismissed" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Hotkeys
+    st.updates.available = "1.2.3"
+    push_toast(mut st, "Remove the linked shortcut in Hotkeys first", true)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let sidebar = ui.key("settings_root").child("layout").child("sidebar")
+    let notice = sidebar.child("notice")
+    let .Some(msg) = scene.rect_of(notice.child("message")) else { assert false; return }
+    let .Some(btn) = scene.rect_of(notice.child("dismiss")) else { assert false; return }
+    let .Some(footer) = scene.rect_of(sidebar.child("sidebar_footer")) else { assert false; return }
+    let .Some(badge) = scene.rect_of(sidebar.child("update_badge")) else { assert false; return }
+    assert msg.h > 24.0 && msg.x + msg.w <= btn.x
+    assert msg.y >= badge.y + badge.h && msg.y + msg.h <= footer.y
+    assert btn.x + btn.w <= footer.x + footer.w && footer.y + footer.h <= 520.0
+    let x = btn.x + btn.w * 0.5
+    let y = btn.y + btn.h * 0.5
+    settings_input(mut scene, mut st, .Move { x, y })
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.status_toast.is_empty()
+}

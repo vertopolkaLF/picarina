@@ -122,7 +122,6 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
 }
 
 fn draw_tab_presets(state: view AppState, mut v: ui.View<Msg>) {
-    draw_settings_notice(state, mut v)
     if !state.preset_editor_open {
         v.col("sec_saved", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
             draw_section_heading(mut v, "saved_heading", "Saved presets")
