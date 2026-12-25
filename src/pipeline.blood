@@ -1178,6 +1178,7 @@ pub fn delete_hotkey(mut state: AppState, binding_id: u64) {
 }
 
 pub fn open_hotkey_editor_new(mut state: AppState) {
+    state.pending_recording = .Some(true)
     state.hk_editor = HotkeyEditorState {
         open: true
         editing_id: .None
@@ -1187,7 +1188,7 @@ pub fn open_hotkey_editor_new(mut state: AppState) {
         modifiers_only: false
         action_kind: .PasteAsFormat
         target_format: .Png
-        recording: false
+        recording: true
         record_hold_ms: 0u64
         record_live: .None
     }
@@ -1204,6 +1205,7 @@ pub fn open_hotkey_editor_edit(mut state: AppState, binding_id: u64) {
                 .PasteAsFile => (ActionKind.PasteAsFile, OutputFormat.Png)
                 .OpenSettings => (ActionKind.OpenSettings, OutputFormat.Png)
             }
+            state.pending_recording = .Some(true)
             state.hk_editor = HotkeyEditorState {
                 open: true
                 editing_id: .Some(b.id)
@@ -1213,7 +1215,7 @@ pub fn open_hotkey_editor_edit(mut state: AppState, binding_id: u64) {
                 modifiers_only: b.modifiers_only
                 action_kind: kind
                 target_format: fmt
-                recording: false
+                recording: true
                 record_hold_ms: 0u64
                 record_live: .None
             }

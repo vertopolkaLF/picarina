@@ -134,7 +134,6 @@ static volatile LONG g_last_fired_vk_shared = 0;
 
 // Hook-thread-only recording state.
 static bool g_recording = false;
-static ULONGLONG g_record_arm_tick = 0uLL;
 static bool g_mod_timer_running = false;
 static ULONGLONG g_mod_hold_start_tick = 0uLL;
 static uint8_t g_mod_hold_mods = 0u;
@@ -530,8 +529,15 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
     }
 
     if (g_recording) {
-        // 250ms arming grace period so the click that opened recording is never captured.
-        if (GetTickCount64() - g_record_arm_tick < 250uLL) {
+        // The recorder and settings live in separate processes. Let plain
+        // clicks reach the editor controls without capturing Mouse L.
+        if (bit == PP_MOUSE_L && !g_mods && !g_record_mouse_peak) {
+            HWND root = GetAncestor(WindowFromPoint(ms->pt), GA_ROOT);
+            if (root && GetPropW(root, L"PicPaster.Settings"))
+                return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
+        }
+        // Ignore releases from before arming without delaying new presses.
+        if (!is_down && !g_record_mouse_peak) {
             return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
         }
         stop_mod_timer();
@@ -720,9 +726,6 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             g_active_vk = 0u;
             g_active_mouse = 0u;
             stop_mod_timer();
-            if (en) {
-                g_record_arm_tick = GetTickCount64();
-            }
             return 0;
         }
 
@@ -1939,6 +1942,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             if (orig) {
                 SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
             }
+            RemovePropW(hwnd, L"PicPaster.Settings");
             g_settings_hwnd = NULL;
             g_orig_settings_wndproc = NULL;
             if (orig) {
@@ -1968,6 +1972,7 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
     if (!g_orig_settings_wndproc) return 0;
     g_settings_hwnd = hwnd;
+    SetPropW(hwnd, L"PicPaster.Settings", (HANDLE)(uintptr_t)1);
     enable_window_drop(hwnd);
 
     // Drop the native caption so DWM cannot paint an accent title strip over the client area.

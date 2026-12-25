@@ -18,15 +18,6 @@ priv fn tab_icon(tab: SettingsTab) -> UiIcon {
     }
 }
 
-priv fn action_kind_label(k: ActionKind) -> str {
-    match k {
-        .SelectFormatAndPaste => "Select format and paste"
-        .PasteAsFormat => "Paste as format"
-        .PasteAsFile => "Paste as file"
-        .OpenSettings => "Open settings"
-    }
-}
-
 priv fn action_icon(action: HotkeyAction) -> UiIcon {
     match action {
         .SelectFormatAndPaste => .Mica
@@ -159,19 +150,12 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
         let (h, p, fill) = neon_interaction(mut v, fx, .SelectTab { tab })
         let selected = ui.clamp01(v.spring("selected", if active { 1.0 } else { 0.0 }, TOKEN_UI))
         let lit = std.num.max<f32>(selected, h)
-        if h > 0.002 && selected < 0.998 {
-            let hover = v.style(ui.Style {
-                corners: .Capsule
-                bg: .Some(c_rgb(COL_CONTROL_HOVER, h * (1.0 - selected)))
-                border: .Some(c_rgb(COL_BORDER_STRONG, h * (1.0 - selected)))
-                border_w: 1.0
-            })
-            v.rect("hover", ui.Box { w: .Fill, h: .Fill, style: hover })
-        }
-        if selected > 0.002 {
-            let fade = v.style(ui.Style { opacity: selected })
+        // Fade one surface from a faint blue hover into the selected tab.
+        let strength = lerpf(0.24 * h + 0.12 * p, 1.0, selected)
+        if strength > 0.002 {
+            let fade = v.style(ui.Style { opacity: strength })
             v.stack("active", ui.Box { w: .Fill, h: .Fill, style: fade }) { mut v =>
-                draw_pill_surface(mut v, pal_btn_primary(), width - 2.0, height - 2.0, h, p, fill, true)
+                draw_pill_surface(mut v, pal_btn_primary(), width - 2.0, height - 2.0, h, p, fill, selected > 0.002)
             }
         }
         let label = v.style(ui.Style {
@@ -187,7 +171,7 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
                 v.text("nav_lbl", tab_label(tab), label)
             }
             if hovered {
-                let hint = v.style(ui.Style { color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xE2EEFFu32, selected)), font: font_keycap(if compact { 9.5 } else { 10.0 }), text_trim: .Cap })
+                let hint = v.style(ui.Style { color: .Some(mix_rgb(COL_TINT, 0xE2EEFFu32, selected)), font: font_keycap(if compact { 9.5 } else { 10.0 }), text_trim: .Cap })
                 v.text("shortcut", "Ctrl $number", hint)
             }
         }
@@ -912,27 +896,118 @@ priv fn draw_reset_modal(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
+// Keep a spring alive for each input while the recorder is empty. Blood starts
+// new springs at their target, so mounting a spring with the key would skip its entrance.
+priv fn draw_recorded_keys(mut v: ui.View<Msg>, ed: view HotkeyEditorState) -> bool {
+    let (mods, vk, mouse) = if ed.recording {
+        ed.record_live ?? (0u8, 0u16, 0u8)
+    } else { (ed.mods, ed.vk, ed.mouse_mask) }
+    let active: [bool; 10] = [
+        (mods & MOD_CTRL) != 0u8, (mods & MOD_ALT) != 0u8,
+        (mods & MOD_SHIFT) != 0u8, (mods & MOD_WIN) != 0u8, vk != 0u16,
+        (mouse & MOUSE_L) != 0u8, (mouse & MOUSE_R) != 0u8, (mouse & MOUSE_M) != 0u8,
+        (mouse & MOUSE_X1) != 0u8, (mouse & MOUSE_X2) != 0u8
+    ]
+    let motion = ui.motion.Token {
+        enter: ui.motion.Spring { duration: 0.34, bounce: 0.0 }
+        exit: ui.motion.Spring { duration: 0.13, bounce: 0.0 }
+    }
+    let focus: [f32; 10] = [0.0; 10]
+    let count = 0u64
+    for i in 0u64..10u64 {
+        focus[i] = ui.clamp01(v.spring("focus_$i", if active[i] { 1.0 } else { 0.0 }, motion))
+        if active[i] || focus[i] > 0.02 { count += 1u64 }
+    }
+    // The prompt only owns this space once the last key has faded away.
+    if count == 0u64 { return false }
+    let key_name = if vk != 0u16 { vk_name(vk) } else if ed.vk != 0u16 { vk_name(ed.vk) } else { "" }
+    let labels: [str; 10] = ["Ctrl", "Alt", "Shift", "Win", key_name, "Mouse L", "Mouse R", "Mouse M", "Mouse X1", "Mouse X2"]
+    let compact = count >= 5u64
+    v.row("caps", ui.Box { w: .Hug, h: .Hug, gap: if compact { 3.0 } else { 7.0 }, align: .Center }) { mut v =>
+        for i in 0u64..10u64 {
+            if active[i] || focus[i] > 0.02 {
+                let label = labels[i]
+                draw_recording_key(mut v, "kc_$label", label, compact, focus[i], active[i])
+            }
+        }
+    }
+    true
+}
+
+priv fn draw_hotkey_action(state: view AppState, mut v: ui.View<Msg>, key: str, kind: ActionKind, width: f32) {
+    let (icon, label) = match kind {
+        .SelectFormatAndPaste => (UiIcon.Mica, "Choose format on paste")
+        .PasteAsFormat => (UiIcon.Convert, "Paste as format")
+        .PasteAsFile => (UiIcon.Explorer, "Paste as file")
+        .OpenSettings => (UiIcon.General, "Open settings")
+    }
+    let selected = state.hk_editor.action_kind == kind
+    let appear = v.style(ui.Style { transition: TRANS_UI, fade_enter: true, enter_dy: 5.0 })
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 38.0 }, style: appear }) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, state.btn_fx, .SetEditorActionKind { kind })
+        let on = ui.clamp01(v.spring("selected", if selected { 1.0 } else { 0.0 }, TOKEN_UI))
+        draw_pill_surface(mut v, pal_btn_secondary(), width - 2.0, 36.0, h, p, fill, false)
+        if on > 0.002 {
+            let fade = v.style(ui.Style { opacity: on })
+            v.stack("selection", ui.Box { w: .Fill, h: .Fill, style: fade }) { mut v =>
+                draw_pill_surface(mut v, pal_btn_primary(), width - 2.0, 36.0, h, p, fill, true)
+            }
+        }
+        let text = v.style(ui.Style { font: font_medium(12.0), color: .Some(mix_rgb(COL_TEXT_SECONDARY, COL_TEXT, std.num.max<f32>(on, h))), text_trim: .Cap })
+        let inset = v.style(ui.Style { pad: ui.Insets.xy(14.0, 0.0) })
+        v.row("label", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: inset }) { mut v =>
+            draw_icon_tex(mut v, "icon", IconAtlas.get(state.icons, icon, if selected { .Primary } else { .Secondary }), 16.0, 15.0)
+            v.text("name", label, text)
+            if selected {
+                v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+                draw_icon_tex(mut v, "check", IconAtlas.get(state.icons, .Checkmark, .Primary), 14.0, 13.0)
+            }
+        }
+    }
+}
+
+// The right edge of the illuminated area tracks elapsed hold time.
+priv fn draw_hold_light(mut v: ui.View<Msg>, width: f32, progress: f32) {
+    let span = width * progress
+    if span < 1.0 { return }
+    let edge = std.num.min<f32>(span, 38.0)
+    let blue = c_rgb(0x163768u32)
+    let body = v.style(ui.Style { bg: .Some(blue) })
+    let glow = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: blue, to: c_rgb(0x397DECu32), vertical: false })
+    })
+    v.row("light", ui.Box { w: .Fixed { pt: span }, h: .Fill }) { mut v =>
+        v.rect("body", ui.Box { w: .Fill, h: .Fill, style: body })
+        v.rect("edge", ui.Box { w: .Fixed { pt: edge }, h: .Fill, style: glow })
+    }
+}
+
 priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
     let ed = state.hk_editor
-    let modal_width = 468.0
+    let modal_width = 484.0
     let modal_pad = 20.0
     let inner_width = modal_width - 2.0 * modal_pad
     let backdrop_st = v.style(ui.Style {
         bg: .Some(c_rgb(0x000000u32, 0.68))
         overlay: true
+        transition: TRANS_UI
+        fade_enter: true
+        fade_exit: true
         blocks_input: true
     })
     let modal_st = v.style(ui.Style {
-        bg: .Some(c_glass(COL_CARD))
+        gradient: .Some(ui.Gradient { from: c_rgb(0x1B2130u32), to: c_rgb(COL_CARD_FLOAT), vertical: true })
+        transition: TRANS_UI
+        enter_dy: 8.0
         border: .Some(c_glass(COL_BORDER_STRONG))
         border_w: 1.0
-        radius: 14.0
+        radius: 20.0
         shadow_blur: 32.0
         shadow_dy: 10.0
         shadow_alpha: 0.60
         pad: ui.Insets.all(modal_pad)
     })
-    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(15.0, FACE_SANS_SEMIBOLD) })
+    let title_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(17.0, FACE_SANS_SEMIBOLD) })
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
 
     v.col("hk_backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop_st }) { mut v =>
@@ -948,90 +1023,93 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
         }
         v.col("hk_modal", ui.Box { w: .Fixed { pt: modal_width }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
             let heading = if ed.editing_id is .Some(_) { "Edit hotkey" } else { "Add hotkey" }
-            v.text("hkm_title", heading, title_st)
-
-            // Recessed shortcut recorder bay
-            v.row("hkm_rec_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                v.stack("hkm_bay_wrap", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 } }) { mut v =>
-                    let rec = ui.clamp01(v.spring("rec", if ed.recording { 1.0 } else { 0.0 }, TOKEN_UI))
-                    let bay_st = v.style(ui.Style {
-                        bg: .Some(c_glass(COL_CARD_DEEP))
-                        border: .Some(mix_rgb(COL_BORDER, COL_PRIMARY_BG, rec))
-                        border_w: 1.0
-                        radius: 9.0
-                        pad: ui.Insets.xy(8.0, 7.0)
-                    })
-                    v.row("hkm_bay", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: bay_st }) { mut v =>
-                        if ed.recording {
-                            match ed.record_live {
-                                .Some((mods, vk, mouse)) => draw_binding_keycaps(mut v, "hkm_kc", mods, vk, mouse, vk == 0u16 && mouse == 0u8, true)
-                                .None => {
-                                    v.text("hkm_live", "Press keys or hold modifiers for a second", sub_st)
-                                }
-                            }
-                        } else if shortcut_is_empty(ed) {
-                            v.on_click(.ToggleRecordHotkey)
-                            v.text("start", "Press Enter to record a shortcut", sub_st)
-                        } else {
-                            draw_binding_keycaps(mut v, "hkm_kc", ed.mods, ed.vk, ed.mouse_mask, ed.modifiers_only)
-                        }
+            let empty = shortcut_is_empty(ed)
+            let duplicate = !ed.recording && !empty && shortcut_in_use(state)
+            let reveal = v.style(ui.Style {
+                transition: TRANS_UI
+                fade_enter: true
+                fade_exit: true
+                enter_dy: 4.0
+            })
+            v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, gap: 9.0 }) { mut v =>
+                draw_icon_tex(mut v, "keyboard", IconAtlas.get(state.icons, .Hotkeys, .Primary), 22.0, 21.0)
+                v.text("hkm_title", heading, title_st)
+                v.spacer("space", .Fill, .Fixed { pt: 1.0 })
+                let control = if ed.recording { "stop" } else if empty || duplicate { "record" } else { "replace" }
+                v.row(control, ui.Box { w: .Hug, h: .Hug, style: reveal }) { mut v =>
+                    if ed.recording {
+                        draw_btn_secondary(mut v, state.btn_fx, "stop", "Stop", .ToggleRecordHotkey)
+                    } else if empty || duplicate {
+                        draw_btn_primary(mut v, state.btn_fx, "record", "Record", .ToggleRecordHotkey)
+                    } else {
+                        draw_btn_secondary(mut v, state.btn_fx, "replace", "Re-record", .ToggleRecordHotkey)
                     }
-                }
-                if ed.recording {
-                    draw_btn_primary(mut v, state.btn_fx, "hkm_rec_stop", "Stop", .ToggleRecordHotkey)
-                } else if shortcut_is_empty(ed) || shortcut_in_use(state) {
-                    draw_btn_primary(mut v, state.btn_fx, "hkm_rec_start", "Record", .ToggleRecordHotkey)
-                } else {
-                    draw_btn_secondary(mut v, state.btn_fx, "hkm_rec_start", "Record", .ToggleRecordHotkey)
                 }
             }
 
-            if ed.recording && ed.record_hold_ms > 0u64 {
-                let ratio = std.num.clamp(ed.record_hold_ms.to_f32() / 1000.0, 0.05, 1.0)
-                let rail_st = v.style(ui.Style { bg: .Some(c_glass(COL_CONTROL)), corners: .Capsule, clip_children: true })
-                let fill_st = v.style(ui.Style { bg: .Some(c_glass(COL_PRIMARY_BG)), corners: .Capsule })
-                v.row("hkm_hold_rail", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: rail_st }) { mut v =>
-                    let hold_r = ui.clamp01(v.spring("hold_r", ratio, TOKEN_UI))
-                    v.rect("hkm_hold_fill", ui.Box { w: .Fixed { pt: inner_width * hold_r }, h: .Fill, style: fill_st })
-                }
-            }
-
-            // Grouped action selector rows
-            v.col("hkm_act_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                v.text("hkm_act_lbl", "Action", sub_st)
-                draw_grouped_card(mut v, "hkm_act_card") { mut v =>
-                    let kinds: Vec<ActionKind> = [.SelectFormatAndPaste, .PasteAsFormat, .PasteAsFile, .OpenSettings]
-                    let ki: u64 = 0u64
-                    while ki < kinds.len() {
-                        let k = kinds[ki]
-                        let sel = ed.action_kind == k
-                        if ki > 0u64 { draw_hairline(mut v, "hkm_ks_$ki") }
-                        v.col("hkm_k_$ki", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                            let kh = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
-                            let ks = ui.clamp01(v.spring("sel", if sel { 1.0 } else { 0.0 }, TOKEN_UI))
-                            let kr_st = v.style(ui.Style {
-                                bg: .Some(mix_rgba(mix_rgb(COL_CARD, COL_CONTROL_HOVER, kh), c_rgb(0x233962u32), ks))
-                                pad: ui.Insets.xy(12.0, 9.0)
-                            })
-                            let kt_st = v.style(ui.Style {
-                                color: .Some(mix_rgb(COL_TEXT_SECONDARY, COL_TEXT, ks))
-                                font: ui.Font.sized(12.5, if sel { FACE_SANS_MEDIUM } else { FACE_SANS_REGULAR })
-                            })
-                            v.row("inner", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: kr_st }) { mut v =>
-                                v.on_click(.SetEditorActionKind { kind: k })
-                                v.text("hkm_kl", action_kind_label(k), kt_st)
-                                if sel {
-                                    draw_icon_tex(mut v, "hkm_chk", IconAtlas.get(state.icons, .Checkmark, .Primary), 14.0, 13.0)
+            let ready = !ed.recording && !empty && !duplicate
+            let holding = ed.recording && ed.record_hold_ms > 0u64
+            let elapsed = if holding { ed.record_hold_ms.to_f32() / 1000.0 } else { 0.0 }
+            let hold = ui.clamp01(v.spring("hold", elapsed, TOKEN_BTN_PRESS))
+            let success = ui.clamp01(v.spring("ready", if ready { 1.0 } else { 0.0 }, TOKEN_UI))
+            let conflict = ui.clamp01(v.spring("conflict", if duplicate { 1.0 } else { 0.0 }, TOKEN_UI))
+            let dark = 0x090B10u32
+            let rim = mix_rgba(mix_rgb(COL_BORDER, 0x3DAE92u32, success), c_rgb(COL_ERR_TEXT), conflict)
+            let base = mix_rgba(mix_rgb(dark, 0x103830u32, success), c_rgb(0x401D29u32), conflict)
+            let bay = v.style(ui.Style {
+                gradient: .Some(ui.Gradient { from: c_rgb(dark), to: base, vertical: true })
+                border: .Some(rim)
+                border_w: 1.0
+                radius: 14.0
+                clip_children: true
+            })
+            v.stack("recorder", ui.Box { w: .Fill, h: .Fixed { pt: 88.0 }, style: bay }) { mut v =>
+                if !ed.recording { v.on_click(.ToggleRecordHotkey) }
+                if holding { draw_hold_light(mut v, inner_width, std.num.min<f32>(hold, elapsed)) }
+                v.col("content", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                    v.row("keys", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, gap: 7.0, align: .Center, justify: .Center }) { mut v =>
+                        if !draw_recorded_keys(mut v, ed) {
+                            // Never retain a fading copy of the prompt over a new key.
+                            let prompt = v.style(ui.Style { transition: TRANS_UI, fade_enter: true })
+                            if ed.recording {
+                                v.row("waiting", ui.Box { w: .Hug, h: .Hug, style: prompt }) { mut v =>
+                                    v.text("listening", "Press your shortcut", title_st)
+                                }
+                            } else if empty {
+                                let caption = v.style(ui.Style { color: .Some(c_rgb(COL_TINT)), font: font_medium(13.0), text_trim: .Cap })
+                                v.row("idle", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center, style: prompt }) { mut v =>
+                                    v.text("press", "Press", caption)
+                                    draw_keycap(mut v, "enter", "Enter", true, 0.7)
+                                    v.text("start", "to record", caption)
                                 }
                             }
                         }
-                        ki += 1u64
                     }
+                    let hint = if duplicate { "Shortcut already in use" }
+                        else if ed.recording { "Hold modifiers for 1 second to use them alone" }
+                        else if empty { "Keyboard and mouse buttons supported" }
+                        else if ed.modifiers_only { "Hold these keys to trigger the action" }
+                        else { "Shortcut ready to save" }
+                    let hint_st = v.style(ui.Style { color: .Some(if duplicate { c_rgb(COL_ERR_TEXT) } else { c_rgb(0xD2DCECu32) }), font: font_medium(11.0), text_trim: .Cap })
+                    v.text("hint", hint, hint_st)
+                }
+            }
+
+            let width = (inner_width - 8.0) * 0.5
+            v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                v.text("heading", "Action", sub_st)
+                v.row("formats", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    draw_hotkey_action(state, mut v, "choose", .SelectFormatAndPaste, width)
+                    draw_hotkey_action(state, mut v, "fixed", .PasteAsFormat, width)
+                }
+                v.row("other", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    draw_hotkey_action(state, mut v, "file", .PasteAsFile, width)
+                    draw_hotkey_action(state, mut v, "settings", .OpenSettings, width)
                 }
             }
 
             if ed.action_kind == .PasteAsFormat {
-                v.col("hkm_fmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                v.col("hkm_fmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: reveal }) { mut v =>
                     v.text("hkm_fmt_lbl", "Target format", sub_st)
                     let rail = FormatRail {
                         owner: .Hotkey
@@ -1045,15 +1123,11 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             }
 
             v.row("hkm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
-                let duplicate = !ed.recording && !shortcut_is_empty(ed) && shortcut_in_use(state)
-                if duplicate {
-                    let error = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_caption() })
-                    v.text("in_use", "Shortcut already in use", error)
-                    v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
-                }
                 draw_btn_secondary(mut v, state.btn_fx, "hkm_cancel", "Cancel", .CloseHotkeyEditor)
                 if !ed.recording && !duplicate && !shortcut_is_empty(ed) {
-                    draw_btn_primary(mut v, state.btn_fx, "hkm_save", "Save", .SaveHotkeyEditor)
+                    v.row("save", ui.Box { w: .Hug, h: .Hug, style: reveal }) { mut v =>
+                        draw_btn_primary(mut v, state.btn_fx, "hkm_save", "Save", .SaveHotkeyEditor)
+                    }
                 }
             }
         }

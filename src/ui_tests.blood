@@ -1076,15 +1076,17 @@ test "live shortcut keycaps fit the recorder and center their labels" {
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
-    let bay = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal").child("hkm_rec_row").child("hkm_bay_wrap").child("hkm_bay")
+    let bay = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal").child("recorder").child("content").child("keys")
     let .Some(bounds) = scene.rect_of(bay) else {
         assert false
         return
     }
     let i = 0u64
     let right = bounds.x
-    while i < 7u64 {
-        let id = bay.child("hkm_kc").child("kc_$i")
+    let labels: Vec<str> = ["Ctrl", "Alt", "Shift", "Win", "V", "Mouse X1", "Mouse X2"]
+    while i < labels.len() {
+        let label_key = labels[i]
+        let id = bay.child("caps").child("kc_$label_key")
         let .Some(cap) = scene.rect_of(id) else {
             assert false
             return
@@ -1112,6 +1114,88 @@ priv fn settings_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.Inp
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
 }
 
+test "recorder separates the prompt from fading keys and focuses only new keys" {
+    let st = AppState.new(default_config())
+    open_hotkey_editor_new(mut st)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    let keys = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal").child("recorder").child("content").child("keys")
+    let prompt = keys.child("waiting")
+    let ctrl = keys.child("caps").child("kc_Ctrl")
+    let alt = keys.child("caps").child("kc_Alt")
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(prompt) is .Some(_)
+    st.hk_editor.record_live = .Some((MOD_CTRL, 0u16, 0u8))
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Tick { now_ns: 60_000_000u64 })
+    assert scene.rect_of(prompt) is .None
+    assert scene.rect_of(ctrl.child("blur")) is .Some(_)
+    settings_input(mut scene, mut st, .Tick { now_ns: 500_000_000u64 })
+    assert scene.rect_of(ctrl.child("blur")) is .None
+    st.hk_editor.record_live = .Some((MOD_CTRL | MOD_ALT, 0u16, 0u8))
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Tick { now_ns: 560_000_000u64 })
+    assert scene.rect_of(ctrl.child("blur")) is .None
+    assert scene.rect_of(alt.child("blur")) is .Some(_)
+    st.hk_editor.record_live = .None
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Tick { now_ns: 590_000_000u64 })
+    assert scene.rect_of(ctrl) is .Some(_) && scene.rect_of(prompt) is .None
+    settings_input(mut scene, mut st, .Tick { now_ns: 950_000_000u64 })
+    assert scene.rect_of(keys.child("caps")) is .None && scene.rect_of(prompt) is .Some(_)
+}
+
+test "modifier glow keeps the recorder stable without a progress bar" {
+    let st = AppState.new(default_config())
+    open_hotkey_editor_new(mut st)
+    st.hk_editor.action_kind = .PasteAsFormat
+    st.hk_editor.recording = true
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
+    let modal = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal")
+    let bay = modal.child("recorder")
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(before) = scene.rect_of(modal) else {
+        assert false
+        return
+    }
+    assert before.y >= 0.0 && before.y + before.h <= 520.0
+    assert scene.rect_of(bay.child("light")) is .None
+    st.hk_editor.record_live = .Some((MOD_CTRL, 0u16, 0u8))
+    st.hk_editor.record_hold_ms = 500u64
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Tick { now_ns: 25_000_000u64 })
+    assert scene.rect_of(bay.child("progress")) is .None
+    settings_input(mut scene, mut st, .Tick { now_ns: 500_000_000u64 })
+    let .Some(after) = scene.rect_of(modal) else {
+        assert false
+        return
+    }
+    assert before.y == after.y && before.h == after.h
+    let .Some(field) = scene.rect_of(bay) else { assert false; return }
+    let .Some(lit) = scene.rect_of(bay.child("light")) else { assert false; return }
+    assert (lit.w - field.w * 0.5).abs() < 1.0
+    assert (lit.x - field.x).abs() < 1.0 && lit.h == field.h
+    let keys = bay.child("content").child("keys").child("caps")
+    assert scene.rect_of(keys.child("kc_Ctrl")) is .Some(_)
+    assert scene.rect_of(keys.child("kc_Hold")) is .None
+    st.hk_editor.record_live = .Some((MOD_CTRL | MOD_ALT, 0u16, 0u8))
+    st.hk_editor.record_hold_ms = 50u64
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(reset) = scene.rect_of(bay.child("light")) else { assert false; return }
+    assert reset.w <= field.w * 0.05 + 1.0
+    st.hk_editor.record_live = .None
+    st.hk_editor.record_hold_ms = 0u64
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(bay.child("light")) is .None
+}
+
 test "settings shortcuts navigate and stay out of the hotkey recorder" {
     let st = AppState.new(default_config())
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
@@ -1122,6 +1206,7 @@ test "settings shortcuts navigate and stay out of the hotkey recorder" {
     assert st.active_tab == .Hotkeys
     let commands = ui.Cmds.new<Msg>()
     update_app(mut st, .NewHotkeyFor { kind: .OpenSettings }, mut commands)
+    assert st.hk_editor.recording && st.pending_recording is .Some(true)
     assert st.hk_editor.open && shortcut_is_empty(st.hk_editor) && st.hk_editor.action_kind == .OpenSettings
     scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
@@ -1144,6 +1229,10 @@ test "settings shortcuts navigate and stay out of the hotkey recorder" {
     assert st.config.hotkeys[1].action == .OpenSettings
     let existing_id = st.config.hotkeys[1].id
     open_hotkey_editor_edit(mut st, existing_id)
+    assert st.hk_editor.recording && st.pending_recording is .Some(true)
+    update_app(mut st, .ToggleRecordHotkey, mut commands)
+    assert !st.hk_editor.recording && st.pending_recording is .Some(false)
+    assert st.hk_editor.mods == (MOD_CTRL | MOD_SHIFT) && st.hk_editor.vk == VK_V
     assert !shortcut_in_use(st)
     scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
