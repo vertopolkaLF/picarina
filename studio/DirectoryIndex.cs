@@ -139,7 +139,7 @@ namespace Picarina.Studio {
                 string dest = UI.Save(win, "Index", options.Format + "|*." + ext);
                 Store.Write(dest, Encoding.UTF8.GetBytes(result.Text));
             }, "save_2", true);
-            var copy = UI.Btn("Copy", () => Clipboard.SetText(result.Text), "copy");
+            var copy = UI.Btn("Copy", () => ClipboardAccess.SetText(result.Text), "copy");
             copy.IsEnabled = save.IsEnabled = false;
             win.Content = UI.Box(UI.Dock(result, label, UI.Row(save, copy, UI.Btn("Close", win.Close))), "Card", 14, 0);
             win.ContentRendered += async (_, __) => {

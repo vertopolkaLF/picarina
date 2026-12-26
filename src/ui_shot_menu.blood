@@ -1,0 +1,135 @@
+namespace picarina
+
+const SHOT_MENU_WIDTH: f32 = CARD_WIDTH_PT - 2.0 * (CARD_INSET_PT + CARD_PAD_X_PT)
+
+fn draw_shot_choice(mut v: ui.View<Msg>, card: view ProgressCard, key: str, label: str, action: u32, workflow: bool) {
+    let w = if workflow { 174.0 } else { 83.0 }
+    let style = v.style(ui.Style {
+        bg: .Some(c_rgb(if workflow { COL_CARD_DEEP } else { COL_CONTROL }))
+        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
+        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
+        border: .Some(c_rgb(COL_BORDER_STRONG, 0.70))
+        border_w: 1.0
+        radius: 10.0
+    })
+    let caption = fit_label(mut v, label, font_button(), if workflow { w - 44.0 } else { w - 12.0 })
+    let text = v.style(ui.Style { color: .Some(c_rgb(if workflow { COL_TINT } else { COL_TEXT })), font: font_button() })
+    v.row(key, ui.Box {
+        w: .Fixed { pt: w }, h: .Fixed { pt: 36.0 }, align: .Center
+        justify: if workflow { .SpaceBetween } else { .Center }
+        pad: ui.Insets.xy(if workflow { 12.0 } else { 0.0 }, 0.0), style
+    }) { mut v =>
+        v.on_click(.ShotAction { card_id: card.id, action })
+        v.text("name", caption, text)
+        if workflow { draw_icon_tex(mut v, "run", card.icon_chevron, 14.0, 12.0) }
+    }
+}
+
+fn draw_shot_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+    let card_id = card.id
+    let menu = card.shot_menu
+    let labels: Vec<str> = ["Copy", "Edit", "Save", "Save as", "Pin", "Print", "OCR", "QR"]
+    v.col("quick", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        for row in 0u64..2u64 {
+            v.row("row_$row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                for col in 0u64..4u64 {
+                    let i = row * 4u64 + col
+                    draw_shot_choice(mut v, card, "action_$i", labels[i], 6u32 + i.to_u32(), false)
+                }
+            }
+        }
+    }
+    let count = menu.profiles.len()
+    if count == 0u64 {
+        let st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_body() })
+        if !menu.load { v.text("error", "Could not load capture workflows.", st) }
+        draw_btn_secondary(mut v, fx, "back", "Back", .ShotMenuEdit { card_id, edit: .Back })
+        return
+    }
+    v.row("workflow_title", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0 }) { mut v =>
+        draw_section_heading(mut v, "title", "Workflows")
+        v.spacer("space", .Fill, .Fill)
+        if count > SHOT_PROFILES_PER_PAGE {
+            let prev = if menu.start == 0u64 { (count - 1u64) / SHOT_PROFILES_PER_PAGE * SHOT_PROFILES_PER_PAGE } else { menu.start - SHOT_PROFILES_PER_PAGE }
+            let next = if menu.start + SHOT_PROFILES_PER_PAGE >= count { 0u64 } else { menu.start + SHOT_PROFILES_PER_PAGE }
+            let page = menu.start / SHOT_PROFILES_PER_PAGE + 1u64
+            let pages = (count - 1u64) / SHOT_PROFILES_PER_PAGE + 1u64
+            draw_round_button(mut v, fx, "prev", card.icon_left, .ShotMenuEdit { card_id, edit: .Page { start: prev } })
+            v.text("page", "$page / $pages", v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) }))
+            draw_round_button(mut v, fx, "next", card.icon_chevron, .ShotMenuEdit { card_id, edit: .Page { start: next } })
+        }
+    }
+    v.col("workflows", ui.Box { w: .Fill, h: .Fixed { pt: 80.0 }, gap: 8.0 }) { mut v =>
+        for row in 0u64..2u64 {
+            v.row("row_$row", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 8.0 }) { mut v =>
+                for col in 0u64..2u64 {
+                    let i = menu.start + row * 2u64 + col
+                    if i < count {
+                        let profile = menu.profiles[i]
+                        draw_shot_choice(mut v, card, "flow_$i", profile.name, SHOT_PROFILE + profile.id, true)
+                    }
+                }
+            }
+        }
+    }
+    v.spacer("push", .Fill, .Fill)
+    v.row("commands", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 8.0, align: .Center }) { mut v =>
+        draw_btn_secondary(mut v, fx, "back", if card.result.ask { "Cancel" } else { "Back" }, .ShotMenuEdit { card_id, edit: .Back })
+        v.spacer("push", .Fill, .Fill)
+        draw_btn_secondary(mut v, fx, "choose", "Choose actions", .ShotMenuEdit { card_id, edit: .Customize })
+        draw_btn_primary(mut v, fx, "continue", "Continue", .ShotAction { card_id, action: if card.result.ask { 17u32 } else { SHOT_PROFILE } })
+    }
+}
+
+fn draw_shot_custom(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+    let card_id = card.id
+    let menu = card.shot_menu
+    let rail = FormatRail { owner: .Card { id: card_id }, width: SHOT_MENU_WIDTH, left: card.icon_left, right: card.icon_chevron }
+    let copies = capture_copy_modes()
+    let files: Vec<str> = ["No extra file", "Save automatically", "Ask for filename"]
+    let hint = v.style(ui.Style { font: font_medium(11.0), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
+    v.col("output", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+        v.text("title", "Clipboard", hint)
+        let copy_rail = FormatRail { offset: card.format_scroll, ..rail }
+        draw_format_selector(mut v, "copy", copy_rail, copies.view_of(), menu.clipboard, false) { index =>
+            .ShotMenuEdit { card_id, edit: .Clipboard { index } }
+        }
+        draw_format_selector(mut v, "file", rail, files.view_of(), menu.file, false) { index =>
+            .ShotMenuEdit { card_id, edit: .File { index } }
+        }
+    }
+    let labels: Vec<str> = ["Edit first", "Save thumbnail", "Pin to screen", "Print", "Editable history", "Show in Explorer", "Analyze colors", "Show preview", "Show OCR text", "Show QR contents", "Run local app"]
+    let rows = if menu.has_program { 6u64 } else { 5u64 }
+    v.col("switches", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        for row in 0u64..rows {
+            v.row("row_$row", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, gap: 20.0, align: .Center }) { mut v =>
+                for col in 0u64..2u64 {
+                    let index = row * 2u64 + col
+                    if index < labels.len() {
+                        let checked = (menu.flags & (1u32 << index.to_u32())) != 0u32
+                        v.row("option_$index", ui.Box { w: .Fixed { pt: 168.0 }, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("label", labels[index], hint)
+                            draw_pill_switch(mut v, fx, "switch", checked, .ShotMenuEdit { card_id, edit: .Toggle { index } })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let note = if (menu.flags & 16u32) != 0u32 { "History retains original pixels, including covered areas." }
+        else if (menu.flags & 1056u32) != 0u32 || (menu.clipboard >= 2u64 && menu.clipboard <= 4u64) { "File and path actions save a copy." }
+        else { "These choices apply to this screenshot only." }
+    v.text("note", note, hint)
+    v.row("commands", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+        draw_btn_secondary(mut v, fx, "back", "Back", .ShotMenuEdit { card_id, edit: .Back })
+        draw_btn_primary(mut v, fx, "apply", "Run actions", .ShotMenuEdit { card_id, edit: .Apply })
+    }
+}
+
+fn draw_shot_menu(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+    if card.shot_menu.custom {
+        draw_shot_custom(mut v, fx, card)
+    } else {
+        draw_shot_actions(mut v, fx, card)
+    }
+}

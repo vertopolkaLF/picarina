@@ -9,6 +9,7 @@
 
 static HGLOBAL copied;
 static bool busy;
+static wchar_t test_ini[MAX_PATH];
 static HDC paint_dc;
 static unsigned presents;
 static POINT rim, caption;
@@ -115,20 +116,25 @@ static int test_style(void) {
 
 static int test_loupe(void) {
     RECT monitor = {1920, 360, 4480, 1800}, empty = {0};
+    int diameter = SHOT_CELLS * shot_zoom(monitor);
     POINT corners[] = {{1920, 360}, {4479, 360}, {1920, 1799}, {4479, 1799}};
     for (unsigned i = 0; i < ARRAYSIZE(corners); ++i) {
-        RECT lens = shot_loupe_bounds(corners[i], monitor, empty, empty, 10, 170), clipped;
+        RECT lens = shot_loupe_bounds(corners[i], monitor, empty, empty, 10, 170, diameter), clipped;
         CHECK(IntersectRect(&clipped, &monitor, &lens) && EqualRect(&clipped, &lens));
         CHECK(!PtInRect(&lens, corners[i]));
         CHECK(lens.right - lens.left == SHOT_CELLS * shot_zoom(monitor));
+        RECT card = shot_loupe_bounds(corners[i], monitor, empty, empty, 10, 170, 0);
+        CHECK(IntersectRect(&clipped, &monitor, &card) && EqualRect(&clipped, &card));
+        CHECK(card.right - card.left == 170 && card.bottom - card.top == 40);
+        CHECK(!PtInRect(&card, corners[i]));
     }
     RECT button = {1920, 360, 2140, 420}, overlap;
-    RECT lens = shot_loupe_bounds(corners[0], monitor, empty, button, 10, 240);
+    RECT lens = shot_loupe_bounds(corners[0], monitor, empty, button, 10, 240, diameter);
     CHECK(!IsRectEmpty(&lens) && !IntersectRect(&overlap, &lens, &button));
     // Both columns would be too narrow for a full readout at high DPI.
     RECT narrow = {0, 0, 600, 1080};
     POINT center = {300, 540};
-    lens = shot_loupe_bounds(center, narrow, empty, narrow, 16, 384);
+    lens = shot_loupe_bounds(center, narrow, empty, narrow, 16, 384, SHOT_CELLS * shot_zoom(narrow));
     CHECK(!IsRectEmpty(&lens) && !PtInRect(&lens, center));
     CHECK(lens.left >= 0 && lens.right <= narrow.right);
 
@@ -159,16 +165,22 @@ static int test_loupe(void) {
     }
     CHECK(row && column);
     monitor = (RECT){0, 0, s->w, s->h};
-    shot_loupe(dc, s, monitor, empty, empty, 8);
-    lens = shot_loupe_bounds(s->pointer, monitor, empty, empty, 8, s->ui.coords.w);
     int scale = shot_zoom(monitor);
     int d = SHOT_CELLS * scale;
+    shot_readout(dc, s, monitor, empty, empty, 8);
+    lens = shot_loupe_bounds(s->pointer, monitor, empty, empty, 8, s->ui.coords.w, d);
     int x = lens.left + (lens.right - lens.left - d)/2 + d/2, y = lens.top + d/2;
     CHECK(GetPixel(dc, s->pointer.x, s->pointer.y) == RGB(0, 0, 0));
     CHECK(GetPixel(dc, x, y) == RGB(39, 60, 171));
     CHECK(GetPixel(dc, x + scale, y - scale) == RGB(193, 50, 100));
     CHECK(GetPixel(dc, x + scale/2, y) == RGB(255, 255, 255));
     CHECK(s->original.pixels[pos] == 0x273cab);
+    CHECK(PatBlt(dc, 0, 0, s->w, s->h, BLACKNESS));
+    s->hide_lens = true;
+    shot_readout(dc, s, monitor, empty, empty, 8);
+    RECT coords = shot_loupe_bounds(s->pointer, monitor, empty, empty, 8, s->ui.coords.w, 0);
+    CHECK(GetPixel(dc, coords.left + s->ui.coords.w/2, coords.bottom - 2) == native_color(s->ui.palette.floating));
+    CHECK(GetPixel(dc, x, y) == RGB(0, 0, 0));
     s->pointer = (POINT){0, 0};
     shot_loupe_pixels(s, scale);
     CHECK(s->lens_pixels[SHOT_CELLS * scale + 1] == s->ui.palette.deep);
@@ -183,9 +195,9 @@ static int check_motion_frame(HWND hwnd, LPARAM point, bool dragging) {
     RECT monitor = shot_monitor(s);
     int u = s->ui.unit;
     ShotReadout layout = shot_measure_readout(s->frame.dc, s, shot_selection(s));
-    RECT box = shot_loupe_bounds(s->pointer, monitor, (RECT){0}, shot_selection(s), u, layout.width);
-    CHECK(!IsRectEmpty(&box));
     int scale = shot_zoom(monitor), d = SHOT_CELLS * scale;
+    RECT box = shot_loupe_bounds(s->pointer, monitor, (RECT){0}, shot_selection(s), u, layout.width, d);
+    CHECK(!IsRectEmpty(&box));
     int center = box.left + (box.right - box.left - d)/2 + d/2;
     rim = (POINT){center + scale/2, box.top + d/2};
     caption = (POINT){center, box.bottom - 2};
@@ -214,6 +226,27 @@ static int check_clean_frame(HWND hwnd) {
     return 0;
 }
 
+// Exercise the real compose path, including clearing the old lens on L.
+static int check_readout_toggle(HWND hwnd) {
+    Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(!s->hide_lens && s->help == SHOT_QUIET);
+    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    UpdateWindow(hwnd);
+    CHECK(s->hide_lens && !check_clean_frame(hwnd));
+    RECT target = shot_selection(s);
+    CHECK(!IsRectEmpty(&target));
+    int u = s->ui.unit;
+    ShotReadout layout = shot_measure_readout(s->frame.dc, s, target);
+    RECT card = shot_loupe_bounds(s->pointer, shot_monitor(s), (RECT){0}, target, u, layout.width, 0);
+    CHECK(card.bottom - card.top == 7*u && card.right - card.left == layout.width);
+    CHECK(GetPixel(s->frame.dc, card.left + layout.width/2, card.bottom - 2) == native_color(s->ui.palette.floating));
+    CHECK(GetPixel(s->frame.dc, rim.x, rim.y) != RGB(255, 255, 255));
+    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    UpdateWindow(hwnd);
+    CHECK(!s->hide_lens && GetPixel(s->frame.dc, rim.x, rim.y) == RGB(255, 255, 255));
+    return 0;
+}
+
 static int test_window_selection(void) {
     HINSTANCE instance = GetModuleHandleW(NULL);
     HWND panel = CreateWindowExW(0, L"STATIC", L"Panel", WS_POPUP | WS_VISIBLE,
@@ -236,10 +269,44 @@ static int test_window_selection(void) {
     RECT tool_rect;
     CHECK(SendMessageW(bar, TB_GETITEMRECT, 0, (LPARAM)&tool_rect));
     MapWindowPoints(bar, NULL, (POINT *)&tool_rect, 2);
+    // No preferences: hovering or clicking even a real nested button must
+    // not start UI Automation, snap a rectangle or copy anything.
     CHECK(capture(0));
     HWND hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(!s->auto_detect && !s->probe && !s->windows.count);
+    RECT target;
+    CHECK(GetWindowRect(button, &target));
+    OffsetRect(&target, -s->x, -s->y);
+    LPARAM point = MAKELPARAM(target.left + 10, target.top + 10);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+    RECT r = shot_selection(s);
+    CHECK(IsRectEmpty(&r) && !s->path.count && !s->probe_queued);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, point);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+    CHECK(IsWindow(hwnd) && !copied && !shot_result.kind);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, 0);
+    r = shot_selection(s);
+    CHECK(r.right - r.left == 480 && r.bottom - r.top == 320);
+    SendMessageW(hwnd, WM_KEYUP, VK_SHIFT, 0);
+    r = shot_selection(s);
+    CHECK(IsRectEmpty(&r) && !s->probe);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    uint64_t meta[5];
+    uint8_t preview[SHOT_PREVIEW * SHOT_PREVIEW * 4];
+    CHECK(shot_poll(meta, NULL, 0) == 0 && meta[0] == PP_EV_SHOT_CANCELLED);
+
+    // Explicit opt-in restores window, native control and UIA targeting.
+    wchar_t temp[MAX_PATH];
+    CHECK(GetTempPathW(ARRAYSIZE(temp), temp) && GetTempFileNameW(temp, L"pic", 0, test_ini));
+    CHECK(WritePrivateProfileStringW(L"Capture", L"AutoDetect", L"1", test_ini));
+    CHECK(capture(0));
+    hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
+    CHECK(hwnd);
+    s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(s->auto_detect && s->probe);
     CHECK(s->help == SHOT_HINT);
     SendMessageW(hwnd, WM_TIMER, SHOT_HINT_TIMER, 0);
     CHECK(s->help == SHOT_QUIET);
@@ -250,16 +317,13 @@ static int test_window_selection(void) {
     UpdateWindow(hwnd);
     SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
     CHECK(s->help == SHOT_QUIET);
-    RECT target;
-    CHECK(GetWindowRect(button, &target));
-    OffsetRect(&target, -s->x, -s->y);
-    LPARAM point = MAKELPARAM(target.left + 10, target.top + 10);
     SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
     CHECK(s->path.window == panel && s->path.count == 3);
-    RECT r = shot_selection(s);
+    r = shot_selection(s);
     CHECK(EqualRect(&r, &target));
     UpdateWindow(hwnd);
     for (int i = 1; i <= 16; ++i) CHECK(!check_motion_frame(hwnd, point + i, false));
+    CHECK(!check_readout_toggle(hwnd));
     CHECK(!check_clean_frame(hwnd));
     SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
     SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
@@ -293,18 +357,22 @@ static int test_window_selection(void) {
     SendMessageW(hwnd, WM_LBUTTONUP, 0, point + 1);
     CHECK(copied && shot_result.width == 100 && shot_result.height == 36);
     copied = GlobalFree(copied);
-    uint64_t meta[5];
-    uint8_t preview[SHOT_PREVIEW * SHOT_PREVIEW * 4];
     CHECK(shot_poll(meta, preview, sizeof(preview)) > 0);
+    CHECK(WritePrivateProfileStringW(L"Capture", L"AutoDetect", L"0", test_ini));
     CHECK(capture(0));
     hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
+    s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(!s->auto_detect && !s->probe && !s->windows.count);
+    CHECK(DeleteFileW(test_ini));
+    test_ini[0] = 0;
     SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
     SendMessageW(hwnd, WM_LBUTTONDOWN, 0, point);
     CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left + 50, target.top + 30), true));
     CHECK(((Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA))->help == SHOT_QUIET);
     CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left + 520, target.top + 350), true));
     CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left + 485, target.top + 340), true));
+    CHECK(!check_readout_toggle(hwnd));
     CHECK(!check_clean_frame(hwnd));
     CHECK(!check_motion_frame(hwnd, MAKELPARAM(target.left - 30, target.top - 60), true));
     CHECK(!check_clean_frame(hwnd));
@@ -370,6 +438,7 @@ static int test_precision(void) {
     SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(18,19));
     CHECK(copied && pp_win_shot_card(2,0) && shot_cards->next->id==1);
     CHECK((shot_cards->pixels[0]&0xffffff)==0x0b1621);
+    CHECK(!pp_win_shot_card(2,4)); // Opening More actions must not launch the Studio chooser.
     CHECK(shot_poll(meta,preview,sizeof(preview))>0 && pp_win_shot_card(1,5));
     CHECK(shot_card_bytes==400 && !pp_win_shot_card(1,5) && pp_win_shot_card(2,5));
     CHECK(shot_card_bytes==0);

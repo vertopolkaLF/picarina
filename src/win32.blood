@@ -31,6 +31,7 @@ pub shareable extern service Win32Sys {
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
     fn choose_studio_task() -> i32 = "pp_win_choose_studio_task"
+    fn studio_ui(key: [u8], op: u32, mut data: [u8]) -> i64 = "pp_win_studio_ui"
     fn shot_card(id: u64, action: u32) -> i32 = "pp_win_shot_card"
     fn studio(task: u32) -> i32 = "pp_win_studio"
     fn studio_cli(key: [u8], path: [u8]) -> i32 = "pp_win_studio_cli"

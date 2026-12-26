@@ -135,7 +135,7 @@ namespace Picarina.Studio {
             return bitmap;
         }
         internal static BitmapSource ClipboardImage() {
-            var data = Clipboard.GetDataObject();
+            var data = ClipboardAccess.Retry(Clipboard.GetDataObject);
             if (data?.GetData("PNG") is Stream png) {
                 if (png.CanSeek)
                     png.Position = 0;
@@ -143,17 +143,12 @@ namespace Picarina.Studio {
             }
             if (data?.GetData(DataFormats.FileDrop) is string[] files && files.Length != 0)
                 return Load(files[0]);
-            var image = Clipboard.GetImage();
+            var image = ClipboardAccess.Retry(Clipboard.GetImage);
             if (image == null)
                 throw new InvalidOperationException("Copy an image or an image file first.");
             return Clean(image);
         }
-        internal static void Copy(BitmapSource bitmap) {
-            var data = new DataObject();
-            data.SetData("PNG", new MemoryStream(Encode(bitmap, ".png")));
-            data.SetImage(Flatten(bitmap));
-            Clipboard.SetDataObject(data, true);
-        }
+        internal static void Copy(BitmapSource bitmap) => ClipboardAccess.SetImage(bitmap);
         static BitmapSource Flatten(BitmapSource bitmap) => Draw(bitmap.PixelWidth, bitmap.PixelHeight, dc => {
             var r = new Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight);
             dc.DrawRectangle(Brushes.White, null, r);

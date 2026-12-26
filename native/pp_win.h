@@ -80,6 +80,7 @@ int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, 
 int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len);
 int32_t pp_win_choose_studio_task(void);
 int32_t pp_win_studio(uint32_t task);
+int64_t pp_win_studio_ui(const uint8_t *key, size_t len, uint32_t op, uint8_t *buf, size_t cap);
 int32_t pp_win_shot_card(uint64_t id, uint32_t action);
 int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, size_t path_len);
 int32_t pp_win_grab(int32_t mode, const uint32_t *theme, size_t count, const uint8_t *icon, size_t icon_len,

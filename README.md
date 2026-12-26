@@ -17,18 +17,18 @@ You can change the shortcut in Settings or assign a separate shortcut to your fa
 
 ## Take a screenshot
 
-Right-click the Picarina tray icon and choose **Capture area**. Point at a window, panel or control and click to copy the highlighted rectangle. The readout below the magnifier shows the target, its size and the pointer coordinates. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
+Right-click the Picarina tray icon and choose **Capture area**. Drag to select a rectangle or hold **Shift** and click to capture a whole window. By default, moving the pointer does not highlight anything. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
 
-- Scroll up to select a larger enclosing panel or window. Scroll down to return to a smaller element. Hold **Shift** for the whole window.
-- The round magnifier follows the pointer. Its white square marks the exact pixel at the intersection of the blue guides. The coordinates below it are relative to the primary monitor and can be negative on other monitors.
+- For automatic selection, enable **Capture** > **General** > **Auto-detect windows and controls**. Hover over a control and click to copy it. Scroll up to select a larger enclosing panel or window, or down for a smaller element.
+- The round magnifier follows the pointer. Its white square marks the exact pixel at the intersection of the blue guides. Press **L** to hide or show the magnifier. The size and coordinates stay visible near the pointer either way. Coordinates are relative to the primary monitor and can be negative on other monitors.
 - Drag in any direction to select an exact area, even across monitors. Release to copy it. The guides and magnifier stay out of the screenshot.
 - Press **Space** to copy the monitor under the pointer or **Enter** to copy all monitors. Press **Esc** or right-click to cancel.
 
-Picarina uses native window bounds and Windows UI Automation. Apps that don't expose individual controls may only highlight a panel or the entire window.
+Automatic selection uses native window bounds and Windows UI Automation. Apps that don't expose individual controls may only highlight a panel or the entire window.
 
 Choose **Capture full desktop** in the tray to copy all monitors immediately. Assign either action under **Settings** > **Hotkeys** > **Quick setup**. Both shortcuts start unassigned.
 
-Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed.
+Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed. Open **More actions** to run a workflow on that frame or use **Choose actions** for a one-time combination. The card stays open while you choose. **Esc** goes back.
 
 ## Capture tools and Studio
 

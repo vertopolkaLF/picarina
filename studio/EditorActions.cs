@@ -98,13 +98,13 @@ namespace Picarina.Studio {
                 Put(m);
                 return;
             }
-            if (Clipboard.ContainsImage() || Clipboard.ContainsFileDropList() || Clipboard.ContainsData("PNG")) {
+            if (ClipboardAccess.Retry(Clipboard.ContainsImage) || ClipboardAccess.Retry(Clipboard.ContainsFileDropList) || ClipboardAccess.Retry(() => Clipboard.ContainsData("PNG"))) {
                 AddImage(Raster.ClipboardImage(), null);
                 return;
             }
-            if (Clipboard.ContainsText()) {
+            if (ClipboardAccess.Retry(Clipboard.ContainsText)) {
                 var mark = NewMark(Tool.Text);
-                mark.Text = Clipboard.GetText();
+                mark.Text = ClipboardAccess.Retry(Clipboard.GetText);
                 mark.Set(new Point(10, 10), new Point(Math.Max(30, Doc.W - 10), Math.Min(Math.Max(Doc.H, 64), 160)));
                 Put(mark);
             }
@@ -295,7 +295,7 @@ namespace Picarina.Studio {
             int x = UI.Clamp((int)p.X, 0, Doc.W - 1), y = UI.Clamp((int)p.Y, 0, Doc.H - 1);
             var color = text ? Filters.TextColor(Raster.Crop(src, Doc.Region(new Rect(x - 8, y - 8, 17, 17)))) : Filters.Sample(src, x, y);
             string value = DataTools.ColorValue(color, prefs.ColorFormat);
-            Clipboard.SetText(value);
+            ClipboardAccess.SetText(value);
             Notify(value + " copied");
         }
         void Read(bool qr) {

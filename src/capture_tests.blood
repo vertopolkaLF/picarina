@@ -57,7 +57,10 @@ test "Capture controls save immediately and inputs only commit on Enter or blur"
     update_app(mut st, .CaptureOption { action: .Edit { index: 0u64 } }, mut cmds)
     assert capture_value(st.capture_options, "Adjust") == "true" && st.capture_options.pending_write
     st.capture_options.pending_write = false
-    update_app(mut st, .CaptureOption { action: .Edit { index: 3u64 } }, mut cmds)
+    update_app(mut st, .CaptureOption { action: .Edit { index: 1u64 } }, mut cmds)
+    assert capture_value(st.capture_options, "AutoDetect") == "true" && st.capture_options.pending_write
+    st.capture_options.pending_write = false
+    update_app(mut st, .CaptureOption { action: .Edit { index: 4u64 } }, mut cmds)
     assert st.capture_options.picker is .Some(_) && !st.capture_options.pending_write
     update_app(mut st, .CaptureOption { action: .Pick { item: 2u64 } }, mut cmds)
     assert capture_value(st.capture_options, "ColorFormat") == "RGB" && st.capture_options.pending_write
@@ -115,7 +118,7 @@ test "Native capture workflows have independent overrides and never reuse remove
     c.pending_write = false
     capture_page(mut c, 0u64)
     assert !c.pending_write
-    assert !capture_action(mut c, .Edit { index: 5u64 })
+    assert !capture_action(mut c, .Edit { index: 6u64 })
     assert c.pending_links && !c.pending_write
     let copy = std.json.decode<CaptureData>(std.json.encode(c.data))?
     assert copy.flows.len() == 5u64 && copy.next_id == 6u64

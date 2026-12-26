@@ -9,8 +9,7 @@ static bool shot_sent;
 
 static bool shot_ini(wchar_t *path, size_t cap) {
 #ifdef PP_SHOT_TEST
-    (void)path; (void)cap;
-    return false;
+    return test_ini[0] && !wcscpy_s(path, cap, test_ini);
 #else
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, (DWORD)cap);
     if (!n || n + 30 >= cap) return false;
@@ -23,6 +22,7 @@ static bool shot_ini(wchar_t *path, size_t cap) {
 static void shot_options(Screenshot *s) {
     wchar_t ini[4096];
     if (!shot_ini(ini, ARRAYSIZE(ini))) return;
+    s->auto_detect = GetPrivateProfileIntW(L"Capture", L"AutoDetect", 0, ini) != 0;
     s->adjust = GetPrivateProfileIntW(L"Capture", L"Adjust", 0, ini) != 0;
     s->workflow = GetPrivateProfileIntW(L"Capture", L"Workflow", 0, ini) != 0;
     s->cursor = GetPrivateProfileIntW(L"Capture", L"Cursor", 0, ini) != 0;

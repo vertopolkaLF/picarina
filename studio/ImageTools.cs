@@ -35,7 +35,7 @@ namespace Picarina.Studio {
                 chip.Background = UI.BrushOf(hex);
                 var color = UI.ParseColor(hex);
                 var ratios = UI.Label($"White   {Filters.Contrast(color, Colors.White):0.00}     Black   {Filters.Contrast(color, Colors.Black):0.00}", 12, "Muted");
-                content.Add(UI.Dock(ratios, left: UI.Row(chip, UI.Btn(hex, () => Clipboard.SetText(hex), "copy")),
+                content.Add(UI.Dock(ratios, left: UI.Row(chip, UI.Btn(hex, () => ClipboardAccess.SetText(hex), "copy")),
                     right: UI.Label($"{pair.Value * 400.0 / pixels.Length:0.0}%", 12, "Tint")));
             }
             content.Add(UI.Label("Estimated from a 1,024 px sample grouped by nearby colors. Ratios use WCAG relative luminance.", 12, "Muted"));

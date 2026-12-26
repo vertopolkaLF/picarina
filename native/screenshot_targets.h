@@ -25,7 +25,7 @@ static BOOL CALLBACK shot_window(HWND hwnd, LPARAM param) {
     if ((ex & WS_EX_TRANSPARENT) && (ex & WS_EX_LAYERED)) return TRUE;
     wchar_t cls[64] = {0};
     GetClassNameW(hwnd, cls, ARRAYSIZE(cls));
-    if (!wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Progman") ||
+    if (!wcscmp(cls, L"PicarinaScreenshot") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Progman") ||
         !wcscmp(cls, L"tooltips_class32") || !wcscmp(cls, L"SysShadow")) return TRUE;
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
@@ -54,24 +54,28 @@ static bool shot_add_level(ShotPath *path, RECT rect, int type) {
 }
 
 // The topmost HWND under the pointer is now our own overlay. Use the Z order
-// saved with the frozen frame and descend from that window instead.
+// saved with the frozen frame. Shift only needs this top-level lookup.
+static HWND shot_window_at(const ShotWindows *windows, POINT point, RECT screen, RECT *bounds) {
+    for (unsigned i = 0; i < windows->count; ++i) {
+        if (PtInRect(&windows->items[i].rect, point) &&
+            IntersectRect(bounds, &windows->items[i].rect, &screen)) return windows->items[i].window;
+    }
+    return NULL;
+}
+
 static ShotPath shot_native_path(const ShotWindows *windows, POINT point, RECT screen) {
     ShotPath path = {.point = point};
-    for (unsigned i = 0; i < windows->count; ++i) {
-        RECT r;
-        if (!PtInRect(&windows->items[i].rect, point) ||
-            !IntersectRect(&r, &windows->items[i].rect, &screen)) continue;
-        HWND parent = path.window = windows->items[i].window;
-        path.levels[path.count++] = (ShotTarget){r, UIA_WindowControlTypeId};
-        for (unsigned depth = 0; depth < SHOT_LEVELS; ++depth) {
-            POINT local = point;
-            if (!ScreenToClient(parent, &local)) break;
-            HWND child = ChildWindowFromPointEx(parent, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
-            if (!child || child == parent || !GetWindowRect(child, &r)) break;
-            shot_add_level(&path, r, 0);
-            parent = child;
-        }
-        break;
+    RECT r;
+    HWND parent = path.window = shot_window_at(windows, point, screen, &r);
+    if (!parent) return path;
+    path.levels[path.count++] = (ShotTarget){r, UIA_WindowControlTypeId};
+    for (unsigned depth = 0; depth < SHOT_LEVELS; ++depth) {
+        POINT local = point;
+        if (!ScreenToClient(parent, &local)) break;
+        HWND child = ChildWindowFromPointEx(parent, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
+        if (!child || child == parent || !GetWindowRect(child, &r)) break;
+        shot_add_level(&path, r, 0);
+        parent = child;
     }
     return path;
 }

@@ -3,6 +3,7 @@ namespace picarina
 enum CliAction {
     OpenSettings
     CaptureSettings
+    StudioUi { pub token: str }
     StartBackground
     PastePng
     QuitRunning
@@ -11,6 +12,9 @@ enum CliAction {
 }
 
 fn parse_cli_args(args: [str]) -> CliAction {
+    if args.len() == 2u64 && args[0] == "--studio-ui" {
+        return .StudioUi { token: args[1].clone() }
+    }
     if args.len() == 2u64 && args[0] == "--view" {
         return .ViewFile { path: args[1].clone() }
     }
@@ -168,6 +172,11 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
 }
 
 fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.sys.Fs } {
+    if payload.starts_with("studio-ui\t") {
+        let parts = payload.split("\t")
+        if parts.len() == 2u64 { receive_studio_ui(mut state, parts[1]) }
+        return
+    }
     if payload == "capture-settings" {
         state.pending_capture_tab = true
         return
@@ -493,7 +502,8 @@ fn upload_card_icon(mut win: ui.Window, glyph: UiIcon, rgb: u32 = COL_TEXT_SECON
 fn sync_card_windows(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) needs { Win32Sys, ui.WindowHost } {
     for i in 0u64..state.cards.len() {
         let id = state.cards[i].id
-        let interactive = state.cards[i].renaming || state.cards[i].status is .ChoosingFormat { .. }
+        let interactive = state.cards[i].renaming || state.cards[i].status is .ChoosingFormat { .. } ||
+            (state.cards[i].shot_menu.open && state.cards[i].exit_ms is .None)
         let handle = state.cards[i].native_handle
         let background = state.config.background_chooser && !state.hk_editor.recording && !state.capturing &&
             !state.cards[i].renaming && state.cards[i].status is .ChoosingFormat { .. } &&
@@ -834,14 +844,34 @@ fn flush_side_effects(
             dirty = true
         }
     }
+    for i in 0u64..state.cards.len() {
+        if state.cards[i].shot_menu.load {
+            let prefs = CaptureOptions {}
+            load_capture_options(mut prefs)
+            fill_shot_menu(mut state.cards[i].shot_menu, prefs)
+            dirty = true
+        }
+    }
     if state.pending_shot_action is .Some((id, action)) {
         state.pending_shot_action = .None
-        if Win32Sys.shot_card(id, action) == 0i32 {
+        let succeeded = false
+        if find_card_index(state, id) is .Some(i) {
+            if !state.cards[i].studio_key.is_empty() {
+                succeeded = reply_studio_ui(state.cards[i].studio_key, action)
+                state.cards[i].studio_key = ""
+                state.cards[i].has_capture = false
+            } else {
+                succeeded = Win32Sys.shot_card(id, action) != 0i32
+            }
+        }
+        if !succeeded {
             show_error_card(mut state, "Screenshot", "Capture unavailable or Studio missing")
         }
         dismiss_card(mut state, id)
         dirty = true
     }
+    for key in state.pending_studio_dismiss { let _ = reply_studio_ui(key, 5u32) }
+    state.pending_studio_dismiss.clear()
     while !state.pending_release_shots.is_empty() {
         let id = try { state.pending_release_shots.pop()? } catch { NotFound => 0u64 }
         let _ = Win32Sys.shot_card(id, 5u32)
@@ -1202,7 +1232,9 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
                 state.cards[ci].icon_left = upload_card_icon(mut win, .ChevronLeft)
                 state.cards[ci].icon_close = upload_card_icon(mut win, .Close)
                 if state.cards[ci].status is .ScreenshotCopied {
-                    state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT)
+                    if state.cards[ci].result.folder { state.cards[ci].icon_folder = upload_card_icon(mut win, .Explorer) }
+                    if state.cards[ci].result.retry { state.cards[ci].icon_done = upload_card_icon(mut win, .Warning, COL_ERR_TEXT) }
+                    else { state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT) }
                 }
                 if state.cards[ci].status is .Error { is_no_image: true, .. } {
                     state.cards[ci].icon_warning = upload_card_icon(mut win, .Warning, COL_ERR_TEXT)

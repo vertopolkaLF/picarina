@@ -66,7 +66,7 @@ namespace Picarina.Studio {
                         status.Text = string.IsNullOrWhiteSpace(result) ? "No text found. Try another language or scale." :
                             "You can edit this text. Changing recognition settings replaces edits.";
                         if (automatic.IsChecked == true && result.Length > 0) {
-                            Clipboard.SetText(result);
+                            ClipboardAccess.SetText(result);
                             status.Text = "Text copied. Edit below to correct the result.";
                         }
                         return;
@@ -107,7 +107,7 @@ namespace Picarina.Studio {
                 UI.Btn("Clipboard", () => Read(Raster.ClipboardImage()), "clipboard"));
             var controls = UI.Wrap(UI.Label("Language", 12, "Muted"), language, UI.Label("Scale", 12, "Muted"), scale, join, automatic);
             var top = UI.Col(source, UI.Box(sample, "Base", 6), controls);
-            var footer = UI.Col(status, UI.Wrap(UI.Btn("Copy", () => { Clipboard.SetText(Result()); status.Text = "Text copied."; }, "copy", true),
+            var footer = UI.Col(status, UI.Wrap(UI.Btn("Copy", () => { ClipboardAccess.SetText(Result()); status.Text = "Text copied."; }, "copy", true),
                 UI.Btn("Save text", Save, "save_2"), UI.Btn("Recognize again", Recognize, "scan"), UI.Btn("Close", win.Close)));
             win.Content = UI.Box(UI.Dock(output, top, footer), "Card", 14, 0);
             win.AllowDrop = true;

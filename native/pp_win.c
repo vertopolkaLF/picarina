@@ -63,6 +63,7 @@ __asm__(".section .drectve\n"
 #define PP_MAX_HOTKEYS 128u
 #define PP_EV_QUEUE_CAP 128u
 #include "studio.h"
+#include "studio_ui.h"
 #include "screenshot.h"
 
 static const wchar_t *kMutexName = L"Local\\Picarina_SingleInstance_v1";
@@ -894,7 +895,7 @@ int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
     }
     HWND target = FindWindowW(kWindowClass, NULL);
     // Explorer may start several clients before the first one creates the tray window.
-    for (int i = 0; !target && i < 50 && len >= 13 && !memcmp(msg, "convert-file\t", 13); ++i) {
+    for (int i = 0; !target && i < 50 && ((len >= 13 && !memcmp(msg, "convert-file\t", 13)) || (len >= 10 && !memcmp(msg, "studio-ui\t", 10))); ++i) {
         Sleep(20);
         target = FindWindowW(kWindowClass, NULL);
     }

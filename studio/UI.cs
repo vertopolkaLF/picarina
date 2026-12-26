@@ -274,7 +274,7 @@ namespace Picarina.Studio {
             var win = Window(title, 660, 498, owner);
             var text = Input(value, multiline: true);
             text.IsReadOnly = true;
-            var buttons = Wrap(Btn("Copy", () => Clipboard.SetText(text.Text), "copy", true),
+            var buttons = Wrap(Btn("Copy", () => ClipboardAccess.SetText(text.Text), "copy", true),
                                Btn("Save text", () => File.WriteAllText(Save(win, title + ".txt", "Text|*.txt"), text.Text), "save_2"),
                                Btn("Close", win.Close));
             win.Content = Box(Dock(text, Label(title, 18, "Ink", true), buttons), "Card", 12, 0);

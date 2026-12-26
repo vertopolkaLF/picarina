@@ -21,7 +21,7 @@ typedef struct {
     int x, y, w, h;
     POINT anchor, pointer;
     bool pressed, dragging, closing, whole;
-    bool adjust, workflow, cursor, hide_lens, fixed, square, zoomed, precise;
+    bool adjust, auto_detect, workflow, cursor, hide_lens, fixed, square, zoomed, precise;
     unsigned action, grip;
     int mode;
     RECT region, original_region;
@@ -185,6 +185,14 @@ static RECT shot_selection(const Screenshot *s) {
         return shot_area(s->anchor, p, s->w, s->h);
     }
     if (s->pressed) return s->pressed_rect;
+    if (!s->auto_detect) {
+        if (!s->whole) return (RECT){0};
+        POINT point = {s->x + s->pointer.x, s->y + s->pointer.y};
+        RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h}, window;
+        if (!shot_window_at(&s->windows, point, screen, &window)) return (RECT){0};
+        OffsetRect(&window, -s->x, -s->y);
+        return window;
+    }
     if (!s->path.count) return (RECT){0};
     RECT r = s->path.levels[s->whole ? 0 : s->level].rect;
     OffsetRect(&r, -s->x, -s->y);
@@ -229,6 +237,28 @@ static int shot_help_height(const Screenshot *s) {
     return s->help == SHOT_SHORTCUTS ? s->ui.shortcuts.h : s->help == SHOT_HINT ? s->ui.hint.h : 0;
 }
 
+static void shot_detect_target(HWND hwnd, Screenshot *s, POINT p) {
+    POINT physical = {s->x + p.x, s->y + p.y};
+    RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h};
+    ShotPath next = shot_native_path(&s->windows, physical, screen);
+    // Keep a refined hit and the user's chosen level while inside that control.
+    bool keep = s->path.count && next.window == s->native.window && next.count && next.count == s->native.count &&
+        EqualRect(&s->native.levels[next.count - 1].rect, &next.levels[next.count - 1].rect) &&
+        PtInRect(&s->path.levels[s->path.count - 1].rect, physical) &&
+        s->path.window == next.window;
+    s->native = next;
+    if (!keep) {
+        s->path = s->native;
+        s->level = s->path.count ? s->path.count - 1 : 0;
+        s->level_locked = false;
+    }
+    // Sample the latest position at most once per interval, even during
+    // continuous mouse motion. A known leaf cannot reveal a deeper control.
+    if (s->probe && s->native.count && !s->level_locked && !s->probe_queued &&
+        !(keep && shot_leaf(s->path.levels[s->level].type)))
+        s->probe_queued = SetTimer(hwnd, SHOT_PROBE_TIMER, 35, NULL) != 0;
+}
+
 static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
     RECT before = shot_selection(s), monitor = shot_monitor(s);
     bool same_monitor = PtInRect(&monitor, p);
@@ -249,28 +279,10 @@ static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
         }
         return;
     }
-    POINT physical = {s->x + p.x, s->y + p.y};
-    RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h};
-    ShotPath next = shot_native_path(&s->windows, physical, screen);
-    // Keep a refined hit and the user's chosen level while inside that control.
-    bool keep = s->path.count && next.window == s->native.window && next.count && next.count == s->native.count &&
-        EqualRect(&s->native.levels[next.count - 1].rect, &next.levels[next.count - 1].rect) &&
-        PtInRect(&s->path.levels[s->path.count - 1].rect, physical) &&
-        s->path.window == next.window;
-    s->native = next;
-    if (!keep) {
-        s->path = s->native;
-        s->level = s->path.count ? s->path.count - 1 : 0;
-        s->level_locked = false;
-    }
+    if (s->auto_detect) shot_detect_target(hwnd, s, p);
     RECT after = shot_selection(s);
     if (!same_monitor || move_help || !EqualRect(&before, &after)) InvalidateRect(hwnd, NULL, FALSE);
     else shot_dirty_pointer(hwnd, s, monitor, u);
-    // Sample the latest position at most once per interval, even during
-    // continuous mouse motion. A known leaf cannot reveal a deeper control.
-    if (s->probe && s->native.count && !s->level_locked && !s->probe_queued &&
-        !(keep && shot_leaf(s->path.levels[s->level].type)))
-        s->probe_queued = SetTimer(hwnd, SHOT_PROBE_TIMER, 35, NULL) != 0;
 }
 
 static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
@@ -326,10 +338,10 @@ static void shot_key(HDC dc, const ShotStyle *ui, const ShotPanel *cap, int x, i
 
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
-    static const struct { const wchar_t *key, *action; } keys[] = {
-        {L"Click", L"Copy target"}, {L"Space", L"This monitor"},
+    const struct { const wchar_t *key, *action; } keys[] = {
+        {s->auto_detect ? L"Click" : NULL, L"Copy target"}, {L"Space", L"This monitor"},
         {L"Drag", L"Select area"}, {L"Enter", L"All screens"},
-        {L"Wheel", L"Change level"}, {L"Esc", L"Cancel"},
+        {s->auto_detect ? L"Wheel" : NULL, L"Change level"}, {L"Esc", L"Cancel"},
         {L"Shift", L"Window / square"}, {L"F1", L"Hide shortcuts"},
         {L"F2", L"Adjust area"}, {L"Arrows", L"Move by 1 px"},
         {L"E", L"Edit"}, {L"P", L"Pin"},
@@ -364,6 +376,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
                   s->fixed ? L"Drag to adjust, Enter to finish" :
                   s->mode==1 ? L"Click a pixel or drag for average" :
                   s->adjust ? L"Select an area, then press Enter" :
+                  !s->auto_detect ? L"Drag to select an area" :
                   s->action || shot_pipe || s->workflow ? L"Click a target or drag to select" :
                   L"Click to copy or drag to select", p->secondary, DT_LEFT);
         shot_key(dc, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
@@ -373,8 +386,11 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
         SetDCBrushColor(dc, native_color(p->rim));
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
         FillRect(dc, &divider, GetStockObject(DC_BRUSH));
+        int slot = 0;
         for (int i = 0; i < (int)ARRAYSIZE(keys); ++i) {
-            int col = x + 2*u + (i%2)*w/2, top = y + 8*u + (i/2)*4*u;
+            if (!keys[i].key) continue;
+            int col = x + 2*u + (slot%2)*w/2, top = y + 8*u + (slot/2)*4*u;
+            ++slot;
             shot_key(dc, ui, &ui->keycap, col, top+u/2, keys[i].key);
             shot_text(dc, ui->body, (RECT){col+8*u, top, col+21*u, top+4*u},
                       keys[i].action, p->secondary, DT_LEFT);
@@ -395,8 +411,7 @@ static void shot_frame(HDC dc, RECT r, const NativePalette *p) {
 #include "screenshot_loupe.h"
 #include "screenshot_adjust.h"
 
-// Restore the frozen pixels and compose all decorations offscreen. In
-// particular, the lens, its outline and the readout must appear together.
+// Restore the frozen pixels and compose all decorations offscreen.
 static void shot_compose(Screenshot *s, HRGN dirty) {
     HDC dc = s->frame.dc;
     SelectClipRgn(dc, dirty);
@@ -420,7 +435,7 @@ static void shot_compose(Screenshot *s, HRGN dirty) {
         if (selected) shot_frame(dc, r, &s->ui.palette);
         if (s->fixed) shot_handles(dc, r, s);
         RECT help = shot_help(dc, s, monitor, unit);
-        if (!s->hide_lens) shot_loupe(dc, s, monitor, help, r, unit);
+        shot_readout(dc, s, monitor, help, r, unit);
     }
     SelectObject(dc, old);
     SelectClipRgn(dc, NULL);
@@ -643,6 +658,9 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_SHIFT && !s->whole && !s->pressed) {
+            // In manual mode only an explicit Shift request needs window bounds.
+            if (!s->auto_detect && !s->fixed && s->mode != 1 && !s->windows.count)
+                EnumWindows(shot_window, (LPARAM)&s->windows);
             s->whole = true;
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
@@ -723,7 +741,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     }
     if (screen) ReleaseDC(NULL, screen);
     EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, FALSE);
-    if (ok && !desktop) EnumWindows(shot_window, (LPARAM)&s->windows);
+    if (ok && !desktop && s->auto_detect) EnumWindows(shot_window, (LPARAM)&s->windows);
     HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, name, L"Picarina Screenshot",
         WS_POPUP, s->x, s->y, s->w, s->h, NULL, NULL, wc.hInstance, NULL) : NULL;
     if (hwnd && !desktop) {
@@ -750,7 +768,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     shot_init_loupe(s);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)s);
     if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
-    s->probe = shot_probe_start(hwnd);
+    if (s->auto_detect) s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);

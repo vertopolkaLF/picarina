@@ -220,6 +220,7 @@ fn cli_command(cli: view CliAction) -> str {
     match cli {
         .OpenSettings => "open-settings"
         .CaptureSettings => "capture-settings"
+        .StudioUi { token } => "studio-ui\t$token"
         .StartBackground | .ViewFile { .. } => ""
         .PastePng => "paste-png"
         .QuitRunning => "quit"

@@ -29,7 +29,7 @@ namespace Picarina.Studio {
         public int Quality = 92, HistoryLimit = 30, Delay = 3, Fps = 30, GifFps = 12, PreRoll = 3;
         public int ScrollDelay = 450, ScrollLimit = 30000, ScrollStep = 3, Interval = 5, AutoCount = 10;
         // These preferences are edited by the native settings form and read from JSON.
-        public bool Adjust = false, Cursor = false, HideLens = false, JoinLines = false;
+        public bool Adjust = false, AutoDetect = false, Cursor = false, HideLens = false, JoinLines = false;
         public bool ManualScroll = false, ReverseScroll = false, CaptureMouse = true, HighlightWhileRecording = false;
         public string OcrLanguage = "";
         public int OcrScale = 0;
@@ -109,6 +109,7 @@ namespace Picarina.Studio {
             }
             Store.Write(Path.Combine(Store.Root, "Workflows.ini"), Encoding.Unicode.GetBytes(names.ToString()));
             Store.Set("Adjust", Adjust);
+            Store.Set("AutoDetect", AutoDetect);
             Store.Set("Cursor", Cursor);
             Store.Set("HideLens", HideLens);
             Store.Set("Workflow", HasWorkflow);

@@ -38,6 +38,7 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
     match page {
         0u64 => {
             fields.push(capture_field("Selection", "Adjust", "Adjust selection before capturing", .Switch))
+            fields.push(capture_field("Selection", "AutoDetect", "Auto-detect windows and controls", .Switch))
             fields.push(capture_field("Selection", "Cursor", "Include the mouse pointer", .Switch))
             fields.push(capture_field("Selection", "HideLens", "Hide the magnifier by default", .Switch))
             fields.push(capture_field("Selection", "ColorFormat", "Copy colors as", .Choice))

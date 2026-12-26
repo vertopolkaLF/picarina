@@ -245,7 +245,7 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
         .chain([0])
         .collect();
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
-    for key in ["Adjust", "Cursor", "HideLens", "Workflow"] {
+    for key in ["Adjust", "AutoDetect", "Cursor", "HideLens", "Workflow"] {
         let yes = if key == "Workflow" {
             enabled
         } else {
@@ -306,12 +306,24 @@ mod tests {
         let mut data = read(&root).unwrap();
         data["ToolKeys"] = json!({"Pen":"X"});
         let mut draft = model(&data, &root.to_string_lossy());
+        let detection = draft["values"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|pair| pair["key"] == "AutoDetect")
+            .unwrap();
+        assert_eq!(detection["value"], "false");
+        detection["value"] = json!("true");
         let mut profile = draft["flows"][1].clone();
         profile["id"] = json!(45);
         draft["flows"].as_array_mut().unwrap().push(profile);
         draft["next_id"] = json!(46);
         save(&root, data, &draft).unwrap();
         let mut back = read(&root).unwrap();
+        assert_eq!(back["AutoDetect"], true);
+        assert!(fs::read_to_string(root.join("Capture.ini"))
+            .unwrap()
+            .contains("AutoDetect=1"));
         assert_eq!(back["ToolKeys"]["Pen"], "X");
         assert_eq!(back["Flows"][4]["Id"], 45);
         assert!(!active(&back["Flows"][0]));

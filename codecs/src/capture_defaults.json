@@ -16,6 +16,7 @@
   "Interval": 5,
   "AutoCount": 10,
   "Adjust": false,
+  "AutoDetect": false,
   "Cursor": false,
   "HideLens": false,
   "JoinLines": false,

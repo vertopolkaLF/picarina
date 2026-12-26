@@ -1,0 +1,63 @@
+namespace picarina
+
+@derive(std.Json)
+pub struct StudioRequest {
+    kind: str = ""
+    title: str = ""
+    verb: str = "Copied"
+    profile: u64 = 0u64
+    ask: bool = false
+    retry: bool = false
+    folder: bool = false
+    text: bool = false
+    w: u32 = 0u32
+    h: u32 = 0u32
+    pw: u32 = 0u32
+    ph: u32 = 0u32
+}
+
+fn reply_studio_ui(token: str, action: u32) -> bool needs { Win32Sys } {
+    let key = std.bytes.of_str(token)
+    let buf = alloc_zero_bytes(1u64)
+    Win32Sys.studio_ui(key.view_of(), action + 1u32, mut buf.items.slice_mut(0u64, 1u64)) == 1i64
+}
+
+fn present_studio_card(mut state: AppState, token: str, move request: StudioRequest, move pixels: Vec<u8>) -> bool {
+    if request.kind != "card" || request.w == 0u32 || request.h == 0u32 ||
+        request.pw == 0u32 || request.ph == 0u32 || request.pw > 96u32 || request.ph > 96u32 ||
+        pixels.len() != request.pw.to_u64() * request.ph.to_u64() * 4u64 { return false }
+    let i = state.cards.len()
+    let id = state.next_card_id
+    screenshot_copied(mut state, request.w, request.h, RgbaImage { w: request.pw, h: request.ph, pixels: move pixels })
+    state.cards[i].has_capture = true
+    state.cards[i].studio_key = token.clone()
+    state.cards[i].stem = request.title.clone()
+    if request.retry { state.cards[i].remaining_ms = 20000u64 }
+    let ask = request.ask
+    state.cards[i].result = move request
+    if ask { edit_shot_menu(mut state, id, .Open) }
+    true
+}
+
+fn receive_studio_ui(mut state: AppState, token: str) needs { Win32Sys } {
+    let key = std.bytes.of_str(token)
+    if key.len() != 32u64 { return }
+    for card in state.cards { if card.studio_key == token { return } }
+    let buf = alloc_zero_bytes(4096u64)
+    let n = Win32Sys.studio_ui(key.view_of(), 0u32, mut buf.items.slice_mut(0u64, buf.len()))
+    if n < 0i64 {
+        buf = alloc_zero_bytes((-n).to_u64())
+        n = Win32Sys.studio_ui(key.view_of(), 0u32, mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if n <= 0i64 { return }
+    let json = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
+    if (try std.json.decode<StudioRequest>(json)) is .Ok(request) {
+        if request.kind == "card" && request.pw <= 96u32 && request.ph <= 96u32 {
+            let size = request.pw.to_u64() * request.ph.to_u64() * 4u64
+            let pixels = alloc_zero_bytes(size)
+            let read = Win32Sys.studio_ui(key.view_of(), 1u32, mut pixels.items.slice_mut(0u64, size))
+            if read == size.to_i64() && present_studio_card(mut state, token, move request, move pixels) { return }
+        }
+    }
+    let _ = reply_studio_ui(token, 5u32)
+}

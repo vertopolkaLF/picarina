@@ -163,6 +163,10 @@ fn capture_input(mut state: AppState, index: u64, move event: InputEdit) {
     if blur && state.capture_options.editing == .Some(index) { commit_capture_input(mut state) }
 }
 
+fn capture_copy_modes() -> Vec<str> {
+    ["Image", "None", "File", "File path", "Folder path", "OCR text", "QR contents"]
+}
+
 fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
     match key {
         "ColorFormat" => ["HEX", "HEXA", "RGB", "RGBA", "HSL", "OKLCH"]
@@ -184,7 +188,7 @@ fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
             move out
         }
         "FFmpegPreset" => ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"]
-        "Clipboard" => ["Image", "None", "File", "File path", "Folder path", "OCR text", "QR contents"]
+        "Clipboard" => capture_copy_modes()
         "Source" => ["Area", "Active window", "Active monitor", "Full desktop", "Last region", "Custom region",
             "Choose window", "Choose monitor", "Delayed capture", "Scrolling area", "Scrolling upwards", "Clipboard image", "Image file"]
         "Effect" => ["Original", "Grayscale", "Invert", "Sepia", "Brightness", "Contrast", "Saturation",

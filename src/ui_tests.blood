@@ -96,6 +96,64 @@ test "screenshot result actions fit and release their own capture" {
     assert st.pending_release_shots.len() == 1u64 && st.pending_release_shots[0] == 1u64
 }
 
+test "More actions expands the same card, pauses expiry and runs one-shot choices" {
+    let st = AppState.new(default_config())
+    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    st.cards[0].has_capture = true
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let root = ui.key("card_1").child("surface")
+    card_input(mut scene, mut st, .Activate { id: root.child("top").child("info").child("meta").child("more") })
+    assert st.cards[0].shot_menu.open && st.pending_shot_action is .None
+    let prefs = capture_fixture()
+    capture_put(mut prefs.data.flows[0].values, "Clipboard", "None")
+    fill_shot_menu(mut st.cards[0].shot_menu, prefs)
+    for _ in 0u64..200u64 { let _ = tick_cards(mut st, 33u64) }
+    assert st.cards.len() == 1u64 && st.cards[0].exit_ms is .None
+    let expanded = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = expanded.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let commands = root.child("commands")
+    card_input(mut expanded, mut st, .Activate { id: commands.child("choose") })
+    assert st.cards[0].shot_menu.custom
+    card_input(mut expanded, mut st, .Key { key: .Escape })
+    assert !st.cards[0].shot_menu.custom && st.cards[0].shot_menu.open
+    card_input(mut expanded, mut st, .Activate { id: commands.child("choose") })
+    edit_shot_menu(mut st, 1u64, .Toggle { index: 2u64 })
+    edit_shot_menu(mut st, 1u64, .File { index: 1u64 })
+    card_input(mut expanded, mut st, .Activate { id: commands.child("apply") })
+    let .Some((id, choice)) = st.pending_shot_action else {
+        assert false
+        return
+    }
+    assert id == 1u64 && choice == (65536u32 | 16384u32 | 2048u32 | 4u32)
+    assert capture_lookup(prefs.data.flows[0].values, "Pin") == "false"
+}
+
+test "paged screenshot workflows use stable IDs and Back restores expiration" {
+    let st = AppState.new(default_config())
+    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    st.cards[0].has_capture = true
+    edit_shot_menu(mut st, 1u64, .Open)
+    let prefs = capture_fixture()
+    prefs.data.flows.push(CaptureFlow { id: 45u64, values: copy_capture_values(prefs.data.blank) })
+    fill_shot_menu(mut st.cards[0].shot_menu, prefs)
+    edit_shot_menu(mut st, 1u64, .Page { start: 4u64 })
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let rows = ui.key("card_1").child("surface").child("workflows")
+    card_input(mut scene, mut st, .Activate { id: rows.child("row_0").child("flow_4") })
+    assert st.pending_shot_action == .Some((1u64, 1045u32))
+    st.pending_shot_action = .None
+    card_input(mut scene, mut st, .Key { key: .Escape })
+    assert !st.cards[0].shot_menu.open
+    let _ = tick_cards(mut st, 6000u64)
+    assert st.pending_release_shots.len() == 1u64
+}
+
 test "area selection keeps the UI session alive and a copied screenshot expires without a paste" {
     let st = AppState.new(default_config())
     st.settings_visible = false

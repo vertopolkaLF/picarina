@@ -1,14 +1,10 @@
 using System;
-using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace Picarina.Studio {
     static class Workflow {
@@ -47,7 +43,7 @@ namespace Picarina.Studio {
                     Workspace.Edit(settings, doc);
                     return;
                 case "copy":
-                    Raster.Copy(frame.Image);
+                    CopyResult(frame.Image, settings, () => Raster.Copy(frame.Image));
                     return;
                 case "save-as":
                     Store.SaveAs(null, frame.Image, settings);
@@ -56,8 +52,8 @@ namespace Picarina.Studio {
                 case "text-color": {
                         var color = command == "text-color" ? Filters.TextColor(frame.Image) : DataTools.FrameColor(frame);
                         string text = DataTools.ColorValue(color, settings.ColorFormat);
-                        Clipboard.SetText(text);
-                        Toast(frame.Image, text + " copied", settings);
+                        if (CopyResult(frame.Image, settings, () => ClipboardAccess.SetText(text)))
+                            Toast(frame.Image, text + " copied", settings, verb: "Copied");
                         return;
                     }
                 case "ruler":
@@ -75,8 +71,8 @@ namespace Picarina.Studio {
                         }
                         if (string.IsNullOrWhiteSpace(value))
                             throw new InvalidOperationException(command == "qr" ? "No QR code found." : "No text or QR code found.");
-                        Clipboard.SetText(value);
-                        Toast(frame.Image, command == "qr" ? "QR content copied" : "Text copied", settings, value);
+                        if (CopyResult(frame.Image, settings, () => ClipboardAccess.SetText(value)))
+                            Toast(frame.Image, command == "qr" ? "QR content copied" : "Text copied", settings, value, verb: "Copied");
                         return;
                     }
                 case "capture-save": {
@@ -87,7 +83,7 @@ namespace Picarina.Studio {
             }
             var flow = profile ?? settings.Flows[0];
             if (command == "quick" || flow.Quick) {
-                flow = Quick(frame.Image, settings, flow);
+                flow = BloodUI.Choose(frame.Image, settings, flow);
                 if (flow == null)
                     return;
             }
@@ -103,70 +99,49 @@ namespace Picarina.Studio {
             } else
                 Output(doc);
         }
-        static Flow Quick(BitmapSource src, Settings settings, Flow flow) {
-            var win = UI.Window("After capture", 560, 494);
-            var preview = new Image { Height = 188, Source = Raster.Fit(src, 560), Stretch = Stretch.Uniform };
-            Flow result = null;
-            Button ActionButton(string name, string icon, Flow task) => UI.Btn(name, () => { result = task; win.DialogResult = true; }, icon);
-            var actions = UI.Wrap(
-                ActionButton("Copy", "copy", new Flow()),
-                ActionButton("Edit", "edit", new Flow { Editor = true }),
-                ActionButton("Save", "save_2", new Flow { Save = true, Clipboard = "None" }),
-                ActionButton("Save as", "file_export", new Flow { SaveAs = true, Clipboard = "None" }),
-                ActionButton("Pin", "pin", new Flow { Pin = true, Clipboard = "None", Notify = false }),
-                ActionButton("Print", "print", new Flow { Print = true, Clipboard = "None", Notify = false }),
-                ActionButton("OCR", "scan", new Flow { Clipboard = "OCR text" }),
-                ActionButton("QR", "qrcode", new Flow { Clipboard = "QR contents" }));
-            actions.Add(UI.Btn("Choose actions...", () => {
-                var once = Store.Json().Deserialize<Flow>(Store.Json().Serialize(flow));
-                var edit = UI.Check("Review in the editor", once.Editor);
-                var copyAs = UI.Choice(Preferences.CopyModes, Array.IndexOf(Preferences.CopyModes, once.Clipboard));
-                var save = UI.Choice(new[] { "No extra file", "Save automatically", "Ask for filename" }, once.SaveAs ? 2 : once.Save ? 1 : 0);
-                var thumb = UI.Check("Save a thumbnail", once.Thumbnail);
-                var pin = UI.Check("Pin the result", once.Pin);
-                var history = UI.Check("Keep editable history including original pixels", once.History);
-                var print = UI.Check("Print", once.Print);
-                var reveal = UI.Check("Show file in Explorer", once.Reveal);
-                var analyze = UI.Check("Analyze colors", once.Analyze);
-                var text = UI.Check("Show recognized text", once.ShowText);
-                var qr = UI.Check("Show QR contents", once.ShowQR);
-                var previewAfter = UI.Check("Show completion preview", once.Notify);
-                var views = UI.Col(UI.Label("These changes apply to this capture only. File and path actions save a copy.", 12, "Muted"),
-                    edit, UI.Field("Clipboard", copyAs), UI.Field("Save image", save), thumb, pin, print, history, reveal, analyze, text, qr, previewAfter);
-                var run = UI.Check("Run the configured local program", once.RunApp);
-                if (once.RunApp)
-                    views.Add(run);
-                if (!UI.Form(win, "After capture", views, "Continue", height: 638))
-                    return;
-                once.Quick = false;
-                once.Editor = edit.IsChecked == true;
-                once.Clipboard = (string)copyAs.SelectedItem;
-                once.Save = save.SelectedIndex == 1;
-                once.SaveAs = save.SelectedIndex == 2;
-                once.Thumbnail = thumb.IsChecked == true;
-                once.Pin = pin.IsChecked == true;
-                once.History = history.IsChecked == true;
-                once.Print = print.IsChecked == true;
-                once.Reveal = reveal.IsChecked == true;
-                once.Analyze = analyze.IsChecked == true;
-                once.ShowText = text.IsChecked == true;
-                once.ShowQR = qr.IsChecked == true;
-                once.Notify = previewAfter.IsChecked == true;
-                once.RunApp = run.IsChecked == true;
-                result = once;
-                win.DialogResult = true;
-            }, "settings_3"));
-            var workflows = UI.Wrap();
-            foreach (var task in settings.Flows)
-                workflows.Add(ActionButton(task.Name, "layers", task));
-            var cancel = UI.Btn("Cancel", win.Close);
-            cancel.IsCancel = true;
-            win.Content = UI.Box(UI.Dock(UI.Scroll(UI.Col(preview, actions, UI.Heading("Workflows"), workflows)),
-                UI.Label($"{src.PixelWidth} × {src.PixelHeight} px", 15, "Tint", true),
-                UI.Dock(UI.Label("Esc to discard", 12, "Muted"), right: UI.Row(cancel,
-                    UI.Btn("Continue", () => { result = flow; win.DialogResult = true; }, "check", true)))), "Card", 14, 0);
-            win.ShowDialog();
-            return result;
+        // These IDs are shared with shot_menu.blood. The frame already exists:
+        // never recapture the workflow source or prompt for the same choice again.
+        internal static Flow CardFlow(int choice, Settings settings, Flow original = null) {
+            if (choice >= 6 && choice <= 13) {
+                return choice switch {
+                    6 => new Flow(),
+                    7 => new Flow { Editor = true },
+                    8 => new Flow { Save = true, Clipboard = "None" },
+                    9 => new Flow { SaveAs = true, Clipboard = "None" },
+                    10 => new Flow { Pin = true, Clipboard = "None", Notify = false },
+                    11 => new Flow { Print = true, Clipboard = "None", Notify = false },
+                    12 => new Flow { Clipboard = "OCR text" },
+                    _ => new Flow { Clipboard = "QR contents" }
+                };
+            }
+            bool custom = choice >= 65536 && choice < 131072;
+            if (choice != 1 && !custom && (choice < 1000 || choice > 61000))
+                throw new ArgumentException("Unknown screenshot action.");
+            var source = custom && original != null ? original : settings.FindFlow(custom || choice == 1 ? 0 : choice - 1000);
+            var once = Store.Json().Deserialize<Flow>(Store.Json().Serialize(source));
+            once.Quick = false;
+            if (choice == 1) once.Editor = true; // Compact Edit keeps the configured output actions.
+            if (!custom) return once;
+
+            int copy = (choice >> 11) & 7, file = (choice >> 14) & 3;
+            if (copy >= Preferences.CopyModes.Length || file > 2)
+                throw new ArgumentException("Unknown screenshot output.");
+            once.Clipboard = Preferences.CopyModes[copy];
+            once.Save = file == 1;
+            once.SaveAs = file == 2;
+            bool Flag(int bit) => (choice & (1 << bit)) != 0;
+            once.Editor = Flag(0);
+            once.Thumbnail = Flag(1);
+            once.Pin = Flag(2);
+            once.Print = Flag(3);
+            once.History = Flag(4);
+            once.Reveal = Flag(5);
+            once.Analyze = Flag(6);
+            once.Notify = Flag(7);
+            once.ShowText = Flag(8);
+            once.ShowQR = Flag(9);
+            once.RunApp = source.RunApp && Flag(10);
+            return once;
         }
 
         internal static void Prepare(Document doc, Flow flow, Settings prefs) {
@@ -223,25 +198,15 @@ namespace Picarina.Studio {
             }
             if (flow.History)
                 History.Save(doc, prefs.HistoryLimit);
-            switch (flow.Clipboard) {
-                case "Image":
-                    Raster.Copy(frame);
-                    break;
-                case "File":
-                    Clipboard.SetFileDropList(new StringCollection { file });
-                    break;
-                case "File path":
-                    Clipboard.SetText(file);
-                    break;
-                case "Folder path":
-                    Clipboard.SetText(Path.GetDirectoryName(file));
-                    break;
-                case "OCR text":
-                case "QR contents":
-                    if (!missing)
-                        Clipboard.SetText(text);
-                    break;
-            }
+            Action copy = flow.Clipboard switch {
+                "Image" => () => Raster.Copy(frame),
+                "File" => () => ClipboardAccess.SetFile(file),
+                "File path" => () => ClipboardAccess.SetText(file),
+                "Folder path" => () => ClipboardAccess.SetText(Path.GetDirectoryName(file)),
+                "OCR text" or "QR contents" when !missing => () => ClipboardAccess.SetText(text),
+                _ => null
+            };
+            bool clipboardReady = copy == null || CopyResult(frame, prefs, copy, file);
             if (flow.Pin)
                 Pins.Show(frame, prefs, location);
             if (flow.Print)
@@ -261,10 +226,11 @@ namespace Picarina.Studio {
                 OcrReview.Show(frame, prefs);
             if (flow.ShowQR)
                 UI.Report(null, "QR contents", string.IsNullOrWhiteSpace(decoded) ? "No QR code detected." : decoded);
-            if (missing || flow.Notify) {
+            if (clipboardReady && (missing || flow.Notify)) {
                 string status = missing ? "Nothing recognized. Clipboard unchanged." : file != null ? Path.GetFileName(file) : flow.Clipboard != "None" ? flow.Clipboard + " copied" :
                     flow.Pin ? "Pinned" : flow.History ? "Saved to history" : "Capture complete";
-                Toast(frame, status, prefs, missing ? null : text, file);
+                string verb = missing ? "No result" : copy != null ? "Copied" : file != null ? "Saved" : "Done";
+                Toast(frame, status, prefs, missing ? null : text, file, verb: verb);
             }
             return file;
         }
@@ -273,48 +239,20 @@ namespace Picarina.Studio {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
             "/select,\"" + file + "\"") { UseShellExecute = false })?.Dispose();
 
-        internal static void Toast(BitmapSource image, string title, Settings prefs, string text = null, string file = null) {
-            var win = UI.Window("Capture complete", 374, 116);
-            win.WindowStyle = WindowStyle.None;
-            win.ResizeMode = ResizeMode.NoResize;
-            win.MinHeight = win.MinWidth = 0;
-            win.Height = 118;
-            win.Width = 374;
-            win.ShowInTaskbar = false;
-            win.ShowActivated = false;
-            win.Topmost = true;
-            win.AllowsTransparency = true;
-            win.Background = Brushes.Transparent;
-            var area = SystemParameters.WorkArea;
-            win.WindowStartupLocation = WindowStartupLocation.Manual;
-            win.Left = area.Right - win.Width - 16;
-            win.Top = area.Bottom - win.Height - 16;
-            var thumb = new Image { Source = Raster.Fit(image, 100), Width = 86, Height = 86, Margin = new Thickness(0, 0, 10, 0) };
-            var msg = UI.Label(title, 14, "Ink", true);
-            msg.TextWrapping = TextWrapping.NoWrap;
-            msg.TextTrimming = TextTrimming.CharacterEllipsis;
-            msg.ToolTip = title;
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(text == null ? 4 : 6) };
-            timer.Tick += (_, __) => win.Close();
-            win.Closed += (_, __) => timer.Stop();
-            win.MouseEnter += (_, __) => timer.Stop();
-            win.MouseLeave += (_, __) => timer.Start();
-            void Done(Action action) { timer.Stop(); action(); win.Close(); }
-            var buttons = UI.Row(UI.Btn("", () => Done(() => Workspace.Edit(prefs, new Document(image))), "edit", tip: "Edit"),
-                UI.Btn("", () => Done(() => Pins.Show(image, prefs)), "pin", tip: "Pin"),
-                UI.Btn("", () => Done(() => Store.SaveAs(win, image, prefs)), "save_2", tip: "Save as"));
-            if (file != null)
-                buttons.Add(UI.Btn("", () => Done(() => Reveal(file)), "folder_open", tip: "Show in Explorer"));
-            if (text != null)
-                buttons.Add(UI.Btn("", () => Done(() => UI.Report(win, "Copied text", text)), "text", tip: "View text"));
-            var close = UI.Btn("", win.Close, "close", tip: "Dismiss");
-            close.VerticalAlignment = VerticalAlignment.Top;
-            var card = UI.Box(UI.Dock(UI.Col(msg, UI.Label($"{image.PixelWidth} × {image.PixelHeight} px", 12, "Muted"), buttons), left: thumb, right: close), "Card", 10, 14);
-            card.BorderBrush = UI.B("Rim");
-            card.BorderThickness = new Thickness(1);
-            win.Content = card;
-            win.Show();
-            timer.Start();
+        static bool CopyResult(BitmapSource image, Settings prefs, Action copy, string file = null) {
+            try {
+                copy();
+                return true;
+            } catch (ClipboardBusyException) {
+                // Preserve this result even with completion previews disabled.
+                // Retrying must never repeat a save, print or external command.
+                Toast(image, "Could not copy", prefs, file: file, retryCopy: copy, verb: "Failed");
+                return false;
+            }
         }
+
+        internal static void Toast(BitmapSource image, string title, Settings prefs, string text = null, string file = null,
+                                   Action retryCopy = null, string verb = "Saved") =>
+            BloodUI.Result(image, title, prefs, text, file, retryCopy, verb);
     }
 }

@@ -170,7 +170,7 @@ namespace Picarina.Studio {
                     case Key.C: {
                             var image = Raster.Crop(Doc.Render(false), Doc.Region(surface.Selection));
                             string hex = DataTools.ColorValue(Filters.Average(Raster.Pixels(image)), prefs.ColorFormat);
-                            Clipboard.SetText(hex);
+                            ClipboardAccess.SetText(hex);
                             Notify("Average " + hex + " copied");
                             return true;
                         }

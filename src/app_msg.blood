@@ -95,6 +95,7 @@ pub enum Msg {
     CardDismiss { pub card_id: u64 }
     CardClickBody { pub card_id: u64 }
     ShotAction { pub card_id: u64, pub action: u32 }
+    ShotMenuEdit { pub card_id: u64, pub edit: ShotMenuEdit }
     CardBeginRename { pub card_id: u64 }
     CardCommitRename { pub card_id: u64 }
     CardCancelRename { pub card_id: u64 }
@@ -398,6 +399,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CardDismiss { card_id } => {
             dismiss_card(mut state, card_id)
         }
+        .ShotMenuEdit { card_id, edit } => edit_shot_menu(mut state, card_id, edit)
         .ShotAction { card_id, action } => {
             if find_card_index(state, card_id) is .Some(idx) {
                 if state.cards[idx].has_capture && state.cards[idx].exit_ms is .None {

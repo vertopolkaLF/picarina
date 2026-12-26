@@ -42,10 +42,10 @@ static void shot_card_keep(const Screenshot *s,RECT area) {
     shot_cards=item;
 }
 
-// 0 binds the just-copied result to its Blood card. 1..4 are explicit user
-// actions, 5 releases it when the last frame of the exit animation is gone.
+// 0 binds the just-copied result. 5 releases it after the exit animation.
+// The expanded Blood menu sends only the final selection, never "quick".
 int32_t pp_win_shot_card(uint64_t id,uint32_t action) {
-    static const wchar_t *verbs[]={NULL,L"capture-edit",L"capture-pin",L"capture-save",L"quick"};
+    static const wchar_t *verbs[]={NULL,L"card-1",L"capture-pin",L"capture-save"};
     if (!id) return 0;
     if (action==0) {
         if (!shot_cards || shot_cards->id) return 0;
@@ -57,6 +57,13 @@ int32_t pp_win_shot_card(uint64_t id,uint32_t action) {
     ShotCard *item=*link;
     if (!item) return 0;
     if (action==5) { shot_card_drop(link); return 1; }
-    return action<ARRAYSIZE(verbs) &&
-        studio_frame(verbs[action],item->pixels,item->w,item->x,item->y,item->w,item->h,true);
+    wchar_t choice[32];
+    const wchar_t *verb;
+    if (action < ARRAYSIZE(verbs)) verb = verbs[action];
+    else if ((action >= 6 && action <= 13) || (action >= 1000 && action <= 61000) ||
+             (action >= 65536 && action < 131072)) {
+        swprintf(choice, ARRAYSIZE(choice), L"card-%u", action);
+        verb = choice;
+    } else return 0;
+    return studio_frame(verb,item->pixels,item->w,item->x,item->y,item->w,item->h,true);
 }

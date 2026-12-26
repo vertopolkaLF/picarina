@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -433,6 +434,91 @@ namespace Picarina.Studio {
             Check(difference == 0, "Identical images");
         }
 
+        // Simulate a reader taking the clipboard as soon as the writer closes
+        // it. Any second open would fail, although the reader can already paste.
+        sealed class ClipboardReader : ClipboardAccess.IClipboard {
+            [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr mem);
+            [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr mem);
+            [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr mem);
+            [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr mem);
+            internal int Opens, Clears, Closes, BusyAttempts;
+            internal bool RejectDib;
+            internal byte[] Png, Dib, Text, Drop;
+            public bool Open(IntPtr owner) {
+                Check(owner != IntPtr.Zero && Closes == 0, "Do not reopen the clipboard after publishing");
+                return ++Opens > BusyAttempts;
+            }
+            public bool Empty() => ++Clears == 1;
+            public IntPtr Set(uint format, IntPtr data) {
+                Check(Clears == 1 && Closes == 0, "Write while holding the clipboard");
+                if (RejectDib && format == 8) return IntPtr.Zero;
+                var bytes = new byte[GlobalSize(data).ToUInt32()];
+                Marshal.Copy(GlobalLock(data), bytes, 0, bytes.Length);
+                GlobalUnlock(data);
+                GlobalFree(data);
+                if (format == 8) Dib = bytes;
+                else if (format == 13) Text = bytes;
+                else if (format == 15) Drop = bytes;
+                else Png = bytes;
+                return data;
+            }
+            public void Close() => Closes++;
+        }
+
+        static void ClipboardTests() {
+            var image = Raster.Solid(61, 37, Colors.Orange);
+            var reader = new ClipboardReader { BusyAttempts = 2 };
+            ClipboardAccess.SetImage(image, reader);
+            Check(reader.Opens == 3 && reader.Clears == 1 && reader.Closes == 1, "Only retry before publication");
+            Check(Raster.Pixels(Raster.Decode(new MemoryStream(reader.Png))).SequenceEqual(Raster.Pixels(image)), "Lossless PNG paste");
+            Check(BitConverter.ToInt32(reader.Dib, 0) >= 40 && BitConverter.ToInt32(reader.Dib, 4) == 61 &&
+                  BitConverter.ToInt32(reader.Dib, 8) == 37, "DIB starts at bitmap header");
+            reader = new ClipboardReader { RejectDib = true };
+            ClipboardAccess.SetImage(image, reader);
+            Check(reader.Png != null && reader.Closes == 1, "Successful PNG publication survives failure of a fallback format");
+            reader = new ClipboardReader { BusyAttempts = 100 };
+            try {
+                ClipboardAccess.SetImage(image, reader);
+                Check(false, "Reject an unavailable clipboard");
+            } catch (ClipboardBusyException) {
+                Check(reader.Clears == 0 && reader.Closes == 0, "Never clear or close another owner's clipboard");
+            }
+            reader = new ClipboardReader();
+            ClipboardAccess.SetText("Привет", reader);
+            Check(System.Text.Encoding.Unicode.GetString(reader.Text, 0, 14) == "Привет\0", "Unicode clipboard text");
+            reader = new ClipboardReader();
+            const string file = @"C:\Фото\1.png";
+            ClipboardAccess.SetFile(file, reader);
+            Check(reader.Drop[0] == 20 && reader.Drop[16] == 1 &&
+                  System.Text.Encoding.Unicode.GetString(reader.Drop, 20, 2 * (file.Length + 2)) == file + "\0\0", "Unicode DROPFILES");
+
+            const int busy = unchecked((int)0x800401D0);
+            int attempts = 0;
+            var result = ClipboardAccess.Retry(() => {
+                if (++attempts <= 2) throw new COMException("OpenClipboard Failed", busy);
+                return "copied";
+            });
+            Check(result == "copied" && attempts == 3, "Recover from temporary clipboard contention");
+            attempts = 0;
+            try {
+                ClipboardAccess.Retry(() => {
+                    ++attempts;
+                    throw new COMException("OpenClipboard Failed", busy);
+                });
+                Check(false, "Persistent contention cannot report success");
+            } catch (ClipboardBusyException) {
+                Check(attempts > 1 && attempts <= 6, "Bound clipboard retries");
+            }
+            attempts = 0;
+            var other = new COMException("Unrelated failure", unchecked((int)0x80004005));
+            try {
+                ClipboardAccess.Retry(() => { ++attempts; throw other; });
+                Check(false, "Unrelated COM failure cannot report success");
+            } catch (COMException e) {
+                Check(e == other && attempts == 1, "Do not retry unrelated failures");
+            }
+        }
+
         static void WorkflowTests() {
             var cmd = CaptureCommand.Parse("picarina://grab/delayed=4?then=edit,copy,pin,save");
             Check(cmd.Delay == 4 && cmd.Task == "area" && cmd.Then.Editor && cmd.Then.Pin && cmd.Then.Save && cmd.Then.Clipboard == "Image", "Command actions");
@@ -468,6 +554,18 @@ namespace Picarina.Studio {
             Check(File.ReadAllText(Path.Combine(Store.Root, "Workflows.ini")).Contains("4=Фото & Art"), "Native workflow names");
             Check(Workflow.Finish(d, saved, profile) == Path.Combine(own.Folder, "Custom 78.jpg"), "Per-workflow filename, folder and format");
             Check(saved.Format == "png" && saved.Pattern == settings.Pattern && saved.Folder == settings.Folder, "No capture default changed");
+            profile.Quick = true;
+            saved.FindFlow(0).Quick = true;
+            var editCard = Workflow.CardFlow(1, saved);
+            Check(editCard.Editor && !editCard.Quick && saved.FindFlow(0).Quick, "Compact Edit bypasses the chooser");
+            var card = Workflow.CardFlow(1004, saved);
+            Check(!card.Quick && profile.Quick && card.Id == 4 && card.Pattern == own.Pattern, "Card runs a detached workflow without prompting again");
+            var once = Workflow.CardFlow(65536 | (1 << 14) | (1 << 11) | 4 | 16 | 1024, saved);
+            Check(!once.Quick && once.Save && !once.SaveAs && once.Clipboard == "None" && once.Pin && once.History &&
+                  !once.RunApp && !once.Notify && !saved.FindFlow(0).Pin, "One-shot options cannot enable an unconfigured program or edit defaults");
+            Check(Workflow.CardFlow(7, saved).Editor && Workflow.CardFlow(9, saved).SaveAs &&
+                  Workflow.CardFlow(12, saved).Clipboard == "OCR text" && Workflow.CardFlow(13, saved).Clipboard == "QR contents", "Card actions");
+            saved.FindFlow(0).Quick = false;
             saved.Flows.Remove(profile);
             saved.Save();
             var updated = Settings.Load();
@@ -475,6 +573,9 @@ namespace Picarina.Studio {
             bool missing = false;
             try { updated.FindFlow(4); } catch (InvalidOperationException) { missing = true; }
             Check(missing, "Reject stale workflow shortcut");
+            missing = false;
+            try { Workflow.CardFlow(1004, updated); } catch (InvalidOperationException) { missing = true; }
+            Check(missing, "Reject stale card workflow");
             var stamp = new Stamp { Text = "Review", Size = 16, Margin = 0 };
             Check(!Raster.Pixels(stamp.Apply(d.Source)).SequenceEqual(Raster.Pixels(d.Source)), "Watermark");
             var fill = ImageTools.FillSize(d.Source, 50, 30);
@@ -512,7 +613,7 @@ namespace Picarina.Studio {
                 RasterTests();
                 Store.Root = Path.Combine(Path.GetTempPath(), "Picarina Studio tests " + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(Store.Root);
-                try { DocumentTests(); CaptureTests(); LayerTests(); WorkflowTests(); CaptureDefaultsTest(); EditorTests(args.FirstOrDefault()); } finally { Directory.Delete(Store.Root, true); }
+                try { DocumentTests(); CaptureTests(); LayerTests(); ClipboardTests(); WorkflowTests(); CaptureDefaultsTest(); EditorTests(args.FirstOrDefault()); } finally { Directory.Delete(Store.Root, true); }
                 Console.WriteLine("Studio tests passed");
                 return 0;
             } catch (Exception ex) {

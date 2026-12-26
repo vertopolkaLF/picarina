@@ -117,7 +117,7 @@ namespace Picarina.Studio {
                     UI.Btn("Choose", () => entry.Text = UI.ChooseColor(entry.Text), "palette"))));
             }
             var body = UI.Col(UI.Heading("Color and contrast"), box, Field(foreground, "Foreground"), Field(background, "Background"), output,
-                UI.Wrap(format, UI.Btn("Copy value", () => Clipboard.SetText(ColorValue(UI.ParseColor(foreground.Text), (string)format.SelectedItem)), "copy", true),
+                UI.Wrap(format, UI.Btn("Copy value", () => ClipboardAccess.SetText(ColorValue(UI.ParseColor(foreground.Text), (string)format.SelectedItem)), "copy", true),
                     UI.Btn("Swap", () => { (background.Text, foreground.Text) = (foreground.Text, background.Text); }, "flip_horizontal")));
             Refresh();
             w.Content = UI.Box(UI.Scroll(body), "Card", 15, 0);
@@ -188,7 +188,7 @@ namespace Picarina.Studio {
             var output = UI.Input(report.ToString(), multiline: true);
             output.IsReadOnly = true;
             w.Content = UI.Box(UI.Dock(output, UI.Heading("Image metadata"), UI.Wrap(
-                UI.Btn("Copy", () => Clipboard.SetText(output.Text), "copy"),
+                UI.Btn("Copy", () => ClipboardAccess.SetText(output.Text), "copy"),
                 UI.Btn("Save clean copy", () => Store.SaveAs(w, Raster.Load(path), prefs), "save_2", true,
                     "Re-encode the displayed frame without original metadata"))), "Card", 12, 0);
             w.ShowDialog();
@@ -202,16 +202,16 @@ namespace Picarina.Studio {
             text.IsReadOnly = true;
             var body = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
             void Refresh() {
-                var data = Clipboard.GetDataObject();
+                var data = ClipboardAccess.Retry(Clipboard.GetDataObject);
                 formats.Text = data == null ? "Empty" : string.Join("   ·   ", data.GetFormats(false));
                 image.Source = null;
                 text.Clear();
-                if (Clipboard.ContainsImage() || Clipboard.ContainsData("PNG")) {
+                if (ClipboardAccess.Retry(Clipboard.ContainsImage) || ClipboardAccess.Retry(() => Clipboard.ContainsData("PNG"))) {
                     image.Source = Raster.ClipboardImage();
                     body.Content = image;
                 } else {
-                    text.Text = Clipboard.ContainsFileDropList() ? string.Join(Environment.NewLine, Clipboard.GetFileDropList().Cast<string>()) :
-                        Clipboard.ContainsText() ? Clipboard.GetText() : "No text, file list or image available.";
+                    text.Text = ClipboardAccess.Retry(Clipboard.ContainsFileDropList) ? string.Join(Environment.NewLine, ClipboardAccess.Retry(Clipboard.GetFileDropList).Cast<string>()) :
+                        ClipboardAccess.Retry(Clipboard.ContainsText) ? ClipboardAccess.Retry(Clipboard.GetText) : "No text, file list or image available.";
                     body.Content = text;
                 }
             }

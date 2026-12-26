@@ -21,11 +21,7 @@ namespace Picarina.Studio {
                         UI.Error(e.Exception, app.Windows.OfType<Window>().FirstOrDefault(x => x.IsActive));
                 };
                 Dispatch(args);
-                if (app.Windows.Count > 0) {
-                    app.ShutdownMode = ShutdownMode.OnLastWindowClose;
-                    return app.Run();
-                }
-                return 0;
+                return BloodUI.Run(app);
             } catch (OperationCanceledException) { return 0; } catch (Exception ex) { UI.Error(ex); return 1; }
         }
 
@@ -38,7 +34,11 @@ namespace Picarina.Studio {
             }
             if (args.Length == 2 && args[0] == "--edit") { Workspace.Open(prefs, args[1]); return; }
             if (args.Length == 7 && args[0] == "--frame") {
-                Workflow.Start(args[1], Capture.Mapped(args), prefs);
+                var frame = Capture.Mapped(args);
+                if (args[1].StartsWith("card-", StringComparison.Ordinal) && int.TryParse(args[1].Substring(5), out int choice))
+                    Workflow.Start("area", frame, prefs, Workflow.CardFlow(choice, prefs));
+                else
+                    Workflow.Start(args[1], frame, prefs);
                 return;
             }
             string command = args.Length == 0 ? "editor" : args[0] == "--task" && args.Length >= 2 ? args[1] : args[0].TrimStart('-');
