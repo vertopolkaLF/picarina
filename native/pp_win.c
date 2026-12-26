@@ -25,6 +25,7 @@ __asm__(".section .drectve\n"
 #include "previews.h"
 #include "thumbnail_refresh.h"
 #include "codecs.h"
+#include "record_frame.h"
 
 // Synthetic input marker stamped on SendInput events so LL hooks ignore our own Ctrl+V.
 #define PP_SYNTHETIC_TAG 0x50504153ULL

@@ -13,7 +13,7 @@ You can change the shortcut in Settings or assign a separate shortcut to your fa
 
 ## Take a screenshot
 
-Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
+Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Click the desktop to capture the monitor under the pointer, including its taskbar. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
 
 - For nested controls, enable **Capture** > **General** > **Snap to controls inside windows**. Hover over a control and click to copy it. Scroll up to select a larger enclosing panel or window, or down for a smaller element.
 - The round magnifier follows the pointer. Its white square marks the exact pixel at the intersection of the blue guides. Press **L** to hide or show the magnifier. The size and coordinates stay visible near the pointer either way. Coordinates are relative to the primary monitor and can be negative on other monitors.
@@ -32,7 +32,7 @@ Open **Settings** and choose **Viewer**, **Capture** or **Converter**. Switches 
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
-Right-click the tray icon for **Capture and edit**, **Record screen**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras** (**Дополнительно** for Russian regional settings). Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
+Right-click the tray icon for **Capture and edit**, **Record screen**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras**. Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 
 | To do this | Use |
 | --- | --- |
@@ -42,7 +42,7 @@ Right-click the tray icon for **Capture and edit**, **Record screen**, **Recogni
 | Grab text or a QR code | Press **O** or **Q** during area capture and select the content. |
 | Assign an action or named workflow | Open **Settings** > **Hotkeys** > **Add hotkey** > **More capture tools**. |
 
-In the main window, choose **Capture** (Ctrl+7). The tray command **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
+In the main window, choose **Capture** (Ctrl+4). The tray command **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
 
 Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
@@ -74,7 +74,7 @@ The color menu defaults to HEX. Your last choice of HEX, HEXA, RGB, RGBA, HSL or
 
 The bottom bar shows the format, pixel dimensions, file size and current zoom. It also shows simple aspect ratios and flags images with transparent pixels. Narrow windows give priority to dimensions and zoom.
 
-To open images by double-clicking, go to **Viewer** (Ctrl+6), find **Default image viewer** and click **Choose defaults**. Select Picarina for the file types you want in Windows Settings. The installer registers Picarina automatically. Portable users can register it with the same button.
+To open images by double-clicking, go to **Viewer** (Ctrl+3), find **Default image viewer** and click **Choose defaults**. Select Picarina for the file types you want in Windows Settings. The installer registers Picarina automatically. Portable users can register it with the same button.
 
 The viewer supports SVG and all of Picarina's conversion formats. Windows image codecs can add more types, including HEIF and camera RAW. After installing a codec, click **Choose defaults** to refresh the list.
 
@@ -104,7 +104,7 @@ The switches apply to the current Windows user. Previews work with Picarina clos
 ## Convert existing files
 
 - **In File Explorer**, right-click an image and choose **Convert with Picarina**. On Windows 11, you may need to select **Show more options** first.
-- **For a batch**, open **Converter** (Ctrl+3) or drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
+- **For a batch**, open **Converter** (Ctrl+5) or drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
 - **For repeated exports**, save your settings as a preset.
 
 Picarina reads and writes PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL. It can also convert SVG files to raster images. All image processing runs locally.

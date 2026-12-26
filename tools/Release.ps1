@@ -46,6 +46,10 @@ if ($TestOnly) {
     if ($LASTEXITCODE) { throw 'Screenshot test compilation failed' }
     & "$work\ScreenshotTests.exe"
     if ($LASTEXITCODE) { throw "Screenshot tests failed ($LASTEXITCODE)" }
+    gcc -Wall -Wextra -Wno-unused-function -D_WIN32_WINNT=0x0A00 -std=c17 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -DCOBJMACROS -O2 -static release/RecorderAudioTests.c -o "$work\RecorderAudioTests.exe" -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid
+    if ($LASTEXITCODE) { throw 'Recorder audio test compilation failed' }
+    & "$work\RecorderAudioTests.exe"
+    if ($LASTEXITCODE) { throw "Recorder audio tests failed ($LASTEXITCODE)" }
     & "$PSScriptRoot\Build.ps1" -ViewerTests -Output "$payload\ViewerColorTests.exe"
     $viewerTest = Start-Process -FilePath "$payload\ViewerColorTests.exe" -WindowStyle Hidden -Wait -PassThru
     if ($viewerTest.ExitCode) { throw "Viewer tests failed ($($viewerTest.ExitCode))" }

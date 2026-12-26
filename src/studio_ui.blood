@@ -61,7 +61,12 @@ fn receive_studio_ui(mut state: AppState, token: str) needs { Win32Sys } {
     let json = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
     if json.contains("\"kind\":\"dialog\"") {
         if (try std.json.decode<StudioForm>(json)) is .Ok(form) {
-            open_studio_dialog(mut state, token, move form)
+            let work = state.work_area
+            if form.panel == 2u32 {
+                let (_, _, monitor) = win32_tray_monitor_area(form.px + form.rw / 2i32, form.py + form.rh / 2i32, false)
+                work = monitor
+            }
+            open_studio_dialog(mut state, token, move form, .Some(work))
             return
         }
     }

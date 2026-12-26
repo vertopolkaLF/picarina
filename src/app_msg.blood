@@ -32,6 +32,7 @@ pub enum Msg {
     SelectTab { pub tab: SettingsTab }
     SettingsScrollBy { pub dy: f32 }
     SettingsScrollTo { pub y: f32 }
+    SettingsScrollDrag { pub y: f32, pub grab: Option<f32> }
     ScrollFormats { pub owner: FormatOwner, pub x: f32 }
     SetSearchQuery { pub query: str }
     ClearSearch
@@ -112,13 +113,22 @@ pub enum Msg {
     BtnClick { pub btn_id: u64, pub action: Box<Msg> }
 }
 
+fn scroll_settings_to(mut state: AppState, y: f32, mut cmds: ui.Cmds<Msg>, token: ui.motion.Token = TOKEN_UI) {
+    state.scrollbar = .Reveal
+    state.content_scroll_target = std.num.clamp(y, 0.0, content_max_scroll(state))
+    cmds.animate(settings_content_body_id(), ui.Prop.Y, -state.content_scroll_target, token)
+}
+
 pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Noop => ()
         .TrayMenu { action } => update_tray_menu(mut state, action, mut cmds)
         .StudioDialog { id, action } => edit_studio_dialog(mut state, id, action)
         .CaptureOption { action } => update_capture_options(mut state, action, mut cmds)
-        .CommitCaptureInput => commit_capture_input(mut state)
+        .CommitCaptureInput => {
+            commit_capture_input(mut state)
+            state.capture_options.picker = .None
+        }
         .InputEdit { target, event } => update_text_input(mut state, target, move event)
         .HideSettings => {
             state.settings_visible = false
@@ -165,21 +175,18 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.preset_edit_id = id
             state.preset_editor_open = true
             state.status_toast = ""
-            state.content_scroll_target = 0.0
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+            scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .SavePreset => {
             if !state.preset_editor_open { return }
             if save_preset(mut state) { state.preset_editor_open = false }
-            state.content_scroll_target = 0.0
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+            scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .CancelPreset => {
             state.preset_editor_open = false
             state.preset_draft = ManualConverterState {}
             state.status_toast = ""
-            state.content_scroll_target = 0.0
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+            scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .SelectTab { tab } => {
             commit_capture_input(mut state)
@@ -189,8 +196,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.converter.format_scroll = .None
             state.confirm_reset_open = false
             btn_fx_press_cancel(mut state.btn_fx, 0u64)
-            state.content_scroll_target = 0.0
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+            scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .ScrollFormats { owner, x } => {
             match owner {
@@ -208,16 +214,15 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .SettingsScrollBy { dy } => {
-            let max_y = content_max_scroll(state)
-            let next_y = std.num.clamp(state.content_scroll_target + dy, 0.0, max_y)
-            state.content_scroll_target = next_y
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, -next_y, TOKEN_UI)
+            let y = state.content_scroll_target + dy
+            scroll_settings_to(mut state, y, mut cmds)
         }
-        .SettingsScrollTo { y } => {
-            let max_y = content_max_scroll(state)
-            let next_y = std.num.clamp(y, 0.0, max_y)
-            state.content_scroll_target = next_y
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, -next_y, TOKEN_UI)
+        .SettingsScrollTo { y } => scroll_settings_to(mut state, y, mut cmds)
+        .SettingsScrollDrag { y, grab } => {
+            state.content_scroll_grab = grab
+            // Follow the pointer within one frame instead of easing like the wheel.
+            let fast = ui.motion.Spring { duration: 0.01, bounce: 0.0 }
+            scroll_settings_to(mut state, y, mut cmds, ui.motion.Token { enter: fast, exit: fast })
         }
         .SetSearchQuery { query } => {
             state.search_query = query.clone()
@@ -369,8 +374,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 state.converter.batch = ConversionBatch { paths: move paths, running: true }
                 state.converter.status_message = ""
                 state.converter.status_is_error = false
-                state.content_scroll_target = 0.0
-                cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+                scroll_settings_to(mut state, 0.0, mut cmds)
             }
         }
         .ResumeBatch => {
@@ -379,8 +383,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.converter.batch.running = true
             state.converter.status_message = ""
             state.converter.status_is_error = false
-            state.content_scroll_target = 0.0
-            cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+            scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .StopBatch => {
             if state.converter.batch.running { state.converter.batch.stopping = true }

@@ -111,6 +111,7 @@ uint32_t pp_win_get_win_build(void);
 int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len);
 uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset);
 uint64_t pp_win_overlay_window(const uint8_t *title, size_t len, uint32_t mode, int32_t top, int32_t smooth);
+void pp_win_record_frame(uint64_t handle, uint64_t target, int32_t x, int32_t y, int32_t w, int32_t h, int32_t status);
 int32_t pp_win_overlay_state(uint64_t handle, int32_t *info, size_t count);
 void pp_win_reveal_card(uint64_t handle);
 uint32_t pp_win_card_input(uint64_t handle);

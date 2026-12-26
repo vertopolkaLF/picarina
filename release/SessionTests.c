@@ -54,8 +54,6 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
 }
 
 static int test_capture_menu(void) {
-    CHECK(!wcscmp(studio_extras_title(0x419), L"Дополнительно"));
-    CHECK(!wcscmp(studio_extras_title(0x409), L"Extras"));
     CHECK(!wcscmp(studio_tasks[11].key, L"record"));
     CHECK(!wcscmp(studio_tasks[11].title, L"Record screen"));
     CHECK(!wcscmp(studio_tasks[11].group, L"Video and GIF"));
@@ -64,9 +62,9 @@ static int test_capture_menu(void) {
     for (unsigned tray = 0; tray <= 1; ++tray) {
         // Exercise the exact UTF-8 menu payload the Blood renderer consumes.
         uint8_t data[32768];
-        int64_t n = studio_menu_data_with_locale(tray, 0x409, L"", data, sizeof(data)-1);
+        int64_t n = studio_menu_data(tray, L"", data, sizeof(data)-1);
         CHECK(n > 0 && n < (int64_t)sizeof(data));
-        CHECK(studio_menu_data_with_locale(tray, 0x409, L"", NULL, 0) == -n);
+        CHECK(studio_menu_data(tray, L"", NULL, 0) == -n);
         data[n] = 0;
         CHECK(!strncmp((char *)data, "E\tExtras\n", 9));
         unsigned counts[ARRAYSIZE(studio_tasks)] = {0};
@@ -322,6 +320,40 @@ static int test_explorer_menu(void) {
     return 0;
 }
 
+static int test_record_frame(void) {
+    RECT monitor = {-1920, 0, 0, 1080}, selection = {-1800, 100, -200, 900};
+    RECT outer = record_frame_bounds(selection, monitor, 3, true);
+    InflateRect(&outer, -3, -3);
+    CHECK(EqualRect(&selection, &outer));
+    outer = record_frame_bounds(monitor, monitor, 4, true);
+    CHECK(EqualRect(&monitor, &outer));
+    outer = record_frame_bounds(monitor, monitor, 4, false);
+    InflateRect(&outer, -4, -4);
+    CHECK(EqualRect(&monitor, &outer));
+
+    // Exercise the real window region and lifetime without showing either HWND.
+    HWND owner = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1,
+                                 NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(owner);
+    HWND frame = create_record_frame(owner);
+    CHECK(frame && GetWindow(frame, GW_OWNER) == owner);
+    CHECK(SendMessageW(frame, WM_NCHITTEST, 0, 0) == HTTRANSPARENT);
+    CHECK(GetWindowLongPtrW(frame, GWL_EXSTYLE) & WS_EX_NOACTIVATE);
+    CHECK(record_frame_region(frame, 640, 360, 3));
+    HRGN ring = CreateRectRgn(0, 0, 0, 0);
+    CHECK(ring && GetWindowRgn(frame, ring) == COMPLEXREGION);
+    CHECK(PtInRegion(ring, 2, 200) && PtInRegion(ring, 637, 200));
+    CHECK(PtInRegion(ring, 320, 2) && PtInRegion(ring, 320, 357));
+    RECT hole = {3, 3, 637, 357};
+    CHECK(!RectInRegion(ring, &hole));
+    DeleteObject(ring);
+    pp_win_record_frame((uintptr_t)owner, 0, 0, 0, 0, 0, 0);
+    CHECK(!IsWindow(frame) && !GetPropW(owner, frame_class));
+    frame = create_record_frame(owner);
+    CHECK(frame && DestroyWindow(owner) && !IsWindow(frame));
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
     const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
@@ -330,6 +362,7 @@ int main(int argc, char **argv) {
         for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i].key,reserved[k]));
         for (size_t j=1;j<i;++j) CHECK(wcscmp(studio_tasks[i].key,studio_tasks[j].key));
     }
+    CHECK(test_record_frame() == 0);
     CHECK(test_profile_menu() == 0);
     CHECK(test_capture_menu() == 0);
     CHECK(test_explorer_menu() == 0);

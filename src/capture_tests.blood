@@ -130,6 +130,11 @@ test "MP4 choices use flat storage keys and keep the microphone when muted" {
     capture_put(mut c.data.values, "Audio", "USB")
     for index in 0u64..c.fields.len() {
         let key = c.fields[index].key.clone()
+        if key == "SeparateAudio" {
+            assert capture_value(c, key) != "true"
+            let _ = capture_action(mut c, .Edit { index })
+            assert capture_value(c, key) == "true"
+        }
         if key == "AudioMode" || key == "Resolution" || key == "VideoCodec" || key == "RecordingSource" {
             let choices = capture_choices(c, key)
             for item in 0u64..choices.len() {
@@ -141,7 +146,179 @@ test "MP4 choices use flat storage keys and keep the microphone when muted" {
     }
     assert capture_value(c, "Audio") == "USB"
     assert capture_value(c, "AudioMode") == "both"
+    assert capture_value(c, "SeparateAudio") == "true"
     assert capture_value(c, "Resolution") == "4k"
     assert capture_value(c, "VideoCodec") == "hevc"
     assert capture_value(c, "RecordingSource") == "window"
+}
+
+fn capture_frame(mut scene: ui.Scene<Msg>, mut st: AppState, ms: u64) {
+    let sh = ui.FakeShell {}
+    let _ = tick_capture_list(mut st.capture_options, ms * 1_000_000u64)
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+}
+
+fn open_capture_list(mut scene: ui.Scene<Msg>, mut st: AppState, id: ui.Id) {
+    let .Some(r) = scene.rect_of(id) else { assert false; return }
+    let x = r.x + r.w * 0.5
+    let y = r.y + r.h * 0.5
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.capture_options.picker is .Some(_)
+    assert sync_capture_anchor(mut st.capture_options, scene)
+    assert st.capture_options.list.anchor == .Some(r)
+    capture_frame(mut scene, mut st, 0u64)
+    if st.capture_options.list.morph {
+        let menu = ui.key("settings_root").child("capture_picker").child("place").child("menu")
+        assert scene.rect_of(menu) == .Some(r)
+        capture_frame(mut scene, mut st, 225u64)
+    }
+}
+
+test "Capture dropdown keeps all nine file types together and writes the extension" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    st.capture_options.fields = [capture_field("Saving", "Format", "File type", .Choice)]
+    capture_put(mut st.capture_options.data.values, "Format", "png")
+    assert capture_choice_label("Format", "jpg") == "JPEG"
+    let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let trigger = settings_content_body_id().child("section_0_0").child("options").child("Format").child("select")
+    let .Some(r) = scene.rect_of(trigger) else { assert false; return }
+    assert scene.rect_of(trigger.child("pill_stage").child("pill")) is .Some(_)
+    open_capture_list(mut scene, mut st, trigger)
+    let menu = ui.key("settings_root").child("capture_picker").child("place").child("menu")
+    let .Some(box) = scene.rect_of(menu) else { assert false; return }
+    assert box.x == r.x && box.w == r.w && box.y == r.y - MENU_PAD
+    let surface = ui.key("settings_root").child("capture_picker").child("place").child("surface")
+    assert scene.rect_of(surface) == .Some(box)
+    assert scene.rect_of(menu.child("track")) is .None
+    let items = menu.child("viewport").child("items")
+    assert scene.rect_of(items.child("item_0").child("face").child("selected")) is .Some(_)
+    let .Some(last) = scene.rect_of(items.child("item_8")) else { assert false; return }
+    assert last.y + last.h <= box.y + box.h
+    settings_input(mut scene, mut st, .Down { x: last.x + 12.0, y: last.y + 15.0 })
+    settings_input(mut scene, mut st, .Up { x: last.x + 12.0, y: last.y + 15.0 })
+    assert capture_value(st.capture_options, "Format") == "jxl"
+    capture_frame(mut scene, mut st, 300u64)
+    capture_frame(mut scene, mut st, 420u64)
+    let .Some(moving) = scene.rect_of(items.child("item_8")) else { assert false; return }
+    assert moving.y < last.y && moving.y > r.y
+    assert st.capture_options.list.expansion < 1.0 && st.capture_options.list.travel < 1.0
+    let .Some(clip) = scene.rect_of(menu.child("viewport")) else { assert false; return }
+    assert moving.y + moving.h <= clip.y + clip.h + 0.1
+    capture_frame(mut scene, mut st, 520u64)
+    let .Some(aligned) = scene.rect_of(items.child("item_8")) else { assert false; return }
+    assert std.f32.abs(aligned.y - r.y) < 0.1 && aligned.h == r.h
+    capture_frame(mut scene, mut st, 540u64)
+    let .Some(folding) = scene.rect_of(items.child("item_8")) else { assert false; return }
+    assert std.f32.abs(folding.y - r.y) < 0.1
+    assert scene.rect_of(surface) == scene.rect_of(menu)
+    capture_frame(mut scene, mut st, 640u64)
+    assert st.capture_options.picker is .None && scene.rect_of(trigger) == .Some(r)
+    open_capture_list(mut scene, mut st, trigger)
+    settings_input(mut scene, mut st, .Down { x: 300.0, y: 300.0 })
+    settings_input(mut scene, mut st, .Up { x: 300.0, y: 300.0 })
+    capture_frame(mut scene, mut st, 300u64)
+    capture_frame(mut scene, mut st, 510u64)
+    assert st.capture_options.picker is .None && capture_value(st.capture_options, "Format") == "jxl"
+}
+
+test "Capture dropdown grows around the value and scrolls independently with keyboard and wheel" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    capture_put(mut st.capture_options.data.values, "ColorFormat", "RGB")
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let trigger = settings_content_body_id().child("section_0_0").child("options").child("ColorFormat").child("select")
+    open_capture_list(mut scene, mut st, trigger)
+    let menu = ui.key("settings_root").child("capture_picker").child("place").child("menu")
+    let .Some(box) = scene.rect_of(menu) else { assert false; return }
+    let .Some(r) = scene.rect_of(trigger) else { assert false; return }
+    assert box.y > 0.0 && box.y + box.h <= 520.0
+    let active = menu.child("viewport").child("items").child("item_2")
+    let .Some(selected) = scene.rect_of(active) else { assert false; return }
+    assert selected.y == r.y && selected.h == r.h
+    settings_input(mut scene, mut st, .Key { key: .Escape })
+    capture_frame(mut scene, mut st, 300u64)
+    capture_frame(mut scene, mut st, 510u64)
+    assert st.capture_options.picker is .None && !st.capture_options.pending_write
+    capture_page(mut st.capture_options, 2u64)
+    for i in 0u64..30u64 { let _ = capture_action(mut st.capture_options, .New { duplicate: false }) }
+    st.capture_options.pending_write = false
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let workflows = settings_content_body_id().child("workflows").child("select")
+    open_capture_list(mut scene, mut st, workflows)
+    let items = menu.child("viewport").child("items")
+    assert scene.rect_of(menu.child("track").child("thumb")) is .Some(_)
+    let .Some(last) = scene.rect_of(items.child("item_32")) else { assert false; return }
+    assert scene.rect_of(items.child("item_0")) is .None
+    st.content_body_h = 5000.0
+    // At the upper edge the last workflow stays over the field. Earlier
+    // workflows unfold below it, so scrolling down reveals the first one.
+    let .Some(origin) = scene.rect_of(workflows) else { assert false; return }
+    assert last.y == origin.y
+    settings_input(mut scene, mut st, .Wheel { x: last.x + 22.0, y: last.y + 15.0, dy: 24.0 })
+    let .Some(next) = scene.rect_of(items.child("item_30")) else { assert false; return }
+    assert next.y == last.y && st.content_scroll_target == 0.0
+    settings_input(mut scene, mut st, .Wheel { x: last.x + 22.0, y: last.y + 15.0, dy: 600.0 })
+    assert scene.rect_of(items.child("item_0")) is .Some(_) && st.content_scroll_target == 0.0
+    let .Some(track) = scene.rect_of(menu.child("track")) else { assert false; return }
+    settings_input(mut scene, mut st, .Down { x: track.x + 5.0, y: track.y + track.h - 8.0 })
+    settings_input(mut scene, mut st, .Move { x: track.x + 5.0, y: track.y })
+    settings_input(mut scene, mut st, .Up { x: track.x + 5.0, y: track.y })
+    assert scene.rect_of(items.child("item_32")) is .Some(_)
+    settings_input(mut scene, mut st, .Key { key: .End })
+    settings_input(mut scene, mut st, .Key { key: .Up })
+    assert st.capture_options.profile == 33u64
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    capture_frame(mut scene, mut st, 300u64)
+    capture_frame(mut scene, mut st, 520u64)
+    let .Some(chosen) = scene.rect_of(items.child("item_1")) else { assert false; return }
+    assert std.f32.abs(chosen.y - origin.y) < 0.1 && st.content_scroll_target == 0.0
+    capture_frame(mut scene, mut st, 640u64)
+    assert st.capture_options.profile == 2u64 && st.capture_options.picker is .None
+    assert !st.capture_options.pending_write
+}
+
+test "Capture dropdown accelerates early and folds smoothly from a partial opening" {
+    let c = capture_fixture()
+    let _ = capture_action(mut c, .Open { trigger: ui.key("select"), field: .Some(4u64) })
+    c.list.anchor = .Some(ui.Rect.new(300.0, 240.0, 198.0, CHOICE_H))
+    assert tick_capture_list(mut c, 0u64)
+    assert tick_capture_list(mut c, 55_000_000u64)
+    let first = c.list.expansion
+    assert tick_capture_list(mut c, 110_000_000u64)
+    let mid = c.list.expansion
+    assert mid - first > first && mid > 0.6 && mid < 0.8
+    let _ = capture_action(mut c, .Close)
+    assert tick_capture_list(mut c, 120_000_000u64)
+    assert c.list.expansion == mid
+    assert tick_capture_list(mut c, 220_000_000u64)
+    assert c.list.expansion > 0.0 && c.list.expansion < mid * 0.5
+    assert tick_capture_list(mut c, 340_000_000u64)
+    assert c.picker is .None && !c.pending_write
+}
+
+test "Capture dropdown inserts filename tokens without marking a default choice" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    st.capture_options.fields = [capture_field("Saving", "Pattern", "Filename", .Pattern)]
+    let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let field = settings_content_body_id().child("section_0_0").child("options").child("Pattern")
+    open_capture_list(mut scene, mut st, field.child("entry").child("browse"))
+    let .Some(menu) = st.capture_options.picker else { assert false; return }
+    assert menu.selected is .None
+    settings_input(mut scene, mut st, .Key { key: .End })
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert capture_value(st.capture_options, "Pattern") == "{n}" && st.capture_options.pending_write
 }

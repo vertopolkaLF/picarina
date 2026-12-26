@@ -1,7 +1,8 @@
 # Build Picarina against the locked Blood UI with a CPU-only Windows renderer.
 # The shared package cache remains immutable. Plain 'blood build' remains the
 # stock D3D12 reference for regression tests.
-param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater)
+param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater,
+      [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = $null
@@ -73,6 +74,26 @@ fn application_main() -> u8 {'
     $workspace = 'Workspace { members: [' + ($members -join ', ') + '] }'
     [IO.File]::WriteAllText("$work\workspace.blood",$workspace,$utf8)
     $ui = "$work\pkg\ui"
+    # DirectWrite advances and cap height describe layout, not the painted
+    # pixels. Allow overhang before intersecting with the actual viewport.
+    # Keep the original layout rectangle for wrapping, alignment and ellipsis.
+    $textPath = "$ui\win\text_win.c"
+    $textHost = [IO.File]::ReadAllText($textPath)
+    $textHost = Replace-HostFragment $textHost 'float cx = tr->rect[0] + shift_x, cy = tr->rect[1] + shift_y, cw = tr->rect[2], ch = tr->rect[3];' @'
+float em_size = fmaxf(6.0f, (float)tr->size_milli / 16.0f);
+        float side = 0.25f * em_size + 1.0f / t->scale;
+        float vertical = 0.5f * em_size + 1.0f / t->scale;
+        float cx = tr->rect[0] + shift_x - side, cy = tr->rect[1] + shift_y - vertical;
+        float cw = tr->rect[2] + 2.0f * side, ch = tr->rect[3] + 2.0f * vertical;
+'@
+    [IO.File]::WriteAllText($textPath,$textHost,$utf8)
+    if ($TextTests -or $ViewerTests) {
+        gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -I "$ui\win" -O2 -static release/TextBoundsTests.c $textPath -o "$work\TextBoundsTests.exe" -luser32 -lgdi32 -ldwrite -lole32 -luuid
+        if ($LASTEXITCODE) { throw 'DirectWrite test compilation failed' }
+        & "$work\TextBoundsTests.exe"
+        if ($LASTEXITCODE) { throw 'DirectWrite clipped a glyph or escaped its viewport' }
+        if ($TextTests) { return }
+    }
     Copy-Item native\software.c "$ui\win\software.c"
     $pkg = [IO.File]::ReadAllText("$ui\package.blood")
     $pkg = Replace-HostFragment $pkg 'win/d3d12_win.c' 'win/software.c'
@@ -100,7 +121,7 @@ case WM_ERASEBKGND: return 1;
 '@
     [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck) {
+    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$Lab) {
         & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
         if (!$SkipUpdater) {
             & "$PSScriptRoot\Updater.ps1" -Destination (Split-Path -Parent $target)
@@ -108,7 +129,7 @@ case WM_ERASEBKGND: return 1;
     }
     Push-Location $work
     try {
-        $entry = if ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
+        $entry = if ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
         blood build $entry --release -o $target
         if ($LASTEXITCODE) { throw 'Blood build failed' }
         & "$PSScriptRoot\CheckWindowsApp.ps1" -Exe $target

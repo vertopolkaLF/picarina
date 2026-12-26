@@ -98,7 +98,7 @@ fn studio_dialog_index(state: view AppState, id: u64) -> Option<u64> {
     .None
 }
 
-fn open_studio_dialog(mut state: AppState, token: str, move form: StudioForm) {
+fn open_studio_dialog(mut state: AppState, token: str, move form: StudioForm, monitor: Option<WorkArea> = .None) {
     let id = state.next_card_id
     state.next_card_id += 1u64
     form.width = std.num.clamp(form.width, 440u32, if form.editor { 1720u32 } else { 1100u32 })
@@ -109,7 +109,7 @@ fn open_studio_dialog(mut state: AppState, token: str, move form: StudioForm) {
         if d.form.fields[i].kind == "input" { editor.text.set(d.form.fields[i].value) }
         d.editors.push(move editor)
     }
-    if d.form.panel != 0u32 { init_floating_tool(mut d, state.work_area) }
+    if d.form.panel != 0u32 { init_floating_tool(mut d, if monitor is .Some(work) { work } else { state.work_area }) }
     state.dialogs.push(move d)
 }
 
@@ -326,6 +326,19 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .Reset))
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .General))
                         }
+                        if state.dialogs[i].form.panel == 2u32 {
+                            if state.dialogs[i].form.overlay.has_audio {
+                                state.dialogs[i].panel.mic = upload_card_icon(mut win, .Microphone, COL_TEXT)
+                                state.dialogs[i].panel.speaker = upload_card_icon(mut win, .Speaker, COL_TEXT)
+                                let separate = state.dialogs[i].form.overlay.separate
+                                state.dialogs[i].panel.mic_off = upload_card_icon(mut win, if separate { .Microphone } else { .MicrophoneOff }, COL_TEXT_MUTED)
+                                state.dialogs[i].panel.speaker_off = upload_card_icon(mut win, if separate { .Speaker } else { .SpeakerOff }, COL_TEXT_MUTED)
+                            }
+                            state.dialogs[i].panel.pause = upload_card_icon(mut win, .Pause, COL_TEXT)
+                            state.dialogs[i].panel.play = upload_card_icon(mut win, .Play, COL_TEXT)
+                            state.dialogs[i].panel.stop = upload_card_icon(mut win, .Stop, COL_TEXT)
+                            state.dialogs[i].panel.discard = upload_card_icon(mut win, .Trash, 0xFFA69Eu32)
+                        }
                         if state.dialogs[i].form.editor {
                             state.dialogs[i].plus_icon = upload_card_icon(mut win, .Plus)
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowUp))
@@ -477,7 +490,7 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
     if f.kind == "layerActions" {
         v.row("layers_$index", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
             for j in 0u64..d.layer_icons.len() {
-                draw_icon_btn(mut v, "layer_$j", d.layer_icons[j], j == 3u64, editor_command(id, 100u32 + f.min.to_u32() + j.to_u32()))
+                draw_icon_btn(mut v, fx, "layer_$j", d.layer_icons[j], if j == 3u64 { .Danger } else { .Neutral }, editor_command(id, 100u32 + f.min.to_u32() + j.to_u32()))
             }
         }
         return
@@ -486,9 +499,9 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
         let editor = d.editors[index]
         v.row("step_$index", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 3.0 }) { mut v =>
             v.text_box("label", f.label, .Fill, .Hug, label)
-            draw_icon_btn(mut v, "less", d.minus_icon, false, editor_command(id, 100u32 + f.min.to_u32()))
+            draw_icon_btn(mut v, fx, "less", d.minus_icon, .Neutral, editor_command(id, 100u32 + f.min.to_u32()))
             draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: 58.0 }, 28.0, editor.focused)
-            draw_icon_btn(mut v, "more", d.plus_icon, false, editor_command(id, 101u32 + f.min.to_u32()))
+            draw_icon_btn(mut v, fx, "more", d.plus_icon, .Neutral, editor_command(id, 101u32 + f.min.to_u32()))
         }
         return
     }
@@ -623,8 +636,8 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
         v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center }) { mut v =>
             v.text("heading", heading, title)
             v.spacer("gap", .Fill, .Fill)
-            draw_icon_btn(mut v, "minimize", d.minus_icon, false, .StudioDialog { id, action: .Minimize })
-            draw_icon_btn(mut v, "close", d.close_icon, true, .StudioDialog { id, action: .Answer { code: 5u32 } })
+            draw_icon_btn(mut v, state.btn_fx, "minimize", d.minus_icon, .Neutral, .StudioDialog { id, action: .Minimize })
+            draw_icon_btn(mut v, state.btn_fx, "close", d.close_icon, .Danger, .StudioDialog { id, action: .Answer { code: 5u32 } })
         }
         if d.picker is .Some(field) {
             let f = d.form.fields[field]

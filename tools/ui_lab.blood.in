@@ -60,33 +60,21 @@ fn lab_buttons(s: view AppState, mut v: ui.View<Msg>) {
             draw_shortcut_button(mut v, fx, "small", "Compact", "", true, true, lab_demo("draw_shortcut_button"))
             draw_shortcut_button(mut v, fx, "small_alt", "Compact", "", false, true, lab_demo("draw_shortcut_button"))
         }
-        v.row("round", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-            draw_round_button(mut v, fx, "next", lab_icon(s, .ChevronRight), lab_demo("draw_round_button"))
-            draw_delete_button(mut v, s, "delete", 28.0, lab_demo("draw_delete_button"))
-            lab_label(mut v, "caption", "Round and delete")
-        }
-    }
-    lab_row(mut v, s, "draw_icon_btn", "Icon button") { mut v =>
-        v.row("icons", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
-            draw_icon_btn(mut v, "edit", lab_icon(s, .Edit), false, lab_demo("draw_icon_btn"))
-            draw_icon_btn(mut v, "remove", lab_icon(s, .Trash), true, lab_demo("draw_icon_btn"))
-            lab_label(mut v, "caption", "Standard and destructive hover")
-        }
-    }
-    lab_row(mut v, s, "draw_win_ctrl_btn", "Window button") { mut v =>
-        v.row("controls", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
-            draw_win_ctrl_btn(mut v, "min", lab_icon(s, .Minus), false, lab_demo("draw_win_ctrl_btn"))
-            draw_win_ctrl_btn(mut v, "close", lab_icon(s, .Close), true, lab_demo("draw_win_ctrl_btn"))
-            lab_label(mut v, "caption", "Minimize and close")
+        v.row("icons", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_icon_btn(mut v, fx, "edit", lab_icon(s, .Edit), .Neutral, lab_demo("draw_icon_btn"))
+            draw_icon_btn(mut v, fx, "close", lab_icon(s, .Close), .Danger, lab_demo("draw_icon_btn"))
+            draw_icon_btn(mut v, fx, "finish", lab_icon(s, .Stop), .Primary, lab_demo("draw_icon_btn"), 30.0, "Finish")
+            draw_delete_button(mut v, s, "delete", 30.0, lab_demo("draw_delete_button"))
+            lab_label(mut v, "caption", "Icon buttons")
         }
     }
     lab_row(mut v, s, "draw_nav_button", "Navigation button") { mut v =>
         v.row("nav", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
             v.col("active", ui.Box { w: .Fixed { pt: 172.0 }, h: .Hug }) { mut v =>
-                draw_nav_button(mut v, fx, s.icons, "regular", .General, true, 1u64, 172.0)
+                draw_nav_button(mut v, fx, s.icons, "regular", .General, true, 172.0)
             }
             v.col("idle", ui.Box { w: .Fixed { pt: 145.0 }, h: .Hug }) { mut v =>
-                draw_nav_button(mut v, fx, s.icons, "compact", .Capture, false, 7u64, 145.0)
+                draw_nav_button(mut v, fx, s.icons, "compact", .Capture, false, 145.0)
             }
         }
     }
@@ -135,7 +123,7 @@ fn lab_controls(s: view AppState, mut v: ui.View<Msg>) {
         }
     }
     lab_row(mut v, s, "capture_dropdown", "Dropdown") { mut v =>
-        capture_dropdown(s, mut v, capture_value(s.capture_options, "ColorFormat"), 200.0, .Edit { index: 2u64 })
+        capture_dropdown(s, mut v, capture_value(s.capture_options, "ColorFormat"), 200.0, .Some(2u64))
     }
     lab_row(mut v, s, "draw_format_selector", "Segmented selector") { mut v =>
         let w = v.width() - 300.0
@@ -236,7 +224,8 @@ fn lab_patterns(s: view AppState, mut v: ui.View<Msg>) {
         draw_studio_field(mut v, s.btn_fx, d, 5u64)
     }
     lab_row(mut v, s, "draw_capture_picker", "Option picker") { mut v =>
-        draw_btn_secondary(mut v, s.btn_fx, "open", "Show picker", .CaptureOption { action: .Edit { index: 2u64 } })
+        let trigger = v.scope_id().child("open")
+        draw_btn_secondary(mut v, s.btn_fx, "open", "Show picker", .CaptureOption { action: .Open { trigger, field: .Some(2u64) } })
     }
     lab_row(mut v, s, "draw_studio_dialog", "Form dialog") { mut v =>
         draw_btn_secondary(mut v, s.btn_fx, "open", "Show sample form", .OpenResetConfirm)
@@ -323,6 +312,7 @@ fn lab_audit(mut v: ui.View<Msg>) {
 }
 
 fn lab_shell(s: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
+    if capture_list_moving(s.capture_options) { sh.frame() }
     sh.window_with(.Settings, "Picarina UI Lab", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size.new(966.0, 744.0), min: .Some(ui.app.Size.new(820.0, 500.0)), close: .Hide, visible: s.settings_visible }
         theme: .Dark
@@ -486,7 +476,7 @@ fn lab_update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-pub fn run_ui_lab() -> u8 needs { std.sys.Fs, ui.WindowHost, Win32Sys } {
+pub fn run_ui_lab() -> u8 needs { std.sys.Fs, std.sys.Clock, ui.WindowHost, Win32Sys } {
     let state = AppState.new(default_config())
     lab_reset(mut state)
     let runner = ui.app.Runner.open<WinId, Msg>()
@@ -495,6 +485,13 @@ pub fn run_ui_lab() -> u8 needs { std.sys.Fs, ui.WindowHost, Win32Sys } {
     while runner.next(mut state, lab_shell, lab_view, lab_update) {
         if !state.settings_visible || state.quit_requested { break }
         let dirty = sync_window_assets(mut state, mut runner)
+        if state.capture_options.picker is .Some(_) && runner.find_slot(.Settings) is .Some(ix) {
+            if runner.take_slot(ix) is .Some(lw) {
+                if sync_capture_anchor(mut state.capture_options, lw.session.scene) { dirty = true }
+                if tick_capture_list(mut state.capture_options, std.sys.Clock.now()) { dirty = true }
+                runner.restore_slot(ix, move lw)
+            }
+        }
         if !state.cards[0].card_icons_uploaded && IconAtlas.is_loaded(state.icons) {
             state.dialogs[0].close_icon = lab_icon(state, .Close)
             state.dialogs[0].minus_icon = lab_icon(state, .Minus)

@@ -1066,6 +1066,93 @@ test "settings smooth scroll updates target, clamps bounds, and resets on tab sw
     assert eff_reset is .Some(ui.Effect.Animate { .. })
 }
 
+test "settings scrollbar follows the viewport and keeps the pointer grip while dragging" {
+    let st = AppState.new(default_config())
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    let sh = ui.FakeShell {}
+    let vp_id = settings_content_vp_id()
+    let track = vp_id.child("scrollbar").child("track")
+    let thumb = track.child("thumb")
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(vp) = scene.rect_of(vp_id) else { assert false; return }
+    let .Some(body) = scene.rect_of(settings_content_body_id()) else { assert false; return }
+    assert body.h > vp.h
+    st.content_viewport_h = vp.h
+    st.content_body_h = body.h
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(r) = scene.rect_of(track) else { assert false; return }
+    let .Some(t) = scene.rect_of(thumb) else { assert false; return }
+    assert r.x >= vp.x + vp.w - content_padding(740.0)
+    assert t.w == 3.0 && r.w == 16.0
+    assert std.f32.abs(t.y - r.y) < 0.1
+    assert std.f32.abs(t.h - r.h * vp.h / body.h) < 0.1
+    let limit = content_max_scroll(st)
+    let x = t.x + t.w * 0.5
+    settings_input(mut scene, mut st, .Wheel { x, y: t.y + 5.0, dy: limit * 0.5, precise: true })
+    settings_input(mut scene, mut st, .Tick { now_ns: 50_000_000u64 })
+    let .Some(moving) = scene.rect_of(thumb) else { assert false; return }
+    let .Some(page) = scene.rect_of(settings_content_body_id()) else { assert false; return }
+    assert moving.y > t.y && moving.y < t.y + (r.h - t.h) * 0.5
+    assert std.f32.abs((moving.y - r.y) / (r.h - t.h) - (vp.y - page.y) / limit) < 0.01
+    settings_input(mut scene, mut st, .Tick { now_ns: 500_000_000u64 })
+    let .Some(mid) = scene.rect_of(thumb) else { assert false; return }
+    assert std.f32.abs(mid.y - r.y - (r.h - t.h) * 0.5) < 0.1
+    let y = mid.y + 5.0
+    settings_input(mut scene, mut st, .Down { x, y })
+    assert std.f32.abs(st.content_scroll_target - limit * 0.5) < 0.1
+    settings_input(mut scene, mut st, .Move { x, y: y + (r.h - t.h) * 0.25 })
+    assert std.f32.abs(st.content_scroll_target - limit * 0.75) < 0.1
+    settings_input(mut scene, mut st, .Up { x, y: r.y + r.h + 50.0 })
+    assert st.content_scroll_target == limit && st.content_scroll_grab is .None
+    let .Some(end) = scene.rect_of(thumb) else { assert false; return }
+    assert std.f32.abs(end.y + end.h - r.y - r.h) < 0.1
+    settings_input(mut scene, mut st, .Down { x, y: r.y + 1.0 })
+    settings_input(mut scene, mut st, .Up { x, y: r.y + 1.0 })
+    assert st.content_scroll_target == 0.0
+    st.content_body_h = vp.h
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(track) is .None
+}
+
+test "settings thumb reappears on navigation and hides two seconds after the last scroll" {
+    let st = AppState.new(default_config())
+    st.content_viewport_h = 442.0
+    st.content_body_h = 900.0
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    let sh = ui.FakeShell {}
+    let thumb = settings_content_vp_id().child("scrollbar").child("track").child("thumb")
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(thumb) is .Some(_)
+    assert !tick_settings_scrollbar(mut st, 0u64)
+    assert !tick_settings_scrollbar(mut st, 1_999_999_999u64)
+    assert tick_settings_scrollbar(mut st, 2_000_000_000u64)
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(thumb) is .None
+    settings_input(mut scene, mut st, .Wheel { x: 400.0, y: 300.0, dy: 40.0 })
+    assert scene.rect_of(thumb) is .Some(_)
+    assert !tick_settings_scrollbar(mut st, 3_000_000_000u64)
+    settings_input(mut scene, mut st, .Wheel { x: 400.0, y: 300.0, dy: 40.0 })
+    assert !tick_settings_scrollbar(mut st, 4_000_000_000u64)
+    assert !tick_settings_scrollbar(mut st, 5_000_000_000u64)
+    assert tick_settings_scrollbar(mut st, 6_000_000_000u64)
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SelectTab { tab: .Capture }, mut cmds)
+    assert st.scrollbar is .Reveal
+    assert !tick_settings_scrollbar(mut st, 7_000_000_000u64)
+    assert tick_settings_scrollbar(mut st, 9_000_000_000u64)
+    update_app(mut st, .CaptureOption { action: .Page { page: 1u64 } }, mut cmds)
+    assert st.scrollbar is .Reveal
+    update_app(mut st, .SettingsScrollDrag { y: 40.0, grab: .Some(5.0) }, mut cmds)
+    assert !tick_settings_scrollbar(mut st, 10_000_000_000u64)
+    assert !tick_settings_scrollbar(mut st, 15_000_000_000u64)
+    update_app(mut st, .SettingsScrollDrag { y: 40.0, grab: .None }, mut cmds)
+    assert !tick_settings_scrollbar(mut st, 16_000_000_000u64)
+    assert tick_settings_scrollbar(mut st, 18_000_000_000u64)
+}
+
 test "settings hover and modal transitions advance smoothly across frames" {
     let st = AppState.new(default_config())
     st.content_viewport_h = 560.0
@@ -1739,7 +1826,7 @@ test "sidebar power hover expands to the left and allows dragging out to cancel"
     assert st.quit_requested && btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
 }
 
-test "compact sidebar keeps shortcut hints inside the tab and routes a click once" {
+test "compact sidebar hides shortcut hints and Ctrl digits follow the click order" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
@@ -1753,13 +1840,17 @@ test "compact sidebar keeps shortcut hints inside the tab and routes a click onc
         let y = tab.y + tab.h * 0.5
         settings_input(mut scene, mut st, .Move { x, y })
         let row = id.child("row")
-        let .Some(text) = scene.rect_of(row.child("item")) else { assert false; return }
-        let .Some(hint) = scene.rect_of(row.child("shortcut")) else { assert false; return }
-        assert hint.x >= text.x + text.w && hint.x + hint.w <= tab.x + tab.w
+        let .Some(text) = scene.rect_of(row.child("nav_lbl")) else { assert false; return }
+        assert text.x + text.w <= tab.x + tab.w
+        assert scene.rect_of(row.child("shortcut")) is .None
         settings_input(mut scene, mut st, .Down { x, y })
         settings_input(mut scene, mut st, .Up { x, y })
         assert st.active_tab == tabs[i]
         assert btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
+    }
+    for i in 0u64..tabs.len() {
+        settings_input(mut scene, mut st, .Key { key: .Char { ch: 49u32 + i.to_u32() }, mods: ui.Mods { cmd: true } })
+        assert st.active_tab == tabs[i]
     }
 }
 

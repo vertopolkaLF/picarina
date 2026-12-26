@@ -106,6 +106,17 @@ test "input menu hit testing, browser shortcuts and unicode selection" {
     assert buttons.len() == 16u64
 }
 
+test "input hints are dimmed while the caret and entered text stay bright" {
+    let field = ui.TextField {}
+    let empty = input_style(field)
+    assert empty.color == .Some(c_rgb(COL_TEXT_DIM))
+    assert empty.caret_ink == .Some(c_rgb(COL_TEXT, 0.95))
+    field.set("Width")
+    let filled = input_style(field)
+    assert filled.color == .Some(c_rgb(COL_TEXT))
+    assert filled.caret_ink == empty.caret_ink
+}
+
 test "input line box is centered across all sizes" {
     for h in [26.0f32, 28.0, 30.0, 32.0, 34.0] {
         let pad = input_padding(h)

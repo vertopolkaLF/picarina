@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
     struct { HWND window; RECT rect; } items[512];
     unsigned count;
+    bool taskbar_is_desktop;
 } ShotWindows;
 
 static BOOL CALLBACK shot_window(HWND hwnd, LPARAM param) {
@@ -34,7 +35,10 @@ static BOOL CALLBACK shot_window(HWND hwnd, LPARAM param) {
     if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) &&
         !GetWindowRect(hwnd, &r)) return TRUE;
     if (IsRectEmpty(&r)) return TRUE;
-    windows->items[windows->count].window = hwnd;
+    // A taskbar covers any window behind it but is not itself a screenshot target.
+    bool taskbar = windows->taskbar_is_desktop &&
+        (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"));
+    windows->items[windows->count].window = taskbar ? NULL : hwnd;
     windows->items[windows->count++].rect = r;
     return windows->count < ARRAYSIZE(windows->items);
 }

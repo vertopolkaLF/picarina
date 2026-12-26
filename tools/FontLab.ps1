@@ -4,29 +4,18 @@ Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'dist\font-preview.exe'
 $binary = Get-Item -LiteralPath $exe -ErrorAction SilentlyContinue
-$inputs = Get-ChildItem -LiteralPath "$root\src","$root\native","$root\package.blood","$root\package.lock" -File
+$inputs = Get-ChildItem -LiteralPath "$root\src","$root\native","$root\package.blood","$root\package.lock","$PSScriptRoot\Build.ps1" -File
 if ($Check -or !$binary -or ($inputs | Where-Object { $_.LastWriteTimeUtc -gt $binary.LastWriteTimeUtc })) {
-    $dist = [IO.Directory]::CreateDirectory((Split-Path -Parent $exe)).FullName
-    $stage = [IO.Directory]::CreateDirectory("$dist\fonts-$([Guid]::NewGuid().ToString('N'))").FullName
     Push-Location $root
     try {
-        blood pkg fetch --frozen
-        if ($LASTEXITCODE) { throw 'Unable to verify locked packages' }
-        [void][IO.Directory]::CreateDirectory("$stage\.blood")
-        Copy-Item .blood\pkgs "$stage\.blood" -Recurse
-        Copy-Item src,native,package.blood,package.lock $stage -Recurse
-        Set-Location -LiteralPath $stage
         if ($Check) {
             blood test 'picarina.font picker keeps independent faces and compares temporarily'
             if ($LASTEXITCODE) { throw 'Font picker tests failed' }
         }
-        blood build fontlab.main --release -o $exe
+        & "$PSScriptRoot\Build.ps1" -Lab fontlab -Output $exe
         if ($LASTEXITCODE) { throw 'Font Lab build failed' }
     } finally {
         Pop-Location
-        if ((Split-Path -Parent $stage) -eq $dist -and (Split-Path -Leaf $stage) -match '^fonts-[0-9a-f]{32}$') {
-            Remove-Item -LiteralPath $stage -Recurse -Force
-        }
     }
 }
 

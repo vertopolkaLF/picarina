@@ -23,11 +23,77 @@ struct CaptureData {
 }
 
 struct CapturePicker {
-    title: str
     index: u64
     choices: Vec<str>
-    selected: u64
+    selected: Option<u64> = .None
     workflow: bool = false
+}
+
+struct CaptureList {
+    trigger: ui.Id = ui.Id.none()
+    anchor: Option<ui.Rect> = .None
+    header_bottom: f32 = 0.0
+    scroll: Option<f32> = .None
+    grab: Option<f32> = .None
+    focus: Option<u64> = .None
+    morph: bool = false
+    last_ns: Option<u64> = .None
+    elapsed_ms: f32 = 0.0
+    expansion: f32 = 0.0
+    returning: Option<u64> = .None
+    fold_from: f32 = 0.0
+    travel: f32 = 0.0
+}
+
+const SELECT_OPEN_MS: f32 = 220.0
+const SELECT_SLIDE_MS: f32 = 220.0
+const SELECT_FOLD_DELAY_MS: f32 = 75.0
+const SELECT_FOLD_MS: f32 = 205.0
+
+// Zero velocity at both ends. Speed peaks one third of the way through,
+// leaving twice as much time to settle as to accelerate.
+fn select_ease(progress: f32) -> f32 {
+    let t = ui.clamp01(progress)
+    let left = 1.0 - t
+    1.0 - left * left * left * (1.0 + 3.0 * t)
+}
+
+// Keep the original rows alive for the return motion, even after the model has
+// committed the new value. Dismissing a scrolled list returns to the old value.
+fn return_capture_list(mut c: CaptureOptions, item: u64) {
+    if !c.list.morph || c.list.anchor is .None { c.picker = .None; return }
+    c.list.returning = .Some(item)
+    c.list.focus = .None
+    c.list.last_ns = .None
+    c.list.elapsed_ms = 0.0
+    c.list.fold_from = c.list.expansion
+}
+
+fn capture_list_moving(c: view CaptureOptions) -> bool {
+    c.picker is .Some(_) && c.list.morph && c.list.anchor is .Some(_) &&
+        (c.list.returning is .Some(_) || c.list.expansion < 1.0)
+}
+
+fn tick_capture_list(mut c: CaptureOptions, now_ns: u64) -> bool {
+    if !capture_list_moving(c) { return false }
+    let last = c.list.last_ns ?? now_ns
+    if c.list.last_ns is .Some(_) && now_ns < last + 10_000_000u64 { return false }
+    c.list.elapsed_ms += (now_ns - last).to_f32() / 1_000_000.0
+    let ms = c.list.elapsed_ms
+    c.list.last_ns = .Some(now_ns)
+    if c.list.returning is .Some(item) && c.picker is .Some(menu) {
+        // One clock for both motions so the fold starts during deceleration,
+        // even if a slow frame crosses the start of the overlap.
+        let aligned = c.list.scroll is .None && (menu.selected ?? 0u64) == item
+        let delay = if aligned { 0.0 } else { SELECT_FOLD_DELAY_MS }
+        c.list.travel = select_ease(ms / SELECT_SLIDE_MS)
+        let fold = select_ease((ms - delay) / SELECT_FOLD_MS)
+        c.list.expansion = c.list.fold_from * (1.0 - fold)
+        if fold >= 1.0 { c.picker = .None }
+    } else {
+        c.list.expansion = select_ease(ms / SELECT_OPEN_MS)
+    }
+    true
 }
 
 pub struct CaptureOptions {
@@ -40,7 +106,7 @@ pub struct CaptureOptions {
     editors: Vec<InputEditor> = []
     offset: Option<f32> = .None
     picker: Option<CapturePicker> = .None
-    start: u64 = 0u64
+    list: CaptureList = CaptureList {}
     // Uncommitted text lives only in its editor. The data model can be
     // persisted at any time without including a partially typed value.
     editing: Option<u64> = .None
@@ -57,9 +123,10 @@ pub enum CaptureAction {
     Page { pub page: u64 }
     Edit { pub index: u64 }
     Pick { pub item: u64 }
-    More { pub start: u64 }
+    Open { pub trigger: ui.Id, pub field: Option<u64> }
+    Scroll { pub y: f32, pub grab: Option<f32> }
+    Navigate { pub item: u64, pub y: f32 }
     Close
-    Profiles
     New { pub duplicate: bool }
     Remove
     Retry
@@ -236,16 +303,15 @@ fn capture_display(key: str, raw: str) -> str {
     }
 }
 
-const CAPTURE_PICKER_ROWS: u64 = 8u64
-
 fn capture_picker(mut c: CaptureOptions, index: u64, move choices: Vec<str>) {
+    if choices.is_empty() { return }
     let key = c.fields[index].key
     let display = capture_display(key, capture_value(c, key))
-    let selected = 0u64
-    for i in 0u64..choices.len() { if choices[i] == display { selected = i; break } }
-    let title = if key == "Pattern" { "Insert filename token" } else { c.fields[index].label.clone() }
-    c.start = selected - selected % CAPTURE_PICKER_ROWS
-    c.picker = .Some(CapturePicker { title: move title, index, choices: move choices, selected })
+    let selected: Option<u64> = .None
+    if key != "Pattern" {
+        for i in 0u64..choices.len() { if choices[i] == display { selected = .Some(i); break } }
+    }
+    c.picker = .Some(CapturePicker { index, choices: move choices, selected })
 }
 
 fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
@@ -255,8 +321,15 @@ fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
     if p.workflow {
         c.profile = item + 1u64
         capture_page(mut c, 2u64)
-        return true
+    } else {
+        capture_pick_field(mut c, p, item)
     }
+    c.picker = .Some(move p)
+    return_capture_list(mut c, item)
+    false
+}
+
+fn capture_pick_field(mut c: CaptureOptions, p: view CapturePicker, item: u64) {
     let key = c.fields[p.index].key.clone()
     let raw = p.choices[item].clone()
     if key == "Pattern" {
@@ -279,7 +352,6 @@ fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
     } else if item == 0u64 && (key == "Recipe" || key == "OcrLanguage" || key == "Audio" || (key == "Format" && c.page == 2u64)) {
         capture_set(mut c, p.index, "")
     } else { capture_set(mut c, p.index, raw) }
-    false
 }
 
 fn capture_profile_title(f: view CaptureFlow) -> str {
@@ -294,6 +366,7 @@ fn copy_capture_values(src: view Vec<CaptureValue>) -> Vec<CaptureValue> {
 }
 
 fn capture_action(mut c: CaptureOptions, action: CaptureAction) -> bool {
+    if c.picker is .Some(_) && c.list.returning is .Some(_) { return false }
     match action {
         .Retry => {
             c.ready = false
@@ -301,15 +374,28 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction) -> bool {
             c.picker = .None
         }
         .Page { page } => capture_page(mut c, page)
-        .Close => { c.picker = .None; return false }
-        .More { start } => { c.start = start; return false }
+        .Close => {
+            if c.picker is .Some(menu) {
+                let original = menu.selected ?? 0u64
+                return_capture_list(mut c, original)
+            }
+            return false
+        }
+        .Scroll { y, grab } => {
+            c.list.scroll = .Some(y)
+            c.list.grab = grab
+            c.list.focus = .None
+            return false
+        }
+        .Navigate { item, y } => { c.list.focus = .Some(item); c.list.scroll = .Some(y); return false }
         .Pick { item } => return capture_pick(mut c, item)
-        .Profiles => {
+        .Open { trigger, field } => {
+            let morph = if field is .Some(i) { i < c.fields.len() && c.fields[i].kind == .Choice } else { true }
+            c.list = CaptureList { trigger, morph }
+            if field is .Some(index) { return capture_action(mut c, .Edit { index }) }
             let labels: Vec<str> = []
             for i in 1u64..c.data.flows.len() { labels.push(capture_profile_title(c.data.flows[i])) }
-            let selected = c.profile - 1u64
-            c.start = selected - selected % CAPTURE_PICKER_ROWS
-            c.picker = .Some(CapturePicker { title: "Workflows", choices: move labels, index: 0u64, selected, workflow: true })
+            c.picker = .Some(CapturePicker { choices: move labels, index: 0u64, selected: .Some(c.profile - 1u64), workflow: true })
             return false
         }
         .New { duplicate } => {
@@ -360,7 +446,6 @@ fn update_capture_options(mut state: AppState, action: CaptureAction, mut cmds: 
         return
     }
     if capture_action(mut state.capture_options, action) {
-        state.content_scroll_target = 0.0
-        cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+        scroll_settings_to(mut state, 0.0, mut cmds)
     }
 }

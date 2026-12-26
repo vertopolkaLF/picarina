@@ -168,7 +168,7 @@ fn draw_blood_editor(mut v: ui.View<Msg>, state: view AppState, d: view StudioDi
                 let name = fit_label(mut v, c.tabs[j], font_button(), 94.0)
                 let code = 2000000u32 + 2u32 * j.to_u32()
                 draw_shortcut_button(mut v, state.btn_fx, "tab_$j", name, "", c.tab == j.to_i32(), true, editor_command(id, code))
-                draw_icon_btn(mut v, "close_$j", d.close_icon, false, editor_command(id, code + 1u32))
+                draw_icon_btn(mut v, state.btn_fx, "close_$j", d.close_icon, .Neutral, editor_command(id, code + 1u32))
             }
         }
     }

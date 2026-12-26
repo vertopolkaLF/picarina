@@ -28,6 +28,8 @@ fn capture_icon(f: view CaptureField) -> UiIcon {
     if f.key == "HideLens" { return .Search }
     if f.key == "Links" { return .Globe }
     if f.key == "Editor" { return .Edit }
+    if f.key == "Audio" || f.key == "SeparateAudio" { return .Microphone }
+    if f.key == "AudioMode" { return .Speaker }
     if f.key == "Notify" { return .CheckmarkCircle }
     if f.key == "Reveal" { return .Explorer }
     if f.kind == .Color || f.key == "ColorFormat" { return .Mica }
@@ -71,22 +73,19 @@ fn capture_text_box(mut v: ui.View<Msg>, c: view CaptureOptions, index: u64, raw
     draw_text_input(mut v, "input", hint, target, field, .Fixed { pt: width }, 32.0, false)
 }
 
-fn capture_dropdown(state: view AppState, mut v: ui.View<Msg>, label: str, width: f32, action: CaptureAction) {
-    let font = font_button()
-    let caption = fit_label(mut v, label, font, width - 50.0)
-    let style = v.style(ui.Style {
-        bg: .Some(c_rgb(COL_CONTROL))
-        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
-        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
-        border: .Some(c_rgb(COL_BORDER_STRONG))
-        border_w: 1.0
-        corners: .Capsule
-    })
-    v.row("select", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 32.0 }, style, pad: ui.Insets.xy(13.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
-        v.on_click(.CaptureOption { action })
-        v.text("caption", caption, v.style(ui.Style { font, color: .Some(c_rgb(COL_TEXT)) }))
-        draw_icon_tex(mut v, "arrow", IconAtlas.get(state.icons, .ChevronRight, .Secondary), 14.0, 13.0)
+fn capture_choice_label(key: str, raw: str) -> str {
+    if key == "Format" {
+        for fmt in all_output_formats() {
+            if raw == OutputFormat.ext(fmt) { return OutputFormat.label(fmt) }
+        }
     }
+    raw.clone()
+}
+
+fn capture_dropdown(state: view AppState, mut v: ui.View<Msg>, label: str, width: f32, field: Option<u64>) {
+    let trigger = v.scope_id().child("select")
+    let open = state.capture_options.picker is .Some(_) && state.capture_options.list.anchor is .Some(_) && state.capture_options.list.trigger == trigger
+    draw_select(mut v, state.btn_fx, state.icons, label, width, open, .CaptureOption { action: .Open { trigger, field } })
 }
 
 fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
@@ -95,12 +94,14 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
     let value = capture_value(c, f.key)
     let width = std.num.min<f32>(400.0, settings_group_width(v.width()) * 0.55)
     let action = CaptureAction.Edit { index }
-    let hint = if f.kind == .Number { capture_hint(f, c.page) } else { "" }
+    let hint = if f.key == "SeparateAudio" { "Both are recorded. Choose audio before saving." }
+        else if f.key == "AudioMode" && capture_value(c, "SeparateAudio") == "true" { "Default mix for export" }
+        else if f.kind == .Number { capture_hint(f, c.page) } else { "" }
     draw_setting_row(mut v, f.key, state.icons, capture_icon(f), f.label, hint) { mut v =>
         match f.kind {
             .Switch => draw_pill_switch(mut v, state.btn_fx, "switch", value == "true", .CaptureOption { action })
             .Number => capture_text_box(mut v, c, index, value, 94.0)
-            .Choice => capture_dropdown(state, mut v, capture_display(f.key, value), std.num.min<f32>(width, 198.0), action)
+            .Choice => capture_dropdown(state, mut v, capture_choice_label(f.key, capture_display(f.key, value)), std.num.min<f32>(width, 198.0), .Some(index))
             .Color => {
                 let color = parse_hex_rgb(value) ?? 0u32
                 v.row("color", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
@@ -117,7 +118,10 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
                 let input_w = width - v.measure_text(button, font_button()) - 42.0
                 v.row("entry", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     capture_text_box(mut v, c, index, value, input_w)
-                    draw_btn_secondary(mut v, state.btn_fx, "browse", button, .CaptureOption { action })
+                    let click = if f.kind == .Pattern || f.kind == .Audio {
+                        CaptureAction.Open { trigger: v.scope_id().child("browse"), field: .Some(index) }
+                    } else { action }
+                    draw_btn_secondary(mut v, state.btn_fx, "browse", button, .CaptureOption { action: click })
                 }
             }
         }
@@ -155,7 +159,7 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
     if c.page == 2u64 {
         v.row("workflows", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             let room = settings_group_width(v.width()) - 238.0
-            capture_dropdown(state, mut v, capture_profile_title(c.data.flows[c.profile]), room, .Profiles)
+            capture_dropdown(state, mut v, capture_profile_title(c.data.flows[c.profile]), room, .None)
             v.spacer("push", .Fill, .Fixed { pt: 1.0 })
             draw_btn_secondary(mut v, state.btn_fx, "new", "New", .CaptureOption { action: .New { duplicate: false } })
             draw_btn_secondary(mut v, state.btn_fx, "duplicate", "Duplicate", .CaptureOption { action: .New { duplicate: true } })
@@ -184,40 +188,196 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
+// Read presented bounds so the list follows the field through animated scroll and resize.
+fn sync_capture_anchor(mut c: CaptureOptions, scene: view ui.Scene<Msg>) -> bool {
+    if c.picker is .None { return false }
+    let .Some(anchor) = scene.rect_of(c.list.trigger) else { c.picker = .None; return true }
+    if scene.rect_of(settings_content_vp_id()) is .Some(vp) {
+        if anchor.y + anchor.h <= vp.y || anchor.y >= vp.y + vp.h { c.picker = .None; return true }
+    }
+    // The native title bar takes mouse presses for window dragging.
+    let header = ui.key("settings_root").child("layout").child("sheet").child("sheet_hdr")
+    let top = if scene.rect_of(header) is .Some(bar) { bar.y + bar.h } else { 0.0 }
+    if c.list.anchor == .Some(anchor) && c.list.header_bottom == top { return false }
+    c.list.anchor = .Some(anchor)
+    c.list.header_bottom = top
+    true
+}
+
+const CHOICE_H: f32 = 34.0
+const MENU_PAD: f32 = 5.0
+
+@derive(Copy)
+struct ChoiceWindow {
+    rect: ui.Rect
+    start: f32
+    height: f32
+    offset: f32
+    limit: f32
+    reveal: f32
+    reverse: bool = false
+}
+
+fn choice_index(i: u64, last: u64, reverse: bool) -> u64 {
+    if reverse { last - i } else { i }
+}
+
+// Leave up to five neighbours on either side, spending spare room on the other side.
+fn choice_space(row: f32, last: f32, above: f32, below: f32) -> (f32, f32) {
+    let a = std.num.min(row, above)
+    let b = std.num.min(last - row, below)
+    let before = std.num.min<f32>(a, 10.0 - std.num.min<f32>(5.0, b))
+    (before * CHOICE_H, std.num.min<f32>(b, 10.0 - before) * CHOICE_H)
+}
+
+fn capture_menu_layout(vp: ui.Size, anchor: ui.Rect, width: f32, menu: view CapturePicker, list: view CaptureList) -> ChoiceWindow {
+    let last = menu.choices.len() - 1u64
+    let selected = menu.selected ?? 0u64
+    let above = std.f32.floor(std.num.max<f32>(0.0, anchor.y - list.header_bottom - 15.0) / CHOICE_H)
+    let below = std.f32.floor(std.num.max<f32>(0.0, vp.h - anchor.y - anchor.h - 15.0) / CHOICE_H)
+    let total = menu.choices.len().to_f32() * CHOICE_H
+    if !list.morph {
+        // Tokens and audio inputs have a separate action button, not a value at the anchor.
+        let desired = std.num.min<f32>(total, 11.0 * CHOICE_H)
+        let up = desired > below * CHOICE_H && above > below
+        let h = std.num.min<f32>(desired, std.num.max<f32>(1.0, if up { above } else { below }) * CHOICE_H)
+        let center = (selected.to_f32() - std.f32.floor(h / (2.0 * CHOICE_H))) * CHOICE_H
+        let scroll = std.num.clamp(list.scroll ?? center, 0.0, total - h)
+        let y = if up { anchor.y - h - 16.0 } else { anchor.y + anchor.h + 6.0 }
+        let rect = ui.Rect { x: std.num.max<f32>(10.0, anchor.x + anchor.w - width), y, w: width, h: h + MENU_PAD * 2.0 }
+        return ChoiceWindow { rect, start: scroll, height: h, offset: scroll, limit: total - h, reveal: 1.0 }
+    }
+
+    // Near an edge, unfold in the other direction if the usual order would strand
+    // the current value with fewer than two neighbours. Storage indices never change.
+    let (a, b) = choice_space(selected.to_f32(), last.to_f32(), above, below)
+    let (ra, rb) = choice_space((last - selected).to_f32(), last.to_f32(), above, below)
+    let reverse = a + b < 2.0 * CHOICE_H && ra + rb > a + b
+    let before = if reverse { ra } else { a }
+    let after = if reverse { rb } else { b }
+    let row = choice_index(selected, last, reverse).to_f32()
+    let dest = choice_index(list.returning ?? selected, last, reverse).to_f32()
+    let height = before + CHOICE_H + after
+    let limit = total - height
+    let offset = std.num.clamp(list.scroll ?? (row * CHOICE_H - before), 0.0, limit)
+    let reveal = list.expansion
+    let slide = list.travel
+    // The moving coordinate is the point in the list that lies under the field.
+    // Neither the page nor the text baseline of the settled value moves.
+    let pivot = lerpf(offset + before, dest * CHOICE_H, slide)
+    let (end_a, end_b) = choice_space(dest, last.to_f32(), above, below)
+    // Let the contents travel through the shell. Only follow the moving row
+    // a little at the leading edge and trim empty space at the trailing edge.
+    let upper = lerpf(before, std.num.min(end_a, before + CHOICE_H), slide)
+    let lower = lerpf(after, std.num.min(end_b, after + CHOICE_H), slide)
+    // Fold the space beyond the travelling row first. Its near edge must
+    // stay inside the clip even when picking the very first or last item.
+    let distance = dest * CHOICE_H - pivot
+    let folded = std.num.max<f32>(0.0, list.fold_from - reveal)
+    let top = upper * reveal + std.num.clamp(-distance, 0.0, upper) * folded
+    let bottom = lower * reveal + std.num.clamp(distance, 0.0, lower) * folded
+    let pad = MENU_PAD * reveal
+    let rect = ui.Rect { x: anchor.x, y: anchor.y - top - pad, w: anchor.w, h: CHOICE_H + top + bottom + 2.0 * pad }
+    ChoiceWindow { rect, start: std.num.max<f32>(0.0, pivot - top), height, offset, limit, reveal, reverse }
+}
+
+fn capture_navigate(row: u64, last: u64, window: ChoiceWindow) -> Msg {
+    let top = row.to_f32() * CHOICE_H
+    let y = std.num.clamp(window.offset, top + CHOICE_H - window.height, top)
+    .CaptureOption { action: .Navigate { item: choice_index(row, last, window.reverse), y } }
+}
+
+fn draw_capture_scrollbar(mut v: ui.View<Msg>, height: f32, offset: f32, limit: f32, grab: Option<f32>) {
+    let thumb = std.num.max<f32>(24.0, height * height / (height + limit))
+    let travel = height - thumb
+    let top = travel * offset / limit
+    let inset = ui.Insets { top, left: 4.0, right: 1.0, specified: true }
+    v.col("track", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fill, pad: inset }) { mut v =>
+        v.on_drag { ev: ui.DragEvent =>
+            if ev.kind is .Cancel { return .Some(.CaptureOption { action: .Scroll { y: offset, grab: .None } }) }
+            let hit = ev.start_y - ev.rect.y - top
+            let held = grab ?? (if hit >= 0.0 && hit <= thumb { hit } else { thumb * 0.5 })
+            let y = ui.clamp01((ev.y - ev.rect.y - held) / travel) * limit
+            .Some(.CaptureOption { action: .Scroll { y, grab: if ev.kind is .End { .None } else { .Some(held) } } })
+        }
+        let ink = if grab is .Some(_) || v.hover_within(v.scope_id()) { COL_TINT } else { COL_TEXT_DIM }
+        v.rect("thumb", ui.Box { w: .Fill, h: .Fixed { pt: thumb }, style: v.style(ui.Style { bg: .Some(c_rgb(ink)), corners: .Capsule }) })
+    }
+}
+
 fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
-    let .Some(menu) = state.capture_options.picker else { return }
-    let start = state.capture_options.start
-    let end = std.num.min(start + CAPTURE_PICKER_ROWS, menu.choices.len())
-    let backdrop = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(c_rgb(0u32, 0.60)) })
-    let panel = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 16.0, border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0 })
-    v.col("capture_picker", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop }) { mut v =>
-        v.key(.Escape, ui.Mods {}, .CaptureOption { action: .Close })
-        v.col("menu", ui.Box { w: .Fixed { pt: 396.0 }, h: .Hug, gap: 5.0, pad: ui.Insets.all(16.0), style: panel }) { mut v =>
-            v.row("title", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
-                draw_section_heading(mut v, "label", menu.title)
-                draw_icon_btn(mut v, "close", IconAtlas.get(state.icons, .Close, .Secondary), false, .CaptureOption { action: .Close })
-            }
-            for i in start..end {
-                let active = i == menu.selected
-                let cell = v.style(ui.Style { radius: 8.0, bg: .Some(c_rgb(if active { 0x2C4469u32 } else { COL_CARD })), hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)) })
-                v.row("item_$i", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(12.0, 0.0), style: cell }) { mut v =>
-                    v.on_click(.CaptureOption { action: .Pick { item: i } })
-                    let caption = fit_label(mut v, menu.choices[i], font_button(), 310.0)
-                    v.text("value", caption, v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT)) }))
-                    if active { draw_icon_tex(mut v, "selected", IconAtlas.get(state.icons, .Checkmark, .Primary), 18.0, 16.0) }
+    let c = state.capture_options
+    let .Some(menu) = c.picker else { return }
+    let .Some(anchor) = c.list.anchor else { return }
+    let count = menu.choices.len()
+    if count == 0u64 { return }
+    let key = if menu.workflow { "" } else { c.fields[menu.index].key.clone() }
+    let width = anchor.w
+    if !c.list.morph {
+        width = std.num.max<f32>(width, 156.0)
+        for label in menu.choices {
+            width = std.num.max<f32>(width, std.num.min<f32>(396.0, v.measure_text(label, font_button()) + 56.0))
+        }
+    }
+    let window = capture_menu_layout(v.vp(), anchor, width, menu, c.list)
+    let r = window.rect
+    let t = window.reveal
+    let returning = c.list.returning is .Some(_)
+    let active = if returning { c.list.returning } else { menu.selected }
+    let last = count - 1u64
+    let current = c.list.focus ?? (menu.selected ?? 0u64)
+    let row = choice_index(current, last, window.reverse)
+    let overlay = v.style(ui.Style { overlay: true, blocks_input: true })
+    let pad = ui.Insets { top: r.y, left: r.x, specified: true }
+    v.stack("capture_picker", ui.Box { w: .Fill, h: .Fill, style: overlay }) { mut v =>
+        if !returning {
+            v.key(.Escape, ui.Mods {}, .CaptureOption { action: .Close })
+            v.key(.Tab, ui.Mods {}, .CaptureOption { action: .Close })
+            v.key(.Up, ui.Mods {}, capture_navigate(if row > 0u64 { row - 1u64 } else { last }, last, window))
+            v.key(.Down, ui.Mods {}, capture_navigate(if row < last { row + 1u64 } else { 0u64 }, last, window))
+            v.key(.Home, ui.Mods {}, capture_navigate(0u64, last, window))
+            v.key(.End, ui.Mods {}, capture_navigate(last, last, window))
+            v.key(.Enter, ui.Mods {}, .CaptureOption { action: .Pick { item: current } })
+            v.rect("dismiss", ui.Box { w: .Fill, h: .Fill })
+            v.on_click(.CaptureOption { action: .Close })
+        }
+        v.stack("place", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+            draw_select_shell(mut v, r.w, r.h, t)
+            let inset = MENU_PAD * t
+            let height = r.h - inset * 2.0
+            let track = window.limit > 0.0 && t >= 1.0 && !returning
+            let gutter = if window.limit > 0.0 { 8.0 * t * (1.0 - c.list.travel) } else { 0.0 }
+            let item_w = r.w - inset * 2.0 - gutter
+            v.row("menu", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, pad: ui.Insets.all(inset) }) { mut v =>
+                let clip = v.style(ui.Style { clip_children: true, radius: 16.0 })
+                v.stack("viewport", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+                    let first = (window.start / CHOICE_H).to_u64()
+                    let end = std.num.min(count, std.f32.ceil((window.start + height) / CHOICE_H).to_u64())
+                    let visible = end.to_f32() * CHOICE_H - window.start
+                    v.col("items", ui.Box { w: .Fill, h: .Fixed { pt: visible }, justify: .End }) { mut v =>
+                        for j in first..end {
+                            let i = choice_index(j, last, window.reverse)
+                            let label = capture_choice_label(key, menu.choices[i])
+                            let y = j.to_f32() * CHOICE_H - window.start
+                            let coverage = std.num.min<f32>(y + CHOICE_H, height - y) / CHOICE_H
+                            let fade = if active == .Some(i) || (t >= 1.0 && !returning) { t } else { t * ui.clamp01((coverage - 0.45) * 2.0) }
+                            let divider = j + 1u64 < end && active != .Some(i) && active != .Some(choice_index(j + 1u64, last, window.reverse))
+                            draw_select_choice(mut v, state.icons, i, label, item_w, active == .Some(i), c.list.focus == .Some(i), fade, returning, divider)
+                        }
+                    }
                 }
+                if track { draw_capture_scrollbar(mut v, height, window.offset, window.limit, c.list.grab) }
+                else if gutter > 0.0 { v.spacer("gutter", .Fixed { pt: gutter }, .Fill) }
             }
-            if menu.choices.len() > CAPTURE_PICKER_ROWS {
-                v.row("pages", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End }) { mut v =>
-                    if start > 0u64 {
-                        draw_round_button(mut v, state.btn_fx, "back", IconAtlas.get(state.icons, .ChevronLeft, .Primary), .CaptureOption { action: .More { start: start - CAPTURE_PICKER_ROWS } })
+            v.on_input { move ev =>
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => {
+                        // The Windows host sends 24 points per wheel notch.
+                        let step = if precise { dy } else { dy * (2.0 * CHOICE_H / 24.0) }
+                        let y = std.num.clamp(window.offset + step, 0.0, window.limit)
+                        .Send(.CaptureOption { action: .Scroll { y, grab: .None } })
                     }
-                    let first = start + 1u64
-                    let count = menu.choices.len()
-                    v.text("range", "$first–$end of $count", v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) }))
-                    if end < menu.choices.len() {
-                        draw_round_button(mut v, state.btn_fx, "next", IconAtlas.get(state.icons, .ChevronRight, .Primary), .CaptureOption { action: .More { start: end } })
-                    }
+                    _ => .Pass
                 }
             }
         }

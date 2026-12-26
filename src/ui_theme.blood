@@ -665,11 +665,12 @@ priv fn draw_neon_pill_core(
     base_pal: NeonBtnPalette,
     move msg: Msg,
     shortcut: str = "",
-    icon: ui.ImageId = ui.ImageId { raw: 0u32 },
+    icon: Option<ui.ImageId> = .None,
 ) {
-    let key_gap = if shortcut.is_empty() { 0.0 } else { 7.0 }
+    let gap = if !shortcut.is_empty() { 7.0 } else { 5.0 }
+    let icon_w = if icon is .Some(_) { 16.0 + (if label.is_empty() { 0.0 } else { gap }) } else { 0.0 }
     let key_w = if shortcut.is_empty() { 0.0 } else { v.measure_text(shortcut, font_keycap(10.5)) + 10.0 }
-    let text_w = v.measure_text(label, metrics.font) + key_w + key_gap
+    let text_w = v.measure_text(label, metrics.font) + icon_w + key_w + (if key_w > 0.0 { gap } else { 0.0 })
     let pill_w = std.num.max<f32>(std.f32.ceil(text_w) + metrics.pad_x * 2.0 + 2.0, metrics.min_w)
     let outer_w = pill_w + 2.0
     let outer_h = metrics.h + 2.0
@@ -683,13 +684,10 @@ priv fn draw_neon_pill_core(
             text_trim: ui.TextTrim.Cap
         })
 
-        v.row("lbl_row", ui.Box { w: .Fill, h: .Fill, gap: key_gap, align: .Center, justify: .Center }) { mut v =>
-            if icon.raw != 0u32 {
-                draw_icon_tex(mut v, "icon", icon, 16.0, 16.0)
-            } else {
-                v.text("lbl", label, lbl_st)
-                if !shortcut.is_empty() { draw_micro_keycap(mut v, "key", shortcut) }
-            }
+        v.row("lbl_row", ui.Box { w: .Fill, h: .Fill, gap, align: .Center, justify: .Center }) { mut v =>
+            if icon is .Some(tex) { draw_icon_tex(mut v, "icon", tex, 16.0, 16.0) }
+            if !label.is_empty() { v.text("lbl", label, lbl_st) }
+            if !shortcut.is_empty() { draw_micro_keycap(mut v, "key", shortcut) }
         }
     }
 }
@@ -784,15 +782,30 @@ fn draw_shortcut_button(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, labe
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move action, shortcut)
 }
 
-fn draw_round_button(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: ui.ImageId, move action: Msg) {
-    let metrics = NeonBtnMetrics { h: 26.0, pad_x: 0.0, min_w: 26.0, font: font_button(), show_halo: true }
-    draw_neon_pill_core(mut v, fx, key, "", metrics, pal_btn_secondary(), move action, "", icon)
+@derive(Copy)
+pub enum IconButtonTone {
+    Neutral
+    Primary
+    Danger
+}
+
+/// The diameter is the visible surface. Keep the same one-point inset as text buttons.
+pub fn draw_icon_btn(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: ui.ImageId,
+    tone: IconButtonTone, move action: Msg, diameter: f32 = 26.0, label: str = "") {
+    let palette = match tone {
+        .Neutral => pal_btn_secondary()
+        .Primary => pal_btn_primary()
+        .Danger => pal_btn_danger()
+    }
+    let metrics = NeonBtnMetrics {
+        h: diameter, pad_x: if label.is_empty() { 0.0 } else { 11.0 }, min_w: diameter
+        font: font_button(), show_halo: !label.is_empty()
+    }
+    draw_neon_pill_core(mut v, fx, key, label, metrics, palette, move action, "", .Some(icon))
 }
 
 fn draw_delete_button(mut v: ui.View<Msg>, state: view AppState, key: str, diameter: f32, move action: Msg) {
-    let metrics = NeonBtnMetrics { h: diameter, pad_x: 0.0, min_w: diameter, font: font_button(), show_halo: false }
-    draw_neon_pill_core(mut v, state.btn_fx, key, "", metrics, pal_btn_danger(), move action, "",
-        IconAtlas.get(state.icons, .Trash, .Tile))
+    draw_icon_btn(mut v, state.btn_fx, key, IconAtlas.get(state.icons, .Trash, .Tile), .Danger, move action, diameter)
 }
 
 /// Luminous cobalt capsule primary button with crisp icy-blue bottom filament and bottom glow.
@@ -807,6 +820,123 @@ pub fn draw_btn_secondary(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, la
     let pal = pal_btn_secondary()
     let metrics = NeonBtnMetrics { h: 32.0, pad_x: 15.0, min_w: 52.0, font: font_button(), show_halo: true }
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move msg)
+}
+
+fn draw_select(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, label: str, width: f32, open: bool, move msg: Msg) {
+    // The overlay owns the entire surface until it has folded back into the field.
+    if open {
+        v.rect("select", ui.Box.fixed(width, CHOICE_H))
+        return
+    }
+    let caption = fit_label(mut v, label, font_button(), width - 52.0)
+    v.stack("select", ui.Box.fixed(width, CHOICE_H)) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, fx, move msg)
+        let pal = pal_btn_secondary()
+        draw_pill_surface(mut v, pal, width - 2.0, CHOICE_H - 2.0, h, p, fill, true)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(14.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+            let ink = eval_palette_color(pal.txt_idle, pal.txt_hov, pal.txt_prs, h, p)
+            v.text("caption", caption, v.style(ui.Style { font: font_button(), color: .Some(ink), text_trim: .Cap }))
+            draw_icon_tex(mut v, "arrow", IconAtlas.get(icons, .ChevronDown, .Secondary), 16.0, 16.0)
+        }
+    }
+}
+
+// Light the upper shoulder and underside separately. The dark foot and cast
+// shadow carry the depth without outlining the sides of the open list.
+fn draw_select_shell(mut v: ui.View<Msg>, w: f32, h: f32, t: f32) {
+    let pal = pal_btn_secondary()
+    let radius = lerpf(16.0, 21.0, t)
+    let depth = 2.5 * t
+    let base = v.style(ui.Style {
+        bg: .Some(c_rgb(0x0A0B10u32))
+        radius
+        shadow_blur: lerpf(5.0, 19.0, t), shadow_dy: lerpf(1.5, 7.0, t), shadow_alpha: lerpf(0.36, 0.65, t)
+    })
+    let face = v.style(ui.Style {
+        gradient: .Some(ui.Gradient {
+            from: mix_rgb(pal.bg_top_idle, 0x2B303Du32, t)
+            to: mix_rgb(pal.bg_bot_idle, 0x191C25u32, t)
+            vertical: true
+        })
+        radius, clip_children: true
+    })
+    v.stack("surface", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: base }) { mut v =>
+        v.decorative()
+        let edge = h - depth
+        v.stack("graphite", ui.Box { w: .Fill, h: .Fixed { pt: edge }, style: face }) { mut v =>
+            v.canvas_static("sheen", ui.Size { w, h: edge }) { mut c =>
+                let mid = w * 0.5
+                let span = mid - radius
+                let reach = std.num.min<f32>(edge * 0.50, 48.0)
+                paint_double_radial_glow(mut c, w * 0.34, -3.0, w * 0.83, reach, 0xCADCFFu32, 0.07 * t, 0.06 * t)
+                paint_feathered_lip(mut c, mid, 0.75, span, 1.25, 0xE2EEFFu32, 0.35 * t, 1.15)
+                paint_double_radial_glow(mut c, mid, edge + 2.0, w * 0.64, reach, 0x769FFFu32, 0.11 * t, 0.10 * t)
+                paint_radial_fan(mut c, mid, edge, span, 5.5, 0x91BBFFu32, 0.14 * t, 1u64)
+                paint_feathered_lip(mut c, mid, edge - 0.7, span, 1.0, COL_TINT, 0.40 * t, 1.1)
+            }
+        }
+    }
+}
+
+priv fn draw_choice_light(mut v: ui.View<Msg>, w: f32, active: bool, hot: f32, opacity: f32) {
+    let top = if active { mix_rgb(0x354967u32, 0x405779u32, hot) } else { c_rgb(0x3A404Eu32) }
+    let bottom = if active { 0x21324Du32 } else { 0x292C36u32 }
+    let tint = if active { 0x77ADFFu32 } else { 0xFFD9B6u32 }
+    let h = CHOICE_H - 2.0
+    let light = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: top, to: c_rgb(bottom), vertical: true })
+        corners: .Capsule, clip_children: true, opacity
+        shadow_blur: 5.0, shadow_dy: 1.5, shadow_alpha: 0.38
+    })
+    v.stack("light", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+        v.stack("pill", ui.Box { w: .Fill, h: .Fill, style: light }) { mut v =>
+            v.canvas_static("reflection", ui.Size { w, h }) { mut c =>
+                let mid = w * 0.5
+                let span = mid - h * 0.5
+                let strength = if active { 0.22 + hot * 0.08 } else { 0.10 }
+                paint_feathered_lip(mut c, mid, 0.75, span, 1.0, 0xE2EEFFu32, 0.22, 1.25)
+                paint_double_radial_glow(mut c, mid, h + 2.0, w * 0.61, 24.0, tint, strength * 0.50, strength)
+                paint_radial_fan(mut c, mid, h, span, 4.0, tint, strength, 1u64)
+                paint_feathered_lip(mut c, mid, h - 0.7, span, 1.0, if active { COL_TINT } else { tint }, strength * 2.3, 1.15)
+                if active { paint_double_radial_glow(mut c, w - 17.0, h * 0.5, 20.0, 17.0, tint, 0.14, 0.14) }
+            }
+        }
+    }
+}
+
+fn draw_select_choice(mut v: ui.View<Msg>, icons: view IconAtlas, i: u64, label: str, width: f32,
+    active: bool, focused: bool, t: f32, returning: bool, divider: bool) {
+    let caption = fit_label(mut v, label, font_button(), width - 46.0)
+    let style = v.style(ui.Style {
+        corners: .Capsule
+        pressed_bg: .Some(c_rgb(COL_ACCENT, 0.15))
+        opacity: if active { 1.0 } else { t }
+    })
+    v.stack("item_$i", ui.Box { w: .Fill, h: .Fixed { pt: CHOICE_H }, style }) { mut v =>
+        if !returning { v.on_click(.CaptureOption { action: .Pick { item: i } }) }
+        let hot = !returning && (focused || v.hover_within(v.scope_id()))
+        let lit = ui.clamp01(v.spring("lit", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
+        if divider {
+            v.canvas_static("seam", ui.Size { w: width, h: CHOICE_H }) { mut c =>
+                let mid = width * 0.5
+                let span = mid - 9.0
+                paint_feathered_lip(mut c, mid, CHOICE_H - 1.0, span, 1.0, 0u32, 0.18 * (1.0 - lit), 0.55)
+                paint_feathered_lip(mut c, mid, CHOICE_H, span, 1.0, 0xFFFFFFu32, 0.028 * (1.0 - lit), 0.55)
+            }
+        }
+        if active || lit > 0.005 {
+            draw_choice_light(mut v, width - 2.0, active, lit, if active { t } else { lit })
+        }
+        let ink = if active { mix_rgb(0xE6E8EEu32, 0xE2EFFFu32, t) } else { mix_rgb(COL_KEY_TEXT, COL_TEXT, lit) }
+        let pad = ui.Insets.xy(14.0 - (if active { MENU_PAD * t } else { MENU_PAD }), 0.0)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad }) { mut v =>
+            v.text("value", caption, v.style(ui.Style { font: font_button(), color: .Some(ink), text_trim: .Cap }))
+            if active {
+                draw_icon_crossfade(mut v, "selected", IconAtlas.get(icons, .ChevronDown, .Secondary),
+                    IconAtlas.get(icons, .Checkmark, .Tile), t, 16.0, 16.0)
+            }
+        }
+    }
 }
 
 /// Deep crimson-tinted capsule danger button with red bottom filament and bottom glow.
@@ -884,22 +1014,6 @@ pub fn draw_stepper(
                 v.text("val", value_label, val_st)
             }
             draw_stepper_end(mut v, fx, icons, "inc", true, move inc_msg)
-        }
-    }
-}
-
-/// Compact square icon-only button for table rows and sidebar footer with 0.2s hover background fade.
-pub fn draw_icon_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
-    v.stack(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 } }) { mut v =>
-        v.on_click(move msg)
-        let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
-        let st = v.style(ui.Style {
-            bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }, h))
-            pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
-            radius: 6.0
-        })
-        v.row("btn", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: st }) { mut v =>
-            draw_icon_tex(mut v, "ic", tex, 16.0, 14.0)
         }
     }
 }
@@ -1132,22 +1246,6 @@ pub fn draw_brand_mark(mut v: ui.View<Msg>, key: str, icon_tex: ui.ImageId, size
             c.line(ui.canvas.Pt.new(11.5, 3.0), ui.canvas.Pt.new(14.0, 5.0), stroke)
             c.line(ui.canvas.Pt.new(14.0, 5.0), ui.canvas.Pt.new(14.0, 7.5), stroke)
             c.line(ui.canvas.Pt.new(14.0, 7.5), ui.canvas.Pt.new(11.5, 9.5), stroke)
-        }
-    }
-}
-
-/// Crisp frameless window caption button (minimize / close) with 0.2s hover background fade.
-pub fn draw_win_ctrl_btn(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, danger_hover: bool, move msg: Msg) {
-    v.stack(key, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
-        v.on_click(move msg)
-        let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
-        let st = v.style(ui.Style {
-            bg: .Some(c_rgb(if danger_hover { COL_ERR } else { COL_CONTROL_HOVER }, h))
-            pressed_bg: .Some(c_rgb(if danger_hover { COL_ERR_HOVER } else { COL_CONTROL_PRESS }))
-            radius: 6.0
-        })
-        v.row("btn", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: st }) { mut v =>
-            draw_icon_tex(mut v, "wc_ic", tex, 14.0, 12.0)
         }
     }
 }

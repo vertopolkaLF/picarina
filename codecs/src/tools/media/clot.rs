@@ -1,6 +1,11 @@
 //! Synchronous recording on the SessionBar worker. ABI mirrors vendor/clot/clot.h.
 use super::*;
-use std::{ffi::c_void, os::windows::ffi::OsStrExt};
+use std::ffi::c_void;
+use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
+
+const LIVE_AUDIO: u32 = 256;
+const SYSTEM: u32 = 1;
+const MIC: u32 = 2;
 
 #[repr(C)]
 #[derive(Default)]
@@ -27,35 +32,43 @@ struct Options {
     flags: u32,
     control: unsafe extern "C" fn(*mut c_void, u32, *const Progress) -> i32,
     context: *mut c_void,
+    tracks: *mut c_void,
 }
 
 extern "C" {
+    fn clot_mix(video: *const u16, tracks: *mut c_void, output: *const u16, sources: u32) -> i32;
     fn clot_record(options: *const Options, result: *mut Progress) -> i32;
 }
 
 struct Control<'a> {
     state: &'a SessionState,
     fps: u32,
-    label: Option<(bool, u32)>,
+    label: Option<u32>,
 }
 
-unsafe extern "C" fn control(ctx: *mut c_void, _: u32, progress: *const Progress) -> i32 {
+unsafe extern "C" fn control(ctx: *mut c_void, event: u32, progress: *const Progress) -> i32 {
     let c = &mut *ctx.cast::<Control>();
     if c.state.is_stopped() {
         return 2;
     }
+    let failed = (event >> 8) & 3;
+    if failed != 0 {
+        c.state.failed.fetch_or(failed, Ordering::SeqCst);
+        if !c.state.separate {
+            c.state.audio.fetch_and(!failed, Ordering::SeqCst);
+        }
+    }
     let paused = c.state.is_paused();
     let seconds = (*progress).ticks / c.fps;
-    if c.label != Some((paused, seconds)) {
-        let status = if paused { "Paused" } else { "Recording" };
+    if c.label != Some(seconds) {
         let elapsed = format_hms(Duration::from_secs(seconds.into()));
-        c.state.say(format!("{status}   {elapsed}"));
-        c.label = Some((paused, seconds));
+        c.state.say(elapsed);
+        c.label = Some(seconds);
     }
-    i32::from(paused)
+    i32::from(paused) | ((c.state.sources() as i32) << 2)
 }
 
-fn modes(prefs: &Value) -> Res<(u32, u32)> {
+pub(super) fn modes(prefs: &Value) -> Res<(u32, u32)> {
     let audio = match prefs["AudioMode"].as_str() {
         Some("system") => 1,
         Some("mic") => 2,
@@ -88,6 +101,7 @@ pub(super) fn record(
     output: &Path,
     target: capture::Rect,
     state: &SessionState,
+    tracks: Option<&fs::File>,
 ) -> Res<()> {
     let (audio, mut flags) = modes(prefs)?;
     // A manually enabled desktop overlay is already visible to GDI, but not WGC.
@@ -120,7 +134,8 @@ pub(super) fn record(
         duration_ms: 0,
         fps,
         audio,
-        flags,
+        flags: flags | LIVE_AUDIO,
+        tracks: tracks.map_or(std::ptr::null_mut(), |file| file.as_raw_handle()),
         control,
         context: (&mut ctx as *mut Control).cast(),
     };
@@ -141,6 +156,84 @@ pub(super) fn record(
         message.push_str(" The selected window must support Windows Graphics Capture.");
     }
     Err(message)
+}
+
+pub(super) fn temporary_tracks(folder: &Path) -> Res<fs::File> {
+    // No share access. Windows removes the scratch audio on last close, even
+    // if the worker crashes while the review dialog is open.
+    fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .custom_flags(0x0400_0000) // FILE_FLAG_DELETE_ON_CLOSE
+        .open(folder.join("sources.pcm"))
+        .map_err(|e| format!("Cannot create the temporary audio tracks: {e}"))
+}
+
+fn write_mix(video: &Path, file: &fs::File, output: &Path, selected: u32) -> Res<()> {
+    let src: Vec<_> = video.as_os_str().encode_wide().chain([0]).collect();
+    let dst: Vec<_> = output.as_os_str().encode_wide().chain([0]).collect();
+    let hr = unsafe { clot_mix(src.as_ptr(), file.as_raw_handle(), dst.as_ptr(), selected) };
+    if hr < 0 {
+        let _ = fs::remove_file(output);
+        return Err(format!(
+            "Audio export failed (0x{hr:08X}). Retry or turn both sources off to save video only."
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn choose_mix(
+    video: &Path,
+    file: &fs::File,
+    output: &Path,
+    mut selected: u32,
+    failed: u32,
+) -> Res<Option<PathBuf>> {
+    let mut body = match failed {
+        MIC => "Microphone unavailable for part or all of the recording.",
+        SYSTEM => "System audio unavailable for part or all of the recording.",
+        3 => "Both audio sources were unavailable for part or all of the recording.",
+        _ => "Choose audio for the entire video. Turn both off to save without sound.",
+    }
+    .to_owned();
+    loop {
+        let model = dialog_model(
+            "Audio for this recording",
+            &body,
+            vec![
+                field_switch("Microphone", selected & MIC != 0, true),
+                field_switch("System audio", selected & SYSTEM != 0, true),
+            ],
+            &["Discard", "Save MP4"],
+            490,
+            320,
+        );
+        let (code, reply) = dialog(model, None)?;
+        if code != 11 {
+            return Ok(None);
+        }
+        let values = reply_values(&reply);
+        if values.len() != 2 {
+            return Err("Missing audio choices.".into());
+        }
+        selected = u32::from(values[0] == "true") * MIC | u32::from(values[1] == "true") * SYSTEM;
+        if selected == 0 {
+            return Ok(Some(video.to_owned()));
+        }
+        // The UI caller may use an STA. Media Foundation runs on a fresh MTA.
+        let result = thread::scope(|scope| {
+            scope
+                .spawn(|| write_mix(video, file, output, selected))
+                .join()
+        })
+        .map_err(|_| "Audio export failed.")?;
+        match result {
+            Ok(()) => return Ok(Some(output.to_owned())),
+            Err(message) => body = message,
+        }
+    }
 }
 
 #[test]
@@ -183,7 +276,8 @@ fn synthetic_session_abi() {
         duration_ms: 200,
         fps: 30,
         audio: 0,
-        flags: 128,
+        flags: 128 | LIVE_AUDIO,
+        tracks: std::ptr::null_mut(),
         control,
         context: (&mut ctx as *mut Control).cast(),
     };
@@ -196,4 +290,129 @@ fn synthetic_session_abi() {
     let data = fs::read(&output).unwrap();
     fs::remove_file(output).unwrap();
     assert_eq!(&data[4..8], b"ftyp");
+}
+
+#[test]
+fn both_audio_modes_and_failures() {
+    let mut state = SessionState::new();
+    state.has_audio = true;
+    assert_eq!(state.sources(), 0);
+    state.toggle_audio(25);
+    assert_eq!(state.sources(), MIC);
+    state.toggle_audio(26);
+    assert_eq!(state.sources(), MIC | SYSTEM);
+    state.toggle_audio(25);
+    assert_eq!(state.sources(), SYSTEM);
+    state.separate = true;
+    state.toggle_audio(26);
+    assert_eq!(state.audio.load(Ordering::SeqCst), 0);
+    assert_eq!(state.sources(), MIC | SYSTEM);
+    let mut ctx = Control {
+        state: &state,
+        fps: 30,
+        label: None,
+    };
+    let request = unsafe {
+        control(
+            (&mut ctx as *mut Control).cast(),
+            MIC << 8,
+            &Progress::default(),
+        )
+    };
+    assert_eq!(request, (SYSTEM << 2) as i32);
+    state.finish();
+    state.toggle_audio(26);
+    assert_eq!(state.audio.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn review_remuxes_compressed_video_and_removes_scratch_audio() {
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("mix-{}", unique_token()));
+    fs::create_dir(&dir).unwrap();
+    let video = dir.join("video.mp4");
+    let path: Vec<_> = video.as_os_str().encode_wide().chain([0]).collect();
+    let mut tracks = temporary_tracks(&dir).unwrap();
+    let state = SessionState::new();
+    let mut ctx = Control {
+        state: &state,
+        fps: 30,
+        label: None,
+    };
+    let options = Options {
+        path: path.as_ptr(),
+        microphone: std::ptr::null(),
+        window: 0,
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        source: 2,
+        duration_ms: 400,
+        fps: 30,
+        audio: 0,
+        flags: 128 | LIVE_AUDIO,
+        control,
+        context: (&mut ctx as *mut Control).cast(),
+        tracks: tracks.as_raw_handle(),
+    };
+    let mut progress = Progress::default();
+    assert_eq!(unsafe { clot_record(&options, &mut progress) }, 0);
+    assert_eq!(tracks.metadata().unwrap().len(), 19200 * 8);
+    use std::io::Seek;
+    tracks.rewind().unwrap();
+    let samples: Vec<u8> = (0..19200)
+        .flat_map(|i| {
+            let a: i16 = if i % 96 < 48 { 9000 } else { -9000 };
+            let b: i16 = if i % 48 < 24 { 6000 } else { -6000 };
+            [a, a, b, b].into_iter().flat_map(i16::to_le_bytes)
+        })
+        .collect();
+    tracks.write_all(&samples).unwrap();
+    for source in 1..=3 {
+        let out = dir.join(format!("selected{source}.mp4"));
+        write_mix(&video, &tracks, &out, source).unwrap();
+        let data = fs::read(&out).unwrap();
+        assert!(data.windows(4).any(|w| w == b"soun"));
+        assert!(data.windows(4).any(|w| w == b"vide"));
+        if let Ok(exe) = encoder(&json!({})) {
+            use std::os::windows::process::CommandExt;
+            let decode = |path: &Path, args: &[&str]| {
+                let cmd = std::process::Command::new(&exe)
+                    .creation_flags(0x08000000)
+                    .args(["-v", "error", "-i"])
+                    .arg(path)
+                    .args(args)
+                    .arg("-")
+                    .output()
+                    .unwrap();
+                assert!(cmd.status.success(), "{:?}", cmd.stderr);
+                cmd.stdout
+            };
+            let copy = ["-an", "-c:v", "copy", "-f", "h264"];
+            assert_eq!(decode(&video, &copy), decode(&out, &copy));
+            let pcm = decode(&out, &["-vn", "-ac", "1", "-f", "s16le"]);
+            assert!(pcm.len() >= 2 * 18000);
+            // The system test signal is 500 Hz and the mic is 1000 Hz.
+            // Check magnitude independently of the AAC encoder delay.
+            for (bit, hz) in [(SYSTEM, 500.0), (MIC, 1000.0)] {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (i, sample) in pcm[8000..32000].chunks_exact(2).enumerate() {
+                    let phase = std::f64::consts::TAU * hz * i as f64 / 48000.0;
+                    let value = i16::from_le_bytes([sample[0], sample[1]]) as f64;
+                    re += phase.cos() * value;
+                    im += phase.sin() * value;
+                }
+                let level = re.hypot(im) / 12000.0;
+                assert_eq!(
+                    level > 500.0,
+                    source & bit != 0,
+                    "mix {source} at {hz} Hz: {level}"
+                );
+            }
+        }
+    }
+    drop(tracks);
+    assert!(!dir.join("sources.pcm").exists());
+    fs::remove_dir_all(dir).unwrap();
 }

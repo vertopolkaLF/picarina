@@ -14,6 +14,13 @@ struct PanelOptions {
     rim: u32 = 0u32
     bg: u32 = 0u32
     label: str = ""
+    recording: bool = false
+    has_audio: bool = false
+    audio: u32 = 0u32
+    audio_failed: u32 = 0u32
+    separate: bool = false
+    countdown: bool = false
+    target_window: u64 = 0u64
     can_pause: bool = false
     paused: bool = false
     stopped: bool = false
@@ -57,6 +64,14 @@ struct FloatingTool {
     color: u32 = 0u32
     pulses: Vec<PointerPulse> = []
     ready: bool = false
+    mic: ui.ImageId = ui.ImageId { raw: 0u32 }
+    mic_off: ui.ImageId = ui.ImageId { raw: 0u32 }
+    speaker: ui.ImageId = ui.ImageId { raw: 0u32 }
+    speaker_off: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pause: ui.ImageId = ui.ImageId { raw: 0u32 }
+    play: ui.ImageId = ui.ImageId { raw: 0u32 }
+    stop: ui.ImageId = ui.ImageId { raw: 0u32 }
+    discard: ui.ImageId = ui.ImageId { raw: 0u32 }
 }
 
 @derive(Copy)
@@ -90,14 +105,30 @@ fn init_floating_tool(mut d: StudioDialog, work: WorkArea) {
         d.panel.x = if d.form.overlay.placed { d.form.px.to_f32() * unit } else { work.left + (work.width - d.panel.w) * 0.5 }
         d.panel.y = if d.form.overlay.placed { d.form.py.to_f32() * unit } else { work.top + (work.height - d.panel.h) * 0.5 }
     } else if d.form.panel == 2u32 {
-        d.panel.w = 450.0
-        d.panel.h = 58.0
-        let right = work.left + work.width
-        let bottom = work.top + work.height
-        d.panel.x = std.num.clamp((d.form.px + d.form.rw).to_f32() * unit - 450.0, work.left + 6.0, right - 456.0)
-        d.panel.y = d.form.py.to_f32() * unit - 66.0
-        if d.panel.y < work.top { d.panel.y = (d.form.py + d.form.rh).to_f32() * unit + 8.0 }
-        if d.panel.y + 58.0 > bottom { d.panel.y = work.top + 14.0 }
+        d.panel.w = if d.form.overlay.has_audio { 358.0 } else if d.form.overlay.recording { 278.0 } else { 372.0 }
+        d.panel.h = 48.0
+        let w = d.panel.w
+        let h = d.panel.h
+        let gap = 9.0
+        let left = d.form.px.to_f32() * unit
+        let top = d.form.py.to_f32() * unit
+        let right = left + d.form.rw.to_f32() * unit
+        let bottom = top + d.form.rh.to_f32() * unit
+        let max_x = work.left + work.width - w - gap
+        let max_y = work.top + work.height - h - gap
+        d.panel.x = std.num.clamp(right - w, work.left + gap, max_x)
+        d.panel.y = top - gap - h
+        if d.panel.y < work.top {
+            if bottom + gap + h <= work.top + work.height {
+                d.panel.y = bottom + gap
+            } else {
+                // Tall selections often leave a free column on either side.
+                d.panel.y = std.num.clamp(top + gap, work.top + gap, max_y)
+                if right + gap + w <= work.left + work.width { d.panel.x = right + gap }
+                else if left - gap - w >= work.left { d.panel.x = left - gap - w }
+                else { d.panel.x = max_x }
+            }
+        }
     } else if d.form.panel == 3u32 {
         d.panel.x = d.form.px.to_f32() * unit
         d.panel.y = d.form.py.to_f32() * unit
@@ -227,12 +258,26 @@ fn sync_floating_tool(mut d: StudioDialog, now: u64) -> bool needs { Win32Sys } 
         }
         return changed
     }
+    if mode == 2u32 && d.form.overlay.recording {
+        let cfg = d.form.overlay
+        Win32Sys.record_frame(d.handle, cfg.target_window, d.form.px, d.form.py, d.form.rw, d.form.rh,
+            if cfg.stopped { 0i32 } else if cfg.paused { 2i32 } else { 1i32 })
+    }
     if mode == 2u32 && !d.panel.ready {
         d.panel.ready = true
         let overlaps = info[2] < d.form.px + d.form.rw && info[3] < d.form.py + d.form.rh && info[4] > d.form.px && info[5] > d.form.py
         if info[7] == 0i32 && overlaps { d.reply = 24u32 }
     }
     if d.panel.drag {
+        if mode == 2u32 && info[7] == 0i32 {
+            let left = (x - d.panel.offset_x) / d.panel.unit
+            let top = (y - d.panel.offset_y) / d.panel.unit
+            if left < (d.form.px + d.form.rw).to_f32() && top < (d.form.py + d.form.rh).to_f32() &&
+                left + d.panel.w / d.panel.unit > d.form.px.to_f32() && top + d.panel.h / d.panel.unit > d.form.py.to_f32() {
+                d.panel.drag = false
+                return false
+            }
+        }
         d.panel.x = x - d.panel.offset_x
         d.panel.y = y - d.panel.offset_y
         if (info[6] & 1i32) == 0i32 { d.panel.drag = false }
@@ -338,13 +383,50 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
         return
     }
     if d.form.panel == 2u32 {
-        let bar = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 14.0, border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0 })
-        v.row("bar", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 6.0), style: bar }) { mut v =>
+        let bar = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: c_rgb(COL_CARD), to: c_rgb(COL_CARD_FLOAT), vertical: true })
+            radius: 14.0, border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0
+        })
+        v.row("bar", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets.xy(8.0, 6.0), style: bar }) { mut v =>
             v.key(.Escape, ui.Mods {}, editor_command(id, 23u32))
-            draw_status_dot(mut v, "light", c_rgb(if cfg.paused { COL_WARN_TEXT } else { COL_ERR_TEXT }))
-            let label = fit_label(mut v, cfg.label, font_button(), 190.0)
-            v.row("handle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-                v.text("label", label, v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_button() }))
+            let color = if cfg.stopped { COL_TEXT_MUTED } else if cfg.paused { COL_WARN_TEXT } else { COL_ERR_TEXT }
+            let mic_on = (cfg.audio & 2u32) != 0u32
+            let system_on = (cfg.audio & 1u32) != 0u32
+            let mic_hover = cfg.has_audio && v.hover_within(v.scope_id().child("mic"))
+            let system_hover = cfg.has_audio && v.hover_within(v.scope_id().child("system"))
+            let discard = !cfg.stopped && v.hover_within(v.scope_id().child("discard"))
+            let pause = !cfg.stopped && cfg.can_pause && v.hover_within(v.scope_id().child("pause"))
+            v.row("handle", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(5.0, 0.0) }) { mut v =>
+                draw_status_dot(mut v, "light", c_rgb(color))
+                if cfg.recording {
+                    let warning = cfg.countdown && cfg.has_audio && !cfg.separate && !mic_on
+                    let detail = if cfg.stopped { "Saving" } else if discard { "Discard" } else if pause { if cfg.paused { "Resume" } else { "Pause" } }
+                        else if mic_hover {
+                            if cfg.separate { if mic_on { "Omit mic" } else { "Include mic" } }
+                            else if mic_on { "Mute mic" } else { "Enable mic" }
+                        } else if system_hover {
+                            if cfg.separate { if system_on { "Omit system" } else { "Add system" } }
+                            else if system_on { "Mute system" } else { "Enable system" }
+                        } else if cfg.paused { "Paused" }
+                        else if cfg.audio_failed == 3u32 { "Audio lost" }
+                        else if cfg.audio_failed == 2u32 { "Mic unavailable" }
+                        else if cfg.audio_failed == 1u32 { "System lost" }
+                        else if cfg.separate { if cfg.countdown || cfg.label == "Preparing" { "Mic + system" } else { "Both recording" } }
+                        else if warning { "Mic off" }
+                        else if cfg.target_window != 0u64 { "Window" }
+                        else { "${d.form.rw} × ${d.form.rh}" }
+                    let ink = if discard || cfg.audio_failed != 0u32 { COL_ERR_TEXT }
+                        else if cfg.paused || warning { COL_WARN_TEXT }
+                        else if cfg.separate { COL_TINT } else { COL_TEXT_SECONDARY }
+                    // Natural leading alone leaves 7 px between digits at 125% DPI.
+                    v.col("info", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.text("time", cfg.label, v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() }))
+                        v.text("detail", detail, v.style(ui.Style { color: .Some(c_rgb(ink)), font: font_micro() }))
+                    }
+                } else {
+                    let label = fit_label(mut v, cfg.label, font_button(), 174.0)
+                    v.text("label", label, v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_button() }))
+                }
             }
             v.on_input { move ev =>
                 match ev.kind {
@@ -354,9 +436,17 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
                 }
             }
             if !cfg.stopped {
-                if cfg.can_pause { draw_btn_secondary(mut v, fx, "pause", if cfg.paused { "Resume" } else { "Pause" }, editor_command(id, 21u32)) }
-                draw_btn_primary(mut v, fx, "finish", "Finish", editor_command(id, 22u32))
-                draw_icon_btn(mut v, "discard", d.close_icon, true, editor_command(id, 23u32))
+                if cfg.has_audio {
+                    draw_icon_btn(mut v, fx, "mic", if mic_on { p.mic } else { p.mic_off },
+                        if mic_on { .Primary } else { .Neutral }, editor_command(id, 25u32), 30.0)
+                    draw_icon_btn(mut v, fx, "system", if system_on { p.speaker } else { p.speaker_off },
+                        if system_on { .Primary } else { .Neutral }, editor_command(id, 26u32), 30.0)
+                }
+                if cfg.can_pause {
+                    draw_icon_btn(mut v, fx, "pause", if cfg.paused { p.play } else { p.pause }, .Neutral, editor_command(id, 21u32), 30.0)
+                }
+                draw_icon_btn(mut v, fx, "finish", p.stop, .Primary, editor_command(id, 22u32), 30.0, "Finish")
+                draw_icon_btn(mut v, fx, "discard", if cfg.recording { p.discard } else { d.close_icon }, .Danger, editor_command(id, 23u32), 30.0)
             }
         }
         return
@@ -401,9 +491,9 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
                 v.row("commands", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, pad: ui.Insets.all(4.0), style: surface }) { mut v =>
                     draw_shortcut_button(mut v, fx, "copy", "Copy", "", false, true, editor_command(id, 21u32))
                     draw_shortcut_button(mut v, fx, "edit", "Edit", "", false, true, editor_command(id, 22u32))
-                    draw_icon_btn(mut v, "reset", d.layer_icons[0], false, panel_msg(id, .Reset))
-                    draw_icon_btn(mut v, "prefs", d.layer_icons[1], false, editor_command(id, 24u32))
-                    draw_icon_btn(mut v, "close", d.close_icon, true, editor_command(id, 5u32))
+                    draw_icon_btn(mut v, fx, "reset", d.layer_icons[0], .Neutral, panel_msg(id, .Reset))
+                    draw_icon_btn(mut v, fx, "prefs", d.layer_icons[1], .Neutral, editor_command(id, 24u32))
+                    draw_icon_btn(mut v, fx, "close", d.close_icon, .Danger, editor_command(id, 5u32))
                 }
             }
         }

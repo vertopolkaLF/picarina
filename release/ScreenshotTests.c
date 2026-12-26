@@ -38,6 +38,21 @@ static BOOL synthetic_blit(HDC dst, int x, int y, int w, int h, HDC src, int sx,
 #define EmptyClipboard() (copied == NULL)
 #define SetClipboardData(fmt, data) ((fmt) == CF_DIB ? (copied = (data)) : NULL)
 #define CloseClipboard() ((void)0)
+// Two synthetic physical displays with independent sizes and a raised left origin.
+static bool fake_monitors;
+static HMONITOR test_monitor_from_point(POINT pt, DWORD flags) {
+    if (!fake_monitors) return MonitorFromPoint(pt, flags);
+    return (HMONITOR)(uintptr_t)(pt.x < 0 ? 1 : 2);
+}
+static BOOL test_monitor_info(HMONITOR monitor, MONITORINFO *info) {
+    if (!fake_monitors) return GetMonitorInfoW(monitor, info);
+    info->rcMonitor = (uintptr_t)monitor == 1 ? (RECT){-1920,-200,0,880} : (RECT){0,0,2560,1440};
+    info->rcWork = info->rcMonitor;
+    info->rcWork.bottom -= 48;
+    return TRUE;
+}
+#define MonitorFromPoint test_monitor_from_point
+#define GetMonitorInfoW test_monitor_info
 #define PP_SHOT_TEST
 #include "../native/screenshot.h"
 
@@ -295,6 +310,23 @@ static int test_window_selection(bool targets_only) {
 
     if (targets_only) {
         // Capture and edit uses the same selector with mode 5.
+        CHECK(capture(0));
+        hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
+        CHECK(hwnd);
+        s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
+        r = shot_selection(s);
+        CHECK(r.right - r.left == 480);
+        LPARAM desktop_point = MAKELPARAM(20 - s->x, 20 - s->y);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 0, desktop_point);
+        RECT monitor = shot_monitor(s);
+        r = shot_selection(s);
+        CHECK(EqualRect(&r, &monitor) && !wcscmp(shot_label(s), L"Monitor"));
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, desktop_point);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, desktop_point);
+        CHECK(copied && shot_poll(meta, preview, sizeof(preview)) > 0);
+        CHECK(meta[1] == (unsigned)(monitor.right-monitor.left) && meta[2] == (unsigned)(monitor.bottom-monitor.top));
+        copied = GlobalFree(copied);
         shot_mode = 5;
         CHECK(capture(0));
         hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
@@ -315,7 +347,19 @@ static int test_window_selection(bool targets_only) {
         left.windows.items[0].rect = (RECT){-2000, -180, -1000, 600};
         r = shot_selection(&left);
         CHECK(r.left == 0 && r.top == 20 && r.right == 920 && r.bottom == 800);
-        puts("Window hover, click, edit, free drag and negative monitor origin passed");
+        fake_monitors = true;
+        left.windows.count = 0;
+        r = shot_selection(&left);
+        CHECK(!r.left && !r.top && r.right == 1920 && r.bottom == 1080);
+        left.pointer = (POINT){2000, 1600};
+        left.mode = 5;
+        r = shot_selection(&left);
+        CHECK(r.left == 1920 && r.top == 200 && r.right == 4480 && r.bottom == 1640);
+        left.mode = 3;
+        r = shot_selection(&left);
+        CHECK(IsRectEmpty(&r));
+        fake_monitors = false;
+        puts("Window and monitor hover, click, edit, drag and negative origins passed");
         return 0;
     }
 
@@ -532,7 +576,11 @@ int main(int argc, char **argv) {
     CHECK(hwnd);
     SendMessageW(hwnd, WM_LBUTTONDOWN, 0, MAKELPARAM(10, 10));
     SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(10, 10));
-    CHECK(IsWindow(hwnd) && !shot_result.kind);
+    CHECK(copied && shot_poll(meta, preview, sizeof(preview)) > 0);
+    copied = GlobalFree(copied);
+    CHECK(capture(0));
+    hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
+    CHECK(hwnd);
     SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(!IsWindow(hwnd) && !copied && shot_poll(meta, NULL, 0) == 0 && meta[0] == PP_EV_SHOT_CANCELLED);
 

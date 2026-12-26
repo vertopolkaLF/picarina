@@ -54,9 +54,9 @@ fn draw_shot_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Progre
             let next = if menu.start + SHOT_PROFILES_PER_PAGE >= count { 0u64 } else { menu.start + SHOT_PROFILES_PER_PAGE }
             let page = menu.start / SHOT_PROFILES_PER_PAGE + 1u64
             let pages = (count - 1u64) / SHOT_PROFILES_PER_PAGE + 1u64
-            draw_round_button(mut v, fx, "prev", card.icon_left, .ShotMenuEdit { card_id, edit: .Page { start: prev } })
+            draw_icon_btn(mut v, fx, "prev", card.icon_left, .Neutral, .ShotMenuEdit { card_id, edit: .Page { start: prev } })
             v.text("page", "$page / $pages", v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) }))
-            draw_round_button(mut v, fx, "next", card.icon_chevron, .ShotMenuEdit { card_id, edit: .Page { start: next } })
+            draw_icon_btn(mut v, fx, "next", card.icon_chevron, .Neutral, .ShotMenuEdit { card_id, edit: .Page { start: next } })
         }
     }
     v.col("workflows", ui.Box { w: .Fill, h: .Fixed { pt: 80.0 }, gap: 8.0 }) { mut v =>

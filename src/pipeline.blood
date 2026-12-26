@@ -26,6 +26,13 @@ pub enum SettingsTab {
     About
 }
 
+@derive(Copy)
+pub enum ScrollbarVisibility {
+    Reveal
+    Visible { pub until_ns: u64 }
+    Hidden
+}
+
 @derive(Copy, Eq, Show, std.Json)
 pub enum ActionKind {
     SelectFormatAndPaste
@@ -240,6 +247,8 @@ pub struct AppState {
     pub active_tab: SettingsTab = .General
     pub search_query: str = ""
     pub content_scroll_target: f32 = 0.0
+    pub content_scroll_grab: Option<f32> = .None
+    pub scrollbar: ScrollbarVisibility = .Reveal
     pub content_viewport_h: f32 = 0.0
     pub content_body_h: f32 = 0.0
     pub confirm_reset_open: bool = false
@@ -978,6 +987,25 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
 pub fn content_max_scroll(state: view AppState) -> f32 {
     let diff = state.content_body_h - state.content_viewport_h
     if diff > 0.0 { diff } else { 0.0 }
+}
+
+// Start the countdown when a scrollable page is ready, or after releasing the thumb.
+fn tick_settings_scrollbar(mut state: AppState, now_ns: u64) -> bool {
+    if !state.settings_visible || content_max_scroll(state) <= 0.0 || state.content_scroll_grab is .Some(_) {
+        state.scrollbar = .Reveal
+        return false
+    }
+    match state.scrollbar {
+        .Reveal => state.scrollbar = .Visible { until_ns: now_ns + 2_000_000_000u64 }
+        .Visible { until_ns } => {
+            if now_ns >= until_ns {
+                state.scrollbar = .Hidden
+                return true
+            }
+        }
+        .Hidden => ()
+    }
+    false
 }
 
 /// Only presented cards advance. Hover and rename suspend automatic dismissal,

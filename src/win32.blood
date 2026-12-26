@@ -68,6 +68,7 @@ pub shareable extern service Win32Sys {
     fn focus_window_by_title(title_utf8: [u8]) -> i32 = "pp_win_focus_window_by_title"
     fn setup_card(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_card"
     fn overlay_window(title: [u8], mode: u32, top: i32, smooth: i32) -> u64 = "pp_win_overlay_window"
+    fn record_frame(handle: u64, target: u64, x: i32, y: i32, w: i32, h: i32, status: i32) = "pp_win_record_frame"
     fn overlay_state(handle: u64, mut info: [i32]) -> i32 = "pp_win_overlay_state"
     fn reveal_card(handle: u64) = "pp_win_reveal_card"
     fn card_input(handle: u64) -> u32 = "pp_win_card_input"

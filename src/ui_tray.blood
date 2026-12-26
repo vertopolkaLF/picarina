@@ -1,6 +1,6 @@
 namespace picarina
 
-// Blood UI tray menu and Studio submenu (including Workflows and localized Extras).
+// Blood UI tray menu and Studio submenu (including Workflows and Extras).
 // Replaces Win32 TrackPopupMenu for both the system tray menu and the hotkey
 // editor's Studio task picker without changing any task IDs, actions or shortcuts.
 
@@ -130,20 +130,16 @@ priv struct RawStudioEntry {
 }
 
 priv struct ParsedStudioMenu {
-    extras_title: str
     entries: Vec<RawStudioEntry>
 }
 
 fn parse_studio_menu_data(raw: str) -> ParsedStudioMenu {
-    let extras = "Extras"
     let entries: Vec<RawStudioEntry> = []
     for line in raw.lines() {
         let trimmed = line.trim()
         if trimmed.is_empty() { continue }
         let parts = trimmed.split("\t")
-        if parts.len() >= 2u64 && parts[0] == "E" && !parts[1].is_empty() {
-            extras = parts[1].clone()
-        } else if parts.len() >= 4u64 && parts[0] == "T" {
+        if parts.len() >= 4u64 && parts[0] == "T" {
             let id_opt: Option<u64> = try {
                 Option<u64>.Some(std.num.parse_u64(parts[2])?)
             } catch {
@@ -158,7 +154,7 @@ fn parse_studio_menu_data(raw: str) -> ParsedStudioMenu {
             }
         }
     }
-    ParsedStudioMenu { extras_title: move extras, entries: move entries }
+    ParsedStudioMenu { entries: move entries }
 }
 
 pub fn tray_action_hotkey(cfg: view AppConfig, action: TrayItemAction) -> str {
@@ -284,7 +280,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     }
     if !extra_children.is_empty() {
         let ex_id = pages.len()
-        pages.push(TrayMenuPage { id: ex_id, title: parsed.extras_title.clone(), parent: .Some(0u64), items: [] })
+        pages.push(TrayMenuPage { id: ex_id, title: "Extras", parent: .Some(0u64), items: [] })
         for child in move extra_children {
             let child_id = pages.len()
             let g_name = child.0
@@ -378,7 +374,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     }
     if extras_page_id is .Some(pid) {
         root_items.push(TrayMenuItem {
-            label: parsed.extras_title.clone()
+            label: "Extras"
             icon: .Mica
             action: .Submenu { page: pid }
             separator_before: first_studio
@@ -866,7 +862,7 @@ priv fn draw_tray_hotkey_badge(mut v: ui.View<Msg>, key: str, combo: str) {
     }
 }
 
-priv fn draw_tray_header(mut v: ui.View<Msg>, menu: view TrayMenuState, page: view TrayMenuPage) {
+priv fn draw_tray_header(mut v: ui.View<Msg>, fx: view BtnFxState, menu: view TrayMenuState, page: view TrayMenuPage) {
     let hdr_pad = ui.Insets.xy(10.0, 0.0)
     if page.parent is .Some(parent_id) {
         let back_st = v.style(ui.Style {
@@ -887,7 +883,7 @@ priv fn draw_tray_header(mut v: ui.View<Msg>, menu: view TrayMenuState, page: vi
                 let max_w = if parent_id != 0u64 { 130.0 } else { 205.0 }
                 v.text("title", fit_label(mut v, page.title, font_row_title(), max_w), title_lbl)
             }
-            draw_icon_btn(mut v, "close", menu.icons.close, false, .TrayMenu { action: .Close })
+            draw_icon_btn(mut v, fx, "close", menu.icons.close, .Neutral, .TrayMenu { action: .Close })
         }
     } else {
         v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: TRAY_HEADER_H_PT }, align: .Center, justify: .SpaceBetween, pad: hdr_pad }) { mut v =>
@@ -908,7 +904,7 @@ priv fn draw_tray_header(mut v: ui.View<Msg>, menu: view TrayMenuState, page: vi
                     draw_status_dot(mut v, "upd_dot", c_rgb(COL_OK_TEXT))
                 }
             }
-            draw_icon_btn(mut v, "close", menu.icons.close, false, .TrayMenu { action: .Close })
+            draw_icon_btn(mut v, fx, "close", menu.icons.close, .Neutral, .TrayMenu { action: .Close })
         }
     }
 }
@@ -1002,7 +998,7 @@ pub fn draw_tray_menu_window(state: view AppState, mut v: ui.View<Msg>) {
         })
         v.col("surface", ui.Box { w: .Fill, h: .Fill, style: surface }) { mut v =>
             bind_tray_keys(mut v, page.parent is .Some(_))
-            draw_tray_header(mut v, menu, page)
+            draw_tray_header(mut v, state.btn_fx, menu, page)
             v.rect("hdr_sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0xFFFFFFu32, 0.06)) }) })
             v.stack("list_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 v.on_input { move ev =>
@@ -1195,7 +1191,7 @@ priv fn tray_scene_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.I
     }
 }
 
-test "tray menu builds full hierarchy with workflows, localized Extras and hotkey badges" {
+test "tray menu builds full hierarchy with workflows, Extras and hotkey badges" {
     let st = AppState.new(default_config())
     st.settings_visible = false
     st.config.hotkeys.push(HotkeyBinding {
@@ -1222,7 +1218,7 @@ test "tray menu builds full hierarchy with workflows, localized Extras and hotke
     assert root.items[6].label == "Capture"
     assert root.items[7].label == "Images"
     assert root.items[8].label == "Workflows"
-    assert root.items[9].label == "Дополнительно"
+    assert root.items[9].label == "Extras"
     assert root.items[14].label == "Update available..." && root.items[14].tone == .Success
     assert root.items[15].action == .Exit && root.items[15].tone == .Danger
     // Root menu fits cleanly without scrolling on a standard work area.
@@ -1314,7 +1310,7 @@ test "tray menu renders in Blood UI scene, navigates submenus via keyboard and m
 
 test "studio picker mode shows all Studio tasks and updates hotkey editor choice" {
     let st = AppState.new(default_config())
-    let raw = sample_studio_menu_payload(false, "Extras")
+    let raw = sample_studio_menu_payload(false, "Дополнительно")
     open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 55u64, false, "Capture tools", raw)
     assert st.tray_menu.open && !st.tray_menu.open_upward
     assert st.tray_menu.pages[0].items.len() == 4u64
@@ -1461,8 +1457,7 @@ test "native studio menu data covers every Studio task with zero duplicates" {
         assert !tray_raw.is_empty() && !pick_raw.is_empty()
         let tray_parsed = parse_studio_menu_data(tray_raw)
         let pick_parsed = parse_studio_menu_data(pick_raw)
-        assert tray_parsed.extras_title == "Extras" || tray_parsed.extras_title == "Дополнительно"
-        assert pick_parsed.extras_title == tray_parsed.extras_title
+        assert tray_raw.starts_with("E\tExtras\n") && pick_raw.starts_with("E\tExtras\n")
         // Tasks 60 and 61 are native capture actions, excluded from Studio submenus in both modes.
         let tray_ids = std.Set.new<u32>()
         let pick_ids = std.Set.new<u32>()

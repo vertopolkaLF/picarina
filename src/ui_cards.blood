@@ -82,7 +82,7 @@ priv fn bind_card_keys(mut v: ui.View<Msg>, card: view ProgressCard) {
     }
 }
 
-priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
+priv fn draw_card_header(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
     let card_id = card.id
     let well = v.style(ui.Style {
         bg: .Some(c_rgb(COL_CARD_DEEP))
@@ -168,7 +168,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
                 }
             }
         }
-        if card.shot_menu.open { draw_icon_btn(mut v, "close", card.icon_close, false, .CardDismiss { card_id }) }
+        if card.shot_menu.open { draw_icon_btn(mut v, fx, "close", card.icon_close, .Neutral, .CardDismiss { card_id }) }
     }
 }
 
@@ -187,7 +187,7 @@ priv fn draw_card_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view P
                 for i in 0u64..2u64 {
                     let icon = if i == 0u64 { card.icon_left } else { card.icon_chevron }
                     let delta = if i == 0u64 { -1i64 } else { 1i64 }
-                    draw_round_button(mut v, fx, "nav_$i", icon, .CardMoveSelection { card_id, delta })
+                    draw_icon_btn(mut v, fx, "nav_$i", icon, .Neutral, .CardMoveSelection { card_id, delta })
                 }
             }
             v.spacer("gap", .Fill, .Fill)
@@ -212,7 +212,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
                 if !card.result.recording.is_empty() {
                     v.spacer("offset", .Fill, .Fill)
                     draw_shortcut_button(mut v, fx, "open_recording", "Open", "", false, true, .ShotAction { card_id, action: 1u32 })
-                    draw_icon_btn(mut v, "show_file", card.icon_folder, false, .ShotAction { card_id, action: 15u32 })
+                    draw_icon_btn(mut v, fx, "show_file", card.icon_folder, .Neutral, .ShotAction { card_id, action: 15u32 })
                 } else if card.has_capture {
                     v.spacer("offset", .Fill, .Fill)
                     if card.result.retry {
@@ -231,7 +231,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
                         draw_shortcut_button(mut v, fx, "save_shot", "Save", "", false, true, .ShotAction { card_id, action: 3u32 })
                     }
                     if card.result.folder {
-                        draw_icon_btn(mut v, "show_file", card.icon_folder, false, .ShotAction { card_id, action: 15u32 })
+                        draw_icon_btn(mut v, fx, "show_file", card.icon_folder, .Neutral, .ShotAction { card_id, action: 15u32 })
                     }
                 }
             }
@@ -269,7 +269,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
             _ => ()
         }
         v.spacer("gap", .Fill, .Fill)
-        draw_icon_btn(mut v, "close", card.icon_close, false, .CardDismiss { card_id })
+        draw_icon_btn(mut v, fx, "close", card.icon_close, .Neutral, .CardDismiss { card_id })
     }
 }
 
@@ -281,7 +281,7 @@ priv fn draw_card_progress(mut v: ui.View<Msg>, fx: view BtnFxState, card_id: u6
     }
 }
 
-priv fn draw_empty_clipboard(mut v: ui.View<Msg>, card: view ProgressCard) {
+priv fn draw_empty_clipboard(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
     let tile = v.style(ui.Style {
         bg: .Some(c_rgb(COL_ERR_TEXT, 0.10))
         border: .Some(c_rgb(COL_ERR_TEXT, 0.25))
@@ -300,7 +300,7 @@ priv fn draw_empty_clipboard(mut v: ui.View<Msg>, card: view ProgressCard) {
             v.text("title", "No image on the clipboard", title)
             v.text("hint", "Copy an image or image file and try again.", hint)
         }
-        draw_icon_btn(mut v, "close", card.icon_close, false, .CardDismiss { card_id: card.id })
+        draw_icon_btn(mut v, fx, "close", card.icon_close, .Neutral, .CardDismiss { card_id: card.id })
     }
 }
 
@@ -327,10 +327,10 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
         v.col("surface", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: surface }) { mut v =>
             if card.exit_ms is .None { bind_card_keys(mut v, card) }
             if empty {
-                draw_empty_clipboard(mut v, card)
+                draw_empty_clipboard(mut v, state.btn_fx, card)
                 return
             }
-            draw_card_header(mut v, card)
+            draw_card_header(mut v, state.btn_fx, card)
             if card.shot_menu.open {
                 draw_shot_menu(mut v, state.btn_fx, card)
                 return

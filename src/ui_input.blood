@@ -118,6 +118,15 @@ fn input_active(c: view ManualConverterState) -> bool {
 
 const INPUT_PT: f32 = 12.0
 
+fn input_style(text: view ui.TextField) -> ui.Style {
+    ui.Style {
+        bg: .Some(c_rgb(COL_CARD_DEEP))
+        color: .Some(c_rgb(if text.value.is_empty() { COL_TEXT_DIM } else { COL_TEXT }))
+        caret_ink: .Some(c_rgb(COL_TEXT, 0.95))
+        font: font_medium(INPUT_PT)
+    }
+}
+
 // Keep the caret and selection in the same line box as the glyphs.
 fn input_padding(height: f32) -> ui.Insets {
     ui.Insets.xy(if height >= 32.0 { 14.0 } else { 10.0 }, (height - 16.0) * 0.5)
@@ -158,14 +167,12 @@ fn input_hit(mut v: ui.View<Msg>, text: view ui.TextField, font: ui.Font, x: f32
 fn draw_text_input(mut v: ui.View<Msg>, key: str, hint: str, target: InputTarget, text: view ui.TextField,
     width: ui.Sizing, height: f32, focused: bool, opacity: f32 = 1.0) {
     let pad = input_padding(height)
-    let font = font_medium(INPUT_PT)
+    let base = input_style(text)
     let style = v.style(ui.Style {
         corners: .Capsule
-        bg: .Some(c_rgb(COL_CARD_DEEP))
         border: .Some(c_rgb(if focused { 0x719FF8u32 } else { COL_BORDER_STRONG }))
         border_w: 1.0
-        color: .Some(c_rgb(COL_TEXT))
-        font, pad, opacity
+        pad, opacity, ..base
     })
     v.text_field(key, hint, text, ui.FieldSpec { w: width, h: .Fixed { pt: height }, style }) { move change =>
         .InputEdit { target, event: .Change { change: move change } }
@@ -173,7 +180,7 @@ fn draw_text_input(mut v: ui.View<Msg>, key: str, hint: str, target: InputTarget
     let at = 0u64
     if v.input_request is .Some(req) && req.key == v.last_id().bits {
         if req.event.kind is .Down { .. } || (req.event.kind is .Move && text.pointer.down) {
-            at = input_hit(mut v, text, font, req.event.x - pad.left, req.event.rect.w - pad.left - pad.right, focused)
+            at = input_hit(mut v, text, base.font, req.event.x - pad.left, req.event.rect.w - pad.left - pad.right, focused)
         }
     }
     v.on_input { move ev =>

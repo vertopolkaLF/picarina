@@ -1,0 +1,66 @@
+namespace picarina
+
+test "recording toolbar fits the selected monitor, keeps buttons aligned and routes actions" {
+    let st = AppState.new(default_config())
+    let work = WorkArea { left: -1280.0, width: 1280.0, height: 720.0, dpi: 144u32 }
+    open_studio_dialog(mut st, "record", StudioForm {
+        kind: "dialog", title: "Capture", body: "", width: 480u32, height: 280u32, fields: [], buttons: []
+        panel: 2u32, px: -1800i32, py: 150i32, rw: 1280i32, rh: 720i32
+        overlay: PanelOptions { recording: true, has_audio: true, can_pause: true, label: "00:00:35" }
+    }, .Some(work))
+    let p = st.dialogs[0].panel.clone()
+    assert p.w <= 360.0 && p.h <= 48.0 && p.x >= work.left && p.x + p.w <= 0.0
+    assert p.y + p.h < 100.0
+    let scene = ui.Scene.open<Msg>(2048u64, p.w, p.h)
+    let sh = ui.FakeShell {}
+    let bar = ui.key("bar")
+    let keys: Vec<str> = ["mic", "system", "pause", "finish", "discard"]
+    let codes: Vec<u32> = [25u32, 26u32, 21u32, 22u32, 23u32]
+    for i in 0u64..keys.len() {
+        st.dialogs[0].form.overlay.separate = i >= 2u64
+        st.dialogs[0].form.overlay.audio = i.to_u32() & 3u32
+        st.dialogs[0].form.overlay.paused = i == 1u64
+        st.dialogs[0].reply = 0u32
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+        let .Some(time) = scene.rect_of(bar.child("handle").child("info").child("time")) else { assert false; return }
+        let .Some(detail) = scene.rect_of(bar.child("handle").child("info").child("detail")) else { assert false; return }
+        assert time.h > 13.0 && detail.h > 11.0 && detail.y == time.y + time.h
+        let edge = time.x + time.w
+        for key in keys {
+            let id = bar.child(key)
+            let .Some(btn) = scene.rect_of(id) else { assert false; return }
+            assert btn.x >= edge && btn.h == 32.0 && btn.y >= 0.0 && btn.y + btn.h <= p.h
+            assert scene.rect_of(id.child("pill_stage").child("pill")) is .Some(_)
+            assert scene.rect_of(id.child("lbl_row").child("icon")) is .Some(_)
+            edge = btn.x + btn.w
+        }
+        assert edge < p.w && scene.rect_of(bar.child("finish").child("lbl_row").child("lbl")) is .Some(_)
+        let .Some(hit) = scene.rect_of(bar.child(keys[i])) else { assert false; return }
+        let x = hit.x + hit.w * 0.5
+        let y = hit.y + hit.h * 0.5
+        let inputs: Vec<ui.Input> = [.Move { x, y }, .Down { x, y }, .Up { x, y }]
+        for input in inputs {
+            scene.input_with(mut st, input, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move c =>
+                update_app(mut s, move m, mut c)
+                c
+            }
+        }
+        assert st.dialogs[0].reply == codes[i]
+    }
+    st.dialogs[0].form.overlay.has_audio = false
+    init_floating_tool(mut st.dialogs[0], work)
+    assert st.dialogs[0].panel.w == 278.0
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    assert scene.rect_of(bar.child("mic")) is .None && scene.rect_of(bar.child("system")) is .None
+    st.dialogs[0].form.py = 0i32
+    init_floating_tool(mut st.dialogs[0], work)
+    assert st.dialogs[0].panel.y > 480.0
+    st.dialogs[0].form.rh = 1080i32
+    init_floating_tool(mut st.dialogs[0], work)
+    assert st.dialogs[0].panel.x > -347.0
+    st.dialogs[0].form.rw = 1800i32
+    init_floating_tool(mut st.dialogs[0], work)
+    assert st.dialogs[0].panel.x + st.dialogs[0].panel.w <= 0.0 && st.dialogs[0].panel.y >= work.top
+}

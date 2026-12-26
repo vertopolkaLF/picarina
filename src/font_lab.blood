@@ -121,8 +121,7 @@ fn font_panel_draw(id: WinId, s: FontPanel, mut v: ui.View<FontAction>) {
             if q.is_empty() || ascii_lower(s.list[i]).contains(q) { matches.push(i) }
         }
         let count = matches.len()
-        let search = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD_DEEP)), color: .Some(c_rgb(COL_TEXT)),
-            font: font_medium(INPUT_PT), radius: 12.0, pad: ui.Insets.xy(12.0, 6.0) })
+        let search = v.style(ui.Style { radius: 12.0, pad: ui.Insets.xy(12.0, 6.0), ..input_style(s.search) })
         v.text_field("search", "Search $count fonts", s.search, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: search }) { move change =>
             .Search { edit: move change }
         }

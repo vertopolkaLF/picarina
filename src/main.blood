@@ -530,7 +530,7 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         }
     }
 
-    if has_any_animation(state) {
+    if has_any_animation(state) || capture_list_moving(state.capture_options) {
         sh.frame()
     }
 }
@@ -637,8 +637,13 @@ fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
     Win32Sys.set_drag_regions(bottom, buttons.view_of())
     let vp_rect = lw.session.scene.rect_of(settings_content_vp_id())
     let body_rect = lw.session.scene.rect_of(settings_content_body_id())
+    let changed = sync_capture_anchor(mut state.capture_options, lw.session.scene)
+    // Resizing or replacing a page can unmount the track without a drag-end event.
+    if state.content_scroll_grab is .Some(_) && !lw.session.scene.is_dragging() {
+        state.content_scroll_grab = .None
+        changed = true
+    }
     r.restore_slot(ix, move lw)
-    let changed = false
     if vp_rect is .Some(vr) {
         let d = if vr.h > state.content_viewport_h { vr.h - state.content_viewport_h } else { state.content_viewport_h - vr.h }
         if d > 0.5 {
@@ -1591,6 +1596,8 @@ pub fn main() -> u8 {
 
                 let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
                 let scroll_dirty = sync_settings_layout(mut state, mut runner)
+                if tick_settings_scrollbar(mut state, now_ns) { runner.invalidate(.Settings) }
+                if tick_capture_list(mut state.capture_options, now_ns) { runner.invalidate(.Settings) }
                 sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
                 let update_dirty = tick_updates(mut state)
                 if toast_expired || got_res || eff_dirty || scroll_dirty || update_dirty {

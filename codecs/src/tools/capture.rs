@@ -288,7 +288,7 @@ pub(super) fn auto(prefs: &Value, fg: isize) -> Res<()> {
         .as_str()
         .unwrap_or("Screenshot {n}")
         .to_owned();
-    bar.run(r.x, r.y, r.w, r.h, true, move |state| {
+    bar.run(r, false, move |state| {
         for i in 1..=n {
             if state.is_stopped() {
                 break;
@@ -407,7 +407,7 @@ fn scroll(prefs: &Value, reverse: bool) -> Res<Frame> {
         return Err("Select a scrolling area within the configured height limit.".into());
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    let ok = bar.run(r.x, r.y, r.w, r.h, true, move |state| {
+    let ok = bar.run(r, false, move |state| {
         if reverse {
             image::imageops::flip_vertical_in_place(&mut first.img)
         }

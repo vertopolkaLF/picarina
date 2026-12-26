@@ -6,7 +6,7 @@ namespace picarina
 // dark fringes under GPU bilinear filtering.
 
 pub const ICON_RASTER_PX: u64 = 48u64
-pub const UI_ICON_COUNT: u64 = 33u64
+pub const UI_ICON_COUNT: u64 = 42u64
 pub const ICON_TONE_COUNT: u64 = 4u64
 
 @derive(Copy, Eq, Show)
@@ -92,6 +92,15 @@ pub enum UiIcon {
     CaptureArea
     Desktop
     Video
+    ChevronDown
+    ChevronUp
+    Pause
+    Play
+    Stop
+    Microphone
+    MicrophoneOff
+    Speaker
+    SpeakerOff
 }
 
 pub fn all_ui_icons() -> Vec<UiIcon> {
@@ -129,6 +138,15 @@ pub fn all_ui_icons() -> Vec<UiIcon> {
         .CaptureArea,
         .Desktop,
         .Video,
+        .ChevronDown,
+        .ChevronUp,
+        .Pause,
+        .Play,
+        .Stop,
+        .Microphone,
+        .MicrophoneOff,
+        .Speaker,
+        .SpeakerOff,
     ]
 }
 
@@ -167,11 +185,29 @@ pub fn UiIcon.index(icon: UiIcon) -> u64 {
         .CaptureArea => 30u64
         .Desktop => 31u64
         .Video => 32u64
+        .ChevronDown => 33u64
+        .ChevronUp => 34u64
+        .Pause => 35u64
+        .Play => 36u64
+        .Stop => 37u64
+        .Microphone => 38u64
+        .MicrophoneOff => 39u64
+        .Speaker => 40u64
+        .SpeakerOff => 41u64
     }
 }
 
 priv fn mingcute_body(icon: UiIcon, hex_fill: str) -> str {
     match icon {
+        .Microphone => "<path fill=\"$hex_fill\" d=\"M8 6a4 4 0 0 1 8 0v5a4 4 0 1 1-8 0ZM4 11a1.2 1.2 0 0 1 2.4 0 5.6 5.6 0 0 0 11.2 0 1.2 1.2 0 0 1 2.4 0 8 8 0 0 1-6.8 7.91V21a1.2 1.2 0 0 1-2.4 0v-2.09A8 8 0 0 1 4 11Z\"/>"
+        .MicrophoneOff => "<path fill=\"$hex_fill\" d=\"M8 5.3a4 4 0 0 1 8 .7v5a4 4 0 0 1-.15 1.1ZM8 10l5 5a4 4 0 0 1-5-4ZM4 11a1.2 1.2 0 0 1 2.4 0 5.6 5.6 0 0 0 8.7 4.7l1.75 1.75a8 8 0 0 1-3.65 1.46V21a1.2 1.2 0 0 1-2.4 0v-2.09A8 8 0 0 1 4 11ZM18.9 15l-1.8-1.8a6 6 0 0 0 .5-2.2 1.2 1.2 0 0 1 2.4 0 8 8 0 0 1-1.1 4ZM2 3.5 3.5 2 22 20.5 20.5 22Z\"/>"
+        .Speaker => "<path fill=\"$hex_fill\" d=\"M2 9a1 1 0 0 1 1-1h4l5-4a1.3 1.3 0 0 1 2 1v14a1.3 1.3 0 0 1-2 1l-5-4H3a1 1 0 0 1-1-1ZM16 8a1 1 0 0 1 1.5 0 6 6 0 0 1 0 8 1.1 1.1 0 0 1-1.6-1.5 4 4 0 0 0 0-5A1 1 0 0 1 16 8ZM19 5a1 1 0 0 1 1.5 0 10 10 0 0 1 0 14 1.1 1.1 0 0 1-1.6-1.5 8 8 0 0 0 0-11A1 1 0 0 1 19 5Z\"/>"
+        .SpeakerOff => "<path fill=\"$hex_fill\" d=\"M2 9a1 1 0 0 1 1-1h3l8 8v3a1.3 1.3 0 0 1-2 1l-5-4H3a1 1 0 0 1-1-1ZM9 6.4 12 4a1.3 1.3 0 0 1 2 1v6.4ZM17 8a1 1 0 0 1 1.5 0 6 6 0 0 1 1.3 7.5L18 13.7a4 4 0 0 0-1-4.2A1 1 0 0 1 17 8ZM2 3.5 3.5 2 22 20.5 20.5 22Z\"/>"
+        .Pause => "<rect x=\"5\" y=\"4\" width=\"5\" height=\"16\" rx=\"1.5\" fill=\"$hex_fill\"/><rect x=\"14\" y=\"4\" width=\"5\" height=\"16\" rx=\"1.5\" fill=\"$hex_fill\"/>"
+        .Play => "<path fill=\"$hex_fill\" d=\"M6 5.3a1.8 1.8 0 0 1 2.7-1.56l11.5 6.7a1.8 1.8 0 0 1 0 3.12l-11.5 6.7A1.8 1.8 0 0 1 6 18.7Z\"/>"
+        .Stop => "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"$hex_fill\"/>"
+        .ChevronDown => "<path fill=\"$hex_fill\" d=\"M5.3 8.3a1.2 1.2 0 0 1 1.7 0l5 4.9 5-4.9a1.2 1.2 0 1 1 1.7 1.7l-5.8 5.7a1.2 1.2 0 0 1-1.8 0L5.3 10a1.2 1.2 0 0 1 0-1.7z\"/>"
+        .ChevronUp => "<path fill=\"$hex_fill\" d=\"M5.3 15.7a1.2 1.2 0 0 0 1.7 0l5-4.9 5 4.9a1.2 1.2 0 1 0 1.7-1.7l-5.8-5.7a1.2 1.2 0 0 0-1.8 0L5.3 14a1.2 1.2 0 0 0 0 1.7z\"/>"
         .CaptureArea => "<path fill=\"$hex_fill\" d=\"M4 2h5v2.5H4.5V9H2V4a2 2 0 0 1 2-2Zm11 0h5a2 2 0 0 1 2 2v5h-2.5V4.5H15ZM2 15h2.5v4.5H9V22H4a2 2 0 0 1-2-2Zm17.5 0H22v5a2 2 0 0 1-2 2h-5v-2.5h4.5Z\"/><rect x=\"7\" y=\"8\" width=\"10\" height=\"8\" rx=\"1.5\" fill=\"$hex_fill\"/>"
         .Desktop => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M3 3h18a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-7v1.5h3a1.25 1.25 0 0 1 0 2.5H7a1.25 1.25 0 0 1 0-2.5h3V18H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 2.5v10h16v-10Z\"/>"
         .Video => "<rect x=\"2\" y=\"5.5\" width=\"13.5\" height=\"13\" rx=\"2.8\" fill=\"$hex_fill\"/><path fill=\"$hex_fill\" d=\"M16.8 10.2a1 1 0 0 1 .45-.84l3.15-2.06A1.1 1.1 0 0 1 22 8.22v7.56a1.1 1.1 0 0 1-1.6.92l-3.15-2.06a1 1 0 0 1-.45-.84Z\"/>"

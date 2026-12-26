@@ -172,6 +172,23 @@ static RECT shot_monitor(const Screenshot *s) {
     return mi.rcMonitor;
 }
 
+static bool shot_monitor_fallback(const Screenshot *s) {
+    return s->mode == 0 || s->mode == 5;
+}
+
+static bool shot_target_bounds(const Screenshot *s, RECT *r) {
+    if (s->auto_detect) {
+        if (!s->path.count) return false;
+        *r = s->path.levels[s->whole ? 0 : s->level].rect;
+    } else {
+        POINT point = {s->x + s->pointer.x, s->y + s->pointer.y};
+        RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h};
+        if (!shot_window_at(&s->windows, point, screen, r)) return false;
+    }
+    OffsetRect(r, -s->x, -s->y);
+    return true;
+}
+
 static RECT shot_selection(const Screenshot *s) {
     if (s->fixed) return s->region;
     if (!s->dragging && s->mode==1)
@@ -186,18 +203,9 @@ static RECT shot_selection(const Screenshot *s) {
         return shot_area(s->anchor, p, s->w, s->h);
     }
     if (s->pressed) return s->pressed_rect;
-    if (!s->auto_detect) {
-        // Default to the frozen top-level bounds. Only explicit control targeting descends.
-        POINT point = {s->x + s->pointer.x, s->y + s->pointer.y};
-        RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h}, window;
-        if (!shot_window_at(&s->windows, point, screen, &window)) return (RECT){0};
-        OffsetRect(&window, -s->x, -s->y);
-        return window;
-    }
-    if (!s->path.count) return (RECT){0};
-    RECT r = s->path.levels[s->whole ? 0 : s->level].rect;
-    OffsetRect(&r, -s->x, -s->y);
-    return r;
+    RECT r;
+    if (shot_target_bounds(s, &r)) return r;
+    return shot_monitor_fallback(s) ? shot_monitor(s) : (RECT){0};
 }
 
 enum { SHOT_PROBE_TIMER = 1, SHOT_HINT_TIMER, SHOT_CELLS = 17, SHOT_MAX_ZOOM = 21 };
@@ -305,6 +313,8 @@ static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
 static const wchar_t *shot_label(const Screenshot *s) {
     if (s->mode==1 && !s->dragging) return L"Pixel";
     if (s->dragging || s->fixed) return L"Area";
+    RECT target;
+    if (shot_monitor_fallback(s) && !shot_target_bounds(s, &target)) return L"Monitor";
     if (s->whole || !s->level) return L"Window";
     int type = s->path.levels[s->level].type;
     if (type == UIA_ButtonControlTypeId || type == UIA_SplitButtonControlTypeId) return L"Button";
@@ -377,7 +387,7 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
     const struct { const wchar_t *key, *action; } keys[] = {
-        {L"Click", s->mode == 1 ? L"Pick color" : s->auto_detect ? L"Select target" : L"Select window"}, {L"Space", L"This monitor"},
+        {L"Click", s->mode == 1 ? L"Pick color" : s->auto_detect || shot_monitor_fallback(s) ? L"Select target" : L"Select window"}, {L"Space", L"This monitor"},
         {L"Drag", L"Select area"}, {L"Enter", L"All screens"},
         {s->auto_detect ? L"Wheel" : NULL, L"Change level"}, {L"Esc", L"Cancel"},
         {L"Shift", L"Window / square"}, {L"F1", L"Hide shortcuts"},
@@ -415,6 +425,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
                   s->fixed ? L"Drag to adjust, Enter to finish" :
                   s->mode==1 ? L"Click a pixel or drag for average" :
                   s->adjust ? L"Select an area, then press Enter" :
+                  shot_monitor_fallback(s) && !s->auto_detect ? L"Click window or screen, or drag" :
                   !s->auto_detect ? L"Click a window or drag an area" :
                   s->action || shot_pipe || s->workflow ? L"Click a target or drag to select" :
                   L"Click to copy or drag to select", p->secondary, DT_LEFT);
@@ -752,6 +763,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     shot_options(s);
     s->mode=shot_mode;
+    s->windows.taskbar_is_desktop = shot_monitor_fallback(s);
     if (s->mode==1) {
         s->adjust=false;
         s->cursor=false;

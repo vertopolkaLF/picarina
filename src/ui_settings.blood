@@ -59,6 +59,40 @@ priv fn converter_row_width(width: f32) -> f32 {
     settings_group_width(width) - 28.0
 }
 
+priv fn draw_settings_scrollbar(state: view AppState, mut v: ui.View<Msg>) {
+    let limit = content_max_scroll(state)
+    let inset = 10.0
+    let height = state.content_viewport_h - 2.0 * inset
+    if limit <= 0.0 || height <= 0.0 { return }
+    let thumb = std.num.max<f32>(32.0, height * state.content_viewport_h / state.content_body_h)
+    let travel = height - thumb
+    if travel <= 0.0 { return }
+    let grab = state.content_scroll_grab
+    let target = state.content_scroll_target
+    let offset = if grab is .Some(_) { target } else { v.spring("scroll_position", target, TOKEN_UI) }
+    if state.scrollbar is .Hidden { return }
+    let top = travel * ui.clamp01(offset / limit)
+    // Keep the entire hit area inside the existing right margin, even in compact mode.
+    v.row("scrollbar", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets.xy(1.0, inset) }) { mut v =>
+        let pad = ui.Insets { top, left: 6.0, right: 7.0, specified: true }
+        v.col("track", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fill, pad }) { mut v =>
+            v.on_drag { ev: ui.DragEvent =>
+                if ev.kind is .Cancel { return .Some(.SettingsScrollDrag { y: target, grab: .None }) }
+                // Preserve the point grabbed on the thumb. A track click centers it.
+                let hit = ev.start_y - ev.rect.y - top
+                let anchor = if ev.kind is .Start {
+                    if hit >= 0.0 && hit <= thumb { hit } else { thumb * 0.5 }
+                } else { grab ?? (thumb * 0.5) }
+                let y = limit * ui.clamp01((ev.y - ev.rect.y - anchor) / travel)
+                .Some(.SettingsScrollDrag { y, grab: if ev.kind is .End { .None } else { .Some(anchor) } })
+            }
+            let ink = if grab is .Some(_) || v.hover_within(v.scope_id()) { COL_TINT } else { COL_TEXT_MUTED }
+            let handle = v.style(ui.Style { bg: .Some(c_rgb(ink)), corners: .Capsule })
+            v.rect("thumb", ui.Box { w: .Fill, h: .Fixed { pt: thumb }, style: handle })
+        }
+    }
+}
+
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     let shell_st = v.style(ui.Style {
         bg: .Some(c_rgb(COL_SHELL))
@@ -76,6 +110,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 
     // Modal bindings are exclusive so recording a shortcut cannot launch the converter.
     v.stack("settings_root", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
+        let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
         if !state.confirm_reset_open && !state.hk_editor.open && state.capture_options.picker is .None {
             let ctrl = ui.Mods { cmd: true }
             if state.active_tab == .Presets && state.preset_editor_open {
@@ -90,13 +125,9 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                 }
                 v.key(.Char { ch: 111u32 }, ctrl, .ConverterOpenFile)
             }
-            v.key(.Char { ch: 49u32 }, ctrl, .SelectTab { tab: .General })
-            v.key(.Char { ch: 50u32 }, ctrl, .SelectTab { tab: .Hotkeys })
-            v.key(.Char { ch: 51u32 }, ctrl, .SelectTab { tab: .Convert })
-            v.key(.Char { ch: 52u32 }, ctrl, .SelectTab { tab: .Presets })
-            v.key(.Char { ch: 53u32 }, ctrl, .SelectTab { tab: .About })
-            v.key(.Char { ch: 54u32 }, ctrl, .SelectTab { tab: .Viewer })
-            v.key(.Char { ch: 55u32 }, ctrl, .SelectTab { tab: .Capture })
+            for i in 0u64..tabs.len() {
+                v.key(.Char { ch: 49u32 + i.to_u32() }, ctrl, .SelectTab { tab: tabs[i] })
+            }
             bind_ui_scale_keys(mut v)
         }
 
@@ -105,7 +136,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             v.decorative()
         }
         v.row("layout", ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
-            draw_sidebar(state, mut v)
+            draw_sidebar(state, mut v, tabs)
 
             // The light stays fixed to the window as the content scrolls.
             v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
@@ -113,18 +144,22 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                 v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0x080A10u32, 0.55)) }) })
 
                 if state.active_tab == .Capture { draw_capture_pages(state, mut v) }
-                v.col("content_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                    v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 22.0, pad: ui.Insets.all(content_padding(v.width())) }) { mut v =>
-                        match state.active_tab {
-                            .General => draw_tab_general(state, mut v)
-                            .Viewer => draw_tab_viewer(state, mut v, "")
-                            .Capture => draw_capture_options(state, mut v)
-                            .Hotkeys => draw_tab_hotkeys(state, mut v)
-                            .Presets => draw_tab_presets(state, mut v)
-                            .Convert => draw_tab_convert(state, mut v)
-                            .About => draw_tab_about(state, mut v)
+                v.stack("content_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    // A stack caps its Hug children at the viewport height. Measure in a column.
+                    v.col("flow", ui.Box.fill()) { mut v =>
+                        v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 22.0, pad: ui.Insets.all(content_padding(v.width())) }) { mut v =>
+                            match state.active_tab {
+                                .General => draw_tab_general(state, mut v)
+                                .Viewer => draw_tab_viewer(state, mut v, "")
+                                .Capture => draw_capture_options(state, mut v)
+                                .Hotkeys => draw_tab_hotkeys(state, mut v)
+                                .Presets => draw_tab_presets(state, mut v)
+                                .Convert => draw_tab_convert(state, mut v)
+                                .About => draw_tab_about(state, mut v)
+                            }
                         }
                     }
+                    draw_settings_scrollbar(state, mut v)
                 }
                 v.on_input { move ev =>
                     match ev.kind {
@@ -180,11 +215,10 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, key: str,
-    tab: SettingsTab, active: bool, number: u64, width: f32) {
+    tab: SettingsTab, active: bool, width: f32) {
     let compact = width < 150.0
     let height = if v.height() < 580.0 { 34.0 } else { 40.0 }
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: height } }) { mut v =>
-        let hovered = v.hover_within(v.scope_id())
         let (h, p, fill) = neon_interaction(mut v, fx, .SelectTab { tab })
         let selected = ui.clamp01(v.spring("selected", if active { 1.0 } else { 0.0 }, TOKEN_UI))
         let lit = std.num.max<f32>(selected, h)
@@ -202,16 +236,10 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
             text_trim: .Cap
         })
         let inset = if compact { 13.0 } else { 15.0 }
-        v.row("row", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(inset, 0.0) }) { mut v =>
-            v.row("item", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: if compact { 7.0 } else { 10.0 } }) { mut v =>
-                let glyph = tab_icon(tab)
-                draw_icon_crossfade(mut v, "nav_ic", IconAtlas.get(icons, glyph, .Secondary), IconAtlas.get(icons, glyph, .Primary), lit, 18.0, 18.0)
-                v.text("nav_lbl", tab_label(tab), label)
-            }
-            if hovered {
-                let hint = v.style(ui.Style { color: .Some(mix_rgb(COL_TINT, 0xE2EEFFu32, selected)), font: font_keycap(if compact { 9.5 } else { 10.0 }), text_trim: .Cap })
-                v.text("shortcut", "Ctrl $number", hint)
-            }
+        v.row("row", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: if compact { 7.0 } else { 10.0 }, pad: ui.Insets.xy(inset, 0.0) }) { mut v =>
+            let glyph = tab_icon(tab)
+            draw_icon_crossfade(mut v, "nav_ic", IconAtlas.get(icons, glyph, .Secondary), IconAtlas.get(icons, glyph, .Primary), lit, 18.0, 18.0)
+            v.text("nav_lbl", tab_label(tab), label)
         }
     }
 }
@@ -247,7 +275,7 @@ priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view I
     }
 }
 
-priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
+priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>, tabs: view Vec<SettingsTab>) {
     let ver_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_medium(11.0)
@@ -285,12 +313,9 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         }
 
         v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            // Keep the original five keyboard shortcuts stable.
-            let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
-            let shortcuts: Vec<u64> = [1u64, 2u64, 6u64, 7u64, 3u64, 4u64, 5u64]
             for i in 0u64..tabs.len() {
                 let tab = tabs[i]
-                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, shortcuts[i], width - 2.0 * side_pad)
+                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, width - 2.0 * side_pad)
             }
         }
 
@@ -404,8 +429,8 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                 v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
             }
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
-                draw_win_ctrl_btn(mut v, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), false, .WindowMinimize)
-                draw_win_ctrl_btn(mut v, "wc_cls", IconAtlas.get(state.icons, .Close, .Secondary), true, .HideSettings)
+                draw_icon_btn(mut v, state.btn_fx, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), .Neutral, .WindowMinimize)
+                draw_icon_btn(mut v, state.btn_fx, "wc_cls", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .HideSettings)
             }
         }
     }
@@ -610,7 +635,7 @@ priv fn draw_settings_notice(state: view AppState, mut v: ui.View<Msg>) {
         }) { mut v =>
             draw_status_dot(mut v, "dot", c_rgb(if state.status_toast_error { COL_ERR } else { COL_OK }))
             v.text_box("message", state.status_toast, .Fill, .Hug, toast_st)
-            draw_icon_btn(mut v, "dismiss", IconAtlas.get(state.icons, .Close, .Secondary), false, .DismissToast)
+            draw_icon_btn(mut v, state.btn_fx, "dismiss", IconAtlas.get(state.icons, .Close, .Secondary), .Neutral, .DismissToast)
         }
     }
 }
@@ -656,7 +681,7 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                     draw_setting_row(mut v, "hk_row_$i", state.icons, action_icon(b.action), label, hint) { mut v =>
                         v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             draw_binding_keycaps(mut v, "hk_kc_$i", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
-                            draw_icon_btn(mut v, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), false, .OpenEditHotkey { id: b.id })
+                            draw_icon_btn(mut v, state.btn_fx, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), .Neutral, .OpenEditHotkey { id: b.id })
                             draw_delete_button(mut v, state, "hk_dl_$i", 26.0, .DeleteHotkey { id: b.id })
                         }
                     }
@@ -856,10 +881,10 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                             if count > BATCH_PAGE_SIZE {
                                 let page = conv.batch.page
                                 let last = (count - 1u64) / BATCH_PAGE_SIZE
-                                draw_icon_btn(mut v, "prev", IconAtlas.get(state.icons, .ChevronLeft, .Secondary), false,
+                                draw_icon_btn(mut v, state.btn_fx, "prev", IconAtlas.get(state.icons, .ChevronLeft, .Secondary), .Neutral,
                                     .BatchPage { page: if page == 0u64 { last } else { page - 1u64 } })
                                 v.text("page", "${page + 1u64} of ${last + 1u64}", sub_st)
-                                draw_icon_btn(mut v, "next", IconAtlas.get(state.icons, .ChevronRight, .Secondary), false,
+                                draw_icon_btn(mut v, state.btn_fx, "next", IconAtlas.get(state.icons, .ChevronRight, .Secondary), .Neutral,
                                     .BatchPage { page: if page == last { 0u64 } else { page + 1u64 } })
                             }
                             draw_btn_secondary(mut v, state.btn_fx, "add", "Add files", .ConverterAddFiles)
@@ -905,7 +930,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                         v.row("file_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             v.text_box("source", left, .Fixed { pt: col }, .Hug, badge_st)
                             v.text_box("target", right, .Fill, .Hug, tone)
-                            draw_icon_btn(mut v, "remove", IconAtlas.get(state.icons, .Close, .Secondary), true, .BatchRemove { index: i })
+                            draw_icon_btn(mut v, state.btn_fx, "remove", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .BatchRemove { index: i })
                         }
                     }
                     if !conv.status_message.is_empty() {
@@ -959,7 +984,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                             draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", "Open files", .ConverterOpenFile)
                         } else {
                             draw_btn_secondary(mut v, state.btn_fx, "btn_add_more", "Add files", .ConverterAddFiles)
-                            draw_icon_btn(mut v, "clear", IconAtlas.get(state.icons, .Close, .Secondary), true, .ClearBatch)
+                            draw_icon_btn(mut v, state.btn_fx, "clear", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .ClearBatch)
                         }
                         draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", "Paste image", .ConverterPasteClipboard)
                     }

@@ -5,6 +5,7 @@
   "FFmpeg": "",
   "Audio": "",
   "AudioMode": "none",
+  "SeparateAudio": false,
   "VideoCodec": "h264",
   "Resolution": "native",
   "RecordingSource": "area",

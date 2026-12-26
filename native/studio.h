@@ -105,9 +105,6 @@ static unsigned studio_profile_id(const wchar_t *value, const wchar_t **end) {
 
 // Both the tray menu and the hotkey chooser use this same tree. Task IDs
 // remain unchanged when a utility moves into or out of a submenu.
-static const wchar_t *studio_extras_title(LANGID locale) {
-    return PRIMARYLANGID(locale) == LANG_RUSSIAN ? L"Дополнительно" : L"Extras";
-}
 
 typedef struct {
     char *data;
@@ -211,12 +208,10 @@ static void studio_emit_group(studio_buf_t *b, const wchar_t *name, bool tray, c
     }
 }
 
-static int64_t studio_menu_data_with_locale(int32_t tray, LANGID locale, const wchar_t *workflows_path,
+static int64_t studio_menu_data(int32_t tray, const wchar_t *workflows_path,
                                             uint8_t *buf, size_t cap) {
     studio_buf_t out = {0};
-    studio_buf_append_cstr(&out, "E\t");
-    studio_buf_append_wide(&out, studio_extras_title(locale));
-    studio_buf_append_cstr(&out, "\n");
+    studio_buf_append_cstr(&out, "E\tExtras\n");
     const wchar_t *groups[] = {
         L"Capture", L"Text and QR", L"Images", L"Workflows",
         L"Video and GIF", L"Image utilities", L"Text and data", L"System"
@@ -239,7 +234,7 @@ static int64_t studio_menu_data_with_locale(int32_t tray, LANGID locale, const w
 }
 
 int64_t pp_win_studio_menu_data(int32_t tray, uint8_t *buf, size_t cap) {
-    return studio_menu_data_with_locale(tray, GetUserDefaultLangID(), NULL, buf, cap);
+    return studio_menu_data(tray, NULL, buf, cap);
 }
 
 static bool studio_run(unsigned task, HWND foreground) {

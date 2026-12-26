@@ -143,6 +143,7 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
             fields.push(capture_field("MP4", "VideoCodec", "Video codec", .Choice))
             fields.push(capture_field("MP4", "Resolution", "Resolution", .Choice))
             fields.push(capture_field("MP4", "ZoomOnClick", "Zoom on click", .Switch))
+            fields.push(capture_field("MP4", "SeparateAudio", "Record mic and system separately", .Switch))
             fields.push(capture_field("MP4", "AudioMode", "Audio source", .Choice))
             fields.push(capture_field("MP4", "Audio", "Microphone", .Audio))
             fields.push(capture_field("GIF and video tools", "GifFps", "GIF FPS", .Number, 1i32, 30i32))

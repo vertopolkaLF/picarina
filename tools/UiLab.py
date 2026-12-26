@@ -16,7 +16,8 @@ LAB = Path(__file__).with_name("ui_lab.blood.in")
 
 # One row per implementation. Only group wrappers that call the same renderer.
 GROUPS = {
-    "draw_neon_pill_core": "draw_btn_primary draw_btn_secondary draw_btn_danger draw_btn_danger_solid draw_shortcut_button draw_round_button draw_delete_button",
+    "draw_neon_pill_core": "draw_btn_primary draw_btn_secondary draw_btn_danger draw_btn_danger_solid draw_shortcut_button draw_icon_btn",
+    "draw_icon_btn": "draw_delete_button",
     "draw_text_input": "form_input capture_text_box",
     "draw_format_selector": "draw_output_formats",
 }
@@ -55,9 +56,14 @@ def index(root):
         for wrapper in wrappers.split():
             if not any(owner == wrapper for owner, _ in uses[base]):
                 raise ValueError(f"Recheck grouping: {wrapper} no longer calls {base}")
+    def variants_of(key):
+        for name in GROUPS.get(key, "").split():
+            yield name
+            yield from variants_of(name)
+
     rows = {}
     for key in sorted(keys):
-        names = [key] + GROUPS.get(key, "").split()
+        names = [key, *variants_of(key)]
         notes = []
         count = 0
         for name in names:
@@ -84,7 +90,7 @@ def index(root):
             base = "direct interaction"
         else:
             base = "custom"
-        variants = GROUPS.get(key, "").split()
+        variants = variants_of(key)
         renderers.append(f"{key}    {defs[key]}    {base}")
         renderers.extend(f"    {name}    {defs[name]}" for name in variants)
     for key, lines in [("buttons", renderers), ("audit", audit), ("other", extra), ("native", native)]:
@@ -100,7 +106,8 @@ def index(root):
 
 def build():
     DIST.mkdir(exist_ok=True)
-    inputs = [Path(__file__), LAB, ROOT / "package.blood", ROOT / "package.lock"]
+    build_scripts = [ROOT / "tools" / name for name in ("Build.ps1", "CheckWindowsApp.ps1")]
+    inputs = [Path(__file__), LAB, ROOT / "package.blood", ROOT / "package.lock", *build_scripts]
     for folder in ("src", "native"):
         inputs.extend(sorted(p for p in (ROOT / folder).iterdir() if p.is_file()))
     digest = hashlib.sha256()
@@ -120,8 +127,12 @@ def build():
             shutil.copytree(ROOT / ".blood/pkgs", stage / ".blood/pkgs")
         (stage / "src/lab_sites.blood").write_text(index(stage), encoding="utf8")
         shutil.copy2(LAB, stage / "src/ui_lab.blood")
-        # Keep the production entry point, tray and signed install out of this tool.
-        subprocess.run(["blood", "build", "uilab.main", "--release", "-o", str(stage / OUTPUT.name)],
+        # Use the same DirectWrite and software renderer as the installed app.
+        (stage / "tools").mkdir()
+        for script in build_scripts:
+            shutil.copy2(script, stage / "tools")
+        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        "tools/Build.ps1", "-Lab", "uilab", "-Output", str(stage / OUTPUT.name)],
                        cwd=stage, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
         (stage / OUTPUT.name).replace(OUTPUT)
         stamp.write_text(digest.hexdigest())

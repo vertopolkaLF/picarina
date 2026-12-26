@@ -11,7 +11,7 @@ use super::ffmpeg::{
 use super::*;
 use std::fs;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -222,6 +222,10 @@ fn show_pointer(prefs: &Value, quit: NamedEvent) -> Option<PointerGuard> {
 
 pub(in crate::tools) struct SessionState {
     label: Mutex<String>,
+    audio: AtomicU32,
+    failed: AtomicU32,
+    separate: bool,
+    has_audio: bool,
     stopped: AtomicBool,
     paused: AtomicBool,
     cancelled: AtomicBool,
@@ -231,6 +235,10 @@ impl SessionState {
     fn new() -> Self {
         Self {
             label: Mutex::new("Preparing".into()),
+            audio: AtomicU32::new(0),
+            failed: AtomicU32::new(0),
+            separate: false,
+            has_audio: false,
             stopped: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
@@ -240,6 +248,29 @@ impl SessionState {
     pub(in crate::tools) fn say(&self, text: impl Into<String>) {
         if !self.stopped.load(Ordering::SeqCst) {
             *self.label.lock().unwrap() = text.into();
+        }
+    }
+
+    fn toggle_audio(&self, code: u32) {
+        if !self.has_audio || self.is_stopped() {
+            return;
+        }
+        let bit = match code {
+            25 => 2, // microphone
+            26 => 1, // system
+            _ => return,
+        };
+        if !self.separate {
+            self.failed.fetch_and(!bit, Ordering::SeqCst);
+        }
+        self.audio.fetch_xor(bit, Ordering::SeqCst);
+    }
+
+    fn sources(&self) -> u32 {
+        if self.separate {
+            3 & !self.failed.load(Ordering::SeqCst)
+        } else {
+            self.audio.load(Ordering::SeqCst)
         }
     }
 
@@ -307,11 +338,8 @@ impl SessionBar {
 
     pub(in crate::tools) fn run<W>(
         &self,
-        x: i32,
-        y: i32,
-        w: u32,
-        h: u32,
-        can_pause: bool,
+        target: capture::Rect,
+        recording: bool,
         work: W,
     ) -> Res<bool>
     where
@@ -342,15 +370,22 @@ impl SessionBar {
                 "panel": 2,
                 "interval": 100,
                 "done": finished,
-                "px": x,
-                "py": y,
-                "rw": w as i32,
-                "rh": h as i32,
+                "px": target.x,
+                "py": target.y,
+                "rw": target.w,
+                "rh": target.h,
                 "pw": 0,
                 "ph": 0,
                 "overlay": {
                     "label": label,
-                    "can_pause": can_pause,
+                    "can_pause": true,
+                    "recording": recording,
+                    "has_audio": state.has_audio,
+                    "audio": state.audio.load(Ordering::SeqCst),
+                    "audio_failed": state.failed.load(Ordering::SeqCst),
+                    "separate": state.separate,
+                    "countdown": label.starts_with("Start in"),
+                    "target_window": target.window as usize,
                     "paused": state.is_paused(),
                     "stopped": state.is_stopped()
                 }
@@ -359,7 +394,8 @@ impl SessionBar {
 
         let initial = make_model(&self.state, false);
         let _ = live(initial, None, |code, _val| {
-            if code == 21 && can_pause && !self.state.is_stopped() {
+            self.state.toggle_audio(code);
+            if code == 21 && !self.state.is_stopped() {
                 let was = self.state.is_paused();
                 self.state.paused.store(!was, Ordering::SeqCst);
             }
@@ -448,7 +484,7 @@ fn record_segment(
                     }
                     break child.wait().map_err(|e| e.to_string())?;
                 }
-                state.say(format!("Recording   {}", format_hms(duration.elapsed())));
+                state.say(format_hms(duration.elapsed()));
                 thread::sleep(Duration::from_millis(100));
             }
         }
@@ -462,7 +498,7 @@ fn record_segment(
 }
 
 pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
-    let bar = SessionBar::new(if gif { "gif" } else { "record" });
+    let mut bar = SessionBar::new(if gif { "gif" } else { "record" });
     if bar.existing() {
         return Ok(());
     }
@@ -496,6 +532,13 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
         return Err("Select at least 8 by 8 pixels.".into());
     }
 
+    let separate = !gif && pref_bool(prefs, "SeparateAudio", false);
+    if !gif {
+        let state = Arc::get_mut(&mut bar.state).unwrap();
+        state.has_audio = true;
+        state.separate = separate;
+        state.audio.store(clot::modes(prefs)?.0, Ordering::SeqCst);
+    }
     let dest_dir = pref_folder(prefs);
     fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
     let folder = dest_dir.join(format!(".picarina-recording-{}", unique_token()));
@@ -503,6 +546,14 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let ext = if gif { ".gif" } else { ".mp4" };
     let output = folder.join(format!("result{ext}"));
 
+    let tracks = if separate {
+        Some(Arc::new(clot::temporary_tracks(&folder).inspect_err(|_| {
+            let _ = fs::remove_dir(&folder);
+        })?))
+    } else {
+        None
+    };
+    let worker_tracks = tracks.clone();
     let pre_roll = pref_i32(prefs, "PreRoll", 3).max(0);
     let gif_fps = pref_i32(prefs, "GifFps", 12);
     let highlight = pref_bool(prefs, "HighlightWhileRecording", false);
@@ -510,25 +561,25 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let folder_worker = folder.clone();
     let output_worker = output.clone();
 
-    let run_result = bar.run(rx, ry, rw, rh, true, move |state| {
+    let run_result = bar.run(target, true, move |state| {
         for i in (1..=pre_roll).rev() {
             if state.is_stopped() {
                 break;
             }
-            state.say(format!("Starting in {i} s"));
+            state.say(format!("Start in {i}s"));
             state.wait_ms(1000);
         }
         if state.is_stopped() {
             return Ok(());
         }
         let Some(exe_worker) = exe else {
-            return clot::record(&prefs_owned, &output_worker, target, &state);
+            return clot::record(&prefs_owned, &output_worker, target, &state, worker_tracks.as_deref());
         };
         let mut entries: Vec<String> = Vec::new();
         let mut elapsed = Stopwatch::new();
         while !state.is_stopped() {
             if state.is_paused() {
-                state.say(format!("Paused   {}", format_hms(elapsed.elapsed())));
+                state.say(format_hms(elapsed.elapsed()));
                 thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -566,8 +617,25 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     });
 
     // Free the stop event before the card waits for a reply.
+    let selected = bar.state.audio.load(Ordering::SeqCst);
+    let failed = bar.state.failed.load(Ordering::SeqCst);
     drop(bar);
-    let cleanup = |folder: &Path, output: &Path| {
+    let mut output = output;
+    let run_result = match (run_result, tracks) {
+        (Ok(true), Some(file)) if output.is_file() => {
+            let mixed = folder.join("mixed.mp4");
+            match clot::choose_mix(&output, &file, &mixed, selected, failed) {
+                Ok(Some(path)) => {
+                    output = path;
+                    Ok(true)
+                }
+                Ok(None) => Ok(false),
+                Err(e) => return Err(format!("{e}\nVideo preserved at {}", output.display())),
+            }
+        }
+        (result, _) => result,
+    };
+    let cleanup = |folder: &Path| {
         if let Ok(rd) = fs::read_dir(folder) {
             for entry in rd.flatten() {
                 let p = entry.path();
@@ -579,7 +647,9 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             }
         }
         let _ = fs::remove_file(folder.join("parts.ffconcat"));
-        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(folder.join("mixed.mp4"));
+        let _ = fs::remove_file(folder.join("result.mp4"));
+        let _ = fs::remove_file(folder.join("result.gif"));
         if fs::read_dir(folder)
             .ok()
             .is_some_and(|mut d| d.next().is_none())
@@ -590,18 +660,18 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
 
     match run_result {
         Ok(false) => {
-            cleanup(&folder, &output);
+            cleanup(&folder);
             Ok(())
         }
         Ok(true) => {
             if !output.is_file() {
-                cleanup(&folder, &output);
+                cleanup(&folder);
                 return Ok(());
             }
             let stem = format_name(&pref_pattern(prefs), rw, rh, 1);
             match move_new(&output, &dest_dir, &stem, ext) {
                 Ok(dest) => {
-                    cleanup(&folder, &output);
+                    cleanup(&folder);
                     if let Some(model) = recording_card(prefs, &dest, gif) {
                         match dialog(model, None) {
                             Ok((1, _)) => workflow::show_file(&dest, false)?,
@@ -620,7 +690,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
                             folder.display()
                         ))
                     } else {
-                        cleanup(&folder, &output);
+                        cleanup(&folder);
                         Err(e)
                     }
                 }
@@ -633,7 +703,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
                     folder.display()
                 ))
             } else {
-                cleanup(&folder, &output);
+                cleanup(&folder);
                 Err(e)
             }
         }
