@@ -44,11 +44,6 @@ pub(super) fn run(cmd: &str, prefs: &Value) -> Res<()> {
 }
 
 #[allow(dead_code)]
-pub(super) fn audio_inputs(prefs: &Value) -> Res<Vec<String>> {
-    ffmpeg::audio_inputs(prefs)
-}
-
-#[allow(dead_code)]
 pub(super) fn encode_gif(
     frames: &[&RgbaImage],
     delay_ms: u32,
@@ -869,22 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_device_parsing_and_duration_parsing() {
-        let log = r#"
-[dshow @ 000] DirectShow video devices (some may be both video and audio devices)
-[dshow @ 000]  "Integrated Camera" (video)
-[dshow @ 000]     Alternative name "@device_pnp_video"
-[dshow @ 000] DirectShow audio devices
-[dshow @ 000]  "Microphone (USB Audio)" (audio)
-[dshow @ 000]     Alternative name "@device_cm_audio"
-[dshow @ 000]  "Microphone (USB Audio)" (audio)
-[dshow @ 000]  "Stereo Mix"
-"#;
-        assert_eq!(
-            ffmpeg::audio_names(log),
-            vec!["Microphone (USB Audio)", "Stereo Mix"]
-        );
-
+    fn duration_parsing() {
         let info = "  Duration: 00:01:23.45, start: 0.000000, bitrate: 1500 kb/s";
         let dur = ffmpeg::parse_duration(info).unwrap();
         assert!((dur - 83.45).abs() < 1e-6);
@@ -899,23 +879,13 @@ mod tests {
             "Audio": "Mic (1)",
             "FFmpegPreset": "faster"
         });
-        let cap_mp4 =
-            ffmpeg::capture_arguments(10, 20, 640, 480, &prefs, false, "part0000.mkv").unwrap();
-        assert!(cap_mp4.contains(&"gdigrab".to_string()));
-        assert!(cap_mp4.contains(&"60".to_string()));
-        assert!(cap_mp4.contains(&"audio=Mic (1)".to_string()));
-        assert!(cap_mp4.contains(&"faster".to_string()));
-        assert!(cap_mp4.contains(&"18".to_string()));
-
         let cap_gif =
-            ffmpeg::capture_arguments(10, 20, 640, 480, &prefs, true, "part0000.mkv").unwrap();
+            ffmpeg::capture_arguments(10, 20, 640, 480, &prefs, "part0000.mkv").unwrap();
         assert!(cap_gif.contains(&"-an".to_string()));
         assert!(cap_gif.contains(&"15".to_string()));
         assert!(cap_gif.contains(&"12".to_string()));
 
-        let merge_mp4 = ffmpeg::merge_arguments("parts.ffconcat", "out.mp4", false, 12).unwrap();
-        assert!(merge_mp4.contains(&"+faststart".to_string()));
-        let merge_gif = ffmpeg::merge_arguments("parts.ffconcat", "out.gif", true, 12).unwrap();
+        let merge_gif = ffmpeg::merge_arguments("parts.ffconcat", "out.gif", 12).unwrap();
         assert!(merge_gif
             .iter()
             .any(|a| a.contains("palettegen=stats_mode=diff")));

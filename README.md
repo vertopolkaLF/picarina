@@ -32,7 +32,7 @@ Open **Settings** and choose **Viewer**, **Capture** or **Converter**. Switches 
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
-Right-click the tray icon for **Capture and edit**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras** (**Дополнительно** for Russian regional settings). Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
+Right-click the tray icon for **Capture and edit**, **Record screen**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras** (**Дополнительно** for Russian regional settings). Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 
 | To do this | Use |
 | --- | --- |
@@ -46,7 +46,9 @@ In the main window, choose **Capture** (Ctrl+7). The tray command **Capture sett
 
 Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
-Under **Extras**, use **Image utilities** for image contact sheets and **Video and GIF** for screen recording and video thumbnails. Recording and video conversion require a local FFmpeg installation.
+**Record screen** sits at the top level of the tray menu next to capture. It records a selected area or window to MP4 using the built-in `clot-win` recorder compiled into `picarina_codecs.dll`, with no FFmpeg or standalone `clot.exe` required. Region selection and the countdown stay the same, pause works without stitching segments, running the command again finishes the recording, and closing the bar cancels it. Window mode uses Windows Graphics Capture and never falls back to desktop capture. Settings under **Capture** > **Recording** include the audio source (`none`, `system`, `mic`, `both`), microphone selection, native resolution (default) or a 1080p or 4K limit, H.264 or HEVC, click zoom and click highlights. System audio captures the entire audio device, and HEVC depends on an available encoder.
+
+Under **Extras**, use **Image utilities** for image contact sheets and **Video and GIF** for **Record GIF**, video conversion, trimming and video thumbnails. GIF recording, video conversion, trimming and video thumbnails still require a local FFmpeg installation.
 
 See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy, optional dependencies and workflow examples.
 

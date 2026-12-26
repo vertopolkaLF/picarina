@@ -135,14 +135,19 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
             fields.push(capture_field("Appearance", "Pointer.Auxiliary", "Middle button", .Color))
         }
         _ => {
-            fields.push(capture_field("Encoder", "FFmpeg", "FFmpeg", .Exe))
-            fields.push(capture_field("Encoder", "FFmpegPreset", "H.264 preset", .Choice))
-            fields.push(capture_field("Recording", "Fps", "Video FPS", .Number, 1i32, 60i32))
-            fields.push(capture_field("Recording", "GifFps", "GIF FPS", .Number, 1i32, 30i32))
             fields.push(capture_field("Recording", "PreRoll", "Countdown", .Number, 0i32, 30i32))
             fields.push(capture_field("Recording", "CaptureMouse", "Record the pointer", .Switch))
             fields.push(capture_field("Recording", "HighlightWhileRecording", "Highlight clicks during recording", .Switch))
-            fields.push(capture_field("Recording", "Audio", "Audio device", .Audio))
+            fields.push(capture_field("MP4", "RecordingSource", "Capture source", .Choice))
+            fields.push(capture_field("MP4", "Fps", "Video FPS", .Number, 1i32, 60i32))
+            fields.push(capture_field("MP4", "VideoCodec", "Video codec", .Choice))
+            fields.push(capture_field("MP4", "Resolution", "Resolution", .Choice))
+            fields.push(capture_field("MP4", "ZoomOnClick", "Zoom on click", .Switch))
+            fields.push(capture_field("MP4", "AudioMode", "Audio source", .Choice))
+            fields.push(capture_field("MP4", "Audio", "Microphone", .Audio))
+            fields.push(capture_field("GIF and video tools", "GifFps", "GIF FPS", .Number, 1i32, 30i32))
+            fields.push(capture_field("GIF and video tools", "FFmpeg", "FFmpeg", .Exe))
+            fields.push(capture_field("GIF and video tools", "FFmpegPreset", "H.264 preset", .Choice))
         }
     }
     move fields

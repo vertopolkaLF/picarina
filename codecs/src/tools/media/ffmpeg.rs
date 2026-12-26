@@ -4,7 +4,6 @@
 use super::*;
 use image::codecs::png::PngDecoder;
 use image::DynamicImage;
-use std::collections::HashSet;
 use std::io::{Cursor, Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -164,73 +163,6 @@ pub(super) fn validate_arg(s: &str) -> Res<&str> {
     Ok(s)
 }
 
-pub(super) fn audio_names(log: &str) -> Vec<String> {
-    // FFmpeg writes device discovery to stderr and returns a non-zero
-    // status because -list_devices intentionally opens no input.
-    let mut names = Vec::new();
-    let mut seen = HashSet::new();
-    let mut audio = false;
-    for raw in log.split('\n') {
-        let line = raw.trim();
-        if line.contains("DirectShow audio devices") {
-            audio = true;
-            continue;
-        }
-        if line.contains("DirectShow video devices") {
-            audio = false;
-            continue;
-        }
-        if line.contains("Alternative name")
-            || line
-                .get(line.len().saturating_sub(7)..)
-                .is_some_and(|s| s.eq_ignore_ascii_case("(video)"))
-        {
-            continue;
-        }
-        let ends_audio = line
-            .get(line.len().saturating_sub(7)..)
-            .is_some_and(|s| s.eq_ignore_ascii_case("(audio)"));
-        if !audio && !ends_audio {
-            continue;
-        }
-        if let (Some(start), Some(end)) = (line.find('"'), line.rfind('"')) {
-            if end > start + 1 {
-                let name = line[start + 1..end].to_owned();
-                if seen.insert(name.clone()) {
-                    names.push(name);
-                }
-            }
-        }
-    }
-    names
-}
-
-pub(super) fn audio_inputs(prefs: &Value) -> Res<Vec<String>> {
-    let exe = encoder(prefs)?;
-    let mut cmd = Command::new(&exe);
-    cmd.args([
-        "-hide_banner",
-        "-nostdin",
-        "-list_devices",
-        "true",
-        "-f",
-        "dshow",
-        "-i",
-        "dummy",
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::piped());
-    if let Some(dir) = exe.parent() {
-        cmd.current_dir(dir);
-    }
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = cmd.output().map_err(|e| e.to_string())?;
-    let log = String::from_utf8_lossy(&out.stderr);
-    Ok(audio_names(&log))
-}
-
 pub(super) fn start_ffmpeg(exe: &Path, args: &[String]) -> Res<Child> {
     let mut cmd = Command::new(exe);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostats", "-y"])
@@ -305,21 +237,12 @@ pub(super) fn capture_arguments(
     w: u32,
     h: u32,
     prefs: &Value,
-    gif: bool,
     target: &str,
 ) -> Res<Vec<String>> {
     validate_arg(target)?;
-    let fps = pref_i32(
-        prefs,
-        if gif { "GifFps" } else { "Fps" },
-        if gif { 12 } else { 30 },
-    )
-    .clamp(1, 60);
+    let fps = pref_i32(prefs, "GifFps", 12).clamp(1, 30);
     let capture_mouse = pref_bool(prefs, "CaptureMouse", true);
-    let audio_dev = pref_str(prefs, "Audio", "");
-    let sound = !gif && !audio_dev.trim().is_empty();
-
-    let mut args = vec![
+    let args = vec![
         "-thread_queue_size".into(),
         "32".into(),
         "-f".into(),
@@ -336,25 +259,7 @@ pub(super) fn capture_arguments(
         format!("{w}x{h}"),
         "-i".into(),
         "desktop".into(),
-    ];
-    if sound {
-        validate_arg(&audio_dev)?;
-        args.extend([
-            "-thread_queue_size".into(),
-            "512".into(),
-            "-f".into(),
-            "dshow".into(),
-            "-i".into(),
-            format!("audio={audio_dev}"),
-            "-c:a".into(),
-            "aac".into(),
-            "-b:a".into(),
-            "160k".into(),
-        ]);
-    } else {
-        args.push("-an".into());
-    }
-    args.extend([
+        "-an".into(),
         "-vf".into(),
         "pad=ceil(iw/2)*2:ceil(ih/2)*2".into(),
         "-c:v".into(),
@@ -364,13 +269,13 @@ pub(super) fn capture_arguments(
         "-preset".into(),
         preset_name(prefs),
         "-crf".into(),
-        if gif { "12" } else { "18" }.into(),
+        "12".into(),
         target.into(),
-    ]);
+    ];
     Ok(args)
 }
 
-pub(super) fn merge_arguments(list: &str, dest: &str, gif: bool, fps: i32) -> Res<Vec<String>> {
+pub(super) fn merge_arguments(list: &str, dest: &str, fps: i32) -> Res<Vec<String>> {
     validate_arg(list)?;
     validate_arg(dest)?;
     let mut args = vec![
@@ -381,23 +286,14 @@ pub(super) fn merge_arguments(list: &str, dest: &str, gif: bool, fps: i32) -> Re
         "-i".into(),
         list.into(),
     ];
-    if gif {
-        let clamped = fps.clamp(1, 30);
-        args.extend([
-            "-an".into(),
-            "-filter_complex".into(),
-            format!("fps={clamped},{GIF_FILTER}"),
-            "-loop".into(),
-            "0".into(),
-        ]);
-    } else {
-        args.extend([
-            "-c".into(),
-            "copy".into(),
-            "-movflags".into(),
-            "+faststart".into(),
-        ]);
-    }
+    let clamped = fps.clamp(1, 30);
+    args.extend([
+        "-an".into(),
+        "-filter_complex".into(),
+        format!("fps={clamped},{GIF_FILTER}"),
+        "-loop".into(),
+        "0".into(),
+    ]);
     args.push(dest.into());
     Ok(args)
 }

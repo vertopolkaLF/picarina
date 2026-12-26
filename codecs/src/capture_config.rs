@@ -78,6 +78,10 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
     if !data.is_object() {
         return Err("Invalid capture preferences".into());
     }
+    // Migrate before both the settings form and the recorder apply defaults.
+    if data["AudioMode"].is_null() && data["Audio"].as_str().is_some_and(|s| !s.is_empty()) {
+        data["AudioMode"] = json!("mic");
+    }
     if data.get("Flows").is_none() {
         data["Flows"] = defaults("")["Flows"].take();
     }
@@ -300,6 +304,26 @@ pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: u
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_microphone_and_explicit_silence() {
+        let root = std::env::temp_dir().join(format!("picarina-audio-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("Capture.json"), br#"{"Audio":"USB"}"#).unwrap();
+        let data = read(&root).unwrap();
+        assert_eq!(data["AudioMode"], "mic");
+        let mut draft = model(&data, &root.to_string_lossy());
+        let pairs = draft["values"].as_array_mut().unwrap();
+        let mode = pairs.iter_mut().find(|p| p["key"] == "AudioMode").unwrap();
+        mode["value"] = json!("none");
+        save(&root, data, &draft).unwrap();
+        let saved = read(&root).unwrap();
+        assert_eq!(saved["AudioMode"], "none");
+        assert_eq!(saved["Audio"], "USB");
+        assert_eq!(saved["Resolution"], "native");
+        assert_eq!(saved["VideoCodec"], "h264");
+        assert_eq!(saved["ZoomOnClick"], false);
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn capture_round_trip() {
         let root = std::env::temp_dir().join(format!("picarina-form-{}", std::process::id()));

@@ -56,6 +56,14 @@ test "compound MingCute cutouts remain transparent" {
         return
     }
     assert alpha_at(search, 22u64, 22u64) == 0u8
+
+    let .Some(video) = render_icon_mask(.Video, ICON_RASTER_PX) else {
+        assert false
+        return
+    }
+    assert alpha_at(video, 16u64, 24u64) > 200u8
+    assert alpha_at(video, 32u64, 24u64) == 0u8
+    assert alpha_at(video, 40u64, 24u64) > 200u8
 }
 
 test "tint_icon_rgba applies exact RGB channels and preserves alpha" {

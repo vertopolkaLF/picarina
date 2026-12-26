@@ -50,7 +50,7 @@ fn capture_hint(f: view CaptureField, page: u64) -> str {
     if page == 2u64 && (f.key == "Folder" || f.key == "Pattern") { return "Use default" }
     match f.key {
         "FFmpeg" => "Auto-detect ffmpeg.exe"
-        "Audio" => "No audio"
+        "Audio" => "Default microphone"
         "OnnxPath" => "Select an ONNX model"
         "ExternalApp" => "Choose an application"
         _ => f.label.clone()
@@ -136,8 +136,8 @@ fn capture_group_note(group: str) -> str {
     match group {
         "Saving" => "Editable history keeps original pixels, including areas covered by annotations."
         "Local action" => "Use a trusted program. Quote {file} or {folder} in its arguments and enable saving."
-        "Encoder" => "Leave the path empty to look for ffmpeg.exe next to Picarina or on PATH."
-        "Recording" => "Audio applies to MP4 recordings. Leave the device empty for silent video."
+        "GIF and video tools" => "Leave the path empty to look for ffmpeg.exe next to Picarina or on PATH."
+        "MP4" => "System audio includes all apps on the default playback device. HEVC requires a compatible encoder."
         "Mouse highlight" => "Start or stop Mouse highlighter from the tray or with its global shortcut."
         _ => ""
     }

@@ -111,6 +111,28 @@ fn pixels(r: Rect, cursor: bool) -> Res<Frame> {
     })
 }
 pub(super) fn pick_region(kind: i32, fg: isize, choose: bool) -> Res<Rect> {
+    select_target(
+        kind,
+        fg,
+        choose,
+        "Covered parts of the screen remain covered.",
+    )
+}
+
+pub(super) fn recording_window() -> Res<Rect> {
+    let r = select_target(
+        2,
+        0,
+        true,
+        "Record only this window. Minimizing it ends the recording.",
+    )?;
+    if r.window == 0 {
+        return Err("The selected window is unavailable.".into());
+    }
+    Ok(r)
+}
+
+fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
     let mut rects = vec![Rect::default(); 512];
     let mut names = vec![0u16; 512 * 256];
     let n = unsafe { tool_targets(kind, fg, rects.as_mut_ptr(), names.as_mut_ptr(), 512) } as usize;
@@ -131,7 +153,7 @@ pub(super) fn pick_region(kind: i32, fg: isize, choose: bool) -> Res<Rect> {
         "Choose window"
     };
     let (code, val) = dialog(
-        json!({"title":title,"height":285,"body":"Covered parts of the screen remain covered.","fields":[{"kind":"choice","choices":names,"value":"0"}],"buttons":["Cancel","Capture"]}),
+        json!({"title":title,"height":285,"body":body,"fields":[{"kind":"choice","choices":names,"value":"0"}],"buttons":["Cancel","Capture"]}),
         None,
     )?;
     if code != 11 {

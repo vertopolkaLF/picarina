@@ -206,7 +206,7 @@ static void studio_emit_group(studio_buf_t *b, const wchar_t *name, bool tray, c
         if (wcscmp(t->group, name)) continue;
         // The two native capture actions have dedicated controls in both UIs.
         if (i == 60 || i == 61) continue;
-        if (tray && (i == 1 || i == 16 || i == 20 || i == 22 || i == 54)) continue;
+        if (tray && (i == 1 || i == 11 || i == 16 || i == 20 || i == 22 || i == 54)) continue;
         studio_buf_append_task(b, name, i, t->title);
     }
 }

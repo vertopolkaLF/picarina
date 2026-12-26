@@ -187,6 +187,10 @@ fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
             for name in c.data.recipes { out.push(name.clone()) }
             move out
         }
+        "RecordingSource" => ["Area", "Window"]
+        "VideoCodec" => ["H.264", "HEVC"]
+        "Resolution" => ["Native", "1080p", "4K"]
+        "AudioMode" => ["No audio", "System audio", "Microphone", "System and mic"]
         "FFmpegPreset" => ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"]
         "Clipboard" => capture_copy_modes()
         "Source" => ["Area", "Active window", "Active monitor", "Full desktop", "Last region", "Custom region",
@@ -201,6 +205,19 @@ fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
 }
 
 fn capture_display(key: str, raw: str) -> str {
+    if key == "RecordingSource" { return if raw == "window" { "Window" } else { "Area" } }
+    if key == "VideoCodec" { return if raw == "hevc" { "HEVC" } else { "H.264" } }
+    if key == "Resolution" { return match raw {
+        "1080p" => "1080p"
+        "4k" => "4K"
+        _ => "Native"
+    } }
+    if key == "AudioMode" { return match raw {
+        "system" => "System audio"
+        "mic" => "Microphone"
+        "both" => "System and mic"
+        _ => "No audio"
+    } }
     if key == "OcrScale" {
         return match raw {
             "1" => "100%"
@@ -214,7 +231,7 @@ fn capture_display(key: str, raw: str) -> str {
     match key {
         "OcrLanguage" => "Automatic"
         "Recipe" => "None"
-        "Audio" => "No audio"
+        "Audio" => "Default microphone"
         _ => "Use default"
     }
 }
@@ -247,6 +264,16 @@ fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
         let _ = c.editors[i].text.paste(raw)
         let updated = c.editors[i].text.value.clone()
         capture_set(mut c, p.index, updated)
+    } else if key == "RecordingSource" {
+        capture_set(mut c, p.index, if item == 1u64 { "window" } else { "area" })
+    } else if key == "VideoCodec" {
+        capture_set(mut c, p.index, if item == 1u64 { "hevc" } else { "h264" })
+    } else if key == "Resolution" {
+        let values: Vec<str> = ["native", "1080p", "4k"]
+        capture_set(mut c, p.index, values[item].clone())
+    } else if key == "AudioMode" {
+        let values: Vec<str> = ["none", "system", "mic", "both"]
+        capture_set(mut c, p.index, values[item].clone())
     } else if key == "OcrScale" {
         capture_set(mut c, p.index, "$item")
     } else if item == 0u64 && (key == "Recipe" || key == "OcrLanguage" || key == "Audio" || (key == "Format" && c.page == 2u64)) {

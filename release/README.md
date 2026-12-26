@@ -8,7 +8,7 @@ Set `APP_VERSION` (for example, `1.2.3`) and `RELEASE_REPO` (`vertopolkaLF/picar
 
 Install Blood and the project dependencies, Windows PowerShell and Inno Setup 6 with x64compatible support. The test host also needs MinGW-w64 GCC on PATH.
 
-The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools, CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
+The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools (and the Windows SDK), CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. The built-in MP4 screen recorder from `clot-win` is integrated via Git subtree in `codecs/vendor/clot` and compiled directly into `picarina_codecs.dll`, so MP4 recording does not require FFmpeg or a standalone `clot.exe`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
 
 Run these commands from the repository root.
 
@@ -37,7 +37,7 @@ python tools/ViewerOcrTests.py dist/picarina.exe
 
 The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, OCR review, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
 
-The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document. Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg and ONNX models are optional local dependencies.
+The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document, and `picarina_codecs.dll` also includes the `clot-win` MP4 screen recording backend (no separate `clot.exe` is shipped; HEVC depends on an available encoder, and system audio captures the entire audio device). Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg remains an optional local dependency for GIF recording (`Record GIF` under `Extras` / `Video and GIF`), video conversion, video trimming, and video thumbnails; ONNX models remain optional for background removal.
 
 The updater checks the latest public release. When the repository has no releases, the check reports that no updates are available.
 

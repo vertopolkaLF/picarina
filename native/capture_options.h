@@ -1,5 +1,6 @@
 #pragma once
-#include <strmif.h>
+#include <mmdeviceapi.h>
+#include <propsys.h>
 
 // Use the in-process codec library's JSON support. No Studio window or IPC.
 int64_t pp_win_capture_config(int32_t save, const uint8_t *data, size_t len) {
@@ -53,39 +54,38 @@ int32_t pp_win_capture_color(uint32_t rgb) {
     return RGB(GetBValue(dialog.rgbResult), GetGValue(dialog.rgbResult), GetRValue(dialog.rgbResult));
 }
 
-// Enumerate the same friendly names FFmpeg accepts for DirectShow inputs.
+// WASAPI capture endpoints, matching the friendly names used by Clot.
 int64_t pp_win_capture_audio(uint8_t *result, size_t cap) {
-    static const GUID devices = {0x62be5d10,0x60eb,0x11d0,{0xbd,0x3b,0,0xa0,0xc9,0x11,0xce,0x86}};
-    static const GUID create = {0x29840822,0x5b84,0x11d0,{0xbd,0x3b,0,0xa0,0xc9,0x11,0xce,0x86}};
-    static const GUID audio = {0x33d9a762,0x90c8,0x11d0,{0xbd,0x43,0,0xa0,0xc9,0x11,0xce,0x86}};
+    static const GUID cls = {0xbcde0395,0xe52f,0x467c,{0x8e,0x3d,0xc4,0x57,0x92,0x91,0x69,0x2e}};
+    static const GUID iid = {0xa95664d2,0x9614,0x4f35,{0xa7,0x46,0xde,0x8d,0xb6,0x36,0x17,0xe6}};
+    static const PROPERTYKEY friendly = {{0xa45c254e,0xdf1c,0x4efd,{0x80,0x20,0x67,0xd1,0x46,0xa8,0x50,0xe0}},14};
     HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    if (FAILED(init)) return -1;
-    ICreateDevEnum *dev = NULL;
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return -1;
+    IMMDeviceEnumerator *dev = NULL;
+    IMMDeviceCollection *list = NULL;
+    UINT count = 0;
     size_t offset = 0;
-    if (SUCCEEDED(CoCreateInstance(&devices, NULL, CLSCTX_INPROC_SERVER, &create, (void **)&dev))) {
-        IEnumMoniker *list = NULL;
-        if (dev->lpVtbl->CreateClassEnumerator(dev, &audio, &list, 0) == S_OK) {
-            IMoniker *item = NULL;
-            while (list->lpVtbl->Next(list, 1, &item, NULL) == S_OK) {
-                IPropertyBag *bag = NULL;
-                if (SUCCEEDED(item->lpVtbl->BindToStorage(item, NULL, NULL, &IID_IPropertyBag, (void **)&bag))) {
-                    VARIANT name;
-                    VariantInit(&name);
-                    if (SUCCEEDED(bag->lpVtbl->Read(bag, L"FriendlyName", &name, NULL)) && V_VT(&name) == VT_BSTR && offset+1 < cap) {
-                        int64_t size = copy_wide_to_utf8_buf(V_BSTR(&name), result+offset, cap-offset-1);
-                        if (size > 0) { offset += size; result[offset++] = '\n'; }
-                    }
-                    VariantClear(&name);
-                    bag->lpVtbl->Release(bag);
-                }
-                item->lpVtbl->Release(item);
-            }
-            list->lpVtbl->Release(list);
+    HRESULT hr = CoCreateInstance(&cls, NULL, CLSCTX_INPROC_SERVER, &iid, (void **)&dev);
+    if (SUCCEEDED(hr)) hr = dev->lpVtbl->EnumAudioEndpoints(dev, eCapture, DEVICE_STATE_ACTIVE, &list);
+    if (SUCCEEDED(hr)) hr = list->lpVtbl->GetCount(list, &count);
+    for (UINT i = 0; i < count && offset + 1 < cap; ++i) {
+        IMMDevice *item = NULL;
+        IPropertyStore *store = NULL;
+        PROPVARIANT name = {0};
+        if (SUCCEEDED(list->lpVtbl->Item(list, i, &item)) &&
+            SUCCEEDED(item->lpVtbl->OpenPropertyStore(item, STGM_READ, &store)) &&
+            SUCCEEDED(store->lpVtbl->GetValue(store, &friendly, &name)) && name.vt == VT_LPWSTR) {
+            int64_t n = copy_wide_to_utf8_buf(name.pwszVal, result + offset, cap - offset - 1);
+            if (n > 0) { offset += n; result[offset++] = '\n'; }
         }
-        dev->lpVtbl->Release(dev);
+        PropVariantClear(&name);
+        if (store) store->lpVtbl->Release(store);
+        if (item) item->lpVtbl->Release(item);
     }
-    CoUninitialize();
-    return offset;
+    if (list) list->lpVtbl->Release(list);
+    if (dev) dev->lpVtbl->Release(dev);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return FAILED(hr) ? -1 : (int64_t)offset;
 }
 
 int64_t pp_win_capture_example(const uint8_t *pattern, size_t len, uint8_t *result, size_t cap) {

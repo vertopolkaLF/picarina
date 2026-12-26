@@ -62,8 +62,8 @@ fn browse_capture_option(mut c: CaptureOptions, index: u64) -> str needs { Win32
         .Audio => {
             let buf = alloc_zero_bytes(65536u64)
             let n = Win32Sys.capture_audio(mut buf.items.slice_mut(0u64, buf.len()))
-            if n <= 0i64 { return "No DirectShow audio inputs found." }
-            let labels: Vec<str> = ["No audio"]
+            if n < 0i64 { return "Could not list Windows microphones." }
+            let labels: Vec<str> = ["Default microphone"]
             let raw = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
             for name in raw.split("\n") { if !name.is_empty() { labels.push(name.clone()) } }
             capture_picker(mut c, index, move labels)

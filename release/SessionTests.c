@@ -56,6 +56,11 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
 static int test_capture_menu(void) {
     CHECK(!wcscmp(studio_extras_title(0x419), L"Дополнительно"));
     CHECK(!wcscmp(studio_extras_title(0x409), L"Extras"));
+    CHECK(!wcscmp(studio_tasks[11].key, L"record"));
+    CHECK(!wcscmp(studio_tasks[11].title, L"Record screen"));
+    CHECK(!wcscmp(studio_tasks[11].group, L"Video and GIF"));
+    CHECK(!wcscmp(studio_tasks[12].key, L"gif"));
+    CHECK(!wcscmp(studio_tasks[12].group, L"Video and GIF"));
     for (unsigned tray = 0; tray <= 1; ++tray) {
         // Exercise the exact UTF-8 menu payload the Blood renderer consumes.
         uint8_t data[32768];
@@ -65,18 +70,26 @@ static int test_capture_menu(void) {
         data[n] = 0;
         CHECK(!strncmp((char *)data, "E\tExtras\n", 9));
         unsigned counts[ARRAYSIZE(studio_tasks)] = {0};
+        bool seen_record_in_video = false, seen_gif_in_video = false;
         char *line = strchr((char *)data, '\n')+1;
         while (*line) {
+            char group[64] = {0};
             unsigned id = 0;
-            CHECK(sscanf(line, "T\t%*[^\t]\t%u\t", &id) == 1 && id && id < ARRAYSIZE(counts));
+            CHECK(sscanf(line, "T\t%63[^\t]\t%u\t", group, &id) == 2 && id && id < ARRAYSIZE(counts));
             ++counts[id];
+            if (!strcmp(group, "Video and GIF")) {
+                if (id == 11) seen_record_in_video = true;
+                if (id == 12) seen_gif_in_video = true;
+            }
             char *end = strchr(line, '\n');
             CHECK(end);
             line = end+1;
         }
+        CHECK(seen_record_in_video == (tray == 0));
+        CHECK(seen_gif_in_video);
         for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
             bool native = task == 60 || task == 61;
-            bool on_root = task == 1 || task == 16 || task == 20 || task == 22 || task == 54;
+            bool on_root = task == 1 || task == 11 || task == 16 || task == 20 || task == 22 || task == 54;
             CHECK(counts[task] == (unsigned)(!native && !(tray && on_root)));
         }
     }

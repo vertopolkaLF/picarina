@@ -15,7 +15,7 @@ priv const TRAY_SEP_H_PT: f32 = 9.0
 priv const TRAY_HEADER_H_PT: f32 = 36.0
 priv const TRAY_PAD_V_PT: f32 = 6.0
 priv const TRAY_PAD_X_PT: f32 = 6.0
-priv const TRAY_MAX_SURFACE_H_PT: f32 = 564.0
+priv const TRAY_MAX_SURFACE_H_PT: f32 = 594.0
 priv const TRAY_MIN_SURFACE_H_PT: f32 = 160.0
 
 @derive(Copy, Eq, Show)
@@ -183,7 +183,7 @@ priv fn studio_group_icon(group: str) -> UiIcon {
         "Text and QR" => .Search
         "Images" => .Explorer
         "Workflows" => .Hotkeys
-        "Video and GIF" => .Convert
+        "Video and GIF" => .Video
         "Image utilities" => .Sliders
         "Text and data" => .Terminal
         "System" => .Desktop
@@ -196,6 +196,7 @@ priv fn studio_task_icon(group: str, task: u32) -> UiIcon {
         1u32 | 20u32 | 21u32 | 58u32 => .Edit
         2u32 | 3u32 | 4u32 | 5u32 | 50u32 | 51u32 => .Desktop
         8u32 | 9u32 | 22u32 | 66u32 => .Timer
+        11u32 => .Video
         16u32 | 17u32 | 49u32 | 59u32 | 63u32 | 64u32 | 74u32 | 75u32 => .Search
         18u32 | 34u32 | 36u32 | 43u32 | 68u32 | 71u32 => .Mica
         23u32 => .Reset
@@ -330,6 +331,13 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
             icon: .Edit
             action: edit_cap_act
             hotkey_hint: tray_action_hotkey(cfg, edit_cap_act)
+        })
+        let record_act = TrayItemAction.StudioTask { task: 11u32 }
+        root_items.push(TrayMenuItem {
+            label: "Record screen..."
+            icon: .Video
+            action: record_act
+            hotkey_hint: tray_action_hotkey(cfg, record_act)
         })
         let ocr_act = TrayItemAction.StudioTask { task: 16u32 }
         root_items.push(TrayMenuItem {
@@ -1172,7 +1180,8 @@ priv fn sample_studio_menu_payload(tray: bool, extras: str) -> str {
     if !tray { out = "${out}T\tImages\t20\tImage editor...\nT\tImages\t22\tCapture history\n" }
     out = "${out}T\tImages\t24\tPin clipboard\n"
     out = "${out}T\tWorkflows\t55\t1. Review\nT\tWorkflows\t1045\t45. Фото & Art\n"
-    out = "${out}T\tVideo and GIF\t41\tPlay video...\n"
+    if !tray { out = "${out}T\tVideo and GIF\t11\tRecord screen\n" }
+    out = "${out}T\tVideo and GIF\t12\tRecord GIF\nT\tVideo and GIF\t41\tPlay video...\n"
     out = "${out}T\tImage utilities\t69\tImage contact sheet...\n"
     out = "${out}T\tText and data\t45\tCheck file hashes...\n"
     out = "${out}T\tSystem\t52\tNetwork monitor\n"
@@ -1195,33 +1204,49 @@ test "tray menu builds full hierarchy with workflows, localized Extras and hotke
     st.config.hotkeys.push(HotkeyBinding {
         id: 3u64, mods: MOD_ALT, vk: 0x52u16, mouse_mask: 0u8, modifiers_only: false, action: .Studio { task: 1045u32 }
     })
+    st.config.hotkeys.push(HotkeyBinding {
+        id: 4u64, mods: MOD_CTRL | MOD_SHIFT, vk: 0x52u16, mouse_mask: 0u8, modifiers_only: false, action: .Studio { task: 11u32 }
+    })
     let raw = sample_studio_menu_payload(true, "Дополнительно")
     open_tray_menu(mut st, .Tray, 1860.0, 1020.0, WorkArea {}, 777u64, true, "Picarina v0.1.0", raw)
     assert st.tray_menu.open && !session_idle(st) && st.tray_menu.open_upward
     assert st.tray_menu.pages.len() == 10u64
     let root = st.tray_menu.pages[0]
-    assert root.items.len() == 15u64
+    assert root.items.len() == 16u64
     assert root.items[0].action == .PastePng
     assert root.items[1].action == .CaptureArea && root.items[1].hotkey_hint == "Ctrl + Shift + A"
-    assert root.items[5].label == "Capture"
-    assert root.items[6].label == "Images"
-    assert root.items[7].label == "Workflows"
-    assert root.items[8].label == "Дополнительно"
-    assert root.items[13].label == "Update available..." && root.items[13].tone == .Success
-    assert root.items[14].action == .Exit && root.items[14].tone == .Danger
+    assert root.items[3].action == .StudioTask { task: 1u32 }
+    assert root.items[4].label == "Record screen..." && root.items[4].icon == .Video
+    assert root.items[4].action == .StudioTask { task: 11u32 } && root.items[4].hotkey_hint == "Ctrl + Shift + R"
+    assert root.items[5].action == .StudioTask { task: 16u32 }
+    assert root.items[6].label == "Capture"
+    assert root.items[7].label == "Images"
+    assert root.items[8].label == "Workflows"
+    assert root.items[9].label == "Дополнительно"
+    assert root.items[14].label == "Update available..." && root.items[14].tone == .Success
+    assert root.items[15].action == .Exit && root.items[15].tone == .Danger
+    // Root menu fits cleanly without scrolling on a standard work area.
+    assert tray_menu_max_scroll(st.tray_menu, 1.0) == 0.0
     // Workflows preserve custom names (& unescaped) and stable IDs plus assigned hotkeys.
-    let .Submenu { page: wf_page } = root.items[7].action else { assert false; return }
+    let .Submenu { page: wf_page } = root.items[8].action else { assert false; return }
     assert st.tray_menu.pages[wf_page].items.len() == 2u64
     assert st.tray_menu.pages[wf_page].items[1].label == "45. Фото & Art"
     assert st.tray_menu.pages[wf_page].items[1].action == .StudioTask { task: 1045u32 }
     assert st.tray_menu.pages[wf_page].items[1].hotkey_hint == "Alt + R"
-    // Extras contains all 4 nested submenus.
-    let .Submenu { page: ex_page } = root.items[8].action else { assert false; return }
+    // Extras contains all 4 nested submenus; Video and GIF keeps Record GIF and omits Record screen.
+    let .Submenu { page: ex_page } = root.items[9].action else { assert false; return }
     assert st.tray_menu.pages[ex_page].items.len() == 4u64
-    assert st.tray_menu.pages[ex_page].items[0].label == "Video and GIF"
+    assert st.tray_menu.pages[ex_page].items[0].label == "Video and GIF" && st.tray_menu.pages[ex_page].items[0].icon == .Video
     assert st.tray_menu.pages[ex_page].items[1].label == "Image utilities"
     assert st.tray_menu.pages[ex_page].items[2].label == "Text and data"
     assert st.tray_menu.pages[ex_page].items[3].label == "System"
+    let .Submenu { page: vid_page } = st.tray_menu.pages[ex_page].items[0].action else { assert false; return }
+    let has_gif = false
+    for item in st.tray_menu.pages[vid_page].items {
+        assert item.action != .StudioTask { task: 11u32 }
+        if item.action is .StudioTask { task } && task == 12u32 { has_gif = true }
+    }
+    assert has_gif
 }
 
 test "tray menu renders in Blood UI scene, navigates submenus via keyboard and mouse, and dispatches actions" {
@@ -1250,9 +1275,16 @@ test "tray menu renders in Blood UI scene, navigates submenus via keyboard and m
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
     let body0 = tray_menu_list_body_id(0u64)
     assert scene.rect_of(body0.child("item_0")) is .Some(_)
-    assert scene.rect_of(body0.child("item_8")) is .Some(_)
+    assert scene.rect_of(body0.child("item_4")) is .Some(_)
+    assert scene.rect_of(body0.child("item_9")) is .Some(_)
+    assert scene.rect_of(body0.child("item_15")) is .Some(_)
+    // Verify the full 16-item root fits inside the surface with no scroll overlay.
+    let .Some(surface_r) = scene.rect_of(ui.key("tray_menu").child("surface")) else { assert false; return }
+    let .Some(exit_r) = scene.rect_of(body0.child("item_15")) else { assert false; return }
+    assert exit_r.y + exit_r.h <= surface_r.y + surface_r.h
+    assert scene.rect_of(ui.key("tray_menu").child("surface").child("list_vp").child("scroll_overlay")) is .None
 
-    tray_scene_input(mut scene, mut st, .Activate { id: body0.child("item_8") })
+    tray_scene_input(mut scene, mut st, .Activate { id: body0.child("item_9") })
     let ex_page = st.tray_menu.current_page
     assert ex_page != 0u64 && st.tray_menu.pages[ex_page].title == "Extras"
     // Keyboard: jump to End (System), Right opens System submenu, Enter runs Network monitor (task 52).
@@ -1306,6 +1338,48 @@ test "studio picker mode shows all Studio tasks and updates hotkey editor choice
     tray_scene_input(mut scene3, mut st, .Activate { id: tray_menu_list_body_id(tq_page).child("item_0") })
     assert !st.tray_menu.open
     assert st.tray_menu.pending_command == .Some(.PickStudioTask { task: 16u32 })
+
+    // Record screen (task 11) remains pickable in hotkey settings via Extras -> Video and GIF.
+    open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 55u64, false, "Capture tools", raw)
+    let scene4 = ui.Scene.open<Msg>(4096u64, w, h)
+    let _ = scene4.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    tray_scene_input(mut scene4, mut st, .Activate { id: tray_menu_list_body_id(0u64).child("item_3") })
+    let ex_page = st.tray_menu.current_page
+    assert st.tray_menu.pages[ex_page].title == "Extras"
+    let scene5 = ui.Scene.open<Msg>(4096u64, w2, h2)
+    let _ = scene5.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    tray_scene_input(mut scene5, mut st, .Activate { id: tray_menu_list_body_id(ex_page).child("item_0") })
+    let vid_page = st.tray_menu.current_page
+    assert st.tray_menu.pages[vid_page].title == "Video and GIF"
+    let scene6 = ui.Scene.open<Msg>(4096u64, w2, h2)
+    let _ = scene6.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    tray_scene_input(mut scene6, mut st, .Activate { id: tray_menu_list_body_id(vid_page).child("item_0") })
+    assert !st.tray_menu.open
+    assert st.tray_menu.pending_command == .Some(.PickStudioTask { task: 11u32 })
+}
+
+test "clicking Record screen on tray root routes real pointer click to task 11" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let raw = sample_studio_menu_payload(true, "Extras")
+    open_tray_menu(mut st, .Tray, 1860.0, 1020.0, WorkArea {}, 4321u64, false, "Picarina v0.1.0", raw)
+    let (_, _, w, h) = tray_menu_window_rect(st.tray_menu, 1.0)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, w, h)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    let body0 = tray_menu_list_body_id(0u64)
+    let .Some(area_r) = scene.rect_of(body0.child("item_1")) else { assert false; return }
+    let .Some(edit_r) = scene.rect_of(body0.child("item_3")) else { assert false; return }
+    let .Some(rec_r) = scene.rect_of(body0.child("item_4")) else { assert false; return }
+    let .Some(ocr_r) = scene.rect_of(body0.child("item_5")) else { assert false; return }
+    assert area_r.y < edit_r.y && edit_r.y + edit_r.h <= rec_r.y + 0.1 && rec_r.y + rec_r.h <= ocr_r.y + 0.1
+    assert rec_r.h == TRAY_ROW_H_PT
+    let cx = rec_r.x + rec_r.w * 0.5
+    let cy = rec_r.y + rec_r.h * 0.5
+    tray_scene_input(mut scene, mut st, .Down { x: cx, y: cy })
+    tray_scene_input(mut scene, mut st, .Up { x: cx, y: cy })
+    assert !st.tray_menu.open
+    assert st.tray_menu.pending_command == .Some(.RunStudioTask { task: 11u32, foreground: 4321u64 })
 }
 
 test "tray menu clamps inside monitor work area across scales and ignores pre-focus blur" {
@@ -1364,13 +1438,14 @@ test "tray menu scrolls long submenus and dispatches every root action" {
         (1u64, .CaptureArea),
         (2u64, .CaptureDesktop),
         (3u64, .RunStudioTask { task: 1u32, foreground: 42u64 }),
-        (4u64, .RunStudioTask { task: 16u32, foreground: 42u64 }),
-        (6u64, .RunStudioTask { task: 20u32, foreground: 42u64 }),
-        (7u64, .RunStudioTask { task: 22u32, foreground: 42u64 }),
-        (8u64, .CaptureSettings),
-        (9u64, .OpenSettings),
-        (10u64, .CheckUpdates),
-        (11u64, .Exit),
+        (4u64, .RunStudioTask { task: 11u32, foreground: 42u64 }),
+        (5u64, .RunStudioTask { task: 16u32, foreground: 42u64 }),
+        (7u64, .RunStudioTask { task: 20u32, foreground: 42u64 }),
+        (8u64, .RunStudioTask { task: 22u32, foreground: 42u64 }),
+        (9u64, .CaptureSettings),
+        (10u64, .OpenSettings),
+        (11u64, .CheckUpdates),
+        (12u64, .Exit),
     ]
     for c in checks {
         open_tray_menu(mut st, .Tray, 1200.0, 380.0, small_mon, 42u64, false, "Picarina v0.1.0", long_raw)
@@ -1393,21 +1468,33 @@ test "native studio menu data covers every Studio task with zero duplicates" {
         let pick_ids = std.Set.new<u32>()
         for e in tray_parsed.entries {
             assert e.task != 60u32 && e.task != 61u32
-            assert e.task != 1u32 && e.task != 16u32 && e.task != 20u32 && e.task != 22u32 && e.task != 54u32
+            assert e.task != 1u32 && e.task != 11u32 && e.task != 16u32 && e.task != 20u32 && e.task != 22u32 && e.task != 54u32
             assert tray_ids.insert(e.task)
         }
         for e in pick_parsed.entries {
             assert e.task != 60u32 && e.task != 61u32
             assert pick_ids.insert(e.task)
         }
-        // Studio picker includes the 5 tasks promoted to tray root.
-        assert pick_ids.contains(1u32) && pick_ids.contains(16u32) && pick_ids.contains(20u32) && pick_ids.contains(22u32) && pick_ids.contains(54u32)
-        // Extras tasks present in both modes.
+        // Studio picker includes the 6 tasks promoted to tray root.
+        assert pick_ids.contains(1u32) && pick_ids.contains(11u32) && pick_ids.contains(16u32) && pick_ids.contains(20u32) && pick_ids.contains(22u32) && pick_ids.contains(54u32)
+        // Record GIF and other Extras tasks remain present in both modes.
+        assert tray_ids.contains(12u32) && pick_ids.contains(12u32)
         assert tray_ids.contains(41u32) && tray_ids.contains(69u32) && tray_ids.contains(45u32) && tray_ids.contains(52u32)
-        // Building the full Blood UI menu tree from live native data succeeds in both modes.
+        // Building the full Blood UI menu tree from live native data succeeds in both modes,
+        // with task 11 only on the tray root and never duplicated inside submenus.
         let st = AppState.new(default_config())
         open_tray_menu(mut st, .Tray, 1800.0, 1000.0, WorkArea {}, 0u64, false, "Picarina v0.1.0", tray_raw)
         assert st.tray_menu.pages.len() == 10u64
+        let root_rec: u64 = 0u64
+        for item in st.tray_menu.pages[0].items {
+            if item.action is .StudioTask { task } && task == 11u32 { root_rec += 1u64 }
+        }
+        assert root_rec == 1u64
+        for p in 1u64..st.tray_menu.pages.len() {
+            for item in st.tray_menu.pages[p].items {
+                assert item.action != .StudioTask { task: 11u32 }
+            }
+        }
         open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 0u64, false, "Capture tools", pick_raw)
         assert st.tray_menu.pages.len() == 10u64 && st.tray_menu.pages[0].items.len() == 4u64
     }

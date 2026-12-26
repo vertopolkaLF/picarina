@@ -56,6 +56,8 @@ try {
     }
     $notices += 'MingCute icons (mingcute_icon 2.9.72) - https://github.com/Richard9394/MingCute'
     $notices += [IO.File]::ReadAllText("$root\assets\viewer\LICENSE")
+    $notices += "Clot recording engine"
+    $notices += [IO.File]::ReadAllText("$root\codecs\vendor\clot\LICENSE")
     $notices | Set-Content (Join-Path $Destination 'Codecs-LICENSES.txt') -Encoding UTF8
 } finally {
     $env:_CL_ = $oldCl

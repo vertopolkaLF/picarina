@@ -1,6 +1,9 @@
 //! Screen video and GIF recording with SessionBar (`panel = 2`),
 //! named Win32 stop events, and optional PointerHighlight (`panel = 4`).
 
+#[path = "clot.rs"]
+mod clot;
+
 use super::ffmpeg::{
     capture_arguments, check_exit, encoder, format_hms, merge_arguments, run_ffmpeg, start_ffmpeg,
     Stopwatch,
@@ -463,13 +466,32 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     if bar.existing() {
         return Ok(());
     }
-    let exe = encoder(prefs)?;
-    let frame = grab(if gif { 4 } else { 3 })?;
-    if frame.action != 0 {
-        return Ok(());
+    let exe = if gif { Some(encoder(prefs)?) } else { None };
+    if !gif
+        && !matches!(
+            prefs["RecordingSource"].as_str(),
+            None | Some("area" | "window")
+        )
+    {
+        return Err("Unknown MP4 capture source.".into());
     }
-    let (rx, ry) = (frame.x, frame.y);
-    let (rw, rh) = frame.img.dimensions();
+    let target = if !gif && prefs["RecordingSource"] == "window" {
+        capture::recording_window()?
+    } else {
+        let frame = grab(if gif { 4 } else { 3 })?;
+        if frame.action != 0 {
+            return Ok(());
+        }
+        let (w, h) = frame.img.dimensions();
+        capture::Rect {
+            x: frame.x,
+            y: frame.y,
+            w,
+            h,
+            window: 0,
+        }
+    };
+    let (rx, ry, rw, rh) = (target.x, target.y, target.w, target.h);
     if rw < 8 || rh < 8 {
         return Err("Select at least 8 by 8 pixels.".into());
     }
@@ -487,7 +509,6 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let prefs_owned = prefs.clone();
     let folder_worker = folder.clone();
     let output_worker = output.clone();
-    let exe_worker = exe.clone();
 
     let run_result = bar.run(rx, ry, rw, rh, true, move |state| {
         for i in (1..=pre_roll).rev() {
@@ -497,6 +518,12 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             state.say(format!("Starting in {i} s"));
             state.wait_ms(1000);
         }
+        if state.is_stopped() {
+            return Ok(());
+        }
+        let Some(exe_worker) = exe else {
+            return clot::record(&prefs_owned, &output_worker, target, &state);
+        };
         let mut entries: Vec<String> = Vec::new();
         let mut elapsed = Stopwatch::new();
         while !state.is_stopped() {
@@ -508,7 +535,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             let name = format!("part{:04}.mkv", entries.len());
             let part = folder_worker.join(&name);
             let part_str = part.to_string_lossy().into_owned();
-            let args = capture_arguments(rx, ry, rw, rh, &prefs_owned, gif, &part_str)?;
+            let args = capture_arguments(rx, ry, rw, rh, &prefs_owned, &part_str)?;
             let _hl = if highlight {
                 begin_pointer_highlight(&prefs_owned)
             } else {
@@ -533,7 +560,6 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
         let merge_args = merge_arguments(
             &list.to_string_lossy(),
             &output_worker.to_string_lossy(),
-            gif,
             gif_fps,
         )?;
         run_ffmpeg(&exe_worker, &merge_args, &|| false)
@@ -579,7 +605,9 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
                     Ok(())
                 }
                 Err(e) => {
-                    if has_recorded_segments(&folder) {
+                    if !gif {
+                        Err(format!("{e}\nRecording preserved at {}", output.display()))
+                    } else if has_recorded_segments(&folder) {
                         Err(format!(
                             "{e}\nRecorded segments remain in {}",
                             folder.display()

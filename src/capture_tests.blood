@@ -123,3 +123,25 @@ test "Native capture workflows have independent overrides and never reuse remove
     let copy = std.json.decode<CaptureData>(std.json.encode(c.data))?
     assert copy.flows.len() == 5u64 && copy.next_id == 6u64
 }
+
+test "MP4 choices use flat storage keys and keep the microphone when muted" {
+    let c = capture_fixture()
+    capture_page(mut c, 6u64)
+    capture_put(mut c.data.values, "Audio", "USB")
+    for index in 0u64..c.fields.len() {
+        let key = c.fields[index].key.clone()
+        if key == "AudioMode" || key == "Resolution" || key == "VideoCodec" || key == "RecordingSource" {
+            let choices = capture_choices(c, key)
+            for item in 0u64..choices.len() {
+                let _ = capture_action(mut c, .Edit { index })
+                let _ = capture_pick(mut c, item)
+                assert capture_display(key, capture_value(c, key)) == choices[item]
+            }
+        }
+    }
+    assert capture_value(c, "Audio") == "USB"
+    assert capture_value(c, "AudioMode") == "both"
+    assert capture_value(c, "Resolution") == "4k"
+    assert capture_value(c, "VideoCodec") == "hevc"
+    assert capture_value(c, "RecordingSource") == "window"
+}
