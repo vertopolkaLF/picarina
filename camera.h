@@ -69,8 +69,7 @@ static Tap tap(double at, int length) {
     return (Tap){i, (UINT)((at - i) * 256 + 0.5)};
 }
 
-static void zoom_pixels(DWORD *dst, const DWORD *src, int w, int h, int sw, int sh, View v) {
-    Tap columns[3840];
+static void zoom_pixels(DWORD *dst, const DWORD *src, int w, int h, int sw, int sh, View v, Tap *columns) {
     for (int x = 0; x < w; x++)
         columns[x] = tap(((x + 0.5) / w + v.x) * sw / v.scale - 0.5, sw);
     for (int y = 0; y < h; y++) {
