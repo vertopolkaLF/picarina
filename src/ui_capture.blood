@@ -205,6 +205,7 @@ fn sync_capture_anchor(mut c: CaptureOptions, scene: view ui.Scene<Msg>) -> bool
 }
 
 const CHOICE_H: f32 = 34.0
+const CHOICE_RADIUS: f32 = CHOICE_H * 0.5
 const MENU_PAD: f32 = 6.0
 const MENU_TRACK_W: f32 = 12.0
 
@@ -361,7 +362,7 @@ fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
             let item_w = r.w - inset - right
             let margins = ui.Insets { top: inset, bottom: inset, left: inset, right: if track { 0.0 } else { right }, specified: true }
             v.row("menu", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, pad: margins }) { mut v =>
-                let clip = v.style(ui.Style { clip_children: true, radius: 16.0 })
+                let clip = v.style(ui.Style { clip_children: true, radius: CHOICE_RADIUS })
                 v.stack("viewport", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
                     let first = (window.start / CHOICE_H).to_u64()
                     let end = std.num.min(count, std.f32.ceil((window.start + height) / CHOICE_H).to_u64())

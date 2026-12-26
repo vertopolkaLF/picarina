@@ -857,7 +857,8 @@ fn draw_select_shell(mut v: ui.View<Msg>, w: f32, h: f32, t: f32) {
             to: mix_rgb(pal.bg_bot_idle, COL_CARD, t)
             vertical: true
         })
-        radius: lerpf(16.0, 12.0, t)
+        // Keep the outer corners concentric with the end rows throughout the morph.
+        radius: CHOICE_RADIUS + MENU_PAD * t
         shadow_blur: lerpf(5.0, 14.0, t)
         shadow_dy: lerpf(1.5, 4.0, t)
         shadow_alpha: lerpf(0.36, 0.50, t)
