@@ -1,9 +1,5 @@
 //! Stream-only Explorer rendering. Pixels passed to Windows are premultiplied BGRA.
-use resvg::{tiny_skia, usvg};
-use std::{
-    ffi::c_void,
-    sync::{Arc, OnceLock},
-};
+use std::ffi::c_void;
 
 extern "C" {
     fn shell_factory(class: *const c_void, iid: *const c_void, out: *mut *mut c_void) -> i32;
@@ -56,32 +52,7 @@ fn render(bytes: &[u8], size: u32) -> Option<(u32, u32, Vec<u8>)> {
             if bytes.len() > 8 * 1024 * 1024 {
                 return None;
             }
-            let xml = std::str::from_utf8(bytes).ok()?;
-            let mut opts = usvg::Options::default();
-            opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
-            if xml.contains("text") {
-                static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-                opts.fontdb = FONTS
-                    .get_or_init(|| {
-                        let mut db = usvg::fontdb::Database::new();
-                        db.load_system_fonts();
-                        db.set_sans_serif_family("Arial");
-                        Arc::new(db)
-                    })
-                    .clone();
-            }
-            let tree = usvg::Tree::from_str(xml, &opts).ok()?;
-            let size = tree.size();
-            let scale = edge as f32 / size.width().max(size.height());
-            let w = (size.width() * scale).round().max(1.) as u32;
-            let h = (size.height() * scale).round().max(1.) as u32;
-            let mut pix = tiny_skia::Pixmap::new(w, h)?;
-            resvg::render(
-                &tree,
-                tiny_skia::Transform::from_scale(scale, scale),
-                &mut pix.as_mut(),
-            );
-            (w, h, pix.take())
+            super::svg::render(bytes, Some(edge))?
         };
     for px in pixels.chunks_exact_mut(4) {
         px.swap(0, 2);

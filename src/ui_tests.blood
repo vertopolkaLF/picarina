@@ -24,6 +24,78 @@ test "screenshot shortcuts survive editing, JSON round trips and native packing"
     }
 }
 
+test "startup and shutdown arguments cannot open capture tools" {
+    let protected_args: Vec<str> = ["--background", "--quit", "--paste-png", "--viewer-defaults", "--register-previews", "--update-failed"]
+    for arg in protected_args {
+        let args: Vec<str> = [arg.clone()]
+        assert !is_studio_candidate(args.view_of())
+    }
+    let bg: Vec<str> = ["--background"]
+    assert parse_cli_args(bg.view_of()) is .StartBackground
+    let tool: Vec<str> = ["--remove-background"]
+    assert is_studio_candidate(tool.view_of())
+}
+
+test "additional capture tasks round-trip through settings and use screenshot hotkeys" {
+    let st = AppState.new(default_config())
+    for id in 1u32..76u32 {
+        open_hotkey_editor_new(mut st)
+        st.hk_editor.recording = false
+        st.hk_editor.action_kind = .Studio { task: id }
+        st.hk_editor.mods = MOD_ALT
+        st.hk_editor.vk = 0x31u16 + id.to_u16()
+        save_hotkey_editor(mut st)
+        let action = st.config.hotkeys[id.to_u64()].action
+        assert action == HotkeyAction.Studio { task: id }
+        assert action_label(action) != "Capture tools"
+    }
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg == st.config
+    let bytes = pack_hotkeys_for_win32(cfg)
+    for n in 1u64..76u64 { assert bytes[n * 16u64 + 11u64] == 2u8 }
+}
+
+test "custom workflow shortcuts keep their stable number" {
+    let st = AppState.new(default_config())
+    open_hotkey_editor_new(mut st)
+    st.hk_editor.recording = false
+    st.hk_editor.action_kind = .Studio { task: 1045u32 }
+    st.hk_editor.mods = MOD_ALT
+    st.hk_editor.vk = 0x52u16
+    save_hotkey_editor(mut st)
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg.hotkeys[1].action == HotkeyAction.Studio { task: 1045u32 }
+    assert action_label(cfg.hotkeys[1].action) == "Capture workflow 45"
+}
+
+test "screenshot result actions fit and release their own capture" {
+    let st = AppState.new(default_config())
+    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    st.cards[0].has_capture = true
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let row = ui.key("card_1").child("surface").child("result")
+    let .Some(edit) = scene.rect_of(row.child("edit_shot")) else {
+        assert false
+        return
+    }
+    let .Some(pin) = scene.rect_of(row.child("pin_shot")) else {
+        assert false
+        return
+    }
+    let .Some(save) = scene.rect_of(row.child("save_shot")) else {
+        assert false
+        return
+    }
+    assert edit.x + edit.w <= pin.x && pin.x + pin.w <= save.x
+    assert save.x + save.w < CARD_WIDTH_PT - CARD_INSET_PT
+    dismiss_card(mut st, 1u64)
+    let _ = tick_cards(mut st, 400u64)
+    assert st.pending_release_shots.len() == 1u64 && st.pending_release_shots[0] == 1u64
+}
+
 test "area selection keeps the UI session alive and a copied screenshot expires without a paste" {
     let st = AppState.new(default_config())
     st.settings_visible = false
@@ -798,6 +870,17 @@ test "binding_keycap_parts splits modifiers, key, mouse, and hold" {
     assert p2[1] == "Hold"
 }
 
+test "backdrop defers animation through scroll, reversal and settling" {
+    let bg = SettingsBackdrop {}
+    assert !backdrop_paused(mut bg, 0.0, 1000u64)
+    assert backdrop_paused(mut bg, 57.6, 1010u64)
+    assert backdrop_paused(mut bg, 115.2, 1100u64)
+    assert backdrop_paused(mut bg, 0.0, 1190u64)
+    assert backdrop_paused(mut bg, 0.0, 1429u64)
+    assert !backdrop_paused(mut bg, 0.0, 1430u64)
+    assert !backdrop_paused(mut bg, 0.0, 1510u64)
+}
+
 test "settings smooth scroll updates target, clamps bounds, and resets on tab switch" {
     let st = AppState.new(default_config())
     st.content_viewport_h = 400.0
@@ -1342,9 +1425,17 @@ test "settings shortcuts navigate and stay out of the hotkey recorder" {
     st.hk_editor.vk = VK_V
     save_hotkey_editor(mut st)
     assert st.hk_editor.open && shortcut_in_use(st) && st.config.hotkeys.len() == 1u64
+    let recorder = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal").child("recorder")
+    let conflict = recorder.child("content").child("conflict")
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(bay) = scene.rect_of(recorder) else { assert false; return }
+    let .Some(warning) = scene.rect_of(conflict) else { assert false; return }
+    assert warning.y >= bay.y && warning.y + warning.h <= bay.y + bay.h
     st.hk_editor.mods = MOD_CTRL | MOD_SHIFT
     scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(conflict) is .None
     settings_input(mut scene, mut st, .Key { key: .Enter })
     assert !st.hk_editor.open && st.config.hotkeys.len() == 2u64
     assert st.config.hotkeys[1].action == .OpenSettings

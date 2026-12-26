@@ -1,4 +1,4 @@
-//! Called only on the viewer's background thread. The cache holds no image or path.
+//! Viewer and Studio call on an MTA worker. The cache holds no image or path.
 use sha2::{Digest, Sha256};
 use std::{
     ffi::c_void,
@@ -139,12 +139,17 @@ fn prefer_english(words: &mut [Word], english: &[Word]) {
     }
 }
 
-fn recognize(gray: &[u8], w: u32, h: u32) -> Result<Vec<Word>> {
+fn recognize(gray: &[u8], w: u32, h: u32, language: &str, requested: u32) -> Result<Vec<Word>> {
     let languages = OcrEngine::AvailableRecognizerLanguages()?;
-    let profile = OcrEngine::TryCreateFromUserProfileLanguages()
-        .or_else(|_| OcrEngine::TryCreateFromLanguage(&languages.GetAt(0)?))?;
+    let profile = if language.is_empty() {
+        OcrEngine::TryCreateFromUserProfileLanguages()
+            .or_else(|_| OcrEngine::TryCreateFromLanguage(&languages.GetAt(0)?))?
+    } else {
+        let lang = windows::Globalization::Language::CreateLanguage(&HSTRING::from(language))?;
+        OcrEngine::TryCreateFromLanguage(&lang)?
+    };
     let tag = profile.RecognizerLanguage()?.LanguageTag()?.to_string();
-    let alternate = match tag.split('-').next() {
+    let alternate = match tag.split('-').next().filter(|_| language.is_empty()) {
         Some("en") => "ru",
         Some("ru") => "en",
         _ => "",
@@ -157,14 +162,25 @@ fn recognize(gray: &[u8], w: u32, h: u32) -> Result<Vec<Word>> {
     if let Some(lang) = &other {
         key.push_str(&format!("+{}", lang.LanguageTag()?));
     }
+    let scale = if requested == 0 {
+        if w.max(h) <= 1400 {
+            2
+        } else {
+            1
+        }
+    } else {
+        requested.min(4096 / w.max(h))
+    };
+    if requested != 0 {
+        key.push_str(&format!("@{scale}"));
+    }
     let path = cache_path(gray, w, h, &key);
     if let Some(words) = path.as_deref().and_then(read_cache) {
         return Ok(words);
     }
     // Enlarge small screenshots for UI fonts. Restore bounds before caching.
-    let scale = if w.max(h) <= 1400 { 2 } else { 1 };
     let enlarged;
-    let input = if scale == 2 {
+    let input = if scale > 1 {
         let image = image::ImageBuffer::<image::Luma<u8>, _>::from_raw(w, h, gray).unwrap();
         enlarged = image::imageops::resize(&image, w * scale, h * scale, image::imageops::Triangle);
         enlarged.as_raw().as_slice()
@@ -223,6 +239,23 @@ pub unsafe extern "C" fn pp_ocr(
     ctx: *mut c_void,
     emit: Emit,
 ) -> i32 {
+    pp_ocr_options(gray, w, h, ctx, emit, std::ptr::null(), 0, 0)
+}
+
+/// # Safety
+/// As for pp_ocr. A non-empty language tag is a borrowed UTF-8 slice of
+/// tag_len bytes. Zero scale lets the recognizer choose its own enlargement.
+#[no_mangle]
+pub unsafe extern "C" fn pp_ocr_options(
+    gray: *const u8,
+    w: u32,
+    h: u32,
+    ctx: *mut c_void,
+    emit: Emit,
+    tag: *const u8,
+    tag_len: usize,
+    scale: u32,
+) -> i32 {
     // windows-rs keeps agile activation factories for the process lifetime.
     // Keep the MTA alive just as long, including gaps between gallery jobs.
     static MTA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -233,8 +266,16 @@ pub unsafe extern "C" fn pp_ocr(
         if !*MTA.get_or_init(|| CoIncrementMTAUsage().is_ok()) {
             return None;
         }
+        if scale > 4 || tag_len > 85 || (tag_len != 0 && tag.is_null()) {
+            return None;
+        }
+        let language = if tag_len == 0 {
+            ""
+        } else {
+            std::str::from_utf8(std::slice::from_raw_parts(tag, tag_len)).ok()?
+        };
         let pixels = std::slice::from_raw_parts(gray, w as usize * h as usize);
-        for (line, bounds, text) in recognize(pixels, w, h).ok()? {
+        for (line, bounds, text) in recognize(pixels, w, h, language, scale).ok()? {
             let wide: Vec<_> = text.encode_utf16().collect();
             if emit(ctx, line, bounds.as_ptr(), wide.as_ptr(), wide.len()) == 0 {
                 return None;

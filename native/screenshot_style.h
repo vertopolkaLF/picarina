@@ -121,7 +121,7 @@ static bool shot_init_style(ShotStyle *ui, int dpi, const uint8_t *icon, size_t 
     float r = p.radius*u/8.f;
     uint32_t top = native_mix(p.card, p.accent, .034f);
     if (!shot_panel(&ui->hint, 48*u, 7*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
-        !shot_panel(&ui->shortcuts, 48*u, 25*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
+        !shot_panel(&ui->shortcuts, 48*u, 45*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
         !shot_panel(&ui->coords, 17*u, 4*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
         !shot_panel(&ui->keycap, 7*u, 3*u, .75f*u, u/2, p.key_top, p.key_bottom, p.key_rim, 0) ||
         !shot_panel(&ui->micro, 4*u, 3*u, .75f*u, u/2, p.key_top, p.key_bottom, p.key_rim, 0))

@@ -103,6 +103,10 @@ static ShotReadout shot_measure_readout(HDC dc, const Screenshot *s, RECT target
 
     out.text_x = out.inset + (ui->tile.w ? ui->tile.w + 5*u/4 : 0);
     swprintf(out.dims, ARRAYSIZE(out.dims), L"%ld x %ld px", target.right-target.left, target.bottom-target.top);
+    if (s->mode==1 && !s->dragging && s->original.pixels) {
+        uint32_t color=s->original.pixels[(size_t)s->pointer.y*s->w+s->pointer.x];
+        swprintf(out.dims,ARRAYSIZE(out.dims),L"#%06X", (unsigned)(color&0xffffff));
+    }
     HGDIOBJ prev = SelectObject(dc, ui->title);
     const wchar_t *kind = shot_label(s);
     out.kind_width = shot_width(dc, kind);

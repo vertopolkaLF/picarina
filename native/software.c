@@ -8,7 +8,7 @@
 
 enum { IMAGE_SLOTS = 256, MAX_GLYPHS = 32768, MAX_CLIPS = UI_CLIP_CAP };
 typedef blood_f32x4 Color;
-typedef struct { int w, h; uint8_t *rgba; } Texture;
+typedef struct { int w, h; uint8_t *bgra; bool opaque; } Texture;
 typedef struct { int l, t, r, b; } Bounds;
 typedef struct { Color rect, radii; bool rounded; } Mask;
 typedef struct { uint32_t count, pixel; } Span;
@@ -165,9 +165,20 @@ static void quad(UiGpu *g, const QuadInst *q) {
                 } else if (base[3] <= .0005f) {
                     x = right;
                 } else {
+                    // A translucent row over the dithered wave sees the same
+                    // handful of colors many times. Reuse exact blends within
+                    // this row only (the gradient changes on the next row).
+                    uint64_t cache[64] = {0};
                     while (x < right) {
-                        uint32_t src = row[x], dst = src;
-                        over(g,&dst,base);
+                        uint32_t src = row[x];
+                        unsigned slot = (src * 2654435769u) >> 26;
+                        uint64_t entry = cache[slot];
+                        uint32_t dst = (uint32_t)entry;
+                        if (!src || (entry >> 32) != src) {
+                            dst = src;
+                            over(g,&dst,base);
+                            cache[slot] = (uint64_t)src << 32 | dst;
+                        }
                         do row[x++] = dst; while (x < right && row[x] == src);
                     }
                 }
@@ -288,8 +299,8 @@ static void stroke(UiGpu *g, const StrokeInst *s) {
 }
 
 static inline Color texel(const UiGpu *g, const Texture *img, int x, int y) {
-    const uint8_t *p = img->rgba + 4*((size_t)y*img->w + x);
-    return (Color){g->linear[p[0]], g->linear[p[1]], g->linear[p[2]], p[3]*(1.f/255.f)};
+    const uint8_t *p = img->bgra + 4*((size_t)y*img->w + x);
+    return (Color){g->linear[p[2]], g->linear[p[1]], g->linear[p[0]], p[3]*(1.f/255.f)};
 }
 static void image_rect(UiGpu *g, const ImageInst *inst) {
     unsigned id = inst->image;
@@ -297,11 +308,22 @@ static void image_rect(UiGpu *g, const ImageInst *inst) {
     if (id <= IMAGE_SLOTS) img = &g->image[id];
     if ((id & UI_IMAGE_EXTERNAL) && (id & ~UI_IMAGE_EXTERNAL) <= UI_MAX_EXTERNAL)
         img = &g->external[id & ~UI_IMAGE_EXTERNAL];
-    if (!img || !img->rgba) return;
+    if (!img || !img->bgra) return;
     Color r = inst->rect * g->scale, uv = inst->uv, tint = unpack(inst->tint);
     if (r[2] <= 0 || r[3] <= 0) return;
     Mask m = instance_mask(g,inst->flags,inst->clip);
     Bounds b = bounds(g,m,r[0],r[1],r[0]+r[2],r[1]+r[3]);
+    // The settings backdrop is generated at device resolution. Its logical
+    // bounds may round by half a device pixel at fractional DPI. Copy it
+    // directly instead of bilinear sampling and blending four texels per pixel.
+    if (img->opaque && img->w == g->w && img->h == g->h && !m.rounded &&
+        b.l == 0 && b.t == 0 && b.r == g->w && b.b == g->h &&
+        r[0] == 0 && r[1] == 0 && fabsf(r[2]-g->w) <= .5f && fabsf(r[3]-g->h) <= .5f &&
+        uv[0] == 0 && uv[1] == 0 && uv[2] == 1 && uv[3] == 1 &&
+        tint[0] == 1 && tint[1] == 1 && tint[2] == 1 && tint[3] == 1) {
+        memcpy(g->pixels, img->bgra, (size_t)g->w*g->h*4);
+        return;
+    }
     float du = (uv[2]-uv[0])*img->w/r[2], dv = (uv[3]-uv[1])*img->h/r[3];
     for (int j = b.t; j < b.b; j++) {
         uint32_t *row = g->pixels + (size_t)j*g->w;
@@ -397,26 +419,33 @@ static bool store(Texture *dst, const uint8_t *src, uint64_t len, uint32_t w,
     if (len < (uint64_t)stride*h) return false;
     uint8_t *buf = malloc((size_t)w*h*4);
     if (!buf) return false;
+    // Normalize once at upload. The DIB and all stored textures now share
+    // channel order. Preserve straight alpha for the general sampler.
+    uint32_t opaque = UINT32_MAX;
     for (unsigned y = 0; y < h; y++) {
-        uint8_t *row = buf + (size_t)y*w*4;
-        memcpy(row,src+(size_t)y*stride,w*4);
-        if (bgra) for (unsigned x = 0; x < w*4; x += 4) {
-            uint8_t t = row[x]; row[x] = row[x+2]; row[x+2] = t;
+        const uint8_t *in = src + (size_t)y*stride;
+        uint32_t *out = (uint32_t *)buf + (size_t)y*w;
+        for (unsigned x = 0; x < w; x++) {
+            uint32_t pixel;
+            memcpy(&pixel, in + x*4, sizeof pixel);
+            opaque &= pixel;
+            out[x] = bgra ? pixel : (pixel & 0xff00ff00u) |
+                ((pixel & 0xffu) << 16) | ((pixel >> 16) & 0xffu);
         }
     }
-    free(dst->rgba);
-    *dst = (Texture){(int)w,(int)h,buf};
+    free(dst->bgra);
+    *dst = (Texture){(int)w,(int)h,buf,(opaque >> 24) == 255};
     return true;
 }
 uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t id, const uint8_t *rgba, uint64_t len,
                              uint32_t w, uint32_t h) {
     if (!g) return 0;
-    if (!id) for (id = 1; id <= IMAGE_SLOTS && g->image[id].rgba; ++id) {}
+    if (!id) for (id = 1; id <= IMAGE_SLOTS && g->image[id].bgra; ++id) {}
     return id <= IMAGE_SLOTS && store(g->image+id,rgba,len,w,h,0,false) ? id : 0;
 }
 void ui_gpu_release_image(UiGpu *g, uint32_t id) {
     if (g && id && id <= IMAGE_SLOTS) {
-        free(g->image[id].rgba);
+        free(g->image[id].bgra);
         g->image[id] = (Texture){0};
     }
 }
@@ -427,7 +456,7 @@ bool ui_gpu_upload_external_pixels(UiGpu *g, uint32_t slot, const uint8_t *pixel
 }
 bool ui_gpu_clear_external_texture(UiGpu *g, uint32_t slot) {
     if (!g || !slot || slot > UI_MAX_EXTERNAL) return false;
-    free(g->external[slot].rgba);
+    free(g->external[slot].bgra);
     g->external[slot] = (Texture){0};
     return true;
 }

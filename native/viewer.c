@@ -12,6 +12,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "ui_theme.h"
+#include "studio_launch.h"
 
 #define CANVAS RGB(20, 20, 23)
 #define MAX_PIXELS (64u * 1024u * 1024u)
@@ -34,7 +35,7 @@ typedef struct {
 } StatusBar;
 
 typedef enum {
-    TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE, TOOL_PIN, TOOL_RULER, TOOL_QR,
+    TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE, TOOL_PIN, TOOL_RULER, TOOL_QR, TOOL_EDIT,
     TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
 } Tool;
 
@@ -741,6 +742,18 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (!(GetKeyState(VK_CONTROL) & 0x8000) && !(lp & (1L << 30))) {
             switch (wp) {
+            case 'E': use_tool(hwnd, pic, TOOL_EDIT); return 0;
+            case VK_TAB: {
+                POINT at;
+                if (GetCursorPos(&point) && ScreenToClient(hwnd,&point) &&
+                    image_point(pic,image_area(hwnd,pic),point,&at)) {
+                    DWORD c=(GetKeyState(VK_SHIFT)&0x8000)?text_color(pic,at):source_pixel(pic,at.x,at.y);
+                    wchar_t color[64];
+                    color_text(c,pic->tools.format,color);
+                    copy_text(hwnd,pic,color);
+                }
+                return 0;
+            }
             case 'P': use_tool(hwnd, pic, TOOL_PIN); return 0;
             case 'L': use_tool(hwnd, pic, TOOL_RULER); return 0;
             case 'Q': use_tool(hwnd, pic, TOOL_QR); return 0;

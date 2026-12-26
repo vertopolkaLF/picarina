@@ -12,15 +12,23 @@ try {
     $env:_CL_ = "$oldCl /MT"
     $env:CMAKE_GENERATOR = 'Ninja'
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "$oldFlags -C target-feature=+crt-static"
+    # libaom's generated MSVC object paths exceed MAX_PATH in deep worktrees.
+    $target = "$root\dist\codecs"
+    if ($target.Length -gt 58) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root))).Replace('-','').Substring(0,12) }
+        finally { $sha.Dispose() }
+        $target = Join-Path ([IO.Path]::GetTempPath()) "pp-$id"
+    }
     $options = @('--locked', '--release', '--target', 'x86_64-pc-windows-msvc',
-        '--target-dir', "$root\dist\codecs", '--manifest-path', "$root\codecs\Cargo.toml")
+        '--target-dir', $target, '--manifest-path', "$root\codecs\Cargo.toml")
     if ($Test) {
         cargo test @options
         if ($LASTEXITCODE) { throw 'Codec tests failed' }
     }
     cargo build @options
     if ($LASTEXITCODE) { throw 'Codec build failed' }
-    Copy-Item "$root\dist\codecs\x86_64-pc-windows-msvc\release\picarina_codecs.dll" $Destination -Force
+    Copy-Item "$target\x86_64-pc-windows-msvc\release\picarina_codecs.dll" $Destination -Force
     $metadata = cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --format-version 1 --manifest-path "$root\codecs\Cargo.toml" | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Cannot enumerate codec dependencies' }
     $notices = foreach ($pkg in $metadata.packages) {
@@ -28,6 +36,13 @@ try {
         "$($pkg.name) $($pkg.version) - $($pkg.license)"
         $dir = Split-Path -Parent $pkg.manifest_path
         $files = Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)' }
+        if ($pkg.name -eq 'qrcodegen') {
+            # The crate embeds its MIT license in the source header.
+            $license = [IO.File]::ReadAllText("$dir\src\lib.rs").Split([string[]]@('*/'), 2, [StringSplitOptions]::None)[0]
+            if (!$license.Contains('Permission is hereby granted')) { throw 'Missing QR license' }
+            $license.Substring(2)
+            continue
+        }
         if ($pkg.name -in @('libaom-sys', 'libwebp-sys')) {
             $files = Get-ChildItem "$dir\vendor" -File -Recurse -Include LICENSE*,COPYING*,PATENTS*
         } elseif ($pkg.name -eq 'libavif-sys') {

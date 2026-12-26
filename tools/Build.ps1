@@ -70,6 +70,7 @@ case WM_ERASEBKGND: return 1;
     [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
     & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
+    & "$PSScriptRoot\Studio.ps1" -Destination (Split-Path -Parent $target)
     Push-Location $work
     try {
         blood build picarina.main --release -o $target

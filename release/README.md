@@ -4,7 +4,7 @@ Set `APP_VERSION` (for example, `1.2.3`) and `RELEASE_REPO` (`vertopolkaLF/picar
 
 ## Build and test
 
-Install Blood and the project dependencies, Windows PowerShell, .NET Framework 4.8, and Inno Setup 6 with `x64compatible` support. The test host also needs MinGW-w64 GCC on `PATH`.
+Install Blood and the project dependencies, Windows PowerShell, .NET Framework 4.8, and Inno Setup 6 with `x64compatible` support. The test host also needs MinGW-w64 GCC on `PATH`. Building Studio requires Visual Studio with the Roslyn C# compiler (C# 9 or newer), the .NET Framework 4.8 targeting pack and the Windows 10 or 11 SDK with UnionMetadata. Studio uses the in-box WPF and Windows ML APIs. No NuGet restore is required.
 
 The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools, CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
 
@@ -20,6 +20,26 @@ For a local build with an empty repository name, omit `-RequireRepo`. The packag
 
 Run `python tools/ViewerOcrTests.py dist/picarina.exe` with the English and Russian Windows OCR packs to check recognition, selection and cache recovery on an inactive desktop. It uses a temporary cache and leaves the clipboard alone.
 
+### Studio verification
+
+Run the following after a local build. The optional environment flags exercise English and Russian Windows OCR and a self-contained test ONNX graph, respectively. The UI tests require 64-bit Python, Pillow, psutil and pywin32. Install FFmpeg with gdigrab, H.264, VP9 and WebP support for media checks.
+
+```powershell
+.\tools\Build.ps1
+$env:PICARINA_TEST_OCR = '1'
+$env:PICARINA_TEST_WINML = '1'
+.\tools\Studio.ps1 -Destination dist -Test
+python tools/StudioTests.py dist/picarina.exe --live
+python tools/ViewerTests.py dist/picarina.exe
+python tools/ViewerOcrTests.py dist/picarina.exe
+```
+
+`Studio.ps1 -Test` checks command IDs against the Blood labels and managed dispatcher, then exercises the editor, exports, workflows, layered project round trips, scrolling and GIF handling. Media integration uses synthetic FFmpeg frames when available. Run `dist\StudioTests.exe "$PWD\dist"` to render the editor and each settings page to PNGs. The scripts use a temporary profile and an inactive desktop. The live test sends wheel messages to a private fixture and records only that window by its unique title. The native selector is tested with synthetic screen pixels because Windows blocks desktop capture on inactive desktops.
+
+`Picarina.Studio.exe` belongs next to `picarina.exe` in both packages. The native executable passes a frame through an inherited read-only section. The reverse handoff uses a private stdout pipe and the `--grab` entry point. The default native capture does not load WPF. The Studio icon sprite in `assets/studio.svg` uses paths from the same MingCute release as the viewer. FFmpeg and foreground segmentation weights are optional user-supplied dependencies.
+
+**Upgrade planning.** Earlier updaters accept only the previous exact ZIP file list. To move from a build without the Studio-aware updater, use Setup or extract the entire new portable archive. For an automatic channel migration, ship a compatible updater in the original archive layout first. Verify both transitions before publishing. The new updater validates Studio as a required file.
+
 ## File Explorer integration
 
 Setup registers the viewer under the current user's **Default apps** and **Open with** entries, independently of the context menu. The optional final step opens Windows Settings. Only Windows changes the user's defaults. Registration includes the built-in formats and image extensions advertised by installed WIC decoders.
@@ -34,7 +54,9 @@ The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JX
 
 File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Convert** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
 
-AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, and JXL codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
+AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, JXL and SVG codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
+
+The viewer, converter and Explorer previews share the resvg renderer. It uses installed fonts and supports embedded images, while ignoring external image paths.
 
 Disable the menu before moving or deleting a portable copy. For automation, use `picarina.exe --register-explorer-menu` and `picarina.exe --unregister-explorer-menu`.
 
@@ -59,7 +81,7 @@ The viewer toolbar and filmstrip use unmodified SVGs from [MingCute](https://git
 
 Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and integrates `native/software.c` into the Blood UI Windows host. The shared package cache stays unchanged.
 
-For a reference build with the stock Direct3D 12 renderer, run `blood build --release`. Run `tools/Codecs.ps1 -Destination dist` separately, replacing `dist` with the directory containing the executable if needed.
+For a reference build with the stock Direct3D 12 renderer, run `blood build --release`. Run `tools/Codecs.ps1 -Destination dist` and `tools/Studio.ps1 -Destination dist` separately, replacing `dist` with the directory containing the executable if needed.
 
 Blood UI handles layout and events. DirectWrite draws text, GDI presents the settings window, and `UpdateLayeredWindow` presents translucent cards. The software renderer implements the operations Picarina uses. Check renderer support before adding glass effects, complex dashed outlines, or headless PNG export.
 

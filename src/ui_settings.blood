@@ -26,7 +26,7 @@ priv fn action_icon(action: HotkeyAction) -> UiIcon {
         .PastePreset { .. } | .PasteAsFormat { .. } => .Convert
         .PasteAsFile => .Explorer
         .OpenSettings => .General
-        .CaptureArea => .CaptureArea
+        .CaptureArea | .Studio { .. } => .CaptureArea
         .CaptureDesktop => .Desktop
     }
 }
@@ -432,6 +432,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
 
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
+    let show_capture = matches_search(q, "capture screenshots workflow editor history after capture recording ocr settings")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
     let show_menu = matches_search(q, "file explorer context menu right click view convert with picarina")
     let show_viewer = matches_search(q, "default image viewer choose defaults windows open with file associations formats jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw")
@@ -532,7 +533,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     let show_exp = matches_search(q, "export json backup save config")
     let show_imp = matches_search(q, "import json restore load config")
     let show_rst = matches_search(q, "reset defaults config clear")
-    if show_exp || show_imp || show_rst {
+    if show_capture || show_exp || show_imp || show_rst {
         v.col("sec_cfg", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
             draw_section_heading(mut v, "sh_cfg", "Configuration")
             draw_grouped_card(mut v, "cfg_card") { mut v =>
@@ -547,6 +548,14 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     if need_sep { draw_hairline(mut v, "sep_imp") }
                     draw_setting_row(mut v, "row_imp", state.icons, .Import, "Import settings", "Restore a saved JSON backup.") { mut v =>
                         draw_btn_secondary(mut v, state.btn_fx, "btn_imp", "Import JSON", .RequestImportConfig)
+                    }
+                    need_sep = true
+                }
+                if show_capture {
+                    if need_sep { draw_hairline(mut v, "sep_capture") }
+                    draw_setting_row(mut v, "row_capture", state.icons, .CaptureArea,
+                        "Screenshots", "Saving, history, recording and actions after capture.") { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_capture", "Capture settings", .OpenCaptureSettings)
                     }
                     need_sep = true
                 }
@@ -644,7 +653,8 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                 let kind = actions[idx]
                 let (icon, label, detail) = match kind {
                     .CaptureArea => (UiIcon.CaptureArea, "Capture area", "Click a window or control, or drag an area.")
-                    .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop", "Copy all monitors to the clipboard.")
+                    .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop", "Capture every monitor in a single image.")
+                    .Studio { task } => (UiIcon.CaptureArea, studio_task_label(task), "Run this capture tool.")
                     .PastePreset { id } => (UiIcon.Convert, preset_action_label(state.config, .PastePreset { id }), "Apply saved settings.")
                     .PasteAsFormat => (UiIcon.Convert, "Paste in a fixed format", "Choose a format once and skip the picker.")
                     .PasteAsFile => (UiIcon.Explorer, "Paste the original file", "Keep the original encoding.")
@@ -657,7 +667,6 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.text("hk_desc", "Record a key combination, hold modifiers for a second, or pair modifiers with mouse buttons.", sub_st)
     }
 }
 
@@ -1129,6 +1138,7 @@ priv fn draw_hotkey_action(state: view AppState, mut v: ui.View<Msg>, key: str, 
     let (icon, label) = match kind {
         .CaptureArea => (UiIcon.CaptureArea, "Capture area")
         .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop")
+        .Studio { task } => (UiIcon.CaptureArea, studio_task_label(task))
         .SelectFormatAndPaste => (UiIcon.Mica, "Choose format on paste")
         .PastePreset { .. } => (UiIcon.Convert, "Paste preset")
         .PasteAsFormat => (UiIcon.Convert, "Paste as format")
@@ -1257,7 +1267,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                 radius: 14.0
                 clip_children: true
             })
-            v.stack("recorder", ui.Box { w: .Fill, h: .Fixed { pt: 88.0 }, style: bay }) { mut v =>
+            v.stack("recorder", ui.Box { w: .Fill, h: .Fixed { pt: 72.0 }, style: bay }) { mut v =>
                 if !ed.recording { v.on_click(.ToggleRecordHotkey) }
                 if holding { draw_hold_light(mut v, inner_width, std.num.min<f32>(hold, elapsed)) }
                 v.col("content", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
@@ -1279,19 +1289,25 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                             }
                         }
                     }
-                    let hint = if duplicate { "Shortcut already in use" }
-                        else if ed.recording { "Hold modifiers for 1 second to use them alone" }
-                        else if empty { "Keyboard and mouse buttons supported" }
-                        else if ed.modifiers_only { "Hold these keys to trigger the action" }
-                        else { "Shortcut ready to save" }
-                    let hint_st = v.style(ui.Style { color: .Some(if duplicate { c_rgb(COL_ERR_TEXT) } else { c_rgb(0xD2DCECu32) }), font: font_medium(11.0), text_trim: .Cap })
-                    v.text("hint", hint, hint_st)
+                    if duplicate {
+                        let error = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_medium(11.0), text_trim: .Cap })
+                        v.text("conflict", "Shortcut already in use", error)
+                    }
                 }
             }
 
             let width = (inner_width - 8.0) * 0.5
             v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                v.text("heading", "Action", sub_st)
+                v.row("action_heading", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.text("heading", "Action", sub_st)
+                    v.spacer("space", .Fill, .Fixed { pt: 1.0 })
+                    let label = if ed.action_kind is .Studio { task } { studio_task_label(task) } else { "More capture tools..." }
+                    if ed.action_kind is .Studio { .. } {
+                        draw_btn_primary(mut v, state.btn_fx, "selected_tool", label, .ChooseStudioTask)
+                    } else {
+                        draw_btn_secondary(mut v, state.btn_fx, "choose_tool", label, .ChooseStudioTask)
+                    }
+                }
                 v.row("formats", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                     draw_hotkey_action(state, mut v, "choose", .SelectFormatAndPaste, width)
                     draw_hotkey_action(state, mut v, "fixed", .PasteAsFormat, width)

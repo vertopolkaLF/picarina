@@ -37,6 +37,7 @@ static BOOL synthetic_blit(HDC dst, int x, int y, int w, int h, HDC src, int sx,
 #define EmptyClipboard() (copied == NULL)
 #define SetClipboardData(fmt, data) ((fmt) == CF_DIB ? (copied = (data)) : NULL)
 #define CloseClipboard() ((void)0)
+#define PP_SHOT_TEST
 #include "../native/screenshot.h"
 
 #include "NativeTheme.h"
@@ -315,6 +316,83 @@ static int test_window_selection(void) {
     return 0;
 }
 
+static int test_precision(void) {
+    RECT r={30,40,140,100};
+    CHECK(shot_grip(r,(POINT){30,40},5)==(SHOT_LEFT|SHOT_TOP));
+    CHECK(shot_grip(r,(POINT){85,82},5)==SHOT_MOVE);
+    CHECK(shot_grip(r,(POINT){2,40},5)==0);
+    RECT moved=shot_move(r,SHOT_MOVE,-80,90,500,150);
+    CHECK(moved.left==0 && moved.top==90 && moved.right==110 && moved.bottom==150);
+    RECT tiny=shot_move(r,SHOT_BOTTOM|SHOT_RIGHT,-300,-400,500,150);
+    CHECK(tiny.right==31 && tiny.bottom==41);
+    CHECK(capture(0));
+    HWND hwnd=FindWindowW(L"PicarinaScreenshot",NULL);
+    CHECK(hwnd);
+    Screenshot *s=(Screenshot *)GetWindowLongPtrW(hwnd,GWLP_USERDATA);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_F2,0);
+    CHECK(s->adjust);
+    SendMessageW(hwnd,WM_KEYDOWN,'L',0);
+    CHECK(s->hide_lens);
+    SendMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(80,80));
+    SendMessageW(hwnd,WM_KEYDOWN,'Z',0);
+    CHECK(s->zoomed && shot_point(s,(POINT){100,140}).x==82);
+    CHECK(shot_point(s,(POINT){79,140}).x==79);
+    CHECK(shot_point(s,(POINT){69,140}).x==78);
+    UpdateWindow(hwnd);
+    SendMessageW(hwnd,WM_KEYUP,'Z',0);
+    CHECK(!s->zoomed);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_CONTROL,0);
+    SendMessageW(hwnd,WM_MOUSEMOVE,MK_CONTROL,MAKELPARAM(120,100));
+    CHECK(s->precise && s->pointer.x==90 && s->pointer.y==85);
+    SendMessageW(hwnd,WM_KEYUP,VK_CONTROL,0);
+    CHECK(!s->precise);
+    SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(20,40));
+    SendMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON|MK_SHIFT,MAKELPARAM(100,80));
+    SendMessageW(hwnd,WM_LBUTTONUP,MK_SHIFT,MAKELPARAM(100,80));
+    CHECK(s->fixed && s->region.right==60 && s->region.bottom==80 && !copied);
+    SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(39,60));
+    SendMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(55,70));
+    SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(55,70));
+    CHECK(s->fixed && s->region.left==36 && s->region.top==50 && !copied);
+    SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(76,90));
+    SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(96,120));
+    CHECK(s->fixed && s->region.right==96 && s->region.bottom==120);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_RETURN,0);
+    CHECK(copied && !IsWindow(hwnd) && shot_result.width==60 && shot_result.height==70);
+    copied=GlobalFree(copied);
+    uint64_t meta[5]={0}; uint8_t preview[SHOT_PREVIEW*SHOT_PREVIEW*4];
+    CHECK(shot_poll(meta,preview,sizeof(preview))>0 && pp_win_shot_card(1,0));
+    CHECK(shot_cards->id==1 && shot_cards->w==60 && shot_cards->h==70);
+    CHECK(capture(0));
+    hwnd=FindWindowW(L"PicarinaScreenshot",NULL);
+    SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(8,9));
+    SendMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(18,19));
+    SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(18,19));
+    CHECK(copied && pp_win_shot_card(2,0) && shot_cards->next->id==1);
+    CHECK((shot_cards->pixels[0]&0xffffff)==0x0b1621);
+    CHECK(shot_poll(meta,preview,sizeof(preview))>0 && pp_win_shot_card(1,5));
+    CHECK(shot_card_bytes==400 && !pp_win_shot_card(1,5) && pp_win_shot_card(2,5));
+    CHECK(shot_card_bytes==0);
+    copied=GlobalFree(copied);
+
+    HANDLE input;
+    CHECK(CreatePipe(&input,&shot_pipe,NULL,4096));
+    shot_mode=1;
+    CHECK(capture(0));
+    hwnd=FindWindowW(L"PicarinaScreenshot",NULL);
+    SendMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(8,9));
+    SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(8,9));
+    SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(8,9));
+    CHECK(!copied && shot_sent && !IsWindow(hwnd));
+    CloseHandle(shot_pipe); shot_pipe=NULL; shot_mode=0;
+    int32_t fields[6]={0}; DWORD got;
+    CHECK(ReadFile(input,fields,sizeof(fields),&got,NULL) && got==sizeof(fields));
+    CHECK(fields[2]==1 && fields[3]==1 && fields[4]==SHOT_COLOR && (fields[5]&0xffffff)==0x0b1621);
+    CloseHandle(input);
+    CHECK(shot_poll(meta,NULL,0)==0 && meta[0]==PP_EV_SHOT_CANCELLED);
+    return 0;
+}
+
 int main(void) {
     wchar_t name[64];
     swprintf(name, ARRAYSIZE(name), L"PicarinaShotTest-%lu", GetCurrentProcessId());
@@ -330,6 +408,7 @@ int main(void) {
     CHECK(!test_style());
     CHECK(!test_loupe());
     CHECK(!test_window_selection());
+    CHECK(!test_precision());
 
     CHECK(capture(0));
     HWND hwnd = FindWindowW(L"PicarinaScreenshot", NULL);

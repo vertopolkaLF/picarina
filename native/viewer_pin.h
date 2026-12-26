@@ -33,6 +33,8 @@ static void toggle_pin(HWND hwnd, Picture *pic) {
         p->dy = pic->dy;
     }
     p->active = !p->active;
+    if (p->active) SetPropW(hwnd, L"Picarina.PinnedImage.v1", (HANDLE)(uintptr_t)1);
+    else RemovePropW(hwnd, L"Picarina.PinnedImage.v1");
     pic->fullscreen = !p->active && p->fullscreen;
     pic->zoom_dirty = false;
     SetRectEmpty(&pic->dirty);
@@ -66,6 +68,9 @@ static void pin_menu(HWND hwnd, Picture *pic) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, 1, L"Unpin\tP");
+    AppendMenuW(menu, MF_STRING, 3, L"Edit image\tE");
+    AppendMenuW(menu, MF_STRING, 4, L"Copy image\tCtrl+C");
+    AppendMenuW(menu, MF_STRING, 5, L"Save as...\tCtrl+S");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     for (int i = 100; i >= 20; i -= 20) {
         wchar_t label[48];
@@ -80,6 +85,9 @@ static void pin_menu(HWND hwnd, Picture *pic) {
     DestroyMenu(menu);
     if (cmd == 1) toggle_pin(hwnd, pic);
     else if (cmd == 2) DestroyWindow(hwnd);
+    else if (cmd == 3) viewer_send(hwnd,pic,L"editor");
+    else if (cmd == 4) viewer_send(hwnd,pic,L"copy");
+    else if (cmd == 5) viewer_send(hwnd,pic,L"save-as");
     else if (cmd) pin_opacity(hwnd, &pic->pin, cmd);
 }
 
@@ -103,6 +111,13 @@ static bool pin_input(HWND hwnd, Picture *pic, UINT msg, WPARAM wp, LPARAM lp) {
         if (GetCapture() == hwnd) ReleaseCapture();
         return true;
     case WM_LBUTTONDBLCLK: toggle_pin(hwnd, pic); return true;
+    case WM_MBUTTONUP: {
+        RECT r;
+        GetWindowRect(hwnd,&r);
+        pin_opacity(hwnd,&pic->pin,100);
+        resize_pin(hwnd,pic,pic->w,(POINT){(r.left+r.right)/2,(r.top+r.bottom)/2});
+        return true;
+    }
     case WM_RBUTTONUP: pin_menu(hwnd, pic); return true;
     case WM_MOUSEHWHEEL: return true;
     case WM_MOUSEWHEEL: {
@@ -118,7 +133,16 @@ static bool pin_input(HWND hwnd, Picture *pic, UINT msg, WPARAM wp, LPARAM lp) {
         return true;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) DestroyWindow(hwnd);
+        if (wp == 'E' && !(lp & (1L << 30))) viewer_send(hwnd,pic,L"editor");
+        else if ((wp == 'C' || wp == 'S') && (GetKeyState(VK_CONTROL)&0x8000) && !(lp & (1L << 30)))
+            viewer_send(hwnd,pic,wp=='C'?L"copy":L"save-as");
+        else if (wp>=VK_LEFT && wp<=VK_DOWN) {
+            int delta=GetKeyState(VK_SHIFT)&0x8000 ? 10 : 1;
+            RECT r;
+            GetWindowRect(hwnd,&r);
+            SetWindowPos(hwnd,NULL,r.left+delta*((wp==VK_RIGHT)-(wp==VK_LEFT)),
+                r.top+delta*((wp==VK_DOWN)-(wp==VK_UP)),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        } else if (wp == VK_ESCAPE) DestroyWindow(hwnd);
         else if ((wp == 'P' || wp == VK_F11) && !(lp & (1L << 30))) toggle_pin(hwnd, pic);
         else if (wp == VK_SPACE && pic->gif && !(lp & (1L << 30))) toggle_gif(hwnd, pic);
         return true;

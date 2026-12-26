@@ -80,6 +80,9 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
     if state.capturing { return }
     let now_unix = win32_unix_secs()
     match action {
+        .Studio { task } => {
+            if Win32Sys.studio(task) == 0i32 { show_error_card(mut state, "Picarina Studio", "Could not start the capture tools") }
+        }
         .CaptureArea | .CaptureDesktop => {
             state.capturing = win32_screenshot(action == .CaptureDesktop, state.config.ui_scale_milli)
             if !state.capturing { show_error_card(mut state, "Screenshot", "Could not capture the screen") }
@@ -696,12 +699,15 @@ fn flush_side_effects(
             .TrayCaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
             .Screenshot { w, h, preview } => {
                 state.capturing = false
+                let id = state.next_card_id
+                let idx = state.cards.len()
                 screenshot_copied(mut state, w, h, move preview)
+                state.cards[idx].has_capture = Win32Sys.shot_card(id, 0u32) != 0i32
             }
             .ScreenshotCancelled => state.capturing = false
             .ScreenshotFailed => {
                 state.capturing = false
-                show_error_card(mut state, "Screenshot", "Could not copy to clipboard")
+                show_error_card(mut state, "Screenshot", "Could not copy or open the capture")
             }
             .TrayUpdates => {
                 state.settings_visible = true
@@ -807,6 +813,24 @@ fn flush_side_effects(
             push_toast(mut state, "Failed to save config file", true)
             dirty = true
         }
+    }
+    if state.pending_shot_action is .Some((id, action)) {
+        state.pending_shot_action = .None
+        if Win32Sys.shot_card(id, action) == 0i32 {
+            show_error_card(mut state, "Screenshot", "Capture unavailable or Studio missing")
+        }
+        dismiss_card(mut state, id)
+        dirty = true
+    }
+    while !state.pending_release_shots.is_empty() {
+        let id = try { state.pending_release_shots.pop()? } catch { NotFound => 0u64 }
+        let _ = Win32Sys.shot_card(id, 5u32)
+    }
+    if state.pending_studio_menu {
+        state.pending_studio_menu = false
+        let task = Win32Sys.choose_studio_task()
+        if task > 0i32 { state.hk_editor.action_kind = .Studio { task: task.to_u32() } }
+        dirty = true
     }
     if state.pending_hotkey_sync {
         state.pending_hotkey_sync = false
@@ -1221,9 +1245,38 @@ priv fn refresh_previews(mut state: AppState) needs { Win32Sys } {
     state.preview_pane = Win32Sys.previews(3i32, -1i32) != 0i32
 }
 
+// Service commands must reach the existing single-instance/Explorer paths
+// even if a future Studio verb happens to have a similar name.
+fn is_studio_candidate(args: [str]) -> bool {
+    if args.len() == 2u64 { return args[0] == "--edit" || args[0] == "--run" }
+    if args.len() != 1u64 || !args[0].starts_with("--") { return false }
+    match args[0] {
+        "--background" | "--quit" | "--exit" | "--paste-png" | "--settings" |
+        "--register-previews" | "--unregister-previews" | "--refresh-svg-thumbnails" |
+        "--refresh-jxl-thumbnails" | "--register-viewer" | "--unregister-viewer" |
+        "--viewer-defaults" | "--register-explorer-menu" | "--unregister-explorer-menu" |
+        "--update-failed" | "--ui-session" | "--convert-file" | "--view" | "--grab" => false
+        _ => true
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
+        if (args.len() == 1u64 || args.len() == 2u64) && args[0] == "--grab" {
+            let mode = if args.len() == 2u64 {
+                try { std.num.parse_u64(args[1])? } catch { _ => return 1u8 }
+            } else { 0u64 }
+            if mode > 8u64 { return 1u8 }
+            let loaded = load_config(join_win_path(win32_get_known_dir(DIR_APPDATA), "Picarina\\config.json"))
+            return if win32_screenshot(false, loaded.config.ui_scale_milli, mode.to_i32()) { 0u8 } else { 1u8 }
+        }
+        if is_studio_candidate(args.view_of()) {
+            let key = std.bytes.of_str(args[0])
+            let path = std.bytes.of_str(if args.len() == 2u64 { args[1].clone() } else { "" })
+            let rc = Win32Sys.studio_cli(key.view_of(), path.view_of())
+            if rc >= 0i32 { return if rc > 0i32 { 0u8 } else { 1u8 } }
+        }
         if args.len() == 1u64 {
             if args[0] == "--refresh-svg-thumbnails" || args[0] == "--refresh-jxl-thumbnails" {
                 let group = if args[0] == "--refresh-svg-thumbnails" { 1i32 } else { 2i32 }

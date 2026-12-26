@@ -53,6 +53,67 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
     return (HDROP)mem;
 }
 
+static unsigned count_menu_task(HMENU menu, unsigned task) {
+    unsigned result = 0;
+    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+        HMENU child = GetSubMenu(menu, i);
+        if (child) result += count_menu_task(child, task);
+        else if (GetMenuItemID(menu, i) == STUDIO_MENU_BASE + task) ++result;
+    }
+    return result;
+}
+
+static int test_capture_menu(void) {
+    CHECK(!wcscmp(studio_extras_title(0x419), L"Дополнительно"));
+    CHECK(!wcscmp(studio_extras_title(0x409), L"Extras"));
+    for (unsigned tray = 0; tray <= 1; ++tray) {
+        HMENU root = CreatePopupMenu();
+        CHECK(root);
+        studio_menu(root, tray);
+        CHECK(GetMenuItemCount(root) == 4);
+        HMENU extras = GetSubMenu(root, 3);
+        CHECK(extras && GetMenuItemCount(extras) == 4);
+        CHECK(count_menu_task(extras, 41) == 1 && count_menu_task(extras, 52) == 1);
+        CHECK(count_menu_task(extras, 45) == 1 && count_menu_task(extras, 69) == 1);
+        CHECK(!count_menu_task(extras, 10) && !count_menu_task(extras, 16) && !count_menu_task(extras, 20));
+        CHECK(count_menu_task(GetSubMenu(root, 0), 10) == 1 && count_menu_task(GetSubMenu(root, 1), 24) == 1);
+        for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
+            bool native = task == 60 || task == 61;
+            bool on_root = task == 1 || task == 16 || task == 20 || task == 22 || task == 54;
+            CHECK(count_menu_task(root, task) == (unsigned)(!native && !(tray && on_root)));
+        }
+        DestroyMenu(root);
+    }
+    return 0;
+}
+
+static int test_profile_menu(void) {
+    CHECK(studio_profile_task(1) == 55 && studio_profile_task(3) == 57);
+    CHECK(studio_profile_task(45) == 1045 && studio_profile_task(0) == 0);
+    CHECK(studio_profile_id(L"60000", NULL) == 60000);
+    CHECK(!studio_profile_id(L"0", NULL) && !studio_profile_id(L"60001", NULL));
+    CHECK(!studio_profile_id(L"21x", NULL) && !studio_profile_id(L"03", NULL));
+    wchar_t temp[MAX_PATH], file[MAX_PATH];
+    DWORD size = GetTempPathW(ARRAYSIZE(temp), temp);
+    CHECK(size && size < ARRAYSIZE(temp) && GetTempFileNameW(temp, L"pic", 0, file));
+    const wchar_t text[] = L"\ufeff[Workflows]\r\n1=Review\r\n45=\u0424\u043e\u0442\u043e & Art\r\n123456=Bad\r\n";
+    HANDLE stream = CreateFileW(file, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(stream != INVALID_HANDLE_VALUE);
+    DWORD bytes;
+    CHECK(WriteFile(stream, text, sizeof(text)-sizeof(wchar_t), &bytes, NULL));
+    CloseHandle(stream);
+    HMENU menu = CreatePopupMenu();
+    CHECK(menu && studio_profile_menu(menu, file));
+    CHECK(DeleteFileW(file));
+    CHECK(GetMenuItemCount(menu) == 2 && GetMenuItemID(menu, 0) == STUDIO_MENU_BASE + 55);
+    CHECK(GetMenuItemID(menu, 1) == STUDIO_MENU_BASE + 1045);
+    wchar_t label[80];
+    CHECK(GetMenuStringW(menu, 1, label, ARRAYSIZE(label), MF_BYPOSITION));
+    CHECK(!wcscmp(label, L"45. \u0424\u043e\u0442\u043e && Art"));
+    DestroyMenu(menu);
+    return 0;
+}
+
 static int test_picker_commands(void) {
     // Simulate WM_HOTKEY messages without registering keys on the user's desktop.
     HWND window = (HWND)(uintptr_t)42;
@@ -257,6 +318,14 @@ static int test_explorer_menu(void) {
 
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
+    const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
+                                 L"update-failed",L"ui-session",L"grab",L"settings"};
+    for (size_t i=1;i<ARRAYSIZE(studio_tasks);++i) {
+        for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i].key,reserved[k]));
+        for (size_t j=1;j<i;++j) CHECK(wcscmp(studio_tasks[i].key,studio_tasks[j].key));
+    }
+    CHECK(test_profile_menu() == 0);
+    CHECK(test_capture_menu() == 0);
     CHECK(test_explorer_menu() == 0);
     CHECK(test_drop() == 0);
     CHECK(test_picker_commands() == 0);

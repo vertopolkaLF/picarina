@@ -15,7 +15,7 @@ internal static class Updater {
     internal const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Picarina_is1";
     const int Limit = 256 * 1024 * 1024;
     internal static readonly string[] Files = {
-        "picarina.exe", "Picarina.Update.exe", "picarina_codecs.dll", "Codecs-LICENSES.txt", "release.txt",
+        "picarina.exe", "Picarina.Update.exe", "Picarina.Studio.exe", "picarina_codecs.dll", "Codecs-LICENSES.txt", "release.txt",
         "assets/fonts/GoogleSans-Regular.ttf", "assets/fonts/GoogleSans-Medium.ttf",
         "assets/fonts/GoogleSans-SemiBold.ttf", "assets/fonts/GoogleSans-Bold.ttf",
         "assets/fonts/GoogleSans-OFL.txt"

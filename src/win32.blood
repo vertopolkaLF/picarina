@@ -30,6 +30,11 @@ pub shareable extern service Win32Sys {
     fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
+    fn choose_studio_task() -> i32 = "pp_win_choose_studio_task"
+    fn shot_card(id: u64, action: u32) -> i32 = "pp_win_shot_card"
+    fn studio(task: u32) -> i32 = "pp_win_studio"
+    fn studio_cli(key: [u8], path: [u8]) -> i32 = "pp_win_studio_cli"
+    fn grab(mode: i32, theme: [u32], icon: [u8], fonts: [u8]) -> i32 = "pp_win_grab"
     fn screenshot(desktop: i32, theme: [u32], icon: [u8], fonts: [u8]) -> i32 = "pp_win_screenshot"
     fn wait_keys_released(timeout_ms: u32) -> i32 = "pp_win_wait_keys_released"
     fn send_ctrl_v() -> i32 = "pp_win_send_ctrl_v"
@@ -244,7 +249,7 @@ fn native_palette(scale: u32) -> Vec<u32> {
         tile.top, tile.bottom, tile.rim, tile.glow, tile.glyph]
 }
 
-fn win32_screenshot(desktop: bool, scale: u32) -> bool needs { Win32Sys, std.sys.Fs } {
+fn win32_screenshot(desktop: bool, scale: u32, pipe_mode: i32 = -1i32) -> bool needs { Win32Sys, std.sys.Fs } {
     let theme = native_palette(scale)
     let icon: Vec<u8> = []
     let fonts: Vec<u8> = []
@@ -254,6 +259,7 @@ fn win32_screenshot(desktop: bool, scale: u32) -> bool needs { Win32Sys, std.sys
         }
         fonts = std.bytes.of_str(bundled_font_dir())
     }
+    if pipe_mode >= 0i32 { return Win32Sys.grab(pipe_mode, theme.view_of(), icon.view_of(), fonts.view_of()) != 0i32 }
     Win32Sys.screenshot(if desktop { 1i32 } else { 0i32 }, theme.view_of(), icon.view_of(), fonts.view_of()) != 0i32
 }
 

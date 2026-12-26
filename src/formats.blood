@@ -501,26 +501,9 @@ priv fn decode_ico(bytes: [u8]) -> RgbaImage fails { CodecError } {
     img
 }
 
-priv fn decode_svg(bytes: [u8]) -> RgbaImage fails { CodecError } {
+priv fn decode_svg(bytes: [u8]) -> RgbaImage needs { Win32Sys } fails { CodecError } {
     let .Some(markup) = extract_svg_markup(bytes) else { fail CodecError.InvalidSvg }
-    let surf = try {
-        let probed = svg.render(markup.view_of(), 0u64, 0u64)?
-        if probed.width == 0u64 || probed.height == 0u64 {
-            svg.render(markup.view_of(), 512u64, 512u64)?
-        } else {
-            move probed
-        }
-    } catch {
-        svg.Error.InvalidDimension => {
-            try {
-                svg.render(markup.view_of(), 512u64, 512u64)?
-            } catch {
-                e2 => fail CodecError.DecodeFailed { detail: "$e2" }
-            }
-        }
-        e => fail CodecError.DecodeFailed { detail: "$e" }
-    }
-    RgbaImage { w: surf.width.to_u32(), h: surf.height.to_u32(), pixels: move surf.pixels }
+    decode_extended(markup.view_of(), 5u32)?
 }
 
 // Zero dimensions request decoding. Both calls must run on the same thread.

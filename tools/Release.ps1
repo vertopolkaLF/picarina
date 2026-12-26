@@ -24,6 +24,7 @@ if ($LASTEXITCODE) { throw 'Updater compilation failed' }
 if ($LASTEXITCODE) { throw 'Test compilation failed' }
 if ($TestOnly) {
     & "$PSScriptRoot\Codecs.ps1" -Destination $payload -Test
+    & "$PSScriptRoot\Studio.ps1" -Destination $payload -Test
     blood build codeccheck.main --release -o "$payload\CodecCheck.exe"
     if ($LASTEXITCODE) { throw 'Codec integration build failed' }
     $batch = [IO.Directory]::CreateDirectory("$work\batch").FullName
@@ -37,6 +38,14 @@ if ($TestOnly) {
     if ($check.ExitCode) { throw "Codec integration failed ($($check.ExitCode))" }
     if ([IO.File]::ReadAllText("$batch\a.tiff") -ne 'keep' -or !(Test-Path "$batch\a-converted.tiff") -or
         !(Test-Path "$batch\$second.tiff") -or (Test-Path "$batch\bad.tiff")) { throw 'Batch output mismatch' }
+    # Use the same locked UI ABI as Build.ps1, even with multiple cached versions.
+    $uiLock = [regex]::Match([IO.File]::ReadAllText("$PWD\package.lock"), 'name: "ui"[^}]*hash: "blake3:([a-f0-9]{64})"')
+    if (!$uiLock.Success) { throw 'Missing locked UI package' }
+    $uiHeaders = "$PWD\.blood\pkgs\$($uiLock.Groups[1].Value)\win"
+    gcc -Wall -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -I "$uiHeaders" -O3 -static release/SoftwareTests.c -o "$work\SoftwareTests.exe" -luser32 -lgdi32
+    if ($LASTEXITCODE) { throw 'Software renderer test compilation failed' }
+    & "$work\SoftwareTests.exe"
+    if ($LASTEXITCODE) { throw "Software renderer tests failed ($LASTEXITCODE)" }
     gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32 -lwindowscodecs
     if ($LASTEXITCODE) { throw 'Session test compilation failed' }
     & "$work\SessionTests.exe"

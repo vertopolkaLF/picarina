@@ -24,6 +24,7 @@ pub enum HotkeyAction {
     OpenSettings
     CaptureArea
     CaptureDesktop
+    Studio { pub task: u32 }
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -288,6 +289,7 @@ pub fn action_label(action: HotkeyAction) -> str {
         .OpenSettings => "Open settings"
         .CaptureArea => "Capture area"
         .CaptureDesktop => "Capture full desktop"
+        .Studio { task } => studio_task_label(task)
     }
 }
 
@@ -389,7 +391,7 @@ pub fn pack_hotkeys_for_win32(cfg: view AppConfig) -> Vec<u8> {
         out.push(if b.modifiers_only { 1u8 } else { 0u8 })
         out.push(match b.action {
             .SelectFormatAndPaste => 1u8
-            .CaptureArea | .CaptureDesktop => 2u8
+            .CaptureArea | .CaptureDesktop | .Studio { .. } => 2u8
             _ => 0u8
         })
         out.push((b.vk & 0xFFu16).to_u8())

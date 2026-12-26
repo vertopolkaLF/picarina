@@ -137,8 +137,7 @@ h2 {font-size:12.5px;font-weight:500;line-height:16px;margin:0 0 10px;color:#c0c
 }
 .badge svg {width:17px;height:17px}
 .label {flex:1;line-height:17px;font-size:13.5px;font-weight:600}
-.label small,footer {display:block;font-weight:400;color:#99a3b8;font-size:12px;line-height:16px}
-.label small {margin-top:3px}
+.label small {display:block;font-weight:400;color:#99a3b8;font-size:12px;line-height:16px;margin-top:3px}
 .keys {
   gap:5px;padding:5px;border-radius:11px;background:#0c0d12;
   box-shadow:inset 0 0 0 1px #30323c;margin-right:-4px;
@@ -154,7 +153,6 @@ kbd:last-child {
 }
 .action+.action {margin-left:-4px}
 header .action+.action {margin-left:0}
-footer {margin-top:10px}
 /* Recessed groups. --l changes the reflected light, keeping type and keys intact. */
 .shell {--l:.9}
 .shell:not([data-style="0"]) .sheet {
@@ -182,11 +180,9 @@ footer {margin-top:10px}
   content:"";position:absolute;inset:0 16px auto;height:1px;background:#ffffff12;
 }
 .shell:not([data-style="0"]) .label small {color:#a0a9bd}
-.shell:not([data-style="0"]) footer {color:#aab2c3}
 .compact .content {padding-top:18px}
 .compact .row {padding-inline:14px;gap:10px}
 .compact .label small {font-size:11.8px}
-.compact footer {font-size:11.6px}
 .compact .action {width:26px}
 .compact section+section {margin-top:19px}
 
@@ -239,7 +235,7 @@ footer {margin-top:10px}
   --rule:transparent;
 }
 .shell[data-style="3"] header {background:none;box-shadow:none}
-.shell[data-style="3"] .label small,.shell[data-style="3"] footer {color:#b6c2d8}
+.shell[data-style="3"] .label small {color:#b6c2d8}
 .shell[data-style="3"] .group {border-radius:15px}
 
 /* 4. Six individual slots, with thin bridges of satin graphite between them. */
@@ -371,7 +367,6 @@ footer {margin-top:10px}
           </div>
         </div>
       </section>
-      <footer>Record a key combination, hold modifiers for a second, or pair modifiers with mouse buttons.</footer>
     </div>
   </div>
 </div>

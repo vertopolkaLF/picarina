@@ -62,6 +62,7 @@ __asm__(".section .drectve\n"
 
 #define PP_MAX_HOTKEYS 128u
 #define PP_EV_QUEUE_CAP 128u
+#include "studio.h"
 #include "screenshot.h"
 
 static const wchar_t *kMutexName = L"Local\\Picarina_SingleInstance_v1";
@@ -622,6 +623,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 // TrackPopupMenu can load accessibility and shell extensions for the lifetime
 // of its process. Keep those in the disposable UI alongside the other windows.
 static uint64_t show_tray_menu(POINT pt) {
+    HWND foreground = GetForegroundWindow();
     HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"Picarina Menu", WS_POPUP,
         0, 0, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
     if (!hwnd) return PP_EV_NONE;
@@ -636,6 +638,13 @@ static uint64_t show_tray_menu(POINT pt) {
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_REGION, L"Capture area...");
     AppendMenuW(menu, MF_STRING, PP_MENU_DESKTOP, L"Capture full desktop");
+    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 1, L"Capture and edit...");
+    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 16, L"Recognize text...");
+    studio_menu(menu, true);
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 20, L"Image editor...");
+    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 22, L"Capture history");
+    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 54, L"Capture settings...");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
     AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, session->update_available ? L"Update available..." : L"Check for updates...");
@@ -656,6 +665,8 @@ static uint64_t show_tray_menu(POINT pt) {
     DestroyMenu(menu);
     DestroyWindow(hwnd);
 
+    if (cmd > STUDIO_MENU_BASE && cmd <= STUDIO_MENU_BASE + STUDIO_PROFILE_BASE + STUDIO_PROFILE_MAX)
+        return studio_run(cmd - STUDIO_MENU_BASE, foreground) ? PP_EV_NONE : PP_EV_SHOT_FAILED;
     switch (cmd) {
         case PP_MENU_PASTE_PNG: return PP_EV_TRAY_PASTE_PNG;
         case PP_MENU_REGION: return PP_EV_TRAY_REGION;

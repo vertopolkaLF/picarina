@@ -44,6 +44,10 @@ procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Cmd: String;
 begin
+  if (Step = usUninstall) and
+    RegQueryStringValue(HKCU, 'Software\Classes\picarina\shell\open\command', '', Cmd) and
+    (Lowercase(Cmd) = Lowercase(ExpandConstant('"{app}\Picarina.Studio.exe" --link "%1"'))) then
+      RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\picarina');
   if (Step = usUninstall) and RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Picarina', Cmd) then
     if Pos(Lowercase(ExpandConstant('"{app}\picarina.exe"')), Lowercase(Cmd)) = 1 then
       RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Picarina');

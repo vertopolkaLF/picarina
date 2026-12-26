@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/app-128.png" width="96" alt=""></p>
 <h1 align="center">Picarina</h1>
-<p align="center">Paste images from your clipboard directly into a folder on Windows.</p>
+<p align="center">Capture, annotate and save images directly into a folder on Windows.</p>
 <p align="center">
   <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-Setup.exe"><b>Download for Windows x64</b></a> ·
   <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-portable.zip">Portable ZIP</a> ·
@@ -28,11 +28,31 @@ Picarina uses native window bounds and Windows UI Automation. Apps that don't ex
 
 Choose **Capture full desktop** in the tray to copy all monitors immediately. Assign either action under **Settings** > **Hotkeys** > **Quick setup**. Both shortcuts start unassigned.
 
-Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). Picarina shows a thumbnail after copying and only creates a file when you ask it to.
+Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed.
+
+## Capture tools and Studio
+
+Right-click the tray icon for **Capture and edit**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras** (**Дополнительно** for Russian regional settings). Picarina loads Studio on demand. The quick capture path still works without opening the editor.
+
+| To do this | Use |
+| --- | --- |
+| Fine-tune a region | Press **F2** before selecting. Drag the handles, then press **Enter**. |
+| Annotate the frozen desktop before cropping | Press **F3** during ordinary area capture. Use **C** in the editor to crop. |
+| Capture a long page | Choose **Capture** > **Scrolling capture**, then select just the scrolling area. |
+| Grab text or a QR code | Press **O** or **Q** during area capture and select the content. |
+| Assign an action or named workflow | Open **Settings** > **Hotkeys** > **Add hotkey** > **More capture tools**. |
+
+Set your default outputs in **Capture settings** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
+
+Under **Extras**, use **Image utilities** for image contact sheets and **Video and GIF** for screen recording and video thumbnails. Recording and video conversion require a local FFmpeg installation.
+
+See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy, optional dependencies and workflow examples.
 
 ## View images
 
 Right-click an image and choose **View with Picarina**, or use **Open with** and select **Picarina**. The image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
+
+Press **E** to open the displayed image in the editor. Changes are saved as a copy by default.
 
 The filmstrip shows images in the same folder, ordered by last modification time from oldest on the left to newest on the right. Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file.
 
