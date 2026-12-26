@@ -45,17 +45,18 @@ struct CaptureList {
     travel: f32 = 0.0
 }
 
-const SELECT_OPEN_MS: f32 = 220.0
-const SELECT_SLIDE_MS: f32 = 220.0
-const SELECT_FOLD_DELAY_MS: f32 = 75.0
+// Let the shell settle after the rows have reached their final positions.
+const SELECT_OPEN: ui.motion.Spring = ui.motion.Spring { duration: 0.23, bounce: 0.29 }
+const SELECT_SETTLE_MS: f32 = 285.0
+const SELECT_SLIDE_MS: f32 = 165.0
 const SELECT_FOLD_MS: f32 = 205.0
+const SELECT_DISMISS_MS: f32 = 140.0
 
-// Zero velocity at both ends. Speed peaks one third of the way through,
-// leaving twice as much time to settle as to accelerate.
-fn select_ease(progress: f32) -> f32 {
+// A slight initial push, then a longer deceleration to rest.
+fn select_return_ease(progress: f32) -> f32 {
     let t = ui.clamp01(progress)
     let left = 1.0 - t
-    1.0 - left * left * left * (1.0 + 3.0 * t)
+    1.0 - left * left * left * (1.0 + 2.0 * t)
 }
 
 // Keep the original rows alive for the return motion, even after the model has
@@ -71,7 +72,7 @@ fn return_capture_list(mut c: CaptureOptions, item: u64) {
 
 fn capture_list_moving(c: view CaptureOptions) -> bool {
     c.picker is .Some(_) && c.list.morph && c.list.anchor is .Some(_) &&
-        (c.list.returning is .Some(_) || c.list.expansion < 1.0)
+        (c.list.returning is .Some(_) || c.list.elapsed_ms < SELECT_SETTLE_MS)
 }
 
 fn tick_capture_list(mut c: CaptureOptions, now_ns: u64) -> bool {
@@ -82,16 +83,16 @@ fn tick_capture_list(mut c: CaptureOptions, now_ns: u64) -> bool {
     let ms = c.list.elapsed_ms
     c.list.last_ns = .Some(now_ns)
     if c.list.returning is .Some(item) && c.picker is .Some(menu) {
-        // One clock for both motions so the fold starts during deceleration,
-        // even if a slow frame crosses the start of the overlap.
+        // Start both together. The chosen row leads the closing edges.
         let aligned = c.list.scroll is .None && (menu.selected ?? 0u64) == item
-        let delay = if aligned { 0.0 } else { SELECT_FOLD_DELAY_MS }
-        c.list.travel = select_ease(ms / SELECT_SLIDE_MS)
-        let fold = select_ease((ms - delay) / SELECT_FOLD_MS)
+        let duration = if aligned { SELECT_DISMISS_MS } else { SELECT_FOLD_MS }
+        c.list.travel = select_return_ease(ms / SELECT_SLIDE_MS)
+        let fold = select_return_ease(ms / duration)
         c.list.expansion = c.list.fold_from * (1.0 - fold)
         if fold >= 1.0 { c.picker = .None }
     } else {
-        c.list.expansion = select_ease(ms / SELECT_OPEN_MS)
+        c.list.expansion = if ms >= SELECT_SETTLE_MS { 1.0 }
+            else { ui.motion.sample(SELECT_OPEN, 0.0, 0.0, 1.0, ms * 0.001).x }
     }
     true
 }

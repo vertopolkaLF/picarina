@@ -221,6 +221,8 @@ struct ChoiceWindow {
     offset: f32
     limit: f32
     reveal: f32
+    extra_top: f32 = 0.0
+    extra_bottom: f32 = 0.0
     reverse: bool = false
 }
 
@@ -268,27 +270,26 @@ fn capture_menu_layout(vp: ui.Size, anchor: ui.Rect, width: f32, menu: view Capt
     let height = before + CHOICE_H + after
     let limit = total - height
     let offset = std.num.clamp(list.scroll ?? (row * CHOICE_H - before), 0.0, limit)
-    let reveal = list.expansion
+    let reveal = ui.clamp01(list.expansion)
     let slide = list.travel
     // The moving coordinate is the point in the list that lies under the field.
     // Neither the page nor the text baseline of the settled value moves.
     let pivot = lerpf(offset + before, dest * CHOICE_H, slide)
-    let (end_a, end_b) = choice_space(dest, last.to_f32(), above, below)
-    // Let the contents travel through the shell. Only follow the moving row
-    // a little at the leading edge and trim empty space at the trailing edge.
-    let upper = lerpf(before, std.num.min(end_a, before + CHOICE_H), slide)
-    let lower = lerpf(after, std.num.min(end_b, after + CHOICE_H), slide)
-    // Fold the space beyond the travelling row first. Its near edge must
-    // stay inside the clip even when picking the very first or last item.
-    let distance = dest * CHOICE_H - pivot
-    let folded = std.num.max<f32>(0.0, list.fold_from - reveal)
-    let top = upper * reveal + std.num.clamp(-distance, 0.0, upper) * folded
-    let bottom = lower * reveal + std.num.clamp(distance, 0.0, lower) * folded
+    // Only shrink on return. Stop at the first/last row instead of pushing
+    // the opposite edge out as the selected item passes through the list.
+    let top = std.num.min(before * reveal, pivot)
+    let bottom = std.num.min(after * reveal, total - CHOICE_H - pivot)
+    // Keep spring overrun outside the clip: text, hit targets and scrolling
+    // settle once. Cap the stretch on long menus to stay inside the window.
+    let over = std.num.max<f32>(0.0, list.expansion - 1.0)
+    let extra_top = std.num.min<f32>(top, 4.0 * CHOICE_H) * over
+    let extra_bottom = std.num.min<f32>(bottom, 4.0 * CHOICE_H) * over
     let pad = MENU_PAD * reveal
     // Grow the surround outwards so the row stays as wide as the closed field.
     let right = menu_right_pad(limit > 0.0, reveal)
-    let rect = ui.Rect { x: anchor.x - pad, y: anchor.y - top - pad, w: anchor.w + pad + right, h: CHOICE_H + top + bottom + 2.0 * pad }
-    ChoiceWindow { rect, start: std.num.max<f32>(0.0, pivot - top), height, offset, limit, reveal, reverse }
+    let rect = ui.Rect { x: anchor.x - pad, y: anchor.y - top - pad - extra_top, w: anchor.w + pad + right,
+        h: CHOICE_H + top + bottom + 2.0 * pad + extra_top + extra_bottom }
+    ChoiceWindow { rect, start: pivot - top, height, offset, limit, reveal, extra_top, extra_bottom, reverse }
 }
 
 fn capture_navigate(row: u64, last: u64, window: ChoiceWindow) -> Msg {
@@ -356,11 +357,12 @@ fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
         v.stack("place", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
             draw_select_shell(mut v, r.w, r.h, t)
             let inset = MENU_PAD * t
-            let height = r.h - inset * 2.0
+            let height = r.h - inset * 2.0 - window.extra_top - window.extra_bottom
             let track = window.limit > 0.0 && t >= 1.0 && !returning
             let right = menu_right_pad(window.limit > 0.0, t)
             let item_w = r.w - inset - right
-            let margins = ui.Insets { top: inset, bottom: inset, left: inset, right: if track { 0.0 } else { right }, specified: true }
+            let margins = ui.Insets { top: inset + window.extra_top, bottom: inset + window.extra_bottom,
+                left: inset, right: if track { 0.0 } else { right }, specified: true }
             v.row("menu", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, pad: margins }) { mut v =>
                 let clip = v.style(ui.Style { clip_children: true, radius: CHOICE_RADIUS })
                 v.stack("viewport", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>

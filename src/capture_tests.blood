@@ -172,7 +172,15 @@ fn open_capture_list(mut scene: ui.Scene<Msg>, mut st: AppState, id: ui.Id) {
     if st.capture_options.list.morph {
         let menu = ui.key("settings_root").child("capture_picker").child("place").child("menu")
         assert scene.rect_of(menu) == .Some(r)
-        capture_frame(mut scene, mut st, 225u64)
+        capture_frame(mut scene, mut st, 165u64)
+        let .Some(peak) = scene.rect_of(menu) else { assert false; return }
+        let .Some(rows) = scene.rect_of(menu.child("viewport")) else { assert false; return }
+        capture_frame(mut scene, mut st, 290u64)
+        let .Some(settled) = scene.rect_of(menu) else { assert false; return }
+        let .Some(rest) = scene.rect_of(menu.child("viewport")) else { assert false; return }
+        assert peak.h > settled.h && peak.h - settled.h < 12.0
+        assert std.f32.abs(rows.y - rest.y) < 0.1 && std.f32.abs(rows.h - rest.h) < 0.1
+        assert !capture_list_moving(st.capture_options)
     }
 }
 
@@ -209,16 +217,18 @@ test "Capture dropdown keeps all nine file types together and writes the extensi
     settings_input(mut scene, mut st, .Up { x: last.x + 12.0, y: last.y + 15.0 })
     assert capture_value(st.capture_options, "Format") == "jxl"
     capture_frame(mut scene, mut st, 300u64)
-    capture_frame(mut scene, mut st, 420u64)
+    capture_frame(mut scene, mut st, 350u64)
+    let .Some(shrinking) = scene.rect_of(menu) else { assert false; return }
+    assert shrinking.y >= box.y && shrinking.h < box.h
     let .Some(moving) = scene.rect_of(items.child("item_8")) else { assert false; return }
     assert moving.y < last.y && moving.y > r.y
     assert st.capture_options.list.expansion < 1.0 && st.capture_options.list.travel < 1.0
     let .Some(clip) = scene.rect_of(menu.child("viewport")) else { assert false; return }
     assert moving.y + moving.h <= clip.y + clip.h + 0.1
-    capture_frame(mut scene, mut st, 520u64)
+    capture_frame(mut scene, mut st, 465u64)
     let .Some(aligned) = scene.rect_of(items.child("item_8")) else { assert false; return }
     assert std.f32.abs(aligned.y - r.y) < 0.1 && aligned.h == r.h
-    capture_frame(mut scene, mut st, 540u64)
+    capture_frame(mut scene, mut st, 480u64)
     let .Some(folding) = scene.rect_of(items.child("item_8")) else { assert false; return }
     assert std.f32.abs(folding.y - r.y) < 0.1
     assert std.f32.abs(folding.x - r.x) < 0.1 && std.f32.abs(folding.w - r.w) < 0.1
@@ -307,7 +317,7 @@ test "Capture dropdown grows around the value and scrolls independently with key
     assert st.capture_options.profile == 33u64
     settings_input(mut scene, mut st, .Key { key: .Enter })
     capture_frame(mut scene, mut st, 300u64)
-    capture_frame(mut scene, mut st, 520u64)
+    capture_frame(mut scene, mut st, 465u64)
     let .Some(chosen) = scene.rect_of(items.child("item_1")) else { assert false; return }
     assert std.f32.abs(chosen.y - origin.y) < 0.1 && st.content_scroll_target == 0.0
     capture_frame(mut scene, mut st, 640u64)
@@ -320,9 +330,9 @@ test "Capture dropdown accelerates early and folds smoothly from a partial openi
     let _ = capture_action(mut c, .Open { trigger: ui.key("select"), field: .Some(4u64) })
     c.list.anchor = .Some(ui.Rect.new(300.0, 240.0, 198.0, CHOICE_H))
     assert tick_capture_list(mut c, 0u64)
-    assert tick_capture_list(mut c, 55_000_000u64)
+    assert tick_capture_list(mut c, 20_000_000u64)
     let first = c.list.expansion
-    assert tick_capture_list(mut c, 110_000_000u64)
+    assert tick_capture_list(mut c, 75_000_000u64)
     let mid = c.list.expansion
     assert mid - first > first && mid > 0.6 && mid < 0.8
     let _ = capture_action(mut c, .Close)
