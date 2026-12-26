@@ -132,17 +132,12 @@ test "ico always resizes to 256x256 and decodes back" {
     }
 }
 
-test "svg extraction from html and rasterization" {
-    provide { Win32Sys } {
-        let html = "<div>hello<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"16\"><rect width=\"24\" height=\"16\" fill=\"#ff0000\"/></svg>bye</div>"
-        let raw = std.bytes.of_str(html)
-        assert detect_format(raw.view_of(), "") == .Some(.Svg)
-        let decoded = decode_image(raw.view_of(), .Svg)?
-        assert decoded.w == 24u32
-        assert decoded.h == 16u32
-        assert decoded.pixels[0] == 255u8
-        assert decoded.pixels[1] == 0u8
-    }
+test "svg extraction from html" {
+    let markup = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"16\"><rect width=\"24\" height=\"16\" fill=\"#ff0000\"/></svg>"
+    let raw = std.bytes.of_str("<div>hello$markup</div>")
+    assert detect_format(raw.view_of(), "") == .Some(.Svg)
+    let extracted = extract_svg_markup(raw.view_of()).unwrap_or([])
+    assert bytes_to_str_lossy(extracted.view_of()) == markup
 }
 
 test "sanitize filename stem strips forbidden chars and reserved names" {

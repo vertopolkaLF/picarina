@@ -34,7 +34,9 @@ The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JX
 
 File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Convert** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
 
-AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, and JXL codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
+AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, JXL and SVG codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
+
+The viewer, converter and Explorer previews share the resvg renderer. It uses installed fonts and supports embedded images, while ignoring external image paths.
 
 Disable the menu before moving or deleting a portable copy. For automation, use `picarina.exe --register-explorer-menu` and `picarina.exe --unregister-explorer-menu`.
 

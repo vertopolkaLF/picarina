@@ -1,5 +1,6 @@
 mod qr;
 mod shell;
+mod svg;
 use image::{DynamicImage, ImageDecoder};
 use std::{cell::RefCell, io::Cursor};
 use zune_core::{bit_depth::BitDepth, colorspace::ColorSpace, options::EncoderOptions};
@@ -11,6 +12,7 @@ const AVIF: u32 = 1;
 const TIFF: u32 = 2;
 const JXL: u32 = 3;
 const WEBP: u32 = 4;
+const SVG: u32 = 5;
 
 fn rgba_len(w: u32, h: u32) -> Option<usize> {
     let pixels = u64::from(w) * u64::from(h);
@@ -40,6 +42,7 @@ fn decode(format: u32, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         }
         TIFF => read_frame(image::codecs::tiff::TiffDecoder::new(Cursor::new(bytes)).ok()?),
         JXL => read_frame(jxl_oxide::integration::JxlDecoder::new(bytes).ok()?),
+        SVG => svg::decode(bytes),
         _ => None,
     }
 }

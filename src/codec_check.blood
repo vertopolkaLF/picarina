@@ -3,6 +3,18 @@ namespace picarina
 // Headless integration check against the DLL staged next to the test executable.
 pub fn check_codecs() -> u8 needs { Win32Sys, std.sys.Fs, std.sys.Stdio } {
     try {
+        // Exercise the same SVG path as the gallery, including clipboard HTML.
+        let html = "<div><svg xmlns='http://www.w3.org/2000/svg' width='64' height='32'><rect width='64' height='32' fill='red'/><text font-family='Arial' fill='white' font-size='24'><tspan x='2' y='26'>Fall</tspan></text></svg></div>"
+        let raw = std.bytes.of_str(html)
+        let badge = decode_image(raw.view_of(), .Svg)?
+        if badge.w != 64u32 || badge.h != 32u32 || badge.pixels[0] != 255u8 || badge.pixels[1] != 0u8 { return 8u8 }
+        let white = 0u64
+        let i = 0u64
+        while i < badge.pixels.len() {
+            if badge.pixels[i + 1u64] > 200u8 && badge.pixels[i + 2u64] > 200u8 { white += 1u64 }
+            i += 4u64
+        }
+        if white < 50u64 { return 9u8 }
         let png = std.sys.Fs.read("assets/app-32.png")?
         let src = decode_image(png.view_of(), .Png)?
         let webp = encode_image(src, .Webp, ConvertOptions { webp_lossy: true, quality: 78u8,
