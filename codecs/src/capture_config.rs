@@ -1,0 +1,325 @@
+//! Native settings store for the Blood UI. Only patch fields exposed by the
+//! capture form. Editor-owned tool layouts, recipes and unknown keys survive.
+use serde_json::{json, Value};
+use std::{fs, os::windows::ffi::OsStrExt, path::Path};
+use windows::Media::Ocr::OcrEngine;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn WritePrivateProfileStringW(
+        section: *const u16,
+        key: *const u16,
+        value: *const u16,
+        path: *const u16,
+    ) -> i32;
+}
+
+fn defaults(folder: &str) -> Value {
+    let mut data: Value = serde_json::from_str(include_str!("capture_defaults.json")).unwrap();
+    data["Folder"] = json!(folder);
+    data
+}
+
+fn blank() -> Value {
+    defaults("")["Flows"][0].take()
+}
+
+fn flatten(template: &Value, src: &Value) -> Vec<Value> {
+    let mut values = vec![];
+    for (key, fallback) in template.as_object().unwrap() {
+        if fallback.is_array() {
+            continue;
+        }
+        if fallback.is_object() {
+            for mut pair in flatten(fallback, &src[key]) {
+                pair["key"] = json!(format!("{}.{}", key, pair["key"].as_str().unwrap()));
+                values.push(pair);
+            }
+        } else {
+            let v = src.get(key).filter(|v| !v.is_null()).unwrap_or(fallback);
+            let raw = v
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| v.to_string());
+            values.push(json!({"key":key, "value":raw}));
+        }
+    }
+    values
+}
+
+type Result<T> = std::result::Result<T, String>;
+
+fn patch(dst: &mut Value, template: &Value, values: &Value) -> Result<()> {
+    for pair in values.as_array().ok_or("Missing settings")? {
+        let key = pair["key"].as_str().ok_or("Missing key")?;
+        let raw = pair["value"].as_str().ok_or("Missing value")?;
+        let (field, expected) = if let Some((outer, inner)) = key.split_once('.') {
+            (&mut dst[outer][inner], &template[outer][inner])
+        } else {
+            (&mut dst[key], &template[key])
+        };
+        *field = match expected {
+            Value::String(_) => json!(raw),
+            Value::Bool(_) => json!(raw.parse::<bool>().map_err(|_| format!("Invalid {key}"))?),
+            Value::Number(_) => json!(raw.parse::<i32>().map_err(|_| format!("Invalid {key}"))?),
+            _ => return Err(format!("Unknown option {key}")),
+        };
+    }
+    Ok(())
+}
+
+fn read(root: &Path) -> Result<Value> {
+    let mut data: Value = match fs::read(root.join("Capture.json")) {
+        Ok(bytes) => serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+            .map_err(|_| "Invalid Capture.json")?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !data.is_object() {
+        return Err("Invalid capture preferences".into());
+    }
+    if data.get("Flows").is_none() {
+        data["Flows"] = defaults("")["Flows"].take();
+    }
+    let flows = data["Flows"]
+        .as_array_mut()
+        .filter(|f| (4..=257).contains(&f.len()))
+        .ok_or("Incomplete capture workflows")?;
+    let mut ids = std::collections::HashSet::new();
+    for (i, f) in flows.iter_mut().enumerate() {
+        if !f.is_object() {
+            return Err("Invalid workflow".into());
+        }
+        if i < 4 {
+            f["Id"] = json!(i);
+        }
+        let id = f["Id"].as_u64().ok_or("Missing workflow ID")?;
+        if id > 60000 || !ids.insert(id) {
+            return Err("Invalid workflow ID".into());
+        }
+    }
+    Ok(data)
+}
+
+fn model(data: &Value, folder: &str) -> Value {
+    let mut languages = vec![];
+    if let Ok(available) = OcrEngine::AvailableRecognizerLanguages() {
+        for lang in available {
+            if let Ok(tag) = lang.LanguageTag() {
+                languages.push(tag.to_string());
+            }
+        }
+    }
+    languages.sort();
+    let recipes: Vec<_> = data["Recipes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["Name"].as_str())
+        .collect();
+    let flow = blank();
+    let mut next = data["NextFlowId"].as_u64().unwrap_or(4);
+    let flows: Vec<_> = data["Flows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let id = f["Id"].as_u64().unwrap();
+            next = next.max(id + 1);
+            json!({"id":id,"values":flatten(&flow,f)})
+        })
+        .collect();
+    json!({"values":flatten(&defaults(folder),data),"flows":flows,"next_id":next,
+        "blank":flatten(&flow,&Value::Null),"languages":languages,"recipes":recipes})
+}
+
+fn active(f: &Value) -> bool {
+    [
+        "Quick",
+        "Editor",
+        "Save",
+        "SaveAs",
+        "Pin",
+        "Print",
+        "History",
+        "Thumbnail",
+        "Reveal",
+        "Beautify",
+        "ApplyWatermark",
+        "RunApp",
+        "Analyze",
+        "ShowText",
+        "ShowQR",
+    ]
+    .iter()
+    .any(|k| f[*k] == true)
+        || f["Clipboard"] != "Image"
+        || f["Notify"] == false
+        || f["Effect"] != "Original"
+        || f["Recipe"] != ""
+}
+
+fn write(root: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let tmp = root.join(format!(".{name}.{}.tmp", std::process::id()));
+    fs::write(&tmp, bytes)
+        .and_then(|_| fs::rename(&tmp, root.join(name)))
+        .map_err(|e| e.to_string())
+}
+
+fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
+    patch(&mut data, &defaults(""), &model["values"])?;
+    if !Path::new(data["Folder"].as_str().unwrap_or("")).is_absolute()
+        || data["Pattern"].as_str().unwrap_or("").trim().is_empty()
+    {
+        return Err("Enter a full capture folder and filename pattern.".into());
+    }
+    let template = blank();
+    let mut profiles = vec![];
+    let mut names = String::from("\u{feff}[Workflows]\r\n");
+    let items = model["flows"]
+        .as_array()
+        .filter(|f| (4..=257).contains(&f.len()))
+        .ok_or("Invalid workflows")?;
+    for item in items {
+        let id = item["id"].as_u64().ok_or("Missing workflow ID")?;
+        let mut flow = data["Flows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["Id"] == id)
+            .cloned()
+            .unwrap_or_else(|| json!({"Id":id}));
+        patch(&mut flow, &template, &item["values"])?;
+        let name = flow["Name"].as_str().unwrap_or("").trim().to_owned();
+        if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+            return Err(format!("Workflow {id} needs a name (1 to 64 characters)."));
+        }
+        flow["Name"] = json!(name);
+        let folder = flow["Folder"].as_str().unwrap_or("");
+        if !folder.is_empty() && !Path::new(folder).is_absolute() {
+            return Err(format!("Choose a full folder path for {name}."));
+        }
+        if flow["RunApp"] == true {
+            let file = Path::new(flow["ExternalApp"].as_str().unwrap_or(""));
+            if !file.is_absolute()
+                || !file.is_file()
+                || !file
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+            {
+                return Err(format!("Choose an executable for {name}."));
+            }
+        }
+        if flow["ApplyWatermark"] == true
+            && flow["Watermark"].as_str().unwrap_or("").trim().is_empty()
+        {
+            return Err(format!("Enter watermark text for {name}."));
+        }
+        if id != 0 {
+            names.push_str(&format!("{id}={name}\r\n"));
+        }
+        profiles.push(flow);
+    }
+    data["Flows"] = Value::Array(profiles);
+    data["NextFlowId"] = model["next_id"].clone();
+    let enabled = active(&data["Flows"][0]);
+    data["HasWorkflow"] = json!(enabled);
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    write(
+        root,
+        "Capture.json",
+        &serde_json::to_vec(&data).map_err(|e| e.to_string())?,
+    )?;
+    write(
+        root,
+        "Workflows.ini",
+        &names
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    )?;
+    let path: Vec<_> = root
+        .join("Capture.ini")
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+    for key in ["Adjust", "Cursor", "HideLens", "Workflow"] {
+        let yes = if key == "Workflow" {
+            enabled
+        } else {
+            data[key] == true
+        };
+        if unsafe {
+            WritePrivateProfileStringW(
+                wide("Capture").as_ptr(),
+                wide(key).as_ptr(),
+                wide(if yes { "1" } else { "0" }).as_ptr(),
+                path.as_ptr(),
+            )
+        } == 0
+        {
+            return Err("Could not update quick capture settings".into());
+        }
+    }
+    Ok(())
+}
+
+/// # Safety
+/// Input is a UTF-8 folder on load or the edited model on save. The caller
+/// consumes the result with pp_take on this same thread, including errors.
+#[no_mangle]
+pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: usize) -> i64 {
+    let response = std::panic::catch_unwind(|| -> Result<Vec<u8>> {
+        let input = std::str::from_utf8(std::slice::from_raw_parts(input, len))
+            .map_err(|_| "Invalid settings text")?;
+        let base = std::env::var_os("LOCALAPPDATA").ok_or("No local profile")?;
+        let root = Path::new(&base).join("Picarina");
+        let data = read(&root)?;
+        if commit == 0 {
+            return serde_json::to_vec(&model(&data, input)).map_err(|e| e.to_string());
+        }
+        save(
+            &root,
+            data,
+            &serde_json::from_str(input).map_err(|_| "Invalid capture draft")?,
+        )?;
+        Ok(vec![])
+    })
+    .unwrap_or_else(|_| Err("Invalid capture settings".into()));
+    let (bytes, sign) = match response {
+        Ok(v) => (v, 1),
+        Err(msg) => (msg.into_bytes(), -1),
+    };
+    let len = bytes.len();
+    super::RESULT.replace(bytes);
+    sign * len as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn capture_round_trip() {
+        let root = std::env::temp_dir().join(format!("picarina-form-{}", std::process::id()));
+        let mut data = read(&root).unwrap();
+        data["ToolKeys"] = json!({"Pen":"X"});
+        let mut draft = model(&data, &root.to_string_lossy());
+        let mut profile = draft["flows"][1].clone();
+        profile["id"] = json!(45);
+        draft["flows"].as_array_mut().unwrap().push(profile);
+        draft["next_id"] = json!(46);
+        save(&root, data, &draft).unwrap();
+        let mut back = read(&root).unwrap();
+        assert_eq!(back["ToolKeys"]["Pen"], "X");
+        assert_eq!(back["Flows"][4]["Id"], 45);
+        assert!(!active(&back["Flows"][0]));
+        assert_eq!(back["Pointer"]["Radius"], 24);
+        assert_eq!(back["Flows"][1]["Editor"], true);
+        assert_eq!(back["NextFlowId"], 46);
+        back["Flows"][0]["History"] = json!(true);
+        assert!(active(&back["Flows"][0]));
+        fs::remove_dir_all(root).unwrap();
+    }
+}

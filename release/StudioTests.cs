@@ -189,47 +189,16 @@ namespace Picarina.Studio {
             MediaTests();
         }
 
-        static void PreferencesTests(string folder) {
-            var prefs = Preferences.Build(new Settings());
-            try {
-                var content = (FrameworkElement)prefs.Content;
-                void Render(string key) {
-                    content.Measure(new Size(820, 666));
-                    content.Arrange(new Rect(0, 0, 820, 666));
-                    content.UpdateLayout();
-                    var canvas = new RenderTargetBitmap(820, 666, 96, 96, PixelFormats.Pbgra32);
-                    canvas.Render(content);
-                    if (folder != null)
-                        Store.Write(Path.Combine(folder, key + ".png"), Raster.Encode(canvas, ".png"));
-                }
-                Render("preferences");
-                var nav = (StackPanel)((DockPanel)((Border)prefs.Content).Child).Children[0];
-                int i = 0;
-                Check(nav.Children.OfType<Button>().Count(b => b.Visibility == Visibility.Collapsed) == 2, "Recording and pointer controls hidden by default");
-                foreach (var button in nav.Children.OfType<Button>()) {
-                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Render("preferences-" + (++i));
-                }
-                Check(i == 8 && nav.Children.OfType<Button>().All(b => b.Visibility == Visibility.Visible), "All capture preference pages including Extras");
-                nav.Children.OfType<Button>().ElementAt(2).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                System.Collections.Generic.IEnumerable<DependencyObject> Descendants(DependencyObject root) {
-                    for (int n = 0; n < VisualTreeHelper.GetChildrenCount(root); n++) {
-                        var child = VisualTreeHelper.GetChild(root, n);
-                        yield return child;
-                        foreach (var next in Descendants(child))
-                            yield return next;
-                    }
-                }
-                Render("profiles");
-                var chooser = Descendants(content).OfType<ComboBox>().Single(c => c.Name == "ProfilePicker");
-                Check(chooser.Items.Count == 3, "Built-in workflow list");
-                foreach (var buttonName in new[] { "New", "Duplicate", "Remove custom workflow" }) {
-                    var b = Descendants(content).OfType<Button>().Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == buttonName);
-                    b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Render("profiles-" + chooser.Items.Count);
-                }
-                Check(chooser.Items.Count == 4 && ((Flow)((ComboBoxItem)chooser.SelectedItem).Tag).Id == 4, "Add, duplicate, delete workflow");
-            } finally { prefs.Close(); }
+        static void CaptureDefaultsTest() {
+            // The native form must agree with the editor on first-run defaults.
+            using var stream = typeof(Tests).Assembly.GetManifestResourceStream("capture_defaults.json");
+            using var reader = new StreamReader(stream);
+            var json = Store.Json();
+            var native = json.Deserialize<Settings>(reader.ReadToEnd());
+            var original = new Settings { Folder = "" };
+            for (int i = 0; i < 4; i++)
+                native.Flows[i].Id = i;
+            Check(json.Serialize(native) == json.Serialize(original), "Native capture defaults match Studio");
         }
 
         static void EditorTests(string folder) {
@@ -543,7 +512,7 @@ namespace Picarina.Studio {
                 RasterTests();
                 Store.Root = Path.Combine(Path.GetTempPath(), "Picarina Studio tests " + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(Store.Root);
-                try { DocumentTests(); CaptureTests(); LayerTests(); WorkflowTests(); EditorTests(args.FirstOrDefault()); PreferencesTests(args.FirstOrDefault()); } finally { Directory.Delete(Store.Root, true); }
+                try { DocumentTests(); CaptureTests(); LayerTests(); WorkflowTests(); CaptureDefaultsTest(); EditorTests(args.FirstOrDefault()); } finally { Directory.Delete(Store.Root, true); }
                 Console.WriteLine("Studio tests passed");
                 return 0;
             } catch (Exception ex) {

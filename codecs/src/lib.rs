@@ -7,6 +7,8 @@ use zune_core::{bit_depth::BitDepth, colorspace::ColorSpace, options::EncoderOpt
 
 #[cfg(windows)]
 mod ocr;
+#[cfg(windows)]
+mod capture_config;
 
 const AVIF: u32 = 1;
 const TIFF: u32 = 2;

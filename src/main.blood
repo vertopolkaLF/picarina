@@ -2,6 +2,7 @@ namespace picarina
 
 enum CliAction {
     OpenSettings
+    CaptureSettings
     StartBackground
     PastePng
     QuitRunning
@@ -22,6 +23,7 @@ fn parse_cli_args(args: [str]) -> CliAction {
         if a == "--quit" || a == "--exit" {
             return .QuitRunning
         }
+        if a == "--capture-settings" { return .CaptureSettings }
         if a == "--paste-png" {
             return .PastePng
         }
@@ -81,7 +83,8 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
     let now_unix = win32_unix_secs()
     match action {
         .Studio { task } => {
-            if Win32Sys.studio(task) == 0i32 { show_error_card(mut state, "Picarina Studio", "Could not start the capture tools") }
+            if task == 54u32 { state.pending_capture_tab = true }
+            else if Win32Sys.studio(task) == 0i32 { show_error_card(mut state, "Picarina Studio", "Could not start the capture tools") }
         }
         .CaptureArea | .CaptureDesktop => {
             state.capturing = win32_screenshot(action == .CaptureDesktop, state.config.ui_scale_milli)
@@ -165,6 +168,10 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
 }
 
 fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.sys.Fs } {
+    if payload == "capture-settings" {
+        state.pending_capture_tab = true
+        return
+    }
     if payload == "open-settings" {
         state.settings_visible = true
         state.pending_focus_settings = true
@@ -422,6 +429,7 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
             },
         )
         sh.on_close(.HideSettings)
+        sh.on_change { w => if w.focused { .Noop } else { .CommitCaptureInput } }
     }
 
     let work_right = state.work_area.left + state.work_area.width
@@ -695,6 +703,7 @@ fn flush_side_effects(
                 state.pending_focus_settings = true
             }
             .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+            .TrayCaptureSettings => state.pending_capture_tab = true
             .TrayCaptureArea => trigger_hotkey_action(mut state, .CaptureArea)
             .TrayCaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
             .Screenshot { w, h, preview } => {
@@ -762,6 +771,17 @@ fn flush_side_effects(
                 state.hk_editor.record_live = .None
             }
         }
+    }
+
+    if state.pending_capture_tab {
+        state.pending_capture_tab = false
+        state.settings_visible = true
+        state.pending_focus_settings = true
+        if !r.send(mut state, .Settings, .SelectTab { tab: .Capture }, update_app) {
+            state.active_tab = .Capture
+            state.content_scroll_target = 0.0
+        }
+        dirty = true
     }
 
     // 2. Apply pending cancels before queuing new jobs.
@@ -997,6 +1017,7 @@ fn flush_side_effects(
         handle_converter_export(mut state, true)
     }
 
+    if sync_capture_options(mut state) { dirty = true }
     if resume_converter(mut state) { dirty = true }
     // 7. Apply frameless subclass, upload real app icon, release stale textures, and upload previews.
     sync_window_assets(mut state, mut r) || dirty
@@ -1089,10 +1110,14 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             dirty = true
         }
     }
-    if r.is_open(.Settings) && (state.active_tab == .Convert || state.preset_editor_open) {
+    if r.is_open(.Settings) && (state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open) {
         let _ = r.with_window(.Settings) { mut win =>
             let host = win.host_handle()
-            if state.preset_editor_open {
+            if state.active_tab == .Capture {
+                for i in 0u64..state.capture_options.editors.len() {
+                    shape_input(mut state.capture_options.editors[i].text, host)
+                }
+            } else if state.preset_editor_open {
                 shape_inputs(mut state.preset_draft, host)
             } else {
                 shape_inputs(mut state.converter, host)
@@ -1251,7 +1276,7 @@ fn is_studio_candidate(args: [str]) -> bool {
     if args.len() == 2u64 { return args[0] == "--edit" || args[0] == "--run" }
     if args.len() != 1u64 || !args[0].starts_with("--") { return false }
     match args[0] {
-        "--background" | "--quit" | "--exit" | "--paste-png" | "--settings" |
+        "--background" | "--quit" | "--exit" | "--paste-png" | "--settings" | "--capture-settings" |
         "--register-previews" | "--unregister-previews" | "--refresh-svg-thumbnails" |
         "--refresh-jxl-thumbnails" | "--register-viewer" | "--unregister-viewer" |
         "--viewer-defaults" | "--register-explorer-menu" | "--unregister-explorer-menu" |

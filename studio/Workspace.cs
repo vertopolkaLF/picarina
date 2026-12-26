@@ -101,7 +101,7 @@ namespace Picarina.Studio {
                 if (all.Length == 0) {
                     cards.Add(UI.Box(UI.Col(UI.Heading("No captures here"),
                         UI.Label("Turn on editable history in Capture settings or save a copy from the editor. You can filter by date and time.", 13, "Muted"),
-                        UI.Btn("Capture settings", () => Preferences.Open(settings, win), "settings_3"))));
+                        UI.Btn("Capture settings", Preferences.Open, "settings_3"))));
                     return;
                 }
                 foreach (var path in all.Skip(page * perPage).Take(perPage)) {

@@ -665,6 +665,7 @@ static uint64_t show_tray_menu(POINT pt) {
     DestroyMenu(menu);
     DestroyWindow(hwnd);
 
+    if (cmd == STUDIO_MENU_BASE + 54) return PP_EV_TRAY_CAPTURE_SETTINGS;
     if (cmd > STUDIO_MENU_BASE && cmd <= STUDIO_MENU_BASE + STUDIO_PROFILE_BASE + STUDIO_PROFILE_MAX)
         return studio_run(cmd - STUDIO_MENU_BASE, foreground) ? PP_EV_NONE : PP_EV_SHOT_FAILED;
     switch (cmd) {
@@ -2223,6 +2224,8 @@ static int64_t dialog_paths(const wchar_t *path, uint8_t *buf, size_t cap) {
     return (size_t)used > cap ? -used : used;
 }
 
+#include "capture_options.h"
+
 int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap) {
     // Keep the selection for the second call when the UTF-8 result exceeds buf_cap.
     static wchar_t path[65536];
@@ -2239,6 +2242,9 @@ int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_ca
     if (filter_kind == 1) {
         ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
         ofn.lpstrTitle = L"Import Picarina Settings";
+    } else if (filter_kind == 2 || filter_kind == 3) {
+        ofn.lpstrFilter = filter_kind == 2 ? L"Application\0*.exe\0" : L"ONNX model\0*.onnx\0";
+        ofn.lpstrTitle = filter_kind == 2 ? L"Choose application" : L"Choose model";
     } else {
         ofn.lpstrFilter =
             L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl)\0"
@@ -2272,7 +2278,7 @@ int64_t pp_win_choose_folder(const uint8_t *initial, size_t len, uint8_t *buf, s
         hr = dialog->lpVtbl->GetOptions(dialog, &flags);
         if (SUCCEEDED(hr)) hr = dialog->lpVtbl->SetOptions(dialog,
             flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
-        dialog->lpVtbl->SetTitle(dialog, L"Save converted images in");
+        dialog->lpVtbl->SetTitle(dialog, L"Choose output folder");
         if (len) {
             wchar_t *dir = utf8_to_wide_alloc(initial, len);
             IShellItem *start = NULL;

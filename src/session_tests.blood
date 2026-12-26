@@ -14,6 +14,12 @@ test "a single image goes directly to the viewer without tray IPC" {
     assert parse_cli_args(empty.view_of()) is .OpenSettings
 }
 
+test "capture settings opens the main window through the tray" {
+    let args: Vec<str> = ["--capture-settings"]
+    assert !is_studio_candidate(args.view_of())
+    assert cli_command(parse_cli_args(args.view_of())) == "capture-settings"
+}
+
 test "background relaunch sends no command to the running tray" {
     let args: Vec<str> = ["--background"]
     assert cli_command(parse_cli_args(args.view_of())).is_empty()

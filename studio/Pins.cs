@@ -86,13 +86,14 @@ namespace Picarina.Studio {
                 UI.Btn("", Copy, "copy", tip: "Copy original"),
                 UI.Btn("", Reset, "restore", tip: "Reset scale and opacity"),
                 UI.Btn("", Edit, "edit", tip: "Open editor"),
-                UI.Btn("", () => { Preferences.Open(settings, win); Apply(); }, "settings_3", tip: "Pin options"),
+                UI.Btn("", Preferences.Open, "settings_3", tip: "Pin options"),
                 UI.Btn("", win.Close, "close", tip: "Close")), "Panel", 3, 10);
             tools.Visibility = Visibility.Collapsed;
             tools.VerticalAlignment = VerticalAlignment.Top;
             tools.HorizontalAlignment = HorizontalAlignment.Center;
             tools.Margin = new Thickness(4);
             win.Content = new Grid().Add(frame, tools);
+            Preferences.Listen(win, settings, Apply);
             win.SourceInitialized += (_, __) => {
                 handle = new WindowInteropHelper(win).Handle;
                 SetProp(handle, Flag, new IntPtr(1));

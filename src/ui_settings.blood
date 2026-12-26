@@ -4,7 +4,9 @@ priv fn tab_label(tab: SettingsTab) -> str {
     match tab {
         .General => "General"
         .Hotkeys => "Hotkeys"
-        .Convert => "Convert"
+        .Viewer => "Viewer"
+        .Capture => "Capture"
+        .Convert => "Converter"
         .Presets => "Presets"
         .About => "About"
     }
@@ -14,6 +16,8 @@ priv fn tab_icon(tab: SettingsTab) -> UiIcon {
     match tab {
         .General => .General
         .Hotkeys => .Hotkeys
+        .Viewer => .Desktop
+        .Capture => .CaptureArea
         .Convert => .Convert
         .Presets => .Sliders
         .About => .About
@@ -72,10 +76,14 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 
     // Modal bindings are exclusive so recording a shortcut cannot launch the converter.
     v.stack("settings_root", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
-        if !state.confirm_reset_open && !state.hk_editor.open {
+        if !state.confirm_reset_open && !state.hk_editor.open && state.capture_options.picker is .None {
             let ctrl = ui.Mods { cmd: true }
             if state.active_tab == .Presets && state.preset_editor_open {
                 v.key(.Escape, ui.Mods {}, .CancelPreset)
+            } else if state.active_tab == .Capture {
+                if state.capture_options.editing is .Some(_) {
+                    v.key(.Enter, ui.Mods {}, .CommitCaptureInput)
+                }
             } else {
                 if state.active_tab != .Convert || !input_active(state.converter) {
                     v.key(.Char { ch: 118u32 }, ctrl, .ConverterPasteClipboard)
@@ -87,6 +95,8 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             v.key(.Char { ch: 51u32 }, ctrl, .SelectTab { tab: .Convert })
             v.key(.Char { ch: 52u32 }, ctrl, .SelectTab { tab: .Presets })
             v.key(.Char { ch: 53u32 }, ctrl, .SelectTab { tab: .About })
+            v.key(.Char { ch: 54u32 }, ctrl, .SelectTab { tab: .Viewer })
+            v.key(.Char { ch: 55u32 }, ctrl, .SelectTab { tab: .Capture })
             bind_ui_scale_keys(mut v)
         }
 
@@ -102,10 +112,13 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                 draw_sheet_header(state, mut v)
                 v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0x080A10u32, 0.55)) }) })
 
+                if state.active_tab == .Capture { draw_capture_pages(state, mut v) }
                 v.col("content_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                     v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 22.0, pad: ui.Insets.all(content_padding(v.width())) }) { mut v =>
                         match state.active_tab {
                             .General => draw_tab_general(state, mut v)
+                            .Viewer => draw_tab_viewer(state, mut v, "")
+                            .Capture => draw_capture_options(state, mut v)
                             .Hotkeys => draw_tab_hotkeys(state, mut v)
                             .Presets => draw_tab_presets(state, mut v)
                             .Convert => draw_tab_convert(state, mut v)
@@ -125,6 +138,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             }
         }
 
+        if state.active_tab == .Capture && state.capture_options.picker is .Some(_) { draw_capture_picker(state, mut v) }
         if state.confirm_reset_open {
             draw_reset_modal(state, mut v)
         }
@@ -168,7 +182,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, key: str,
     tab: SettingsTab, active: bool, number: u64, width: f32) {
     let compact = width < 150.0
-    let height = 40.0
+    let height = if v.height() < 580.0 { 34.0 } else { 40.0 }
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: height } }) { mut v =>
         let hovered = v.hover_within(v.scope_id())
         let (h, p, fill) = neon_interaction(mut v, fx, .SelectTab { tab })
@@ -271,10 +285,12 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         }
 
         v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .Presets, .About]
+            // Keep the original five keyboard shortcuts stable.
+            let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
+            let shortcuts: Vec<u64> = [1u64, 2u64, 6u64, 7u64, 3u64, 4u64, 5u64]
             for i in 0u64..tabs.len() {
                 let tab = tabs[i]
-                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, i + 1u64, width - 2.0 * side_pad)
+                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, shortcuts[i], width - 2.0 * side_pad)
             }
         }
 
@@ -381,10 +397,10 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                         draw_btn_primary(mut v, state.btn_fx, "new_preset", "New preset", .OpenPreset { id: .None })
                     }
                 }
-                .About => ()
+                .Capture | .Viewer | .About => ()
             }
             let vsep_st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })
-            if state.active_tab != .About {
+            if state.active_tab != .About && state.active_tab != .Viewer && state.active_tab != .Capture {
                 v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
             }
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
@@ -432,15 +448,11 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
 
     // Behavior grouped card
     let show_auto = matches_search(q, "launch windows startup background autostart")
-    let show_capture = matches_search(q, "capture screenshots workflow editor history after capture recording ocr settings")
+    let show_capture = !q.is_empty() && matches_search(q, "capture screenshots workflow editor history after capture recording ocr settings")
     let show_dur = matches_search(q, "card duration time visibility seconds popup")
     let show_menu = matches_search(q, "file explorer context menu right click view convert with picarina")
-    let show_viewer = matches_search(q, "default image viewer choose defaults windows open with file associations formats jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw")
     let show_picker = matches_search(q, "background keyboard chooser picker focus format paste active app")
-    let show_svg = matches_search(q, "file explorer svg thumbnails previews")
-    let show_jxl = matches_search(q, "file explorer jpeg xl jxl thumbnails previews")
-    let show_pane = matches_search(q, "file explorer preview pane svg jxl jpeg xl alt p")
-    if show_auto || show_menu || show_viewer || show_picker || show_dur || show_svg || show_jxl || show_pane {
+    if show_auto || show_menu || show_picker || show_dur {
         v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
             draw_section_heading(mut v, "sh_behavior", "Behavior")
             draw_grouped_card(mut v, "behavior_card") { mut v =>
@@ -462,38 +474,6 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     draw_setting_row(mut v, "row_explorer", state.icons, .Explorer,
                         "File Explorer menu", "Show View and Convert on images.") { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_explorer", state.explorer_menu_enabled, .ToggleExplorerMenu)
-                    }
-                    need_sep = true
-                }
-                if show_svg {
-                    if need_sep { draw_hairline(mut v, "sep_svg") }
-                    draw_setting_row(mut v, "row_svg", state.icons, .Explorer,
-                        "SVG thumbnails", "Show vector images in File Explorer.") { mut v =>
-                        draw_pill_switch(mut v, state.btn_fx, "sw_svg", state.svg_thumbnails, .TogglePreview { group: 1i32 })
-                    }
-                    need_sep = true
-                }
-                if show_jxl {
-                    if need_sep { draw_hairline(mut v, "sep_jxl") }
-                    draw_setting_row(mut v, "row_jxl", state.icons, .Explorer,
-                        "JPEG XL thumbnails", "Show JXL images in File Explorer.") { mut v =>
-                        draw_pill_switch(mut v, state.btn_fx, "sw_jxl", state.jxl_thumbnails, .TogglePreview { group: 2i32 })
-                    }
-                    need_sep = true
-                }
-                if show_pane {
-                    if need_sep { draw_hairline(mut v, "sep_pane") }
-                    draw_setting_row(mut v, "row_pane", state.icons, .Explorer,
-                        "File Explorer preview pane", "Preview SVG and JXL files with Alt+P.") { mut v =>
-                        draw_pill_switch(mut v, state.btn_fx, "sw_pane", state.preview_pane, .TogglePreview { group: 3i32 })
-                    }
-                    need_sep = true
-                }
-                if show_viewer {
-                    if need_sep { draw_hairline(mut v, "sep_viewer") }
-                    draw_setting_row(mut v, "row_viewer", state.icons, .Mica,
-                        "Default image viewer", "Choose file types in Windows Settings.") { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_viewer", "Choose defaults", .ChooseViewerDefaults)
                     }
                     need_sep = true
                 }
@@ -529,6 +509,8 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
         }
     }
 
+    if !q.is_empty() { draw_tab_viewer(state, mut v, q) }
+
     // Configuration grouped card
     let show_exp = matches_search(q, "export json backup save config")
     let show_imp = matches_search(q, "import json restore load config")
@@ -555,7 +537,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     if need_sep { draw_hairline(mut v, "sep_capture") }
                     draw_setting_row(mut v, "row_capture", state.icons, .CaptureArea,
                         "Screenshots", "Saving, history, recording and actions after capture.") { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_capture", "Capture settings", .OpenCaptureSettings)
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_capture", "Capture settings", .SelectTab { tab: .Capture })
                     }
                     need_sep = true
                 }
@@ -563,6 +545,51 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                     if need_sep { draw_hairline(mut v, "sep_rst") }
                     draw_setting_row(mut v, "row_rst", state.icons, .Reset, "Reset settings", "Restore default preferences and hotkeys.") { mut v =>
                         draw_btn_danger(mut v, state.btn_fx, "btn_rst", "Reset…", .OpenResetConfirm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_tab_viewer(state: view AppState, mut v: ui.View<Msg>, q: str) {
+    let show_viewer = matches_search(q, "default image viewer choose defaults windows open with file associations formats jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw")
+    let show_svg = matches_search(q, "file explorer svg thumbnails previews")
+    let show_jxl = matches_search(q, "file explorer jpeg xl jxl thumbnails previews")
+    let show_pane = matches_search(q, "file explorer preview pane svg jxl jpeg xl alt p")
+    if show_viewer || show_svg || show_jxl || show_pane {
+        v.col("sec_viewer", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+            draw_section_heading(mut v, "sh_viewer", "Windows integration")
+            draw_grouped_card(mut v, "viewer_card") { mut v =>
+                let need_sep = false
+                if show_viewer {
+                    draw_setting_row(mut v, "row_viewer", state.icons, .Mica,
+                        "Default image viewer", "Choose file types in Windows Settings.") { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_viewer", "Choose defaults", .ChooseViewerDefaults)
+                    }
+                    need_sep = true
+                }
+                if show_svg {
+                    if need_sep { draw_hairline(mut v, "sep_svg") }
+                    draw_setting_row(mut v, "row_svg", state.icons, .Explorer,
+                        "SVG thumbnails", "Show vector images in File Explorer.") { mut v =>
+                        draw_pill_switch(mut v, state.btn_fx, "sw_svg", state.svg_thumbnails, .TogglePreview { group: 1i32 })
+                    }
+                    need_sep = true
+                }
+                if show_jxl {
+                    if need_sep { draw_hairline(mut v, "sep_jxl") }
+                    draw_setting_row(mut v, "row_jxl", state.icons, .Explorer,
+                        "JPEG XL thumbnails", "Show JXL images in File Explorer.") { mut v =>
+                        draw_pill_switch(mut v, state.btn_fx, "sw_jxl", state.jxl_thumbnails, .TogglePreview { group: 2i32 })
+                    }
+                    need_sep = true
+                }
+                if show_pane {
+                    if need_sep { draw_hairline(mut v, "sep_pane") }
+                    draw_setting_row(mut v, "row_pane", state.icons, .Explorer,
+                        "File Explorer preview pane", "Preview SVG and JXL files with Alt+P.") { mut v =>
+                        draw_pill_switch(mut v, state.btn_fx, "sw_pane", state.preview_pane, .TogglePreview { group: 3i32 })
                     }
                 }
             }

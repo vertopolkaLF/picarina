@@ -17,7 +17,7 @@ namespace Picarina.Studio {
         public string Name = "Default", Clipboard = "Image", Effect = "Original", Recipe = "";
         public bool Quick, Editor, Save, SaveAs, Pin, Print, Thumbnail, Reveal, History, Notify = true;
         public int Strength = 20, ThumbnailSize = 320;
-        public bool Beautify, ApplyWatermark, Analyze, ShowText, ShowQR;
+        public bool Beautify = false, ApplyWatermark = false, Analyze, ShowText, ShowQR;
         public string Watermark = "", ExternalApp = "", ExternalArgs = "\"{file}\"";
         public bool RunApp;
         public Backdrop Frame = new Backdrop { Mode = 3 };
@@ -28,11 +28,13 @@ namespace Picarina.Studio {
         public string Pattern = "Screenshot {yyyy}-{MM}-{dd} {HH}-{mm}-{ss}", Format = "png", FFmpeg = "", Audio = "";
         public int Quality = 92, HistoryLimit = 30, Delay = 3, Fps = 30, GifFps = 12, PreRoll = 3;
         public int ScrollDelay = 450, ScrollLimit = 30000, ScrollStep = 3, Interval = 5, AutoCount = 10;
-        public bool Adjust, Cursor, HideLens, JoinLines, ManualScroll, ReverseScroll, CaptureMouse = true, HighlightWhileRecording;
+        // These preferences are edited by the native settings form and read from JSON.
+        public bool Adjust = false, Cursor = false, HideLens = false, JoinLines = false;
+        public bool ManualScroll = false, ReverseScroll = false, CaptureMouse = true, HighlightWhileRecording = false;
         public string OcrLanguage = "";
-        public int OcrScale;
-        public bool ReviewOcr, CopyReviewedText;
-        public bool Snap = true, ConfirmExit = true, OpenActual, RememberWindow, CloseOnCopy;
+        public int OcrScale = 0;
+        public bool ReviewOcr = false, CopyReviewedText = false;
+        public bool Snap = true, ConfirmExit = true, OpenActual = false, RememberWindow = false, CloseOnCopy = false;
         public string Color = "#FF535F", ColorFormat = "HEX", FFmpegPreset = "veryfast", OnnxPath = "";
         public List<string> ToolOrder = new List<string>();
         public List<string> HiddenTools = new List<string>();
@@ -41,7 +43,7 @@ namespace Picarina.Studio {
         public string DefaultAction = "Select";
         public PointerOptions Pointer = new PointerOptions();
         public int PinScale = 100, PinOpacity = 100, PinStep = 10, PinFade = 5, PinMini = 104;
-        public bool PinSmooth = true, PinTop = true, PinBorder;
+        public bool PinSmooth = true, PinTop = true, PinBorder = false;
         public string PinBorderColor = "#78A8FF", PinBackColor = "#0E1016";
         public List<Recipe> Recipes = new List<Recipe>();
         public int NextFlowId = 4;

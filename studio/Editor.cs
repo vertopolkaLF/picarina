@@ -54,6 +54,7 @@ namespace Picarina.Studio {
             MinHeight = Math.Min(480, Height);
             sheets.Add(new Sheet(document, label ?? "Image 1", historyFile));
             prefs = settings;
+            Preferences.Listen(this, prefs);
             RestoreBoundsIfWanted();
             complete = continuation;
             surface = new Surface(this);

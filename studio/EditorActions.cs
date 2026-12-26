@@ -51,7 +51,7 @@ namespace Picarina.Studio {
             ("Save editable project...", ProjectSave),
             ("Save editable copy to history", SaveHistory),
             ("Before / after GIF...", () => Media.BeforeAfter(this, Doc.Source, surface.Preview, prefs)),
-            ("Print...", () => Raster.Print(surface.Preview)), ("Capture settings...", () => Preferences.Open(prefs, this)),
+            ("Print...", () => Raster.Print(surface.Preview)), ("Capture settings...", Preferences.Open),
             ("Customize toolbar and keys...", CustomizeToolbar), ("Keyboard shortcuts", Help), ("Close", Close));
 
         internal void Context() => Menu(

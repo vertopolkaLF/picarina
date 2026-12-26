@@ -125,7 +125,7 @@ namespace Picarina.Studio {
                         Edit(d => d.Flatten());
                         return true;
                     case Key.K:
-                        Preferences.Open(prefs, this);
+                        Preferences.Open();
                         return true;
                     case Key.D1:
                         surface.Fit();

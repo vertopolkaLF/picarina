@@ -10,7 +10,7 @@ using System.Windows.Threading;
 
 namespace Picarina.Studio {
     sealed class PointerOptions {
-        public bool Halo = true, Left = true, Right = true, Middle = true, Ripple = true, Crosshair;
+        public bool Halo = true, Left = true, Right = true, Middle = true, Ripple = true, Crosshair = false;
         public int Radius = 24, Duration = 460, Opacity = 42;
         public string Normal = "#FFCA55", Primary = "#FF7158", Secondary = "#82ACFF", Auxiliary = "#4EE6BD";
     }

@@ -219,6 +219,7 @@ fn load_session(mut state: AppState) -> bool needs { Win32Sys } {
 fn cli_command(cli: view CliAction) -> str {
     match cli {
         .OpenSettings => "open-settings"
+        .CaptureSettings => "capture-settings"
         .StartBackground | .ViewFile { .. } => ""
         .PastePng => "paste-png"
         .QuitRunning => "quit"

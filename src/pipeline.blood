@@ -19,6 +19,8 @@ pub const CANCEL_DURATION_MS: u64 = 1000u64
 pub enum SettingsTab {
     General
     Hotkeys
+    Viewer
+    Capture
     Convert
     Presets
     About
@@ -228,6 +230,8 @@ pub struct AppState {
     pub background_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub app_icon_uploaded: bool = false
     pub icons: IconAtlas
+    pub pending_capture_tab: bool = false
+    pub capture_options: CaptureOptions = CaptureOptions {}
     pub active_tab: SettingsTab = .General
     pub search_query: str = ""
     pub content_scroll_target: f32 = 0.0

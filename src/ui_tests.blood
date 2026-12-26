@@ -251,11 +251,11 @@ test "converter accepts a dropped image and preserves it on a failed replacement
     }
 }
 
-test "settings window renders all five tabs without errors" {
+test "settings window renders all seven tabs without errors" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
-    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .Presets, .About]
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
     let rendered_tabs: u64 = 0u64
     for tab in tabs {
         st.active_tab = tab
@@ -264,7 +264,7 @@ test "settings window renders all five tabs without errors" {
         }
         rendered_tabs += 1u64
     }
-    assert rendered_tabs == 5u64
+    assert rendered_tabs == 7u64
 }
 
 test "settings search filtering and modals render cleanly" {
@@ -1183,7 +1183,7 @@ test "search for SVG offers Windows defaults independently of the Explorer menu"
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
-    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let card = settings_content_body_id().child("sec_viewer").child("viewer_card")
     let id = card.child("row_viewer").child("btn_viewer")
     assert scene.rect_of(id) is .Some(_)
     assert scene.rect_of(card.child("row_explorer")) is .None
@@ -1201,13 +1201,13 @@ test "search for SVG offers Windows defaults independently of the Explorer menu"
 
 test "Explorer preview switches send separate requests" {
     let st = AppState.new(default_config())
-    st.search_query = "file explorer"
+    st.active_tab = .Viewer
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
-    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let card = settings_content_body_id().child("sec_viewer").child("viewer_card")
     let ids: Vec<ui.Id> = [card.child("row_svg").child("sw_svg"), card.child("row_jxl").child("sw_jxl"), card.child("row_pane").child("sw_pane")]
     let group = 1i32
     for id in ids {
@@ -1587,7 +1587,7 @@ test "compact sidebar keeps shortcut hints inside the tab and routes a click onc
     let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
     let nav = ui.key("settings_root").child("layout").child("sidebar").child("nav")
-    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .Presets, .About]
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
     for i in 0u64..tabs.len() {
         let id = nav.child("nav_$i")
         let .Some(tab) = scene.rect_of(id) else { assert false; return }

@@ -30,6 +30,7 @@ extern "C" {
 #define PP_EV_SCREENSHOT        15u
 #define PP_EV_SHOT_CANCELLED    16u
 #define PP_EV_SHOT_FAILED       17u
+#define PP_EV_TRAY_CAPTURE_SETTINGS 18u
 
 // Clipboard kinds written to out_kind[0] by pp_win_clipboard_read.
 #define PP_CLIP_EMPTY 0
@@ -115,6 +116,11 @@ int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_is_maximized(const uint8_t *title_utf8, size_t title_len);
 int32_t pp_win_get_settings_client_size(int32_t *wh, size_t cap);
+int64_t pp_win_capture_config(int32_t save, const uint8_t *data, size_t len);
+int32_t pp_win_capture_links(int32_t mode);
+int32_t pp_win_capture_color(uint32_t rgb);
+int64_t pp_win_capture_audio(uint8_t *result, size_t cap);
+int64_t pp_win_capture_example(const uint8_t *pattern, size_t len, uint8_t *result, size_t cap);
 int32_t pp_win_settings_motion(void);
 int32_t pp_win_background(uint8_t *rgba, size_t cap, uint32_t width, uint32_t height,
                           float scale, float sidebar, float margin, uint32_t phase_ms);

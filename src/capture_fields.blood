@@ -1,0 +1,148 @@
+namespace picarina
+
+@derive(Copy, Eq)
+enum CaptureControl {
+    Switch
+    Number
+    Choice
+    Text
+    Color
+    Folder
+    Exe
+    Model
+    Audio
+    Pattern
+}
+
+struct CaptureField {
+    group: str
+    key: str
+    label: str
+    kind: CaptureControl
+    low: i32 = 0i32
+    high: i32 = 0i32
+}
+
+fn capture_field(group: str, key: str, label: str, kind: CaptureControl, low: i32 = 0i32, high: i32 = 0i32) -> CaptureField {
+    CaptureField { group: group.clone(), key: key.clone(), label: label.clone(), kind, low, high }
+}
+
+fn capture_pages() -> Vec<str> {
+    ["General", "After capture", "Workflows", "Editor and pins", "Scrolling", "Mouse highlight", "Recording"]
+}
+
+// After capture edits the default workflow. Named workflows add their own
+// source and optional overrides for the shared saving preferences.
+fn capture_fields(page: u64) -> Vec<CaptureField> {
+    let fields: Vec<CaptureField> = []
+    match page {
+        0u64 => {
+            fields.push(capture_field("Selection", "Adjust", "Adjust selection before capturing", .Switch))
+            fields.push(capture_field("Selection", "Cursor", "Include the mouse pointer", .Switch))
+            fields.push(capture_field("Selection", "HideLens", "Hide the magnifier by default", .Switch))
+            fields.push(capture_field("Selection", "ColorFormat", "Copy colors as", .Choice))
+            fields.push(capture_field("Selection", "Delay", "Delay in seconds", .Number, 1i32, 300i32))
+            fields.push(capture_field("Selection", "Links", "Allow local picarina:// links with confirmation", .Switch))
+            fields.push(capture_field("Text recognition", "OcrLanguage", "OCR language", .Choice))
+            fields.push(capture_field("Text recognition", "OcrScale", "Text scale", .Choice))
+            fields.push(capture_field("Text recognition", "JoinLines", "Join OCR lines with spaces", .Switch))
+            fields.push(capture_field("Text recognition", "ReviewOcr", "Review text after area OCR", .Switch))
+            fields.push(capture_field("Text recognition", "CopyReviewedText", "Automatically copy text in the review window", .Switch))
+            fields.push(capture_field("Saving", "Folder", "Folder", .Folder))
+            fields.push(capture_field("Saving", "Format", "File type", .Choice))
+            fields.push(capture_field("Saving", "Quality", "Quality", .Number, 1i32, 100i32))
+            fields.push(capture_field("Saving", "Pattern", "Filename", .Pattern))
+            fields.push(capture_field("Saving", "HistoryLimit", "History limit", .Number, 1i32, 200i32))
+        }
+        1u64 | 2u64 => {
+            fields.push(capture_field("Actions", "Name", "Name", .Text))
+            if page == 2u64 { fields.push(capture_field("Actions", "Source", "Source", .Choice)) }
+            fields.push(capture_field("Actions", "Quick", "Ask what to do after each capture", .Switch))
+            fields.push(capture_field("Actions", "Editor", "Review in the editor first", .Switch))
+            fields.push(capture_field("Actions", "Clipboard", "Clipboard", .Choice))
+            fields.push(capture_field("Output", "Save", "Save to the capture folder", .Switch))
+            fields.push(capture_field("Output", "SaveAs", "Ask for a filename", .Switch))
+            if page == 2u64 { fields.push(capture_field("Output", "Folder", "Folder", .Folder)) }
+            if page == 2u64 { fields.push(capture_field("Output", "Pattern", "Filename", .Pattern)) }
+            if page == 2u64 { fields.push(capture_field("Output", "Format", "File type", .Choice)) }
+            fields.push(capture_field("Output", "Thumbnail", "Save a separate thumbnail", .Switch))
+            fields.push(capture_field("Output", "ThumbnailSize", "Thumbnail edge", .Number, 16i32, 4096i32))
+            fields.push(capture_field("Output", "Reveal", "Show saved file in Explorer", .Switch))
+            fields.push(capture_field("Output", "Pin", "Pin to screen", .Switch))
+            fields.push(capture_field("Output", "Print", "Print", .Switch))
+            fields.push(capture_field("Output", "History", "Keep editable history including originals", .Switch))
+            fields.push(capture_field("Output", "Notify", "Show completion preview", .Switch))
+            fields.push(capture_field("Inspection", "Analyze", "Show color analysis", .Switch))
+            fields.push(capture_field("Inspection", "ShowText", "Show recognized text", .Switch))
+            fields.push(capture_field("Inspection", "ShowQR", "Show QR contents", .Switch))
+            fields.push(capture_field("Processing", "Effect", "Effect", .Choice))
+            fields.push(capture_field("Processing", "Strength", "Strength", .Number, -100i32, 100i32))
+            fields.push(capture_field("Processing", "Recipe", "Effects preset", .Choice))
+            fields.push(capture_field("Processing", "Beautify", "Apply gradient backdrop", .Switch))
+            fields.push(capture_field("Backdrop", "Frame.Start", "Start", .Color))
+            fields.push(capture_field("Backdrop", "Frame.End", "End", .Color))
+            fields.push(capture_field("Backdrop", "Frame.Padding", "Padding", .Number, 0i32, 3000i32))
+            fields.push(capture_field("Backdrop", "Frame.Radius", "Corners", .Number, 0i32, 800i32))
+            fields.push(capture_field("Backdrop", "Frame.Shadow", "Shadow", .Number, 0i32, 160i32))
+            fields.push(capture_field("Watermark", "ApplyWatermark", "Add a text watermark", .Switch))
+            fields.push(capture_field("Watermark", "Watermark", "Watermark", .Text))
+            fields.push(capture_field("Local action", "RunApp", "Run a program with the saved file", .Switch))
+            fields.push(capture_field("Local action", "ExternalApp", "Program", .Exe))
+            fields.push(capture_field("Local action", "ExternalArgs", "Arguments", .Text))
+        }
+        3u64 => {
+            fields.push(capture_field("Editor", "Snap", "Snap layer centers", .Switch))
+            fields.push(capture_field("Editor", "OpenActual", "Open at 100% zoom", .Switch))
+            fields.push(capture_field("Editor", "ConfirmExit", "Confirm before discarding changes", .Switch))
+            fields.push(capture_field("Editor", "CloseOnCopy", "Close after copying", .Switch))
+            fields.push(capture_field("Editor", "RememberWindow", "Remember window size and position", .Switch))
+            fields.push(capture_field("Editor", "Color", "Drawing color", .Color))
+            fields.push(capture_field("Editor", "OnnxPath", "ONNX model", .Model))
+            fields.push(capture_field("Pins", "PinScale", "Scale (%)", .Number, 20i32, 500i32))
+            fields.push(capture_field("Pins", "PinStep", "Scale step", .Number, 1i32, 100i32))
+            fields.push(capture_field("Pins", "PinOpacity", "Opacity (%)", .Number, 10i32, 100i32))
+            fields.push(capture_field("Pins", "PinFade", "Opacity step", .Number, 1i32, 50i32))
+            fields.push(capture_field("Pins", "PinMini", "Preview size", .Number, 24i32, 420i32))
+            fields.push(capture_field("Pins", "PinTop", "Always on top", .Switch))
+            fields.push(capture_field("Pins", "PinSmooth", "Smooth scaling", .Switch))
+            fields.push(capture_field("Pins", "PinBorder", "Show border", .Switch))
+            fields.push(capture_field("Pins", "PinBorderColor", "Border", .Color))
+            fields.push(capture_field("Pins", "PinBackColor", "Background", .Color))
+        }
+        4u64 => {
+            fields.push(capture_field("Scrolling capture", "ManualScroll", "Scroll manually", .Switch))
+            fields.push(capture_field("Scrolling capture", "ReverseScroll", "Capture upwards", .Switch))
+            fields.push(capture_field("Scrolling capture", "ScrollDelay", "Settle time (ms)", .Number, 100i32, 5000i32))
+            fields.push(capture_field("Scrolling capture", "ScrollStep", "Wheel steps", .Number, 1i32, 20i32))
+            fields.push(capture_field("Scrolling capture", "ScrollLimit", "Maximum height", .Number, 256i32, 65535i32))
+            fields.push(capture_field("Auto capture", "Interval", "Interval (seconds)", .Number, 1i32, 86400i32))
+            fields.push(capture_field("Auto capture", "AutoCount", "Image count", .Number, 1i32, 10000i32))
+        }
+        5u64 => {
+            fields.push(capture_field("Mouse highlight", "Pointer.Halo", "Always show a halo", .Switch))
+            fields.push(capture_field("Mouse highlight", "Pointer.Left", "Primary click", .Switch))
+            fields.push(capture_field("Mouse highlight", "Pointer.Right", "Secondary click", .Switch))
+            fields.push(capture_field("Mouse highlight", "Pointer.Middle", "Middle click", .Switch))
+            fields.push(capture_field("Mouse highlight", "Pointer.Ripple", "Expand and fade on press", .Switch))
+            fields.push(capture_field("Mouse highlight", "Pointer.Crosshair", "Crosshair on release", .Switch))
+            fields.push(capture_field("Appearance", "Pointer.Radius", "Radius", .Number, 8i32, 72i32))
+            fields.push(capture_field("Appearance", "Pointer.Opacity", "Opacity (%)", .Number, 5i32, 100i32))
+            fields.push(capture_field("Appearance", "Pointer.Duration", "Duration (ms)", .Number, 100i32, 3000i32))
+            fields.push(capture_field("Appearance", "Pointer.Normal", "Halo", .Color))
+            fields.push(capture_field("Appearance", "Pointer.Primary", "Primary", .Color))
+            fields.push(capture_field("Appearance", "Pointer.Secondary", "Secondary", .Color))
+            fields.push(capture_field("Appearance", "Pointer.Auxiliary", "Middle button", .Color))
+        }
+        _ => {
+            fields.push(capture_field("Encoder", "FFmpeg", "FFmpeg", .Exe))
+            fields.push(capture_field("Encoder", "FFmpegPreset", "H.264 preset", .Choice))
+            fields.push(capture_field("Recording", "Fps", "Video FPS", .Number, 1i32, 60i32))
+            fields.push(capture_field("Recording", "GifFps", "GIF FPS", .Number, 1i32, 30i32))
+            fields.push(capture_field("Recording", "PreRoll", "Countdown", .Number, 0i32, 30i32))
+            fields.push(capture_field("Recording", "CaptureMouse", "Record the pointer", .Switch))
+            fields.push(capture_field("Recording", "HighlightWhileRecording", "Highlight clicks during recording", .Switch))
+            fields.push(capture_field("Recording", "Audio", "Audio device", .Audio))
+        }
+    }
+    move fields
+}

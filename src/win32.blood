@@ -65,6 +65,11 @@ pub shareable extern service Win32Sys {
     fn toggle_maximize(title_utf8: [u8]) -> i32 = "pp_win_toggle_maximize"
     fn is_maximized(title_utf8: [u8]) -> i32 = "pp_win_is_maximized"
     fn get_settings_client_size(mut wh: [i32]) -> i32 = "pp_win_get_settings_client_size"
+    fn capture_config(save: i32, data: [u8]) -> i64 = "pp_win_capture_config"
+    fn capture_links(mode: i32) -> i32 = "pp_win_capture_links"
+    fn capture_color(rgb: u32) -> i32 = "pp_win_capture_color"
+    fn capture_audio(mut result: [u8]) -> i64 = "pp_win_capture_audio"
+    fn capture_example(pattern: [u8], mut result: [u8]) -> i64 = "pp_win_capture_example"
     fn settings_motion() -> i32 = "pp_win_settings_motion"
     fn background(mut pixels: [u8], width: u32, height: u32, scale: f32, sidebar: f32, margin: f32, phase_ms: u32) -> i32 = "pp_win_background"
     fn set_settings_window_size(w: i32, h: i32) -> i32 = "pp_win_set_settings_window_size"
@@ -102,6 +107,7 @@ pub enum NativeEvent {
     None
     TrayOpenSettings
     TrayPastePng
+    TrayCaptureSettings
     TrayCaptureArea
     TrayCaptureDesktop
     Screenshot { pub w: u32, pub h: u32, pub preview: RgbaImage }
@@ -234,6 +240,7 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
     }
     if kind == 16u64 { return .ScreenshotCancelled }
     if kind == 17u64 { return .ScreenshotFailed }
+    if kind == 18u64 { return .TrayCaptureSettings }
     if kind == 11u64 {
         return .ImageDrop { path: bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()]) }
     }

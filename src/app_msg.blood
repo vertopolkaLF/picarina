@@ -11,10 +11,13 @@ pub enum FormatOwner {
     Card { pub id: u64 }
     Converter
     Hotkey
+    Capture
 }
 
 pub enum Msg {
     Noop
+    CaptureOption { pub action: CaptureAction }
+    CommitCaptureInput
     InputEdit { pub target: InputTarget, pub event: InputEdit }
     HideSettings
     WindowStartDrag
@@ -57,7 +60,6 @@ pub enum Msg {
     SetEditorTargetFormat { pub format: OutputFormat }
     SaveHotkeyEditor
     ChooseStudioTask
-    OpenCaptureSettings
 
     // Manual converter
     OpenPreset { pub id: Option<u64> }
@@ -107,9 +109,13 @@ pub enum Msg {
 pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Noop => ()
+        .CaptureOption { action } => update_capture_options(mut state, action, mut cmds)
+        .CommitCaptureInput => commit_capture_input(mut state)
         .InputEdit { target, event } => update_text_input(mut state, target, move event)
         .HideSettings => {
             state.settings_visible = false
+            commit_capture_input(mut state)
+            state.capture_options.picker = .None
             state.confirm_reset_open = false
             btn_fx_press_cancel(mut state.btn_fx, 0u64)
             if state.hk_editor.recording {
@@ -168,8 +174,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
         }
         .SelectTab { tab } => {
+            commit_capture_input(mut state)
             state.preset_editor_open = false
             state.active_tab = tab
+            state.capture_options.picker = .None
             state.converter.format_scroll = .None
             state.confirm_reset_open = false
             btn_fx_press_cancel(mut state.btn_fx, 0u64)
@@ -188,6 +196,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                     else { state.converter.format_scroll = .Some(x) }
                 }
                 .Hotkey => state.hk_editor.format_scroll = .Some(x)
+                .Capture => state.capture_options.offset = .Some(x)
             }
         }
         .SettingsScrollBy { dy } => {
@@ -300,7 +309,6 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.hk_editor.format_scroll = .None
         }
         .ChooseStudioTask => state.pending_studio_menu = true
-        .OpenCaptureSettings => state.pending_hotkey_action = .Some(.Studio { task: 54u32 })
         .SaveHotkeyEditor => save_hotkey_editor(mut state)
         .EditOutput { edit } => edit_output(mut state, move edit)
         .ConverterOpenFile => {

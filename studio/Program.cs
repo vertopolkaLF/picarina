@@ -224,7 +224,7 @@ namespace Picarina.Studio {
                     SystemTools.Watch(prefs);
                     break;
                 case "capture-settings":
-                    Preferences.Open(prefs);
+                    Preferences.Open();
                     break;
                 case "local-ocr":
                     string input = UI.Open();

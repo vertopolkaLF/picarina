@@ -34,7 +34,7 @@ python tools/ViewerTests.py dist/picarina.exe
 python tools/ViewerOcrTests.py dist/picarina.exe
 ```
 
-`Studio.ps1 -Test` checks command IDs against the Blood labels and managed dispatcher, then exercises the editor, exports, workflows, layered project round trips, scrolling and GIF handling. Media integration uses synthetic FFmpeg frames when available. Run `dist\StudioTests.exe "$PWD\dist"` to render the editor and each settings page to PNGs. The scripts use a temporary profile and an inactive desktop. The live test sends wheel messages to a private fixture and records only that window by its unique title. The native selector is tested with synthetic screen pixels because Windows blocks desktop capture on inactive desktops.
+`Studio.ps1 -Test` checks command IDs against the Blood labels and managed dispatcher, then exercises the editor, exports, workflows, layered project round trips, scrolling and GIF handling. Media integration uses synthetic FFmpeg frames when available. Run `dist\StudioTests.exe "$PWD\dist"` to render the editor and sample projects to PNGs. The scripts use a temporary profile and an inactive desktop. The live test sends wheel messages to a private fixture and records only that window by its unique title. The native selector is tested with synthetic screen pixels because Windows blocks desktop capture on inactive desktops.
 
 `Picarina.Studio.exe` belongs next to `picarina.exe` in both packages. The native executable passes a frame through an inherited read-only section. The reverse handoff uses a private stdout pipe and the `--grab` entry point. The default native capture does not load WPF. The Studio icon sprite in `assets/studio.svg` uses paths from the same MingCute release as the viewer. FFmpeg and foreground segmentation weights are optional user-supplied dependencies.
 
@@ -52,7 +52,7 @@ Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a si
 
 The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JXL) output. Picarina can open all of these formats plus SVG. It saves copies beside the originals and adds a suffix if a name is taken.
 
-File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Convert** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
+File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Converter** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
 
 AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, JXL and SVG codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
 
@@ -62,7 +62,7 @@ Disable the menu before moving or deleting a portable copy. For automation, use 
 
 ### Explorer thumbnails and preview pane
 
-The three switches in General are opt-in. Use `picarina.exe --register-previews` to enable all three and `picarina.exe --unregister-previews` before deleting a portable copy. Setup removes registrations owned by its executable on uninstall. Per-user overrides take precedence over machine registrations. Picarina preserves existing user providers and leaves subsequent changes intact.
+The three switches in Viewer are opt-in. Use `picarina.exe --register-previews` to enable all three and `picarina.exe --unregister-previews` before deleting a portable copy. Setup removes registrations owned by its executable on uninstall. Per-user overrides take precedence over machine registrations. Picarina preserves existing user providers and leaves subsequent changes intact.
 
 The codec DLL also exports the COM factories for Windows x64. Explorer loads a versioned copy in `%LOCALAPPDATA%\Picarina\Shell` so the updater can replace the original. The tray refreshes opted-in registrations at startup. The shell consumes streams up to 64 MiB, limits SVG to 8 MiB of UTF-8 XML, ignores external SVG image paths and renders to at most 2048 pixels on the longer side. Windows handles thumbnail caching.
 

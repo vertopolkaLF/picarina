@@ -218,7 +218,9 @@ static int64_t serve_request(DWORD pid) {
         }
         if (session->meta[0] == PP_EV_HOTKEY_FIRED || session->meta[0] == PP_EV_TRAY_OPEN_SETTINGS ||
             session->meta[0] == PP_EV_TRAY_MENU ||
-            (session->meta[0] == PP_EV_IPC_COMMAND && n == 13 && !memcmp(session->data,"open-settings",13)))
+            (session->meta[0] == PP_EV_IPC_COMMAND &&
+             ((n == 13 && !memcmp(session->data,"open-settings",13)) ||
+              (n == 16 && !memcmp(session->data,"capture-settings",16)))))
             AllowSetForegroundWindow(pid);
         return n;
     }

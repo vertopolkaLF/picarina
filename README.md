@@ -42,7 +42,9 @@ Right-click the tray icon for **Capture and edit**, **Recognize text**, **Image 
 | Grab text or a QR code | Press **O** or **Q** during area capture and select the content. |
 | Assign an action or named workflow | Open **Settings** > **Hotkeys** > **Add hotkey** > **More capture tools**. |
 
-Set your default outputs in **Capture settings** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
+In the main window, choose **Capture** (Ctrl+7). The tray command **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
+
+Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
 Under **Extras**, use **Image utilities** for image contact sheets and **Video and GIF** for screen recording and video thumbnails. Recording and video conversion require a local FFmpeg installation.
 
@@ -70,7 +72,7 @@ The color menu defaults to HEX. Your last choice of HEX, HEXA, RGB, RGBA, HSL or
 
 The bottom bar shows the format, pixel dimensions, file size and current zoom. It also shows simple aspect ratios and flags images with transparent pixels. Narrow windows give priority to dimensions and zoom.
 
-To open images by double-clicking, go to **General**, find **Default image viewer** and click **Choose defaults**. Select Picarina for the file types you want in Windows Settings. The installer registers Picarina automatically. Portable users can register it with the same button.
+To open images by double-clicking, go to **Viewer** (Ctrl+6), find **Default image viewer** and click **Choose defaults**. Select Picarina for the file types you want in Windows Settings. The installer registers Picarina automatically. Portable users can register it with the same button.
 
 The viewer supports SVG and all of Picarina's conversion formats. Windows image codecs can add more types, including HEIF and camera RAW. After installing a codec, click **Choose defaults** to refresh the list.
 
@@ -91,7 +93,7 @@ Use the toolbar or these shortcuts to inspect an image. Right-click the eyedropp
 
 ## File Explorer previews
 
-Under **General**, enable **SVG thumbnails**, **JPEG XL thumbnails**, or both. Choose medium or larger icons in File Explorer and allow thumbnails in Folder Options. Enable **File Explorer preview pane** to preview both formats with **Alt+P**.
+Under **Viewer**, enable **SVG thumbnails**, **JPEG XL thumbnails**, or both. Choose medium or larger icons in File Explorer and allow thumbnails in Folder Options. Enable **File Explorer preview pane** to preview both formats with **Alt+P**.
 
 When you enable thumbnails, Picarina refreshes existing thumbnails for that format in the background. It checks the desktop, open File Explorer folders and files indexed by Windows Search on local fixed drives. Files in closed, unindexed folders may keep older thumbnails. Open the folder and toggle the format off and on to refresh them.
 
@@ -100,7 +102,7 @@ The switches apply to the current Windows user. Previews work with Picarina clos
 ## Convert existing files
 
 - **In File Explorer**, right-click an image and choose **Convert with Picarina**. On Windows 11, you may need to select **Show more options** first.
-- **For a batch**, drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
+- **For a batch**, open **Converter** (Ctrl+3) or drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
 - **For repeated exports**, save your settings as a preset.
 
 Picarina reads and writes PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL. It can also convert SVG files to raster images. All image processing runs locally.

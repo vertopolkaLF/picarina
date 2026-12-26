@@ -43,7 +43,7 @@ if ($Test) {
         }
     }
     Write-Output "Verified $($tasks.Count) Studio command IDs, labels and handlers"
-    & $compiler @options /target:exe /main:Picarina.Studio.Tests "/out:$dest\StudioTests.exe" @sources "$root\release\StudioTests.cs" "$root\release\StudioLiveTests.cs"
+    & $compiler @options "/resource:$root\codecs\src\capture_defaults.json,capture_defaults.json" /target:exe /main:Picarina.Studio.Tests "/out:$dest\StudioTests.exe" @sources "$root\release\StudioTests.cs" "$root\release\StudioLiveTests.cs"
     if ($LASTEXITCODE) { throw 'Studio test build failed' }
     & "$dest\StudioTests.exe"
     if ($LASTEXITCODE) { throw 'Studio tests failed' }

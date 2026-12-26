@@ -112,7 +112,7 @@ namespace Picarina.Studio {
                     Workspace.Start(settings);
                     return;
                 case "settings":
-                    Preferences.Open(settings);
+                    Preferences.Open();
                     return;
                 case "history":
                     Workspace.Browse(settings);

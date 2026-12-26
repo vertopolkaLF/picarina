@@ -1,0 +1,335 @@
+namespace picarina
+
+@derive(std.Json)
+struct CaptureValue {
+    key: str
+    value: str
+}
+
+@derive(std.Json)
+struct CaptureFlow {
+    id: u64
+    values: Vec<CaptureValue>
+}
+
+@derive(std.Json)
+struct CaptureData {
+    values: Vec<CaptureValue> = []
+    flows: Vec<CaptureFlow> = []
+    blank: Vec<CaptureValue> = []
+    next_id: u64 = 4u64
+    languages: Vec<str> = []
+    recipes: Vec<str> = []
+}
+
+struct CapturePicker {
+    title: str
+    index: u64
+    choices: Vec<str>
+    selected: u64
+    workflow: bool = false
+}
+
+pub struct CaptureOptions {
+    data: CaptureData = CaptureData {}
+    ready: bool = false
+    error: str = ""
+    page: u64 = 0u64
+    profile: u64 = 1u64
+    fields: Vec<CaptureField> = []
+    editors: Vec<InputEditor> = []
+    offset: Option<f32> = .None
+    picker: Option<CapturePicker> = .None
+    start: u64 = 0u64
+    // Uncommitted text lives only in its editor. The data model can be
+    // persisted at any time without including a partially typed value.
+    editing: Option<u64> = .None
+    pending_write: bool = false
+    pending_links: bool = false
+    browse: Option<u64> = .None
+    links: bool = false
+    example: str = ""
+    refresh_example: bool = false
+}
+
+@derive(Copy)
+pub enum CaptureAction {
+    Page { pub page: u64 }
+    Edit { pub index: u64 }
+    Pick { pub item: u64 }
+    More { pub start: u64 }
+    Close
+    Profiles
+    New { pub duplicate: bool }
+    Remove
+    Retry
+}
+
+fn capture_lookup(values: view Vec<CaptureValue>, key: str) -> str {
+    for pair in values.view_of() { if pair.key == key { return pair.value.clone() } }
+    ""
+}
+
+fn capture_put(mut values: Vec<CaptureValue>, key: str, value: str) {
+    for i in 0u64..values.len() {
+        if values[i].key == key { values[i].value = value.clone(); return }
+    }
+}
+
+fn capture_value(c: view CaptureOptions, key: str) -> str {
+    if key == "Links" { return if c.links { "true" } else { "false" } }
+    if c.page == 1u64 || c.page == 2u64 {
+        let i = if c.page == 1u64 { 0u64 } else { c.profile }
+        return capture_lookup(c.data.flows[i].values, key)
+    }
+    capture_lookup(c.data.values, key)
+}
+
+fn capture_set(mut c: CaptureOptions, index: u64, value: str) {
+    let key = c.fields[index].key.clone()
+    if value == capture_value(c, key) { return }
+    if key == "Links" {
+        c.links = value == "true"
+        c.pending_links = true
+        return
+    }
+    c.pending_write = true
+    if c.page == 1u64 || c.page == 2u64 {
+        let i = if c.page == 1u64 { 0u64 } else { c.profile }
+        capture_put(mut c.data.flows[i].values, key, value)
+    } else {
+        capture_put(mut c.data.values, key, value)
+    }
+    if key == "Pattern" || key == "Format" { c.refresh_example = true }
+}
+
+fn capture_page(mut c: CaptureOptions, page: u64) {
+    c.page = page
+    c.fields = capture_fields(page)
+    c.editors.clear()
+    c.offset = .None
+    c.picker = .None
+    c.refresh_example = page == 0u64 || page == 2u64
+}
+
+fn capture_editor(mut c: CaptureOptions, index: u64) -> u64 {
+    let target = InputTarget.Capture { index }
+    let raw = capture_value(c, c.fields[index].key)
+    let i = 0u64
+    while i < c.editors.len() && c.editors[i].target != target { i += 1u64 }
+    if i == c.editors.len() { c.editors.push(InputEditor { target }) }
+    if c.editing != .Some(index) && c.editors[i].text.value != raw { c.editors[i].text.set(raw) }
+    i
+}
+
+fn commit_capture_input(mut state: AppState) {
+    let .Some(index) = state.capture_options.editing else { return }
+    let i = capture_editor(mut state.capture_options, index)
+    state.capture_options.editing = .None
+    let f = state.capture_options.fields[index]
+    let value = state.capture_options.editors[i].text.value.clone()
+    if f.kind == .Number {
+        let n = try { std.num.parse_i64(value.trim())? } catch { _ => 999999999i64 }
+        if n < f.low.to_i64() || n > f.high.to_i64() {
+            let error = "${f.label} must be between ${f.low} and ${f.high}."
+            let original = capture_value(state.capture_options, f.key)
+            state.capture_options.editors[i].text.set(original)
+            push_toast(mut state, error, true)
+            return
+        }
+        value = "$n"
+    } else if f.key == "Name" {
+        value = value.trim()
+    }
+    if value != state.capture_options.editors[i].text.value {
+        state.capture_options.editors[i].text.set(value)
+    }
+    capture_set(mut state.capture_options, index, value)
+}
+
+fn capture_input(mut state: AppState, index: u64, move event: InputEdit) {
+    if index >= state.capture_options.fields.len() || !state.capture_options.ready { return }
+    if state.capture_options.editing is .Some(previous) && previous != index && (event is .Focus || event is .Press { .. }) {
+        commit_capture_input(mut state)
+    }
+    let i = capture_editor(mut state.capture_options, index)
+    let blur = event is .Blur
+    if event is .Focus || event is .Press { .. } { state.capture_options.editors[i].focused = true }
+    if blur { state.capture_options.editors[i].focused = false }
+    if apply_input_event(mut state.capture_options.editors[i].text, move event) {
+        state.capture_options.editing = .Some(index)
+        if state.capture_options.fields[index].kind == .Pattern { state.capture_options.refresh_example = true }
+    }
+    if blur && state.capture_options.editing == .Some(index) { commit_capture_input(mut state) }
+}
+
+fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
+    match key {
+        "ColorFormat" => ["HEX", "HEXA", "RGB", "RGBA", "HSL", "OKLCH"]
+        "OcrScale" => ["Automatic", "100%", "200%", "300%", "400%"]
+        "OcrLanguage" => {
+            let out: Vec<str> = ["Automatic"]
+            for name in c.data.languages { out.push(name.clone()) }
+            move out
+        }
+        "Format" => {
+            let out: Vec<str> = []
+            if c.page == 2u64 { out.push("Use default") }
+            for fmt in all_output_formats() { out.push(OutputFormat.ext(fmt)) }
+            move out
+        }
+        "Recipe" => {
+            let out: Vec<str> = ["None"]
+            for name in c.data.recipes { out.push(name.clone()) }
+            move out
+        }
+        "FFmpegPreset" => ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"]
+        "Clipboard" => ["Image", "None", "File", "File path", "Folder path", "OCR text", "QR contents"]
+        "Source" => ["Area", "Active window", "Active monitor", "Full desktop", "Last region", "Custom region",
+            "Choose window", "Choose monitor", "Delayed capture", "Scrolling area", "Scrolling upwards", "Clipboard image", "Image file"]
+        "Effect" => ["Original", "Grayscale", "Invert", "Sepia", "Brightness", "Contrast", "Saturation",
+            "Gamma", "Threshold", "Sharpen", "Blur", "Pixelate", "Vignette", "Warmth", "Noise",
+            "Posterize", "Edge detection", "Emboss", "Opacity", "Remove edge color",
+            "Exposure", "Vibrance", "Hue", "Shadows", "Highlights", "Solarize", "Duotone", "Trim borders"]
+        "Pattern" => ["{date}", "{time}", "{yyyy}", "{yy}", "{MM}", "{dd}", "{HH}", "{mm}", "{ss}", "{fff}", "{width}", "{height}", "{n}"]
+        _ => []
+    }
+}
+
+fn capture_display(key: str, raw: str) -> str {
+    if key == "OcrScale" {
+        return match raw {
+            "1" => "100%"
+            "2" => "200%"
+            "3" => "300%"
+            "4" => "400%"
+            _ => "Automatic"
+        }
+    }
+    if !raw.is_empty() { return raw.clone() }
+    match key {
+        "OcrLanguage" => "Automatic"
+        "Recipe" => "None"
+        "Audio" => "No audio"
+        _ => "Use default"
+    }
+}
+
+const CAPTURE_PICKER_ROWS: u64 = 8u64
+
+fn capture_picker(mut c: CaptureOptions, index: u64, move choices: Vec<str>) {
+    let key = c.fields[index].key
+    let display = capture_display(key, capture_value(c, key))
+    let selected = 0u64
+    for i in 0u64..choices.len() { if choices[i] == display { selected = i; break } }
+    let title = if key == "Pattern" { "Insert filename token" } else { c.fields[index].label.clone() }
+    c.start = selected - selected % CAPTURE_PICKER_ROWS
+    c.picker = .Some(CapturePicker { title: move title, index, choices: move choices, selected })
+}
+
+fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
+    let picker = std.mem.replace(mut c.picker, .None)
+    let .Some(p) = picker else { return false }
+    if item >= p.choices.len() { return false }
+    if p.workflow {
+        c.profile = item + 1u64
+        capture_page(mut c, 2u64)
+        return true
+    }
+    let key = c.fields[p.index].key.clone()
+    let raw = p.choices[item].clone()
+    if key == "Pattern" {
+        let i = capture_editor(mut c, p.index)
+        let _ = c.editors[i].text.paste(raw)
+        let updated = c.editors[i].text.value.clone()
+        capture_set(mut c, p.index, updated)
+    } else if key == "OcrScale" {
+        capture_set(mut c, p.index, "$item")
+    } else if item == 0u64 && (key == "Recipe" || key == "OcrLanguage" || key == "Audio" || (key == "Format" && c.page == 2u64)) {
+        capture_set(mut c, p.index, "")
+    } else { capture_set(mut c, p.index, raw) }
+    false
+}
+
+fn capture_profile_title(f: view CaptureFlow) -> str {
+    let name = capture_lookup(f.values, "Name")
+    "${f.id}. $name"
+}
+
+fn copy_capture_values(src: view Vec<CaptureValue>) -> Vec<CaptureValue> {
+    let values: Vec<CaptureValue> = []
+    for v in src.view_of() { values.push(CaptureValue { key: v.key.clone(), value: v.value.clone() }) }
+    move values
+}
+
+fn capture_action(mut c: CaptureOptions, action: CaptureAction) -> bool {
+    match action {
+        .Retry => {
+            c.ready = false
+            c.error = ""
+            c.picker = .None
+        }
+        .Page { page } => capture_page(mut c, page)
+        .Close => { c.picker = .None; return false }
+        .More { start } => { c.start = start; return false }
+        .Pick { item } => return capture_pick(mut c, item)
+        .Profiles => {
+            let labels: Vec<str> = []
+            for i in 1u64..c.data.flows.len() { labels.push(capture_profile_title(c.data.flows[i])) }
+            let selected = c.profile - 1u64
+            c.start = selected - selected % CAPTURE_PICKER_ROWS
+            c.picker = .Some(CapturePicker { title: "Workflows", choices: move labels, index: 0u64, selected, workflow: true })
+            return false
+        }
+        .New { duplicate } => {
+            let id = c.data.next_id
+            let values = if duplicate { copy_capture_values(c.data.flows[c.profile].values) } else { copy_capture_values(c.data.blank) }
+            let old = capture_lookup(values, "Name")
+            let name = if duplicate { "$old copy" } else { "Workflow $id" }
+            capture_put(mut values, "Name", name)
+            c.data.flows.push(CaptureFlow { id, values: move values })
+            c.pending_write = true
+            c.data.next_id += 1u64
+            c.profile = c.data.flows.len() - 1u64
+            capture_page(mut c, 2u64)
+        }
+        .Remove => {
+            if c.profile < 4u64 { return false }
+            let last = c.data.flows.len() - 1u64
+            for i in c.profile..last { c.data.flows.swap(i, i + 1u64) }
+            try { let _ = c.data.flows.pop()? } catch { NotFound => return false }
+            c.pending_write = true
+            c.profile = std.num.min(c.profile, last - 1u64)
+            capture_page(mut c, 2u64)
+        }
+        .Edit { index } => {
+            if index >= c.fields.len() { return false }
+            let key = c.fields[index].key.clone()
+            match c.fields[index].kind {
+                .Switch => {
+                    let on = capture_value(c, key) == "true"
+                    capture_set(mut c, index, if on { "false" } else { "true" })
+                }
+                .Choice | .Pattern => {
+                    let choices = capture_choices(c, key)
+                    capture_picker(mut c, index, move choices)
+                }
+                _ => c.browse = .Some(index)
+            }
+            return false
+        }
+    }
+    true
+}
+
+fn update_capture_options(mut state: AppState, action: CaptureAction, mut cmds: ui.Cmds<Msg>) {
+    commit_capture_input(mut state)
+    if action is .New { .. } && (state.capture_options.data.flows.len() >= 257u64 || state.capture_options.data.next_id > 60000u64) {
+        push_toast(mut state, "Workflow limit reached", true)
+        return
+    }
+    if capture_action(mut state.capture_options, action) {
+        state.content_scroll_target = 0.0
+        cmds.animate(settings_content_body_id(), ui.Prop.Y, 0.0, TOKEN_UI)
+    }
+}

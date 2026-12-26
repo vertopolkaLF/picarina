@@ -1,0 +1,130 @@
+namespace picarina
+
+fn capture_result(rc: i64) -> str needs { Win32Sys } {
+    let n = (if rc < 0i64 { -rc } else { rc }).to_u64()
+    if n < 2u64 || n > 67108864u64 { return "Capture settings are unavailable. Check picarina_codecs.dll." }
+    let bytes = alloc_zero_bytes(n)
+    if Win32Sys.take_pixels(mut bytes.items.slice_mut(0u64, n)) == 0i32 { return "Could not read capture settings." }
+    bytes_to_str_lossy(bytes.view_of())
+}
+
+fn load_capture_options(mut c: CaptureOptions) needs { Win32Sys } {
+    let empty: Vec<u8> = []
+    let rc = Win32Sys.capture_config(0i32, empty.view_of())
+    let raw = capture_result(rc)
+    if rc <= 0i64 { c.error = move raw; return }
+    let data = try { std.json.decode<CaptureData>(raw)? } catch { _ => { c.error = "Invalid capture preferences."; return } }
+    if data.flows.len() < 4u64 { c.error = "Incomplete capture workflows."; return }
+    c.data = move data
+    c.profile = std.num.min(c.profile, c.data.flows.len() - 1u64)
+    c.links = Win32Sys.capture_links(-1i32) == 1i32
+    c.ready = true
+    let page = c.page
+    capture_page(mut c, page)
+}
+
+fn flush_capture_changes(mut state: AppState) -> bool needs { Win32Sys } {
+    let changed = false
+    if state.capture_options.pending_write {
+        state.capture_options.pending_write = false
+        let bytes = std.bytes.of_str(std.json.encode(state.capture_options.data))
+        let rc = Win32Sys.capture_config(1i32, bytes.view_of())
+        if rc < 0i64 {
+            let error = capture_result(rc)
+            // Restore the persisted model so one invalid path or workflow
+            // cannot block all subsequent, unrelated changes.
+            state.capture_options.ready = false
+            state.capture_options.browse = .None
+            state.capture_options.picker = .None
+            push_toast(mut state, error, true)
+            changed = true
+        }
+    }
+    if state.capture_options.pending_links {
+        state.capture_options.pending_links = false
+        if Win32Sys.capture_links(if state.capture_options.links { 1i32 } else { 0i32 }) != 1i32 {
+            state.capture_options.links = Win32Sys.capture_links(-1i32) == 1i32
+            push_toast(mut state, "Windows could not change the link handler.", true)
+            changed = true
+        }
+    }
+    changed
+}
+
+fn browse_capture_option(mut c: CaptureOptions, index: u64) -> str needs { Win32Sys } {
+    if index >= c.fields.len() { return "" }
+    let value = capture_value(c, c.fields[index].key)
+    match c.fields[index].kind {
+        .Color => {
+            let picked = Win32Sys.capture_color(parse_hex_rgb(value) ?? 0u32)
+            if picked >= 0i32 { capture_set(mut c, index, format_hex_rgb(picked.to_u32())) }
+        }
+        .Audio => {
+            let buf = alloc_zero_bytes(65536u64)
+            let n = Win32Sys.capture_audio(mut buf.items.slice_mut(0u64, buf.len()))
+            if n <= 0i64 { return "No DirectShow audio inputs found." }
+            let labels: Vec<str> = ["No audio"]
+            let raw = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
+            for name in raw.split("\n") { if !name.is_empty() { labels.push(name.clone()) } }
+            capture_picker(mut c, index, move labels)
+        }
+        .Folder => {
+            let initial = std.bytes.of_str(if value.is_empty() { capture_lookup(c.data.values, "Folder") } else { value.clone() })
+            let buf = alloc_zero_bytes(98304u64)
+            let n = Win32Sys.choose_folder(initial.view_of(), mut buf.items.slice_mut(0u64, buf.len()))
+            if n > 0i64 { capture_set(mut c, index, bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])) }
+        }
+        .Model | .Exe => {
+            if win32_open_file_dialog(if c.fields[index].kind == .Model { 3i32 } else { 2i32 }) is .Some(path) {
+                capture_set(mut c, index, path)
+            }
+        }
+        _ => ()
+    }
+    ""
+}
+
+fn sync_capture_options(mut state: AppState) -> bool needs { Win32Sys } {
+    // A close or tab switch can be delivered in the same turn as blur.
+    // Flush before releasing the editors or skipping a hidden page.
+    if state.quit_requested { commit_capture_input(mut state) }
+    let dirty = flush_capture_changes(mut state)
+    if !state.settings_visible {
+        if state.capture_options.ready || !state.capture_options.error.is_empty() {
+            state.capture_options = CaptureOptions {}
+        }
+        return dirty
+    }
+    if state.active_tab != .Capture { return dirty }
+    if !state.capture_options.ready {
+        if !state.capture_options.error.is_empty() { return dirty }
+        load_capture_options(mut state.capture_options)
+        if !state.capture_options.ready { return true }
+        dirty = true
+    }
+    if state.capture_options.browse is .Some(index) {
+        state.capture_options.browse = .None
+        let error = browse_capture_option(mut state.capture_options, index)
+        if !error.is_empty() { push_toast(mut state, error, true) }
+        let _ = flush_capture_changes(mut state)
+        dirty = true
+    }
+    if state.capture_options.refresh_example {
+        state.capture_options.refresh_example = false
+        let pattern = capture_value(state.capture_options, "Pattern")
+        if state.capture_options.editing is .Some(index) && state.capture_options.fields[index].kind == .Pattern {
+            let i = capture_editor(mut state.capture_options, index)
+            pattern = state.capture_options.editors[i].text.value.clone()
+        }
+        let ext = capture_value(state.capture_options, "Format")
+        if pattern.is_empty() { pattern = capture_lookup(state.capture_options.data.values, "Pattern") }
+        if ext.is_empty() { ext = capture_lookup(state.capture_options.data.values, "Format") }
+        let input = std.bytes.of_str(pattern)
+        let buf = alloc_zero_bytes(640u64)
+        let n = Win32Sys.capture_example(input.view_of(), mut buf.items.slice_mut(0u64, buf.len()))
+        let stem = if n > 0i64 { bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()]) } else { "Screenshot" }
+        state.capture_options.example = "$stem.$ext"
+        dirty = true
+    }
+    dirty
+}

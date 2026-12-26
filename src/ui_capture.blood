@@ -1,0 +1,225 @@
+namespace picarina
+
+// The section switcher stays above the same scroll viewport used by General.
+fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
+    let c = state.capture_options
+    let pad = content_padding(v.width())
+    let inset = ui.Insets { left: pad, right: pad, top: 16.0, bottom: 0.0, specified: true }
+    v.col("capture_pages", ui.Box { w: .Fill, h: .Hug, pad: inset }) { mut v =>
+        let labels = if settings_group_width(v.width()) < 630.0 {
+            let short: Vec<str> = ["General", "After capture", "Workflows", "Editor & pins", "Scroll", "Pointer", "Record"]
+            move short
+        } else { capture_pages() }
+        let rail = FormatRail {
+            owner: .Capture
+            width: settings_group_width(v.width())
+            offset: c.offset
+            left: IconAtlas.get(state.icons, .ChevronLeft, .Secondary)
+            right: IconAtlas.get(state.icons, .ChevronRight, .Secondary)
+        }
+        draw_format_selector(mut v, "sections", rail, labels.view_of(), c.page, false) { page =>
+            .CaptureOption { action: .Page { page } }
+        }
+    }
+}
+
+fn capture_icon(f: view CaptureField) -> UiIcon {
+    if f.key == "Adjust" { return .Edit }
+    if f.key == "HideLens" { return .Search }
+    if f.key == "Links" { return .Globe }
+    if f.key == "Editor" { return .Edit }
+    if f.key == "Notify" { return .CheckmarkCircle }
+    if f.key == "Reveal" { return .Explorer }
+    if f.kind == .Color || f.key == "ColorFormat" { return .Mica }
+    if f.kind == .Folder || f.kind == .Exe || f.kind == .Model { return .Explorer }
+    if f.kind == .Pattern || f.key == "Name" { return .Edit }
+    if f.key == "Delay" || f.key == "PreRoll" || f.key == "Interval" || f.key == "ScrollDelay" { return .Timer }
+    if f.kind == .Number || f.kind == .Choice { return .Sliders }
+    match f.group {
+        "Selection" | "Scrolling capture" | "Mouse highlight" => .CaptureArea
+        "Saving" | "Output" => .Export
+        "Text recognition" | "Inspection" => .Search
+        "Recording" | "Pins" => .Desktop
+        "Editor" | "Watermark" => .Edit
+        _ => .General
+    }
+}
+
+fn capture_hint(f: view CaptureField, page: u64) -> str {
+    if f.kind == .Number { return "${f.low} to ${f.high}" }
+    if page == 2u64 && (f.key == "Folder" || f.key == "Pattern") { return "Use default" }
+    match f.key {
+        "FFmpeg" => "Auto-detect ffmpeg.exe"
+        "Audio" => "No audio"
+        "OnnxPath" => "Select an ONNX model"
+        "ExternalApp" => "Choose an application"
+        _ => f.label.clone()
+    }
+}
+
+fn capture_text_box(mut v: ui.View<Msg>, c: view CaptureOptions, index: u64, raw: str, width: f32) {
+    let target = InputTarget.Capture { index }
+    let hint = capture_hint(c.fields[index], c.page)
+    for ed in c.editors {
+        if ed.target == target && (c.editing == .Some(index) || ed.text.value == raw) {
+            draw_text_input(mut v, "input", hint, target, ed.text, .Fixed { pt: width }, 32.0, ed.focused)
+            return
+        }
+    }
+    let field = ui.TextField {}
+    if !raw.is_empty() { field.set(raw) }
+    draw_text_input(mut v, "input", hint, target, field, .Fixed { pt: width }, 32.0, false)
+}
+
+fn capture_dropdown(state: view AppState, mut v: ui.View<Msg>, label: str, width: f32, action: CaptureAction) {
+    let font = font_button()
+    let caption = fit_label(mut v, label, font, width - 50.0)
+    let style = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CONTROL))
+        hover_bg: .Some(c_rgb(COL_CONTROL_HOVER))
+        pressed_bg: .Some(c_rgb(COL_CONTROL_PRESS))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        border_w: 1.0
+        corners: .Capsule
+    })
+    v.row("select", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 32.0 }, style, pad: ui.Insets.xy(13.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.on_click(.CaptureOption { action })
+        v.text("caption", caption, v.style(ui.Style { font, color: .Some(c_rgb(COL_TEXT)) }))
+        draw_icon_tex(mut v, "arrow", IconAtlas.get(state.icons, .ChevronRight, .Secondary), 14.0, 13.0)
+    }
+}
+
+fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
+    let c = state.capture_options
+    let f = c.fields[index]
+    let value = capture_value(c, f.key)
+    let width = std.num.min<f32>(400.0, settings_group_width(v.width()) * 0.55)
+    let action = CaptureAction.Edit { index }
+    let hint = if f.kind == .Number { capture_hint(f, c.page) } else { "" }
+    draw_setting_row(mut v, f.key, state.icons, capture_icon(f), f.label, hint) { mut v =>
+        match f.kind {
+            .Switch => draw_pill_switch(mut v, state.btn_fx, "switch", value == "true", .CaptureOption { action })
+            .Number => capture_text_box(mut v, c, index, value, 94.0)
+            .Choice => capture_dropdown(state, mut v, capture_display(f.key, value), std.num.min<f32>(width, 198.0), action)
+            .Color => {
+                let color = parse_hex_rgb(value) ?? 0u32
+                v.row("color", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.rect("sample", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, style: v.style(ui.Style {
+                        bg: .Some(c_rgb(color)), border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0, corners: .Capsule
+                    }) })
+                    v.on_click(.CaptureOption { action })
+                    draw_btn_secondary(mut v, state.btn_fx, "choose", value, .CaptureOption { action })
+                }
+            }
+            .Text => capture_text_box(mut v, c, index, value, width)
+            _ => {
+                let button = if f.kind == .Pattern { "Tokens" } else if f.kind == .Audio { "Find inputs" } else { "Browse" }
+                let input_w = width - v.measure_text(button, font_button()) - 42.0
+                v.row("entry", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    capture_text_box(mut v, c, index, value, input_w)
+                    draw_btn_secondary(mut v, state.btn_fx, "browse", button, .CaptureOption { action })
+                }
+            }
+        }
+    }
+    if f.kind == .Pattern {
+        let room = settings_group_width(v.width()) - 78.0
+        let example = fit_label(mut v, c.example, font_caption(), room)
+        let pad = ui.Insets { left: 60.0, right: 16.0, top: 0.0, bottom: 12.0, specified: true }
+        v.row("example", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
+            v.text("name", example, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TINT)) }))
+        }
+    }
+}
+
+fn capture_group_note(group: str) -> str {
+    match group {
+        "Saving" => "Editable history keeps original pixels, including areas covered by annotations."
+        "Local action" => "Use a trusted program. Quote {file} or {folder} in its arguments and enable saving."
+        "Encoder" => "Leave the path empty to look for ffmpeg.exe next to Picarina or on PATH."
+        "Recording" => "Audio applies to MP4 recordings. Leave the device empty for silent video."
+        "Mouse highlight" => "Start or stop Mouse highlighter from the tray or with its global shortcut."
+        _ => ""
+    }
+}
+
+fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
+    let c = state.capture_options
+    if !c.ready {
+        if !c.error.is_empty() {
+            v.text_box("error", c.error, .Fill, .Hug, v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_ERR_TEXT)) }))
+            draw_btn_secondary(mut v, state.btn_fx, "retry", "Retry", .CaptureOption { action: .Retry })
+        }
+        return
+    }
+    if c.page == 2u64 {
+        v.row("workflows", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            let room = settings_group_width(v.width()) - 238.0
+            capture_dropdown(state, mut v, capture_profile_title(c.data.flows[c.profile]), room, .Profiles)
+            v.spacer("push", .Fill, .Fixed { pt: 1.0 })
+            draw_btn_secondary(mut v, state.btn_fx, "new", "New", .CaptureOption { action: .New { duplicate: false } })
+            draw_btn_secondary(mut v, state.btn_fx, "duplicate", "Duplicate", .CaptureOption { action: .New { duplicate: true } })
+            if c.profile >= 4u64 { draw_delete_button(mut v, state, "remove", 32.0, .CaptureOption { action: .Remove }) }
+        }
+    }
+    let start = 0u64
+    while start < c.fields.len() {
+        let title = c.fields[start].group
+        let end = start + 1u64
+        while end < c.fields.len() && c.fields[end].group == title { end += 1u64 }
+        v.col("section_${c.page}_$start", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+            draw_section_heading(mut v, "heading", title)
+            draw_grouped_card(mut v, "options") { mut v =>
+                for index in start..end {
+                    if index > start { draw_hairline(mut v, "sep_$index") }
+                    draw_capture_field(state, mut v, index)
+                }
+            }
+            let note = capture_group_note(title)
+            if !note.is_empty() {
+                v.text_box("note", note, .Fill, .Hug, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_MUTED)) }))
+            }
+        }
+        start = end
+    }
+}
+
+fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
+    let .Some(menu) = state.capture_options.picker else { return }
+    let start = state.capture_options.start
+    let end = std.num.min(start + CAPTURE_PICKER_ROWS, menu.choices.len())
+    let backdrop = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(c_rgb(0u32, 0.60)) })
+    let panel = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 16.0, border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0 })
+    v.col("capture_picker", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .CaptureOption { action: .Close })
+        v.col("menu", ui.Box { w: .Fixed { pt: 396.0 }, h: .Hug, gap: 5.0, pad: ui.Insets.all(16.0), style: panel }) { mut v =>
+            v.row("title", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+                draw_section_heading(mut v, "label", menu.title)
+                draw_icon_btn(mut v, "close", IconAtlas.get(state.icons, .Close, .Secondary), false, .CaptureOption { action: .Close })
+            }
+            for i in start..end {
+                let active = i == menu.selected
+                let cell = v.style(ui.Style { radius: 8.0, bg: .Some(c_rgb(if active { 0x2C4469u32 } else { COL_CARD })), hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)) })
+                v.row("item_$i", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(12.0, 0.0), style: cell }) { mut v =>
+                    v.on_click(.CaptureOption { action: .Pick { item: i } })
+                    let caption = fit_label(mut v, menu.choices[i], font_button(), 310.0)
+                    v.text("value", caption, v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT)) }))
+                    if active { draw_icon_tex(mut v, "selected", IconAtlas.get(state.icons, .Checkmark, .Primary), 18.0, 16.0) }
+                }
+            }
+            if menu.choices.len() > CAPTURE_PICKER_ROWS {
+                v.row("pages", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End }) { mut v =>
+                    if start > 0u64 {
+                        draw_round_button(mut v, state.btn_fx, "back", IconAtlas.get(state.icons, .ChevronLeft, .Primary), .CaptureOption { action: .More { start: start - CAPTURE_PICKER_ROWS } })
+                    }
+                    let first = start + 1u64
+                    let count = menu.choices.len()
+                    v.text("range", "$first–$end of $count", v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) }))
+                    if end < menu.choices.len() {
+                        draw_round_button(mut v, state.btn_fx, "next", IconAtlas.get(state.icons, .ChevronRight, .Primary), .CaptureOption { action: .More { start: end } })
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@ namespace picarina
 
 @derive(Copy, Eq)
 pub enum InputTarget {
+    Capture { pub index: u64 }
     PresetName
     Pattern
     Hex
@@ -39,7 +40,7 @@ fn input_value(c: view ManualConverterState, target: InputTarget) -> str {
             }
             if n == 0u32 { "" } else { "$n" }
         }
-        .Rename { .. } => ""
+        .Capture { .. } | .Rename { .. } => ""
     }
 }
 
@@ -79,12 +80,14 @@ fn update_form_input(mut c: ManualConverterState, target: InputTarget, move even
         }
         .Hex => edit_parameters(mut c, .SetBgHex { hex: move value })
         .Number { field } => edit_parameters(mut c, .Number { field, text: move value })
-        .Rename { .. } => ()
+        .Capture { .. } | .Rename { .. } => ()
     }
 }
 
 fn update_text_input(mut state: AppState, target: InputTarget, move event: InputEdit) {
-    if target is .Rename { id } {
+    if target is .Capture { index } {
+        capture_input(mut state, index, move event)
+    } else if target is .Rename { id } {
         if find_card_index(state, id) is .Some(i) && state.cards[i].renaming {
             let _ = apply_input_event(mut state.cards[i].rename_draft, move event)
         }
