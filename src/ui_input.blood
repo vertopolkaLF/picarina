@@ -2,6 +2,8 @@ namespace picarina
 
 @derive(Copy, Eq)
 pub enum InputTarget {
+    Studio { pub id: u64, pub index: u64 }
+    Capture { pub index: u64 }
     PresetName
     Pattern
     Hex
@@ -39,7 +41,7 @@ fn input_value(c: view ManualConverterState, target: InputTarget) -> str {
             }
             if n == 0u32 { "" } else { "$n" }
         }
-        .Rename { .. } => ""
+        .Studio { .. } | .Capture { .. } | .Rename { .. } => ""
     }
 }
 
@@ -79,12 +81,26 @@ fn update_form_input(mut c: ManualConverterState, target: InputTarget, move even
         }
         .Hex => edit_parameters(mut c, .SetBgHex { hex: move value })
         .Number { field } => edit_parameters(mut c, .Number { field, text: move value })
-        .Rename { .. } => ()
+        .Studio { .. } | .Capture { .. } | .Rename { .. } => ()
     }
 }
 
 fn update_text_input(mut state: AppState, target: InputTarget, move event: InputEdit) {
-    if target is .Rename { id } {
+    if target is .Studio { id, index } {
+        if studio_dialog_index(state, id) is .Some(i) && index < state.dialogs[i].editors.len() {
+            let focused = event is .Focus || event is .Press { .. }
+            if focused { state.dialogs[i].editors[index].focused = true }
+            if event is .Blur {
+                state.dialogs[i].editors[index].focused = false
+                if state.dialogs[i].editors[index].text.value != state.dialogs[i].form.fields[index].value {
+                    edit_studio_dialog(mut state, id, .Commit)
+                }
+            }
+            let _ = apply_input_event(mut state.dialogs[i].editors[index].text, move event)
+        }
+    } else if target is .Capture { index } {
+        capture_input(mut state, index, move event)
+    } else if target is .Rename { id } {
         if find_card_index(state, id) is .Some(i) && state.cards[i].renaming {
             let _ = apply_input_event(mut state.cards[i].rename_draft, move event)
         }
@@ -230,6 +246,7 @@ fn poll_input_menu(mut state: AppState, mut runner: ui.app.Runner<WinId, Msg>) -
     let hwnd = Win32Sys.take_edit_menu(mut point)
     if hwnd == 0u64 || state.hk_editor.open || state.confirm_reset_open { return false }
     let wid = WinId.Settings
+    for d in state.dialogs { if d.handle == hwnd { wid = .Studio { id: d.id } } }
     for card in state.cards {
         if card.native_handle == hwnd {
             if !card.renaming { return false }

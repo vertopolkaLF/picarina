@@ -24,6 +24,236 @@ test "screenshot shortcuts survive editing, JSON round trips and native packing"
     }
 }
 
+test "startup and shutdown arguments cannot open capture tools" {
+    let protected_args: Vec<str> = ["--background", "--quit", "--paste-png", "--viewer-defaults", "--register-previews", "--update-failed"]
+    for arg in protected_args {
+        let args: Vec<str> = [arg.clone()]
+        assert !is_studio_candidate(args.view_of())
+    }
+    let bg: Vec<str> = ["--background"]
+    assert parse_cli_args(bg.view_of()) is .StartBackground
+    let tool: Vec<str> = ["--remove-background"]
+    assert is_studio_candidate(tool.view_of())
+}
+
+test "additional capture tasks round-trip through settings and use screenshot hotkeys" {
+    let st = AppState.new(default_config())
+    for id in 1u32..76u32 {
+        open_hotkey_editor_new(mut st)
+        st.hk_editor.recording = false
+        st.hk_editor.action_kind = .Studio { task: id }
+        st.hk_editor.mods = MOD_ALT
+        st.hk_editor.vk = 0x31u16 + id.to_u16()
+        save_hotkey_editor(mut st)
+        let action = st.config.hotkeys[id.to_u64()].action
+        assert action == HotkeyAction.Studio { task: id }
+        assert action_label(action) != "Capture tools"
+    }
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg == st.config
+    let bytes = pack_hotkeys_for_win32(cfg)
+    for n in 1u64..76u64 { assert bytes[n * 16u64 + 11u64] == 2u8 }
+}
+
+test "custom workflow shortcuts keep their stable number" {
+    let st = AppState.new(default_config())
+    open_hotkey_editor_new(mut st)
+    st.hk_editor.recording = false
+    st.hk_editor.action_kind = .Studio { task: 1045u32 }
+    st.hk_editor.mods = MOD_ALT
+    st.hk_editor.vk = 0x52u16
+    save_hotkey_editor(mut st)
+    let cfg = import_config_json(export_config_json(st.config))?
+    assert cfg.hotkeys[1].action == HotkeyAction.Studio { task: 1045u32 }
+    assert action_label(cfg.hotkeys[1].action) == "Capture workflow 45"
+}
+
+test "screenshot result actions fit and release their own capture" {
+    let st = AppState.new(default_config())
+    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    st.cards[0].has_capture = true
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let row = ui.key("card_1").child("surface").child("result")
+    let .Some(edit) = scene.rect_of(row.child("edit_shot")) else {
+        assert false
+        return
+    }
+    let .Some(pin) = scene.rect_of(row.child("pin_shot")) else {
+        assert false
+        return
+    }
+    let .Some(save) = scene.rect_of(row.child("save_shot")) else {
+        assert false
+        return
+    }
+    assert edit.x + edit.w <= pin.x && pin.x + pin.w <= save.x
+    assert save.x + save.w < CARD_WIDTH_PT - CARD_INSET_PT
+    dismiss_card(mut st, 1u64)
+    let _ = tick_cards(mut st, 400u64)
+    assert st.pending_release_shots.len() == 1u64 && st.pending_release_shots[0] == 1u64
+}
+
+test "More actions expands the same card, pauses expiry and runs one-shot choices" {
+    let st = AppState.new(default_config())
+    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    st.cards[0].has_capture = true
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let root = ui.key("card_1").child("surface")
+    card_input(mut scene, mut st, .Activate { id: root.child("top").child("info").child("meta").child("more") })
+    assert st.cards[0].shot_menu.open && st.pending_shot_action is .None
+    let prefs = capture_fixture()
+    capture_put(mut prefs.data.flows[0].values, "Clipboard", "None")
+    fill_shot_menu(mut st.cards[0].shot_menu, prefs)
+    for _ in 0u64..200u64 { let _ = tick_cards(mut st, 33u64) }
+    assert st.cards.len() == 1u64 && st.cards[0].exit_ms is .None
+    let expanded = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = expanded.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let commands = root.child("commands")
+    card_input(mut expanded, mut st, .Activate { id: commands.child("choose") })
+    assert st.cards[0].shot_menu.custom
+    card_input(mut expanded, mut st, .Key { key: .Escape })
+    assert !st.cards[0].shot_menu.custom && st.cards[0].shot_menu.open
+    card_input(mut expanded, mut st, .Activate { id: commands.child("choose") })
+    edit_shot_menu(mut st, 1u64, .Toggle { index: 2u64 })
+    edit_shot_menu(mut st, 1u64, .File { index: 1u64 })
+    card_input(mut expanded, mut st, .Activate { id: commands.child("apply") })
+    let .Some((id, choice)) = st.pending_shot_action else {
+        assert false
+        return
+    }
+    assert id == 1u64 && choice == (65536u32 | 16384u32 | 2048u32 | 4u32)
+    assert capture_lookup(prefs.data.flows[0].values, "Pin") == "false"
+}
+
+test "paged screenshot workflows use stable IDs and Back restores expiration" {
+    let st = AppState.new(default_config())
+    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    st.cards[0].has_capture = true
+    edit_shot_menu(mut st, 1u64, .Open)
+    let prefs = capture_fixture()
+    prefs.data.flows.push(CaptureFlow { id: 45u64, values: copy_capture_values(prefs.data.blank) })
+    fill_shot_menu(mut st.cards[0].shot_menu, prefs)
+    edit_shot_menu(mut st, 1u64, .Page { start: 4u64 })
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let rows = ui.key("card_1").child("surface").child("workflows")
+    card_input(mut scene, mut st, .Activate { id: rows.child("row_0").child("flow_4") })
+    assert st.pending_shot_action == .Some((1u64, 1045u32))
+    st.pending_shot_action = .None
+    card_input(mut scene, mut st, .Key { key: .Escape })
+    assert !st.cards[0].shot_menu.open
+    let _ = tick_cards(mut st, 6000u64)
+    assert st.pending_release_shots.len() == 1u64
+}
+
+test "Studio save and quick capture share the Blood result card and return one reply" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let token = "0123456789abcdef0123456789abcdef"
+    let args: Vec<str> = ["--tool-ui", token.clone()]
+    assert !is_studio_candidate(args.view_of())
+    assert cli_command(parse_cli_args(args.view_of())) == "tool-ui\t$token"
+    let saved = StudioRequest { kind: "card", title: "Result.png", verb: "Saved", folder: true, w: 768u32, h: 502u32, pw: 1u32, ph: 1u32 }
+    assert present_studio_card(mut st, token, move saved, [1u8, 2u8, 3u8, 255u8])
+    assert st.cards[0].has_capture && st.cards[0].stem == "Result.png" && !st.settings_visible
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let row = ui.key("card_1").child("surface").child("result")
+    let .Some(folder) = scene.rect_of(row.child("show_file")) else {
+        assert false
+        return
+    }
+    assert folder.x + folder.w < CARD_WIDTH_PT - CARD_INSET_PT
+    dismiss_card(mut st, 1u64)
+    let _ = tick_cards(mut st, 400u64)
+    assert st.pending_studio_dismiss.len() == 1u64 && st.pending_release_shots.is_empty()
+    let ask = StudioRequest { kind: "card", ask: true, profile: 2u64, w: 2u32, h: 2u32, pw: 1u32, ph: 1u32 }
+    assert present_studio_card(mut st, token, move ask, [0u8, 2u8, 3u8, 255u8])
+    assert st.cards[0].shot_menu.open && st.cards[0].shot_menu.base_id == 2u64
+    edit_shot_menu(mut st, 2u64, .Back)
+    assert st.cards[0].exit_ms is .Some(_) && st.pending_shot_action is .None
+}
+
+test "Studio dialog choices and inputs return values without changing global settings" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let fields: Vec<StudioField> = [
+        StudioField { kind: "input", label: "Delay", value: "3", choices: [] },
+        StudioField { kind: "choice", label: "Source", value: "0", choices: ["Area", "Window"] },
+        StudioField { kind: "switch", label: "Cursor", value: "false", choices: [] }
+    ]
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", title: "Capture", body: "", width: 520u32, height: 400u32, fields: move fields, buttons: ["Cancel", "Start"] })
+    assert !session_idle(st) && !st.settings_visible
+    let scene = ui.Scene.open<Msg>(2048u64, 520.0, 400.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    assert scene.rect_of(ui.key("dialog_1").child("buttons").child("button_1")) is .Some(_)
+    edit_studio_dialog(mut st, 1u64, .Picker { index: 1u64 })
+    edit_studio_dialog(mut st, 1u64, .Select { index: 1u64 })
+    edit_studio_dialog(mut st, 1u64, .Toggle { index: 2u64 })
+    st.dialogs[0].editors[0].text.set("5")
+    assert studio_form_response(st.dialogs[0]) == "[\"5\",\"1\",\"true\"]"
+    edit_studio_dialog(mut st, 1u64, .Answer { code: 5u32 })
+    assert st.dialogs[0].reply == 5u32
+}
+
+test "Studio queues strokes after inspector edits and before the next command" {
+    let st = AppState.new(default_config())
+    let fields: Vec<StudioField> = [StudioField { kind: "input", label: "Stroke", value: "3", choices: [] }]
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", editor: true, title: "Editor", body: "",
+        width: 1260u32, height: 840u32, fields: move fields, buttons: [] })
+    assert st.dialogs[0].form.height == 840u32
+    let field = InputTarget.Studio { id: 1u64, index: 0u64 }
+    update_text_input(mut st, field, .Focus)
+    st.dialogs[0].editors[0].text.set("25")
+    update_text_input(mut st, field, .Blur)
+    edit_studio_dialog(mut st, 1u64, .Pointer { kind: 1i32, x: 3i32, y: 2i32, w: 20i32, h: 10i32, button: 0i32, flags: 0i32, detail: 1i32 })
+    assert st.dialogs[0].reply == 20u32 && st.dialogs[0].deferred.len() == 1u64
+    assert studio_form_response(st.dialogs[0]) == "[\"25\"]"
+    st.dialogs[0].reply = 0u32
+    let next = st.dialogs[0].deferred[0]
+    st.dialogs[0].deferred.clear()
+    edit_studio_dialog(mut st, 1u64, next)
+    edit_studio_dialog(mut st, 1u64, .Invoke { code: 44u32, hide: false })
+    assert st.dialogs[0].reply == 40u32 && st.dialogs[0].deferred.len() == 1u64
+    assert studio_form_response(st.dialogs[0]) == "[[1,3,2,20,10,0,0,1]]"
+}
+
+test "Studio fullscreen player hides chrome and restores controls" {
+    let st = AppState.new(default_config())
+    open_studio_dialog(mut st, "player", StudioForm { kind: "dialog", player: true, title: "Player", body: "",
+        width: 960u32, height: 620u32, fields: [], buttons: [] })
+    let scene = ui.Scene.open<Msg>(2048u64, 960.0, 620.0)
+    let sh = ui.FakeShell {}
+    st.dialogs[0].fullscreen = true
+    st.dialogs[0].form.video.full = true
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    let root = ui.key("dialog_1")
+    let .Some(video) = scene.rect_of(root.child("video")) else {
+        assert false
+        return
+    }
+    assert video.w == 960.0 && video.h == 620.0
+    assert scene.rect_of(root.child("header")) is .None
+    st.dialogs[0].fullscreen = false
+    st.dialogs[0].form.video.full = false
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    assert scene.rect_of(root.child("timeline")) is .Some(_)
+    assert scene.rect_of(root.child("playback")) is .Some(_)
+    scene.close()
+}
+
 test "area selection keeps the UI session alive and a copied screenshot expires without a paste" {
     let st = AppState.new(default_config())
     st.settings_visible = false
@@ -179,11 +409,11 @@ test "converter accepts a dropped image and preserves it on a failed replacement
     }
 }
 
-test "settings window renders all five tabs without errors" {
+test "settings window renders all seven tabs without errors" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
-    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .Presets, .About]
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
     let rendered_tabs: u64 = 0u64
     for tab in tabs {
         st.active_tab = tab
@@ -192,7 +422,7 @@ test "settings window renders all five tabs without errors" {
         }
         rendered_tabs += 1u64
     }
-    assert rendered_tabs == 5u64
+    assert rendered_tabs == 7u64
 }
 
 test "settings search filtering and modals render cleanly" {
@@ -798,6 +1028,17 @@ test "binding_keycap_parts splits modifiers, key, mouse, and hold" {
     assert p2[1] == "Hold"
 }
 
+test "backdrop defers animation through scroll, reversal and settling" {
+    let bg = SettingsBackdrop {}
+    assert !backdrop_paused(mut bg, 0.0, 1000u64)
+    assert backdrop_paused(mut bg, 57.6, 1010u64)
+    assert backdrop_paused(mut bg, 115.2, 1100u64)
+    assert backdrop_paused(mut bg, 0.0, 1190u64)
+    assert backdrop_paused(mut bg, 0.0, 1429u64)
+    assert !backdrop_paused(mut bg, 0.0, 1430u64)
+    assert !backdrop_paused(mut bg, 0.0, 1510u64)
+}
+
 test "settings smooth scroll updates target, clamps bounds, and resets on tab switch" {
     let st = AppState.new(default_config())
     st.content_viewport_h = 400.0
@@ -1100,7 +1341,7 @@ test "search for SVG offers Windows defaults independently of the Explorer menu"
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
-    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let card = settings_content_body_id().child("sec_viewer").child("viewer_card")
     let id = card.child("row_viewer").child("btn_viewer")
     assert scene.rect_of(id) is .Some(_)
     assert scene.rect_of(card.child("row_explorer")) is .None
@@ -1118,13 +1359,13 @@ test "search for SVG offers Windows defaults independently of the Explorer menu"
 
 test "Explorer preview switches send separate requests" {
     let st = AppState.new(default_config())
-    st.search_query = "file explorer"
+    st.active_tab = .Viewer
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
-    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let card = settings_content_body_id().child("sec_viewer").child("viewer_card")
     let ids: Vec<ui.Id> = [card.child("row_svg").child("sw_svg"), card.child("row_jxl").child("sw_jxl"), card.child("row_pane").child("sw_pane")]
     let group = 1i32
     for id in ids {
@@ -1342,9 +1583,17 @@ test "settings shortcuts navigate and stay out of the hotkey recorder" {
     st.hk_editor.vk = VK_V
     save_hotkey_editor(mut st)
     assert st.hk_editor.open && shortcut_in_use(st) && st.config.hotkeys.len() == 1u64
+    let recorder = ui.Id.root().child("settings_root").child("hk_backdrop").child("hk_modal").child("recorder")
+    let conflict = recorder.child("content").child("conflict")
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(bay) = scene.rect_of(recorder) else { assert false; return }
+    let .Some(warning) = scene.rect_of(conflict) else { assert false; return }
+    assert warning.y >= bay.y && warning.y + warning.h <= bay.y + bay.h
     st.hk_editor.mods = MOD_CTRL | MOD_SHIFT
     scene.invalidate()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    assert scene.rect_of(conflict) is .None
     settings_input(mut scene, mut st, .Key { key: .Enter })
     assert !st.hk_editor.open && st.config.hotkeys.len() == 2u64
     assert st.config.hotkeys[1].action == .OpenSettings
@@ -1496,7 +1745,7 @@ test "compact sidebar keeps shortcut hints inside the tab and routes a click onc
     let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
     let nav = ui.key("settings_root").child("layout").child("sidebar").child("nav")
-    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Convert, .Presets, .About]
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
     for i in 0u64..tabs.len() {
         let id = nav.child("nav_$i")
         let .Some(tab) = scene.rect_of(id) else { assert false; return }

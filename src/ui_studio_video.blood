@@ -1,0 +1,109 @@
+namespace picarina
+
+@derive(std.Json)
+struct Playback {
+    playing: bool = false
+    muted: bool = false
+    full: bool = false
+    clock: str = ""
+    info: str = ""
+    position: i32 = 0i32
+    volume: i32 = 0i32
+}
+
+fn draw_trim_range(mut v: ui.View<Msg>, d: view StudioDialog, index: u64) {
+    let f = d.form.fields[index]
+    let id = d.id
+    let pos = try { std.num.parse_u64(f.value)? } catch { _ => 0u64 }
+    let w = v.width() - 64.0
+    let first = w * ui.clamp01(f.min.to_f32() / 10000.0)
+    let last = w * ui.clamp01(f.max.to_f32() / 10000.0)
+    let current = w * ui.clamp01(pos.to_f32() / 10000.0)
+    let bar = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD_DEEP)), radius: 8.0 })
+    let selected = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT, 0.4)) })
+    let handle = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT)), radius: 5.0 })
+    let head = v.style(ui.Style { bg: .Some(c_rgb(COL_TEXT)) })
+    v.stack("range_$index", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, style: bar }) { mut v =>
+        v.row("selection", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.spacer("offset", .Fixed { pt: first + 8.0 }, .Fill)
+            v.rect("selected", ui.Box { w: .Fixed { pt: std.num.max<f32>(last - first, 0.0) }, h: .Fill, style: selected })
+        }
+        v.row("head", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.spacer("offset", .Fixed { pt: current + 7.0 }, .Fill)
+            v.rect("line", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fill, style: head })
+        }
+        v.rect("seek", ui.Box { w: .Fill, h: .Fill })
+        v.on_drag { ev: ui.DragEvent =>
+            if ev.kind is .Cancel { return .None }
+            let ratio = ui.clamp01((ev.x - ev.rect.x - 8.0) / w)
+            .Some(editor_command(id, 100000u32 + (ratio * 10000.0).to_u32()))
+        }
+        for side in 0u32..2u32 {
+            let x = if side == 0u32 { first } else { last }
+            v.row("edge_$side", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.spacer("offset", .Fixed { pt: x }, .Fill)
+                v.rect("grip", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fill, style: handle })
+                v.on_drag { ev: ui.DragEvent =>
+                    if ev.kind is .Cancel { return .None }
+                    let ratio = ui.clamp01((ev.x - ev.rect.x + x - 8.0) / w)
+                    .Some(editor_command(id, 110001u32 + side * 10001u32 + (ratio * 10000.0).to_u32()))
+                }
+            }
+        }
+    }
+}
+
+fn draw_blood_player(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog) {
+    let id = d.id
+    let video = d.form.video
+    let width = if d.fullscreen { v.width() } else { v.width() - 48.0 }
+    let height = if d.fullscreen { v.height() } else { v.height() - 194.0 }
+    let text = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
+    v.key(.Escape, ui.Mods {}, editor_command(id, if video.full { 55u32 } else { 5u32 }))
+    v.key(.F { n: 11u8 }, ui.Mods {}, editor_command(id, 55u32))
+    v.key(.Enter, ui.Mods { opt: true }, editor_command(id, 55u32))
+    v.key(.Space, ui.Mods {}, editor_command(id, 50u32))
+    v.key(.Char { ch: 109u32 }, ui.Mods {}, editor_command(id, 54u32))
+    v.key(.Char { ch: 111u32 }, ui.Mods { cmd: true }, editor_command(id, 56u32))
+    v.key(.Char { ch: 44u32 }, ui.Mods {}, editor_command(id, 52u32))
+    v.key(.Char { ch: 46u32 }, ui.Mods {}, editor_command(id, 53u32))
+    v.key(.Left, ui.Mods {}, editor_command(id, 57u32))
+    v.key(.Right, ui.Mods {}, editor_command(id, 58u32))
+    v.key(.Down, ui.Mods {}, editor_command(id, 59u32))
+    v.key(.Up, ui.Mods {}, editor_command(id, 60u32))
+    let black = v.style(ui.Style { bg: .Some(c_rgb(0u32)), radius: if d.fullscreen { 0.0 } else { 10.0 }, clip_children: true })
+    v.row("video", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: black }) { mut v =>
+        if d.preview.raw != 0u32 {
+            let size = preview_fit((d.form.pw, d.form.ph), ui.Size { w: width, h: std.num.max<f32>(1.0, height) })
+            v.image("frame", size, d.preview)
+            v.decorative()
+        }
+    }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Down { button: .Left, clicks } => .Send(editor_command(id, if clicks > 1u32 { 55u32 } else { 50u32 }))
+            _ => .Pass
+        }
+    }
+    if d.fullscreen { return }
+    v.row("timeline", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }) { mut v =>
+        draw_smooth_slider(mut v, "seek", video.position.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 10000.0, step: 1.0, width: width - 202.0 }) { val =>
+            editor_command(id, 1000u32 + val.to_u32())
+        }
+        v.text("clock", video.clock, text)
+    }
+    v.row("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 7.0 }) { mut v =>
+        draw_shortcut_button(mut v, fx, "open", "Open", "", false, true, editor_command(id, 56u32))
+        draw_shortcut_button(mut v, fx, "previous", "Previous", "", false, true, editor_command(id, 52u32))
+        draw_shortcut_button(mut v, fx, "toggle", if video.playing { "Pause" } else { "Play" }, "", true, true, editor_command(id, 50u32))
+        draw_shortcut_button(mut v, fx, "next", "Next", "", false, true, editor_command(id, 53u32))
+        draw_shortcut_button(mut v, fx, "stop", "Stop", "", false, true, editor_command(id, 51u32))
+        v.spacer("gap", .Fill, .Fill)
+        draw_shortcut_button(mut v, fx, "mute", if video.muted { "Unmute" } else { "Mute" }, "", false, true, editor_command(id, 54u32))
+        draw_smooth_slider(mut v, "volume", video.volume.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 100.0 }) { val =>
+            editor_command(id, 12000u32 + val.to_u32())
+        }
+        draw_shortcut_button(mut v, fx, "full", if video.full { "Restore" } else { "Full screen" }, "", false, true, editor_command(id, 55u32))
+    }
+    v.text("info", video.info, text)
+}

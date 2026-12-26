@@ -1,0 +1,71 @@
+// Exercise the actual software renderer without opening windows or loading fonts.
+#include <stdio.h>
+#include "../native/software.c"
+
+UiText *ui_text_create(float scale) { return (UiText *)(uintptr_t)1; }
+void ui_text_destroy(UiText *t) {}
+void ui_text_set_scale(UiText *t, float scale) {}
+void ui_text_begin_frame(UiText *t) {}
+const uint8_t *ui_text_atlas(const UiText *t) { return NULL; }
+bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *name, uint64_t n, uint32_t w) { return false; }
+uint32_t ui_text_shape_band(UiText *t, const TextRun *runs, uint32_t nr, const uint8_t *text, uint64_t n,
+                            bool overlay, uint32_t band, GlyphInst *out, uint32_t start, uint32_t capacity,
+                            ClipRect *clips, uint32_t *count, uint32_t cap, uint32_t original) { return 0; }
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "Software test failure line %d: %s\n", __LINE__, #x); return 1; } } while (0)
+
+int main(void) {
+    UiGpu *g = ui_gpu_create(&(UiWinSurface){0}, 4, 2, 1);
+    CHECK(g);
+    uint8_t data[40] = {0}; // Two rows of four pixels, four bytes of padding.
+    for (int i = 0; i < 8; i++) {
+        uint8_t *p = data + i/4*20 + i%4*4;
+        p[0] = i*21; p[1] = 79; p[2] = 210-i; p[3] = 255;
+    }
+    CHECK(store(g->image+1, data, sizeof data, 4, 2, 20, false));
+    CHECK(g->image[1].opaque);
+    ImageInst img = {.image=1, .rect={0,0,4,2}, .uv={0,0,1,1}};
+    const uint16_t white[] = {0x3c00,0x3c00,0x3c00,0x3c00};
+    memcpy(&img.tint,white,sizeof white);
+    image_rect(g,&img);
+    uint32_t direct[8];
+    memcpy(direct,g->pixels,sizeof direct);
+    CHECK(direct[0]==0xff004fd2 && direct[7]==0xff934fcb);
+    g->image[1].opaque = false;
+    memset(g->pixels,0,sizeof direct);
+    image_rect(g,&img);
+    CHECK(!memcmp(g->pixels,direct,sizeof direct));
+
+    CHECK(ui_gpu_upload_external_pixels(g,1,data,sizeof data,4,2,20,PixelOrder_Bgra8));
+    img.image = 1 | UI_IMAGE_EXTERNAL;
+    image_rect(g,&img);
+    CHECK(g->pixels[0]==0xffd24f00 && g->pixels[7]==0xffcb4f93);
+    data[3] = 0;
+    CHECK(store(g->image+1,data,sizeof data,4,2,20,false));
+    CHECK(!g->image[1].opaque);
+    img.image = 1;
+    image_rect(g,&img);
+    CHECK(g->pixels[0]==0xffd24f00 && g->pixels[7]==direct[7]);
+    img.image = 1 | UI_IMAGE_EXTERNAL;
+    img.clip = (Color){0,0,2,2};
+    image_rect(g,&img);
+    CHECK(g->pixels[7]==direct[7] && g->pixels[1]==0xffd14f15);
+
+    // Repeated colors, collisions, transparent black and changing gradient rows.
+    CHECK(ui_gpu_resize(g,513,12,1));
+    QuadInst q = {.rect={0,0,513,12},.kind=5};
+    const uint16_t fill[] = {0x3000,0,0,0x3800}, end[] = {0,0,0x3000,0x3800};
+    memcpy(&q.fill,fill,8); memcpy(&q.second_ink,end,8); memcpy(&q.shadow,white,8);
+    uint32_t expected[513*12];
+    for (int i=0;i<513*12;i++) {
+        uint32_t pixel = i%6 ? (0xff000000u | (i%19)*0x070607u) : 0;
+        g->pixels[i] = expected[i] = pixel;
+        float k = .5f + (i/513+.5f-6.f)/12.f;
+        over(g,expected+i,unpack(q.fill)+(unpack(q.second_ink)-unpack(q.fill))*k);
+    }
+    quad(g,&q);
+    CHECK(!memcmp(expected,g->pixels,sizeof expected));
+    ui_gpu_destroy(g);
+    puts("Software backdrop, channel order, alpha, clipping and gradient tests passed");
+    return 0;
+}

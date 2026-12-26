@@ -246,46 +246,43 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
     }
     // Place the readout inside the image, clear of the sampled row and column.
     wchar_t size[64];
-    swprintf(size, 64, L"%ld x %ld px", i->span.right-i->span.left, i->span.bottom-i->span.top);
-    SelectObject(dc, pic->bar.strong);
-    int gap = dp(pic, 12), w = text_width(dc, size) + 2*gap, h = dp(pic, 30);
+    swprintf(size, 64, L"%ld x %ld px", i->span.right - i->span.left, i->span.bottom - i->span.top);
+    int gap = dp(pic, 12), w = measure_text(dc, pic->bar.strong, size) + 2 * gap, h = dp(pic, 30);
     int left = view_max(0, x.pos), top = view_max(area.top, y.pos);
-    int right = view_min(area.right, x.pos+x.length), bottom = view_min(area.bottom, y.pos+y.length);
+    int right = view_min(area.right, x.pos + x.length), bottom = view_min(area.bottom, y.pos + y.length);
     wchar_t sensitivity[48];
     swprintf(sensitivity, 48, L"Sensitivity %d/%d", pic->ruler_level, RULER_LEVELS);
-    SelectObject(dc, pic->bar.font);
-    int expanded = view_max(w, text_width(dc, sensitivity) + 2*gap);
-    bool details = i->show_sensitivity && expanded+gap <= view_max(right-cx, cx-left) &&
-                   h+dp(pic, 20)+gap <= view_max(bottom-cy, cy-top);
+    int expanded = view_max(w, measure_text(dc, pic->bar.font, sensitivity) + 2 * gap);
+    bool details = i->show_sensitivity && expanded + gap <= view_max(right - cx, cx - left) &&
+                   h + dp(pic, 20) + gap <= view_max(bottom - cy, cy - top);
     if (details) {
         w = expanded;
         h += dp(pic, 20);
     }
-    int bx = cx+gap+w <= right ? cx+gap : cx-gap-w;
-    int by = cy+gap+h <= bottom ? cy+gap : cy-gap-h;
-    if (bx >= left && by >= top && bx+w <= right && by+h <= bottom && cx >= left && cy >= top &&
+    int bx = cx + gap + w <= right ? cx + gap : cx - gap - w;
+    int by = cy + gap + h <= bottom ? cy + gap : cy - gap - h;
+    if (bx >= left && by >= top && bx + w <= right && by + h <= bottom && cx >= left && cy >= top &&
         cx < right && cy < bottom) {
-        RECT box = {bx, by, bx+w, by+h};
-        SelectObject(dc, GetStockObject(DC_BRUSH));
-        SelectObject(dc, GetStockObject(NULL_PEN));
-        int corner = dp(pic, 18);
-        SetDCBrushColor(dc, native_color(viewer_theme.tile_rim));
-        RoundRect(dc, bx, by, bx+w, by+h, corner, corner);
-        SetDCBrushColor(dc, native_color(viewer_theme.floating));
-        RoundRect(dc, bx+1, by+1, bx+w-1, by+h-1, corner-2, corner-2);
-        SetBkMode(dc, TRANSPARENT);
-        SelectObject(dc, pic->bar.strong);
-        SetTextColor(dc, native_color(viewer_theme.tint));
-        UINT flags = DT_SINGLELINE | DT_CENTER | DT_VCENTER;
-        box.bottom = by + dp(pic, 30);
-        DrawTextW(dc, size, -1, &box, flags);
+        RECT pill = {bx, by, bx + w, by + h};
+        RECT inner = {bx + 1, by + 1, bx + w - 1, by + h - 1};
+        int corner = dp(pic, 18), inner_radius = view_max(0, dp(pic, 9) - 1);
+        BloodPaint ui = {0};
+        bp_begin(&ui, pill, native_color(viewer_theme.tile_rim));
+        bp_rect(&ui, inner, native_color(viewer_theme.floating), inner_radius);
+        RECT line1 = {bx, by, bx + w, by + dp(pic, 30)};
+        bp_text(&ui, line1, size, native_color(viewer_theme.tint),
+                viewer_font_px(pic->bar.dpi, true), true, DT_CENTER);
         if (details) {
-            box.top += dp(pic, 20);
-            box.bottom = by+h;
-            SelectObject(dc, pic->bar.font);
-            SetTextColor(dc, native_color(viewer_theme.secondary));
-            DrawTextW(dc, sensitivity, -1, &box, flags);
+            RECT line2 = {bx, by + dp(pic, 20), bx + w, by + h};
+            bp_text(&ui, line2, sensitivity, native_color(viewer_theme.secondary),
+                    viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
         }
+        HRGN clip = CreateRoundRectRgn(bx, by, bx + w + 1, by + h + 1, corner, corner);
+        if (clip) {
+            ExtSelectClipRgn(dc, clip, RGN_AND);
+            DeleteObject(clip);
+        }
+        (void)bp_finish(&ui, dc);
     }
     RestoreDC(dc, saved);
 }
@@ -294,37 +291,29 @@ typedef struct { const wchar_t *key, *action; } InspectHint;
 
 // Measure whole key/action pairs. Keep the primary action and Esc on small
 // windows instead of cutting a shortcut in half.
-static void inspector_keys(HDC dc, RECT row, const Picture *pic, const InspectHint *hints, int count) {
+static void inspector_keys(BloodPaint *ui, HDC dc, RECT row, const Picture *pic,
+                           const InspectHint *hints, int count) {
     int widths[4], keys[4], pad = dp(pic, 7), gap = dp(pic, 16), total = 0;
     for (int k = 0; k < count; ++k) {
-        SelectObject(dc, pic->bar.strong);
-        keys[k] = text_width(dc, hints[k].key) + 2*pad;
-        SelectObject(dc, pic->bar.font);
-        widths[k] = keys[k] + pad + text_width(dc, hints[k].action);
+        keys[k] = measure_text(dc, pic->bar.strong, hints[k].key) + 2 * pad;
+        widths[k] = keys[k] + pad + measure_text(dc, pic->bar.font, hints[k].action);
         total += widths[k] + (k ? gap : 0);
     }
-    int keep = count-1;
-    while (keep && total > row.right-row.left) total -= widths[--keep] + gap;
-    int x = (row.left + row.right - total)/2, mid = (row.top + row.bottom)/2;
-    int half = dp(pic, 11), corner = dp(pic, 12);
-    int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    SelectObject(dc, GetStockObject(DC_BRUSH));
-    SelectObject(dc, GetStockObject(NULL_PEN));
+    int keep = count - 1;
+    while (keep && total > row.right - row.left) total -= widths[--keep] + gap;
+    int x = (row.left + row.right - total) / 2, mid = (row.top + row.bottom) / 2;
+    int half = dp(pic, 11), radius = dp(pic, 6), inner_radius = view_max(0, radius - 1);
+    int font_px = viewer_font_px(pic->bar.dpi, false), strong_px = viewer_font_px(pic->bar.dpi, true);
     for (int k = 0; k < count; ++k) {
-        if (k >= keep && k != count-1) continue;
-        RECT key = {x, mid-half, x+keys[k], mid+half};
-        SetDCBrushColor(dc, native_color(viewer_theme.key_rim));
-        RoundRect(dc, key.left, key.top, key.right, key.bottom, corner, corner);
-        SetDCBrushColor(dc, native_color(viewer_theme.key_top));
-        RoundRect(dc, key.left+1, key.top+1, key.right-1, key.bottom-1, corner-2, corner-2);
-        SelectObject(dc, pic->bar.strong);
-        SetTextColor(dc, native_color(viewer_theme.key_text));
-        DrawTextW(dc, hints[k].key, -1, &key, flags | DT_CENTER);
-        RECT action = {key.right+pad, row.top, x+widths[k], row.bottom};
-        SelectObject(dc, pic->bar.font);
-        SetTextColor(dc, native_color(viewer_theme.secondary));
-        DrawTextW(dc, hints[k].action, -1, &action, flags);
-        x += widths[k]+gap;
+        if (k >= keep && k != count - 1) continue;
+        RECT key = {x, mid - half, x + keys[k], mid + half};
+        RECT key_inner = {key.left + 1, key.top + 1, key.right - 1, key.bottom - 1};
+        bp_rect(ui, key, native_color(viewer_theme.key_rim), radius);
+        bp_rect(ui, key_inner, native_color(viewer_theme.key_top), inner_radius);
+        bp_text(ui, key, hints[k].key, native_color(viewer_theme.key_text), strong_px, true, DT_CENTER);
+        RECT action = {key.right + pad, row.top, view_min(row.right, x + widths[k] + gap), row.bottom};
+        bp_text(ui, action, hints[k].action, native_color(viewer_theme.secondary), font_px, false, DT_LEFT);
+        x += widths[k] + gap;
     }
 }
 
@@ -339,7 +328,7 @@ static void paint_inspector(HDC dc, RECT r, const Picture *pic) {
         value = qr.value ? qr.value : qr.busy ? L"Reading QR codes..." :
                 qr.result && qr.result->count < 0 ? L"QR reader unavailable" : L"No QR code found";
         if (qr.value) {
-            swprintf(label, ARRAYSIZE(label), L"Copy QR %d of %d", qr.index+1, qr.result->count);
+            swprintf(label, ARRAYSIZE(label), L"Copy QR %d of %d", qr.index + 1, qr.result->count);
             hints[count++] = (InspectHint){L"Click", label};
             if (qr.result->count > 1) hints[count++] = (InspectHint){L"Q", L"Next code"};
         }
@@ -366,16 +355,14 @@ static void paint_inspector(HDC dc, RECT r, const Picture *pic) {
         hints[count++] = (InspectHint){L"Right-click", L"Eyedropper options"};
     }
     hints[count++] = (InspectHint){L"Esc", L"Exit"};
-    int saved = SaveDC(dc);
-    SetDCBrushColor(dc, native_color(viewer_theme.card));
-    FillRect(dc, &r, GetStockObject(DC_BRUSH));
-    SetBkMode(dc, TRANSPARENT);
-    SelectObject(dc, pic->bar.strong);
-    InflateRect(&r, -dp(pic, 12), -dp(pic, 13));
-    RECT title = r;
-    title.bottom = r.top = (r.top + r.bottom)/2;
-    SetTextColor(dc, native_color(viewer_theme.tint));
-    DrawTextW(dc, value, -1, &title, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-    inspector_keys(dc, r, pic, hints, count);
-    RestoreDC(dc, saved);
+    BloodPaint ui = {0};
+    bp_begin(&ui, r, native_color(viewer_theme.card));
+    RECT inner = r;
+    InflateRect(&inner, -dp(pic, 12), -dp(pic, 13));
+    RECT title = inner;
+    title.bottom = inner.top = (inner.top + inner.bottom) / 2;
+    bp_text(&ui, title, value, native_color(viewer_theme.tint),
+            viewer_font_px(pic->bar.dpi, true), true, DT_CENTER);
+    inspector_keys(&ui, dc, inner, pic, hints, count);
+    (void)bp_finish(&ui, dc);
 }

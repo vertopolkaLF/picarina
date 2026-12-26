@@ -1,5 +1,6 @@
 #pragma once
 #include "screenshot_targets.h"
+#include "blood_paint.h"
 
 // Owned by the disposable UI thread. Its regular message pump drives selection,
 // so the converter and tray keep processing events while a drag is in progress.
@@ -21,6 +22,11 @@ typedef struct {
     int x, y, w, h;
     POINT anchor, pointer;
     bool pressed, dragging, closing, whole;
+    bool adjust, auto_detect, workflow, cursor, hide_lens, fixed, square, zoomed, precise;
+    unsigned action, grip;
+    int mode;
+    RECT region, original_region;
+    POINT zoom_anchor, precision_anchor;
     ShotWindows windows;
     ShotPath path, native;
     RECT pressed_rect;
@@ -133,6 +139,8 @@ static void shot_preview(const Screenshot *s, RECT area) {
     }
 }
 
+#include "screenshot_cards.h"
+
 static void shot_copy(HWND owner, const Screenshot *s, RECT area) {
     shot_result.kind = PP_EV_SHOT_FAILED;
     HGLOBAL dib = shot_dib(s, area);
@@ -142,6 +150,7 @@ static void shot_copy(HWND owner, const Screenshot *s, RECT area) {
             bool ok = EmptyClipboard() && SetClipboardData(CF_DIB, dib);
             CloseClipboard();
             if (ok) {
+                shot_card_keep(s, area);
                 shot_preview(s, area);
                 shot_result.kind = PP_EV_SCREENSHOT;
                 return; // Windows owns the DIB.
@@ -153,6 +162,8 @@ static void shot_copy(HWND owner, const Screenshot *s, RECT area) {
     GlobalFree(dib);
 }
 
+#include "screenshot_output.h"
+
 static RECT shot_monitor(const Screenshot *s) {
     POINT pt = {s->pointer.x + s->x, s->pointer.y + s->y};
     MONITORINFO mi = { .cbSize = sizeof(mi) };
@@ -162,8 +173,27 @@ static RECT shot_monitor(const Screenshot *s) {
 }
 
 static RECT shot_selection(const Screenshot *s) {
-    if (s->dragging) return shot_area(s->anchor, s->pointer, s->w, s->h);
+    if (s->fixed) return s->region;
+    if (!s->dragging && s->mode==1)
+        return (RECT){s->pointer.x,s->pointer.y,s->pointer.x+1,s->pointer.y+1};
+    if (s->dragging) {
+        POINT p = s->pointer;
+        if (s->square) {
+            int dx = p.x-s->anchor.x, dy = p.y-s->anchor.y;
+            int side = abs(dx) < abs(dy) ? abs(dx) : abs(dy);
+            p = (POINT){s->anchor.x+(dx < 0 ? -side : side), s->anchor.y+(dy < 0 ? -side : side)};
+        }
+        return shot_area(s->anchor, p, s->w, s->h);
+    }
     if (s->pressed) return s->pressed_rect;
+    if (!s->auto_detect) {
+        if (!s->whole) return (RECT){0};
+        POINT point = {s->x + s->pointer.x, s->y + s->pointer.y};
+        RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h}, window;
+        if (!shot_window_at(&s->windows, point, screen, &window)) return (RECT){0};
+        OffsetRect(&window, -s->x, -s->y);
+        return window;
+    }
     if (!s->path.count) return (RECT){0};
     RECT r = s->path.levels[s->whole ? 0 : s->level].rect;
     OffsetRect(&r, -s->x, -s->y);
@@ -208,6 +238,28 @@ static int shot_help_height(const Screenshot *s) {
     return s->help == SHOT_SHORTCUTS ? s->ui.shortcuts.h : s->help == SHOT_HINT ? s->ui.hint.h : 0;
 }
 
+static void shot_detect_target(HWND hwnd, Screenshot *s, POINT p) {
+    POINT physical = {s->x + p.x, s->y + p.y};
+    RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h};
+    ShotPath next = shot_native_path(&s->windows, physical, screen);
+    // Keep a refined hit and the user's chosen level while inside that control.
+    bool keep = s->path.count && next.window == s->native.window && next.count && next.count == s->native.count &&
+        EqualRect(&s->native.levels[next.count - 1].rect, &next.levels[next.count - 1].rect) &&
+        PtInRect(&s->path.levels[s->path.count - 1].rect, physical) &&
+        s->path.window == next.window;
+    s->native = next;
+    if (!keep) {
+        s->path = s->native;
+        s->level = s->path.count ? s->path.count - 1 : 0;
+        s->level_locked = false;
+    }
+    // Sample the latest position at most once per interval, even during
+    // continuous mouse motion. A known leaf cannot reveal a deeper control.
+    if (s->probe && s->native.count && !s->level_locked && !s->probe_queued &&
+        !(keep && shot_leaf(s->path.levels[s->level].type)))
+        s->probe_queued = SetTimer(hwnd, SHOT_PROBE_TIMER, 35, NULL) != 0;
+}
+
 static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
     RECT before = shot_selection(s), monitor = shot_monitor(s);
     bool same_monitor = PtInRect(&monitor, p);
@@ -228,28 +280,10 @@ static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
         }
         return;
     }
-    POINT physical = {s->x + p.x, s->y + p.y};
-    RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h};
-    ShotPath next = shot_native_path(&s->windows, physical, screen);
-    // Keep a refined hit and the user's chosen level while inside that control.
-    bool keep = s->path.count && next.window == s->native.window && next.count && next.count == s->native.count &&
-        EqualRect(&s->native.levels[next.count - 1].rect, &next.levels[next.count - 1].rect) &&
-        PtInRect(&s->path.levels[s->path.count - 1].rect, physical) &&
-        s->path.window == next.window;
-    s->native = next;
-    if (!keep) {
-        s->path = s->native;
-        s->level = s->path.count ? s->path.count - 1 : 0;
-        s->level_locked = false;
-    }
+    if (s->auto_detect) shot_detect_target(hwnd, s, p);
     RECT after = shot_selection(s);
     if (!same_monitor || move_help || !EqualRect(&before, &after)) InvalidateRect(hwnd, NULL, FALSE);
     else shot_dirty_pointer(hwnd, s, monitor, u);
-    // Sample the latest position at most once per interval, even during
-    // continuous mouse motion. A known leaf cannot reveal a deeper control.
-    if (s->probe && s->native.count && !s->level_locked && !s->probe_queued &&
-        !(keep && shot_leaf(s->path.levels[s->level].type)))
-        s->probe_queued = SetTimer(hwnd, SHOT_PROBE_TIMER, 35, NULL) != 0;
 }
 
 static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
@@ -269,7 +303,8 @@ static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
 }
 
 static const wchar_t *shot_label(const Screenshot *s) {
-    if (s->dragging) return L"Area";
+    if (s->mode==1 && !s->dragging) return L"Pixel";
+    if (s->dragging || s->fixed) return L"Area";
     if (s->whole || !s->level) return L"Window";
     int type = s->path.levels[s->level].type;
     if (type == UIA_ButtonControlTypeId || type == UIA_SplitButtonControlTypeId) return L"Button";
@@ -291,24 +326,66 @@ static int shot_width(HDC dc, const wchar_t *text) {
     return size.cx;
 }
 
-static void shot_text(HDC dc, HFONT font, RECT r, const wchar_t *text, uint32_t color, UINT align) {
-    SelectObject(dc, font);
-    SetTextColor(dc, native_color(color));
-    DrawTextW(dc, text, -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+// The cached panel carries the antialiased edge and shadow. Render the
+// interior and every control in a single offscreen Blood scene.
+static void shot_ui_begin(BloodPaint *paint, HDC dc, const ShotStyle *style, const ShotPanel *panel, int x, int y) {
+    shot_place(dc, panel, x, y);
+    const NativePalette *p = &style->palette;
+    RECT box = {x, y, x + panel->w, y + panel->h};
+    bp_begin(paint, box, native_color(p->floating));
+    bp_add(paint, 3, box, native_color(native_mix(p->card, p->accent, .034f)), 0, p->floating, 0);
 }
 
-static void shot_key(HDC dc, const ShotStyle *ui, const ShotPanel *cap, int x, int y, const wchar_t *key) {
-    shot_place(dc, cap, x, y);
-    shot_text(dc, ui->key, (RECT){x, y, x+cap->w, y+cap->h}, key, ui->palette.key_text, DT_CENTER);
+static void shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
+    int saved = SaveDC(dc);
+    RECT r = paint->bounds;
+    int d = MulDiv(style->palette.radius, style->unit, 4);
+    HRGN inside = CreateRoundRectRgn(r.left+1, r.top+1, r.right, r.bottom, d, d);
+    if (inside) {
+        ExtSelectClipRgn(dc, inside, RGN_AND);
+        DeleteObject(inside);
+    }
+    bp_finish(paint, dc);
+    RestoreDC(dc, saved);
+}
+
+static void shot_ui_tile(BloodPaint *paint, const ShotStyle *style, int x, int y) {
+    int side = style->tile.w, u = style->unit;
+    int glyph = MulDiv(17, u, 8), inset = (side-glyph)/2;
+    RECT box = {x, y, x+side, y+side};
+    bp_rect(paint, box, native_color(style->palette.tile_rim), u);
+    InflateRect(&box, -1, -1);
+    bp_add(paint, 3, box, native_color(style->palette.tile_top), u, style->palette.tile_bottom, 0);
+    bp_icon(paint, (RECT){x+inset, y+inset, x+inset+glyph, y+inset+glyph}, style->glyph, 48, native_color(style->palette.glyph));
+}
+
+static void shot_text(BloodPaint *paint, HFONT font, RECT r, const wchar_t *text, uint32_t color, UINT align) {
+    LOGFONTW face = {0};
+    GetObjectW(font, sizeof(face), &face);
+    bp_text(paint, r, text, native_color(color), face.lfHeight ? abs(face.lfHeight) : 13,
+            face.lfWeight >= FW_SEMIBOLD, (int)align);
+}
+
+static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *cap, int x, int y, const wchar_t *key) {
+    RECT r = {x, y, x+cap->w, y+cap->h};
+    bp_rect(paint, r, native_color(ui->palette.key_rim), 3*ui->unit/4);
+    InflateRect(&r, -1, -1);
+    bp_add(paint, 3, r, native_color(ui->palette.key_top), 3*ui->unit/4, ui->palette.key_bottom, 0);
+    shot_text(paint, ui->key, r, key, ui->palette.key_text, DT_CENTER);
 }
 
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
-    static const struct { const wchar_t *key, *action; } keys[] = {
-        {L"Click", L"Copy target"}, {L"Space", L"This monitor"},
+    const struct { const wchar_t *key, *action; } keys[] = {
+        {s->auto_detect ? L"Click" : NULL, L"Copy target"}, {L"Space", L"This monitor"},
         {L"Drag", L"Select area"}, {L"Enter", L"All screens"},
-        {L"Wheel", L"Change level"}, {L"Esc", L"Cancel"},
-        {L"Shift", L"Whole window"}, {L"F1", L"Hide shortcuts"}
+        {s->auto_detect ? L"Wheel" : NULL, L"Change level"}, {L"Esc", L"Cancel"},
+        {L"Shift", L"Window / square"}, {L"F1", L"Hide shortcuts"},
+        {L"F2", L"Adjust area"}, {L"Arrows", L"Move by 1 px"},
+        {L"E", L"Edit"}, {L"P", L"Pin"},
+        {L"O", L"Copy text"}, {L"Q", L"Read QR"},
+        {L"L / Z", L"Lens / zoom"}, {L"Tab", L"Copy color"},
+        {L"F3", L"Annotate first"}, {L"Ctrl", L"Slow / move"}
     };
     const ShotStyle *ui = &s->ui;
     const NativePalette *p = &ui->palette;
@@ -318,31 +395,46 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     if (w > m.right-m.left || h + 6*u > m.bottom-m.top) return (RECT){0};
     int x = (m.left + m.right - w)/2;
     int y = s->pointer.y < m.top + h + 5*u ? m.bottom - h - 3*u : m.top + 3*u;
-    shot_place(dc, panel, x, y);
+    BloodPaint paint;
+    shot_ui_begin(&paint, dc, ui, panel, x, y);
     int left = x + 2*u;
     if (ui->tile.w) {
-        shot_place(dc, &ui->tile, left, y + 3*u/2);
+        shot_ui_tile(&paint, ui, left, y + 3*u/2);
         left += ui->tile.w + 3*u/2;
     }
     if (compact) {
-        shot_text(dc, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
-                  L"Capture area", p->text, DT_LEFT);
-        shot_text(dc, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
+        shot_text(&paint, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
+                  s->fixed ? L"Adjust area" : s->action == SHOT_EDIT ? L"Capture and edit" :
+                  s->mode==1 ? L"Pick a color" : s->mode==2 ? L"Scrolling capture" :
+                  s->mode==3 ? L"Record screen" : s->mode==4 ? L"Record GIF" :
+                  s->mode==5 ? L"Capture and edit" : s->mode==6 ? L"Recognize text" :
+                  s->mode==7 ? L"Scan QR code" : s->mode==8 ? L"Pin area" :
+                  s->action == SHOT_PIN ? L"Pin area" : s->action == SHOT_OCR ? L"Recognize text" :
+                  s->action == SHOT_QR ? L"Scan QR code" : L"Capture area", p->text, DT_LEFT);
+        shot_text(&paint, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
+                  s->fixed ? L"Drag to adjust, Enter to finish" :
+                  s->mode==1 ? L"Click a pixel or drag for average" :
+                  s->adjust ? L"Select an area, then press Enter" :
+                  !s->auto_detect ? L"Drag to select an area" :
+                  s->action || shot_pipe || s->workflow ? L"Click a target or drag to select" :
                   L"Click to copy or drag to select", p->secondary, DT_LEFT);
-        shot_key(dc, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
-        shot_text(dc, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, L"Shortcuts", p->secondary, DT_LEFT);
+        shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
+        shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, L"Shortcuts", p->secondary, DT_LEFT);
     } else {
-        shot_text(dc, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, L"Capture shortcuts", p->text, DT_LEFT);
-        SetDCBrushColor(dc, native_color(p->rim));
+        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, L"Capture shortcuts", p->text, DT_LEFT);
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
-        FillRect(dc, &divider, GetStockObject(DC_BRUSH));
+        bp_rect(&paint, divider, native_color(p->rim), 0);
+        int slot = 0;
         for (int i = 0; i < (int)ARRAYSIZE(keys); ++i) {
-            int col = x + 2*u + (i%2)*w/2, top = y + 8*u + (i/2)*4*u;
-            shot_key(dc, ui, &ui->keycap, col, top+u/2, keys[i].key);
-            shot_text(dc, ui->body, (RECT){col+8*u, top, col+21*u, top+4*u},
+            if (!keys[i].key) continue;
+            int col = x + 2*u + (slot%2)*w/2, top = y + 8*u + (slot/2)*4*u;
+            ++slot;
+            shot_key(&paint, ui, &ui->keycap, col, top+u/2, keys[i].key);
+            shot_text(&paint, ui->body, (RECT){col+8*u, top, col+21*u, top+4*u},
                       keys[i].action, p->secondary, DT_LEFT);
         }
     }
+    shot_ui_end(&paint, dc, ui);
     return (RECT){x, y, x+w, y+h};
 }
 
@@ -356,9 +448,9 @@ static void shot_frame(HDC dc, RECT r, const NativePalette *p) {
 }
 
 #include "screenshot_loupe.h"
+#include "screenshot_adjust.h"
 
-// Restore the frozen pixels and compose all decorations offscreen. In
-// particular, the lens, its outline and the readout must appear together.
+// Restore the frozen pixels and compose all decorations offscreen.
 static void shot_compose(Screenshot *s, HRGN dirty) {
     HDC dc = s->frame.dc;
     SelectClipRgn(dc, dirty);
@@ -376,10 +468,14 @@ static void shot_compose(Screenshot *s, HRGN dirty) {
     SelectObject(dc, GetStockObject(DC_BRUSH));
     SelectObject(dc, GetStockObject(DC_PEN));
     SetBkMode(dc, TRANSPARENT);
-    shot_guides(dc, s);
-    if (selected) shot_frame(dc, r, &s->ui.palette);
-    RECT help = shot_help(dc, s, monitor, unit);
-    shot_loupe(dc, s, monitor, help, r, unit);
+    if (s->zoomed) shot_zoom_frame(dc, s, r);
+    else {
+        shot_guides(dc, s);
+        if (selected) shot_frame(dc, r, &s->ui.palette);
+        if (s->fixed) shot_handles(dc, r, s);
+        RECT help = shot_help(dc, s, monitor, unit);
+        shot_readout(dc, s, monitor, help, r, unit);
+    }
     SelectObject(dc, old);
     SelectClipRgn(dc, NULL);
 }
@@ -403,7 +499,7 @@ static void shot_paint(HWND hwnd, Screenshot *s) {
 static void shot_finish(HWND hwnd, Screenshot *s, const RECT *area) {
     if (s->closing) return;
     s->closing = true;
-    if (area) shot_copy(hwnd, s, *area);
+    if (area) shot_output(hwnd, s, *area, true);
     else shot_result.kind = PP_EV_SHOT_CANCELLED;
     DestroyWindow(hwnd);
 }
@@ -413,11 +509,15 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY && s) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         if (!s->closing) shot_result.kind = PP_EV_SHOT_CANCELLED;
+        // A sent button-up can close the standalone selector inside GetMessage.
+        // Wake that private loop even if no more input is queued. Never post
+        // WM_QUIT to the main UI session.
+        if (shot_pipe) PostQuitMessage(0);
         shot_free(s);
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
     if (!s || s->closing) return DefWindowProcW(hwnd, msg, wp, lp);
-    POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+    POINT p = shot_point(s, (POINT){(short)LOWORD(lp), (short)HIWORD(lp)});
     switch (msg) {
     case WM_TIMER:
         if (wp == SHOT_HINT_TIMER) {
@@ -438,7 +538,34 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case SHOT_HIT_READY: shot_refine(hwnd, s, (LONG)wp); return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: shot_paint(hwnd, s); return 0;
+    case WM_SETCURSOR:
+        if (s->precise) { SetCursor(NULL); return TRUE; }
+        break;
+    case WM_MBUTTONUP:
+        if (!s->pressed && !s->fixed && !s->mode) {
+            s->action = SHOT_ANNOTATE;
+            RECT all = {0, 0, s->w, s->h};
+            shot_finish(hwnd, s, &all);
+        }
+        return 0;
+    case WM_LBUTTONDBLCLK:
+        if (s->fixed && PtInRect(&s->region, p)) {
+            shot_finish(hwnd, s, &s->region);
+            return 0;
+        }
+        // fall through
     case WM_LBUTTONDOWN:
+        if (s->fixed) {
+            s->grip = shot_grip(s->region, p, s->ui.unit);
+            if (s->grip) {
+                s->original_region = s->region;
+                s->anchor = p;
+                SetCapture(hwnd);
+                return 0;
+            }
+            s->fixed = false;
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
         if (p.x != s->pointer.x || p.y != s->pointer.y) shot_hover(hwnd, s, p);
         s->anchor = p;
         s->pressed_rect = shot_selection(s);
@@ -449,10 +576,10 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetCapture(hwnd);
         return 0;
     case WM_MOUSEMOVE:
-        if (p.x != s->pointer.x || p.y != s->pointer.y) shot_hover(hwnd, s, p);
+        if (p.x != s->pointer.x || p.y != s->pointer.y) shot_motion(hwnd, s, p, wp);
         return 0;
     case WM_MOUSEWHEEL:
-        if (!s->pressed && !s->whole && s->path.count) {
+        if (!s->fixed && !s->pressed && !s->whole && s->path.count) {
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
             if (delta > 0 && s->level) --s->level;
             if (delta < 0 && s->level + 1 < s->path.count) ++s->level;
@@ -461,18 +588,41 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_LBUTTONUP:
-        if (s->pressed) {
-            shot_hover(hwnd, s, p);
-            RECT r = shot_selection(s);
-            s->pressed = s->dragging = false;
+        if (s->fixed && s->grip) {
+            shot_motion(hwnd, s, p, wp);
+            s->grip = 0;
             ReleaseCapture();
-            if (!IsRectEmpty(&r)) shot_finish(hwnd, s, &r);
-            else { shot_hover(hwnd, s, p); InvalidateRect(hwnd, NULL, FALSE); }
+        } else if (s->pressed) {
+            shot_motion(hwnd, s, p, wp);
+            RECT r = shot_selection(s);
+            if (s->mode==1 && !s->dragging && (wp & MK_SHIFT)) {
+                InflateRect(&r,8,8);
+                RECT bounds={0,0,s->w,s->h};
+                IntersectRect(&r,&r,&bounds);
+                s->action=SHOT_TEXT_COLOR;
+            }
+            s->pressed = s->dragging = s->square = false;
+            ReleaseCapture();
+            if (IsRectEmpty(&r)) { shot_hover(hwnd, s, p); InvalidateRect(hwnd, NULL, FALSE); }
+            else if (s->adjust) {
+                KillTimer(hwnd, SHOT_HINT_TIMER);
+                s->fixed = true;
+                s->region = r;
+                s->help = SHOT_HINT;
+                InvalidateRect(hwnd, NULL, FALSE);
+            } else shot_finish(hwnd, s, &r);
         }
         return 0;
     case WM_KEYUP:
     case WM_SYSKEYUP:
-        if (wp == VK_SHIFT && s->whole) {
+        if ((wp == 'Z' && s->zoomed) || (wp == VK_CONTROL && s->precise)) {
+            s->zoomed = s->precise = false;
+            shot_sync_pointer(hwnd, s);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        }
+        if (wp == VK_SHIFT && (s->whole || s->square)) {
+            s->square = false;
             s->whole = false;
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
@@ -480,6 +630,64 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+        if (shot_nudge(hwnd, s, wp)) return 0;
+        if (wp == VK_CONTROL && !s->pressed && !s->fixed && !s->zoomed && !(lp & (1L << 30))) {
+            // Keep raw mouse acceleration and system settings untouched. The
+            // capture crosshair moves at one quarter speed until Ctrl is up.
+            s->precise = true;
+            s->precision_anchor = s->pointer;
+            SetCursor(NULL);
+            return 0;
+        }
+        if (wp == 'Z' && !s->zoomed && !s->precise) {
+            s->zoomed = true;
+            s->zoom_anchor = s->pointer;
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        }
+        if (!(lp & (1L << 30))) {
+            if (wp == VK_F3 && !s->pressed && !s->mode) {
+                s->action = SHOT_ANNOTATE;
+                RECT all = {0, 0, s->w, s->h};
+                shot_finish(hwnd, s, &all);
+                return 0;
+            }
+            if (wp == 'L') {
+                s->hide_lens = !s->hide_lens;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (wp == VK_F2 || wp == VK_DELETE) {
+                if (wp == VK_F2) s->adjust = !s->adjust;
+                s->fixed = false;
+                s->grip = 0;
+                s->help = SHOT_HINT;
+                InvalidateRect(hwnd, NULL, FALSE);
+                return 0;
+            }
+            if (wp == VK_TAB) {
+                bool text = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                int x = s->pointer.x, y = s->pointer.y;
+                RECT r = {x,y,x+1,y+1};
+                if (text) {
+                    InflateRect(&r, 8, 8);
+                    RECT bounds = {0,0,s->w,s->h};
+                    IntersectRect(&r, &r, &bounds);
+                }
+                s->action = text ? SHOT_TEXT_COLOR : SHOT_COLOR;
+                shot_finish(hwnd, s, &r);
+                return 0;
+            }
+            unsigned action = wp == 'E' ? SHOT_EDIT : wp == 'P' ? SHOT_PIN :
+                              wp == 'O' ? SHOT_OCR : wp == 'Q' ? SHOT_QR :
+                              wp == VK_APPS ? SHOT_QUICK : 0;
+            if (action) {
+                s->action = action == s->action ? SHOT_NORMAL : action;
+                if (s->fixed) shot_finish(hwnd, s, &s->region);
+                else { s->help = SHOT_HINT; InvalidateRect(hwnd, NULL, FALSE); }
+                return 0;
+            }
+        }
         if (wp == VK_F1) {
             if (!s->pressed && !(lp & (1L << 30))) {
                 KillTimer(hwnd, SHOT_HINT_TIMER);
@@ -489,13 +697,16 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_SHIFT && !s->whole && !s->pressed) {
+            // In manual mode only an explicit Shift request needs window bounds.
+            if (!s->auto_detect && !s->fixed && s->mode != 1 && !s->windows.count)
+                EnumWindows(shot_window, (LPARAM)&s->windows);
             s->whole = true;
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
         }
         if (wp == VK_ESCAPE) { shot_finish(hwnd, s, NULL); return 0; }
         if ((wp == VK_SPACE || wp == VK_RETURN) && !(lp & (1L << 30))) {
-            RECT r = wp == VK_SPACE ? shot_monitor(s) : (RECT){0, 0, s->w, s->h};
+            RECT r = wp == VK_SPACE ? shot_monitor(s) : s->fixed ? s->region : (RECT){0, 0, s->w, s->h};
             shot_finish(hwnd, s, &r);
             return 0;
         }
@@ -505,7 +716,7 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         shot_finish(hwnd, s, NULL);
         return 0;
     case WM_CAPTURECHANGED:
-        if (!s->pressed) break;
+        if (!s->pressed && !s->grip) break;
         // fall through
     case WM_CANCELMODE:
     case WM_RBUTTONDOWN:
@@ -536,12 +747,19 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
                           const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len) {
     if (!desktop && (!theme || count != sizeof(NativePalette)/sizeof(*theme))) return 0;
     static const wchar_t name[] = L"PicarinaScreenshot";
-    WNDCLASSW wc = { .lpfnWndProc = shot_proc, .hInstance = GetModuleHandleW(NULL),
+    WNDCLASSW wc = { .style = CS_DBLCLKS, .lpfnWndProc = shot_proc, .hInstance = GetModuleHandleW(NULL),
                      .hCursor = LoadCursorW(NULL, IDC_CROSS), .lpszClassName = name };
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return 0;
     Screenshot *s = calloc(1, sizeof(*s));
     if (!s) return 0;
     DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    shot_options(s);
+    s->mode=shot_mode;
+    if (s->mode==1) {
+        s->adjust=false;
+        s->cursor=false;
+        s->action=SHOT_COLOR;
+    }
     s->x = GetSystemMetrics(SM_XVIRTUALSCREEN);
     s->y = GetSystemMetrics(SM_YVIRTUALSCREEN);
     s->w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
@@ -554,6 +772,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     ok = ok && screen && shot_surface(&s->original, screen, s->w, s->h) &&
          BitBlt(s->original.dc, 0, 0, s->w, s->h, screen, s->x, s->y, SRCCOPY | CAPTUREBLT) &&
          GdiFlush();
+    if (ok) shot_cursor(s);
     if (ok && !desktop) {
         s->dirty = CreateRectRgn(0, 0, 0, 0);
         ok = s->dirty && shot_surface(&s->shaded, screen, s->w, s->h) &&
@@ -561,7 +780,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     }
     if (screen) ReleaseDC(NULL, screen);
     EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, FALSE);
-    if (ok && !desktop) EnumWindows(shot_window, (LPARAM)&s->windows);
+    if (ok && !desktop && s->auto_detect) EnumWindows(shot_window, (LPARAM)&s->windows);
     HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, name, L"Picarina Screenshot",
         WS_POPUP, s->x, s->y, s->w, s->h, NULL, NULL, wc.hInstance, NULL) : NULL;
     if (hwnd && !desktop) {
@@ -571,7 +790,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     if (previous) SetThreadDpiAwarenessContext(previous);
     if (!hwnd) { shot_free(s); return 0; }
     if (desktop) {
-        shot_copy(hwnd, s, (RECT){0, 0, s->w, s->h});
+        shot_output(hwnd, s, (RECT){0, 0, s->w, s->h}, false);
         DestroyWindow(hwnd);
         shot_free(s);
         return 1;
@@ -588,10 +807,33 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     shot_init_loupe(s);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)s);
     if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
-    s->probe = shot_probe_start(hwnd);
+    if (s->auto_detect) s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
     UpdateWindow(hwnd);
     return 1;
+}
+
+int32_t pp_win_grab(int32_t mode, const uint32_t *theme, size_t count, const uint8_t *icon, size_t icon_len,
+                    const uint8_t *fonts, size_t fonts_len) {
+    HANDLE pipe = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!pipe || GetFileType(pipe) != FILE_TYPE_PIPE) return 0;
+    shot_mode = mode;
+    shot_pipe = pipe;
+    shot_sent = false;
+    if (pp_win_screenshot(0, theme, count, icon, icon_len, fonts, fonts_len)) {
+        MSG msg;
+        while (!shot_result.kind && GetMessageW(&msg, NULL, 0, 0) > 0) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if (!shot_sent && shot_result.kind != PP_EV_SHOT_CANCELLED) {
+        const int32_t failure[] = {0,0,0,0,-1};
+        shot_write(failure,sizeof(failure));
+    }
+    shot_mode = 0;
+    shot_pipe = NULL;
+    return shot_sent;
 }

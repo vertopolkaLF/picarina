@@ -1,7 +1,7 @@
 namespace picarina
 
 fn session_idle(state: view AppState) -> bool {
-    !state.capturing && !state.settings_visible && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
+    !state.tray_menu.open && state.dialogs.is_empty() && !state.capturing && !state.settings_visible && !state.converter.batch.running && state.cards.is_empty() && state.pending_jobs.is_empty() && state.jobs_in_flight == 0u64
 }
 
 @derive(std.Json)
@@ -219,6 +219,8 @@ fn load_session(mut state: AppState) -> bool needs { Win32Sys } {
 fn cli_command(cli: view CliAction) -> str {
     match cli {
         .OpenSettings => "open-settings"
+        .CaptureSettings => "capture-settings"
+        .StudioUi { token } => "tool-ui\t$token"
         .StartBackground | .ViewFile { .. } => ""
         .PastePng => "paste-png"
         .QuitRunning => "quit"

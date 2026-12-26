@@ -12,6 +12,8 @@
 #include <string.h>
 #include <wchar.h>
 #include "ui_theme.h"
+#include "studio_launch.h"
+#include "blood_paint.h"
 
 #define CANVAS RGB(20, 20, 23)
 #define MAX_PIXELS (64u * 1024u * 1024u)
@@ -34,7 +36,7 @@ typedef struct {
 } StatusBar;
 
 typedef enum {
-    TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE, TOOL_PIN, TOOL_RULER, TOOL_QR,
+    TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE, TOOL_PIN, TOOL_RULER, TOOL_QR, TOOL_EDIT,
     TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
 } Tool;
 
@@ -154,6 +156,12 @@ static void release_status_fonts(StatusBar *bar) {
     bar->font = bar->strong = NULL;
 }
 
+static int viewer_font_px(UINT dpi, bool bold) {
+    UINT d = dpi ? dpi : 96;
+    int u = MulDiv(8, d, 96);
+    return MulDiv(bold ? 26 : 25, u, 16);
+}
+
 static void status_dpi(StatusBar *bar, UINT dpi) {
     release_status_fonts(bar);
     bar->dpi = dpi;
@@ -188,6 +196,17 @@ static int text_width(HDC dc, const wchar_t *text) {
     return extent.cx;
 }
 
+static int measure_text(HDC dc, HFONT font, const wchar_t *text) {
+    HDC scratch = dc ? NULL : CreateCompatibleDC(NULL);
+    HDC use = dc ? dc : scratch;
+    if (!use) return 0;
+    HGDIOBJ old = SelectObject(use, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+    int width = text_width(use, text);
+    SelectObject(use, old);
+    if (scratch) DeleteDC(scratch);
+    return width;
+}
+
 // Keep a fixed slot for the percentage. Changing its digit count must not
 // shift the metadata or invalidate the filmstrip between it and the image.
 static RECT zoom_slot(RECT row, const StatusBar *bar) {
@@ -214,74 +233,67 @@ static void redraw_transform(HWND hwnd, Picture *pic) {
 
 static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     if (!RectVisible(dc, &row)) return;
-    int saved = SaveDC(dc);
-    HBRUSH brush = GetStockObject(DC_BRUSH);
     COLORREF base = native_color(viewer_theme.floating);
-    SetDCBrushColor(dc, native_color(viewer_theme.rim));
-    RECT line = {0, row.top, row.right, row.top + 1};
-    FillRect(dc, &line, brush);
-    SelectObject(dc, bar->font ? bar->font : GetStockObject(DEFAULT_GUI_FONT));
-    SetBkMode(dc, TRANSPARENT);
+    COLORREF rim = native_color(viewer_theme.rim);
+    COLORREF tint = native_color(viewer_theme.tint);
     int pad = MulDiv(12, bar->dpi, 96);
     int gap = MulDiv(10, bar->dpi, 96);
     int mid = (row.top + row.bottom) / 2;
     int tick = MulDiv(6, bar->dpi, 96);
-    int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+    int font_px = viewer_font_px(bar->dpi, false);
     RECT slot = zoom_slot(row, bar);
-    if (RectVisible(dc, &slot)) {
+    RECT top_line = {row.left, row.top, row.right, row.top + 1};
+    RECT area = {row.left, row.top + 1, slot.left, row.bottom};
+    bool draw_slot = RectVisible(dc, &slot);
+    bool draw_line = RectVisible(dc, &top_line);
+    bool draw_left = RectVisible(dc, &area);
+    if (!draw_slot && !draw_line && !draw_left) return;
+    BloodPaint ui = {0};
+    if (draw_left || draw_line) bp_begin(&ui, row, base);
+    if (draw_line) bp_rect(&ui, top_line, rim, 0);
+    if (draw_left) {
+        area.left += pad;
+        int dimensions = measure_text(dc, bar->font, bar->dimensions);
+        int badge = measure_text(dc, bar->font, bar->format) + 2 * tick;
+        if (*bar->format && area.right - area.left >= badge + gap + dimensions) {
+            int h = MulDiv(10, bar->dpi, 96);
+            RECT pill = {area.left, mid - h, area.left + badge, mid + h};
+            bp_rect(&ui, pill, RGB(39, 55, 82), tick);
+            bp_text(&ui, pill, bar->format, tint, font_px, false, DT_CENTER);
+            area.left += badge + gap;
+        }
+        bp_text(&ui, area, bar->dimensions, native_color(viewer_theme.text), font_px, false, DT_LEFT);
+        area.left += dimensions;
+        COLORREF secondary = native_color(viewer_theme.secondary);
+        const wchar_t *fields[] = {bar->playback ? bar->playback : L"", bar->size, bar->ratio,
+                                    bar->transparent ? L"Transparency" : L"",
+                                    bar->ocr ? bar->ocr : L""};
+        for (unsigned i = 0; i < ARRAYSIZE(fields); ++i) {
+            if (!*fields[i]) continue;
+            int width = measure_text(dc, bar->font, fields[i]);
+            if (area.left + gap * 2 + width > area.right) break;
+            RECT separator = {area.left + gap, mid - tick, area.left + gap + 1, mid + tick};
+            bp_rect(&ui, separator, rim, 0);
+            area.left += gap * 2;
+            bp_text(&ui, area, fields[i], secondary, font_px, false, DT_LEFT);
+            area.left += width;
+        }
+    }
+    if (draw_left || draw_line) bp_finish(&ui, dc);
+    // Use identical text coordinates for a full repaint and a zoom-only
+    // update. Fractional glyph positioning otherwise changes after a pan.
+    if (draw_slot) {
+        BloodPaint zoom_ui;
+        bp_begin(&zoom_ui, slot, base);
         wchar_t zoom[32];
         double percent = scale * 100;
         if (percent < 0.1) wcscpy_s(zoom, ARRAYSIZE(zoom), L"<0.1%");
         else swprintf(zoom, ARRAYSIZE(zoom), percent < 10 ? L"%.1f%%" : L"%.0f%%", percent);
-        SIZE size = {0};
-        int len = (int)wcslen(zoom);
-        GetTextExtentPoint32W(dc, zoom, len, &size);
-        SetBkColor(dc, base);
-        SetTextColor(dc, native_color(viewer_theme.tint));
-        ExtTextOutW(dc, slot.right - pad - size.cx, mid - size.cy / 2,
-                    ETO_OPAQUE | ETO_CLIPPED, &slot, zoom, len, NULL);
+        RECT zoom_box = {slot.left, slot.top, slot.right - pad, slot.bottom};
+        if (zoom_box.right < zoom_box.left) zoom_box.right = zoom_box.left;
+        bp_text(&zoom_ui, zoom_box, zoom, tint, font_px, false, DT_RIGHT);
+        bp_finish(&zoom_ui, dc);
     }
-    row.right = slot.left;
-    row.top++;
-    if (!RectVisible(dc, &row)) {
-        RestoreDC(dc, saved);
-        return;
-    }
-    SetDCBrushColor(dc, base);
-    FillRect(dc, &row, brush);
-    row.left += pad;
-    int dimensions = text_width(dc, bar->dimensions);
-    int badge = text_width(dc, bar->format) + 2 * tick;
-    if (*bar->format && row.right - row.left >= badge + gap + dimensions) {
-        int h = MulDiv(10, bar->dpi, 96);
-        SelectObject(dc, GetStockObject(NULL_PEN));
-        SelectObject(dc, brush);
-        SetDCBrushColor(dc, RGB(39, 55, 82));
-        RoundRect(dc, row.left, mid - h, row.left + badge, mid + h, tick * 2, tick * 2);
-        RECT label = {row.left, row.top, row.left + badge, row.bottom};
-        SetTextColor(dc, native_color(viewer_theme.tint));
-        DrawTextW(dc, bar->format, -1, &label, flags | DT_CENTER);
-        row.left += badge + gap;
-    }
-    SetTextColor(dc, native_color(viewer_theme.text));
-    DrawTextW(dc, bar->dimensions, -1, &row, flags | DT_END_ELLIPSIS);
-    row.left += dimensions;
-    SetTextColor(dc, native_color(viewer_theme.secondary));
-    SetDCBrushColor(dc, native_color(viewer_theme.rim));
-    const wchar_t *fields[] = {bar->playback ? bar->playback : L"", bar->size, bar->ratio,
-                                bar->transparent ? L"Transparency" : L"",
-                                bar->ocr ? bar->ocr : L""};
-    for (unsigned i = 0; i < ARRAYSIZE(fields); ++i) {
-        if (!*fields[i]) continue;
-        int width = text_width(dc, fields[i]);
-        if (row.left + gap * 2 + width > row.right) break;
-        RECT separator = {row.left + gap, mid - tick, row.left + gap + 1, mid + tick};
-        FillRect(dc, &separator, brush);
-        row.left += gap * 2;
-        DrawTextW(dc, fields[i], -1, &row, flags);
-        row.left += width;
-    }
-    RestoreDC(dc, saved);
 }
 
 // Keep a grab area visible, including when the picture is smaller than the window.
@@ -356,12 +368,11 @@ static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
     if (!client.right || !client.bottom) return false;
     HBRUSH bg = GetStockObject(DC_BRUSH);
     if (!pic->pixels) {
-        SetDCBrushColor(dc, CANVAS);
-        FillRect(dc, &client, bg);
-        SetTextColor(dc, RGB(225, 225, 230));
-        SetBkMode(dc, TRANSPARENT);
-        SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
-        DrawTextW(dc, L"Could not open this image.", -1, &client, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        BloodPaint ui = {0};
+        bp_begin(&ui, client, CANVAS);
+        bp_text(&ui, client, L"Could not open this image.", RGB(225, 225, 230),
+                viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
+        (void)bp_finish(&ui, dc);
         return false;
     }
     double scale = view_scale(pic, client);
@@ -705,6 +716,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         break;
+    case WM_NOTIFY:
+        if (lp && pic->tools.tips && ((NMHDR *)lp)->hwndFrom == pic->tools.tips &&
+            ((NMHDR *)lp)->code == NM_CUSTOMDRAW) return draw_tooltip(pic, (NMCUSTOMDRAW *)lp);
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
@@ -741,6 +756,18 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (!(GetKeyState(VK_CONTROL) & 0x8000) && !(lp & (1L << 30))) {
             switch (wp) {
+            case 'E': use_tool(hwnd, pic, TOOL_EDIT); return 0;
+            case VK_TAB: {
+                POINT at;
+                if (GetCursorPos(&point) && ScreenToClient(hwnd,&point) &&
+                    image_point(pic,image_area(hwnd,pic),point,&at)) {
+                    DWORD c=(GetKeyState(VK_SHIFT)&0x8000)?text_color(pic,at):source_pixel(pic,at.x,at.y);
+                    wchar_t color[64];
+                    color_text(c,pic->tools.format,color);
+                    copy_text(hwnd,pic,color);
+                }
+                return 0;
+            }
             case 'P': use_tool(hwnd, pic, TOOL_PIN); return 0;
             case 'L': use_tool(hwnd, pic, TOOL_RULER); return 0;
             case 'Q': use_tool(hwnd, pic, TOOL_QR); return 0;

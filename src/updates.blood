@@ -67,7 +67,7 @@ fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
         } else if rc == 0i32 {
             state.updates.available = ""
             state.updates.auto_pending = false
-            state.updates.status = "You're up to date."
+            state.updates.status = "No updates available."
         }
         if rc < 0i32 || state.updates.downloading {
             state.updates.status = if state.updates.downloading { "Update failed. Try again." } else { "Check failed. Try again." }

@@ -8,10 +8,23 @@ struct SettingsBackdrop {
     scale: f32 = 0.0
     last_ms: u64 = 0u64
     phase_ms: u32 = 0u32
+    scroll_target: f32 = 0.0
+    resume_ms: u64 = 0u64
+}
+
+// Keep the last wave underneath the moving sheet. Repeated wheel events
+// extend the pause through the spring's settling time without queuing frames.
+fn backdrop_paused(mut bg: SettingsBackdrop, target: f32, now: u64) -> bool {
+    if bg.scroll_target != target {
+        bg.scroll_target = target
+        bg.resume_ms = now + 240u64
+    }
+    now < bg.resume_ms
 }
 
 fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, now: u64) needs { Win32Sys, ui.WindowHost } {
     if !state.settings_visible { return }
+    let paused = backdrop_paused(mut bg, state.content_scroll_target, now)
     // The slow wave changes by less than one pixel per tick at normal sizes.
     if now < bg.last_ms + 80u64 { return }
     let elapsed = std.num.min<u64>(now - bg.last_ms, 160u64)
@@ -26,8 +39,9 @@ fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Ru
     if root is .Some(bounds) && bounds.w > 0.0 && px.w > 0u32 && px.h > 0u32 && px.byte_len() <= 67108864u64 {
         let scale = px.w.to_f32() / bounds.w
         let resized = px.w != bg.width || px.h != bg.height || bg.scale != scale
-        if motion == 2i32 || resized || state.background_tex.raw == 0u32 {
-            if motion == 2i32 { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
+        let advance = motion == 2i32 && !paused
+        if advance || resized || state.background_tex.raw == 0u32 {
+            if advance { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
             let n = px.byte_len()
             if bg.pixels.len() < n { bg.pixels = std.buf.filled<u8>(n, 0u8) }
             let ok = Win32Sys.background(mut bg.pixels.slice_u8_mut(0u64, n), px.w, px.h, scale, sidebar_width(bounds.w), SHEET_GAP, bg.phase_ms)

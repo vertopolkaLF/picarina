@@ -8,14 +8,16 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+gif = "0.14"
 libavif = { version = "0.15", default-features = false, features = ["codec-aom"] }
-image = { version = "0.25", default-features = false, features = ["tiff"] }
+image = { version = "0.25", default-features = false, features = ["tiff", "png", "jpeg", "bmp", "gif", "ico"] }
 jxl-oxide = { version = "0.12", features = ["image"] }
 zune-jpegxl = "0.5"
 zune-core = "0.5"
 tiff = { version = "0.11", default-features = false, features = ["deflate"] }
 webp = { version = "0.3", default-features = false }
 resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+qrcodegen = "1.8"
 rqrr = { version = "0.11", default-features = false }
 
 [build-dependencies]
@@ -25,6 +27,8 @@ cc = "1"
 serde_json = "1"
 sha2 = "0.10"
 windows = { version = "0.62", features = [
-    "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams",
-    "Security_Cryptography_DataProtection", "Win32_System_Com",
+    "AI_MachineLearning", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams",
+    "Security_Cryptography_DataProtection",
+    "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant", "Win32_System_SystemInformation",
 ] }

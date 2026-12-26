@@ -1300,8 +1300,9 @@ fn draw_format_selector(mut v: ui.View<Msg>, key: str, rail: FormatRail, labels:
     let inner_h = height - 2.0 * inset
     let font = font_medium(if compact { 11.0 } else { 12.0 })
     let metrics = FormatMetrics { font, height: inner_h, widths: Vec.with_capacity(labels.len()) }
+    let spacing = if rail.owner is .Capture { if rail.width < 630.0 { 14.0 } else { 22.0 } } else { inner_h - 4.0 }
     for idx in 0u64..labels.len() {
-        let width = std.num.max<f32>(44.0, v.measure_text(labels[idx], font) + inner_h - 4.0)
+        let width = std.num.max<f32>(44.0, v.measure_text(labels[idx], font) + spacing)
         if idx == selected { metrics.start = metrics.total }
         metrics.total += width
         metrics.widths.push(width)

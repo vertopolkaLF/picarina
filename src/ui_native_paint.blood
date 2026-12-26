@@ -1,0 +1,133 @@
+namespace picarina
+
+// Native capture and viewer surfaces own the screen/window pixels. Their
+// controls share the same Blood renderer, fonts and metrics as the main app.
+struct ChromeSurface {
+    w: u64
+    h: u64
+    win: ui.Window
+    pixels: Vec<u8>
+}
+
+struct ChromeCache {
+    surfaces: Vec<ChromeSurface> = []
+    regular: str
+    strong: str
+}
+
+struct ChromeItem {
+    kind: i32
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    color: u32
+    font_size: f32
+    flags: i32
+    text: str = ""
+    texture: ui.ImageId = ui.ImageId { raw: 0u32 }
+}
+
+fn start_native_paint() -> u64 needs { Win32Sys, std.sys.Fs } {
+    let regular = find_bundled_font("GoogleSans-Medium.ttf").unwrap_or("Google Sans")
+    let strong = find_bundled_font("GoogleSans-SemiBold.ttf").unwrap_or("Google Sans")
+    let id = std.hot.box_new<ChromeCache>(ChromeCache { regular: move regular, strong: move strong })
+    Win32Sys.paint_install(Win32Sys.paint_symbol(), id)
+    id
+}
+
+fn stop_native_paint(id: u64) needs { Win32Sys, ui.WindowHost } {
+    Win32Sys.paint_install(Win32Sys.paint_symbol(), 0u64)
+    let cache = std.hot.box_take<ChromeCache>(id)
+    for i in 0u64..cache.surfaces.len() { cache.surfaces[i].win.close() }
+    std.hot.box_put<ChromeCache>(id, move cache)
+    std.hot.box_drop<ChromeCache>(id)
+}
+
+fn draw_chrome(items: Vec<ChromeItem>, mut v: ui.View<Msg>) {
+    v.stack("chrome", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        for i in 0u64..items.len() {
+            let a = items[i]
+            let offset = ui.Insets { left: a.x, top: a.y, right: 0.0, bottom: 0.0, specified: true }
+            v.stack("at_$i", ui.Box { w: .Fill, h: .Fill, pad: offset }) { mut v =>
+                if a.kind == 0i32 {
+                    let fill = v.style(ui.Style { bg: .Some(c_rgb(a.color)), radius: a.font_size })
+                    v.rect("surface", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: fill })
+                } else if a.kind == 3i32 {
+                    let grad = v.style(ui.Style { gradient: .Some(ui.Gradient {
+                        from: c_rgb(a.color), to: c_rgb(a.flags.to_u32()), vertical: true
+                    }), radius: a.font_size })
+                    v.rect("panel", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: grad })
+                } else if a.kind == 1i32 {
+                    let font = ui.Font.sized(a.font_size, if (a.flags & 4i32) == 0i32 { FACE_SANS_MEDIUM } else { FACE_SANS_SEMIBOLD })
+                    let label = fit_label(mut v, a.text, font, a.w)
+                    let ink = v.style(ui.Style { font, color: .Some(c_rgb(a.color)) })
+                    let x = a.flags & 3i32
+                    v.row("label", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, align: .Center,
+                        justify: if x == 1i32 { .Center } else if x == 2i32 { .End } else { .Start }
+                    }) { mut v =>
+                        v.text("text", label, ink)
+                    }
+                } else if a.texture.raw != 0u32 {
+                    v.image("glyph", ui.Size { w: a.w, h: a.h }, a.texture)
+                }
+            }
+        }
+    }
+}
+
+fn chrome_render(mut target: ChromeSurface) -> u64 needs { Win32Sys, ui.WindowHost } {
+    let items: Vec<ChromeItem> = []
+    let buf = alloc_zero_bytes(4096u64)
+    let meta: [i32; 9] = [0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32]
+    for index in 0u64..2048u64 {
+        let rc = Win32Sys.paint_next(index, mut meta, mut buf.items.slice_mut(0u64, buf.len()))
+        if rc < 0i32 {
+            buf = alloc_zero_bytes((-rc).to_u64())
+            rc = Win32Sys.paint_next(index, mut meta, mut buf.items.slice_mut(0u64, buf.len()))
+        }
+        if rc <= 0i32 { break }
+        let a = ChromeItem {
+            kind: meta[0], x: meta[1].to_f32(), y: meta[2].to_f32(), w: meta[3].to_f32(), h: meta[4].to_f32(),
+            color: meta[5].to_u32(), font_size: meta[6].to_f32(), flags: meta[7]
+        }
+        let data = buf.view_of()[0u64..meta[8].to_u64()]
+        if a.kind == 1i32 { a.text = bytes_to_str_lossy(data) }
+        if a.kind == 2i32 { a.texture = target.win.upload_image(data, meta[6].to_u64(), meta[7].to_u64()) }
+        items.push(move a)
+    }
+    let scene = ui.Scene.open<Msg>(items.len() * 5u64 + 32u64, target.w.to_f32(), target.h.to_f32())
+    scene.prefer(.Instant)
+    let frame = scene.step_host_with(items, mut target.win, draw_chrome)
+    let _ = target.win.present_offscreen(mut scene, frame, false)
+    let n = target.pixels.len()
+    let got = target.win.read_pixels(mut target.pixels.items.slice_mut(0u64, n))
+    for a in items { if a.texture.raw != 0u32 { target.win.release_image(a.texture) } }
+    scene.close()
+    if got != n { return 0u64 }
+    Win32Sys.paint_finish(target.pixels.view_of()).to_u64()
+}
+
+@c_fn("pp_win_blood_paint")
+pub fn blood_paint(id: u64, w: u64, h: u64) -> u64 needs { Win32Sys, ui.WindowHost } {
+    let cache = std.hot.box_take<ChromeCache>(id)
+    defer std.hot.box_put<ChromeCache>(id, move cache)
+    for i in 0u64..cache.surfaces.len() {
+        if cache.surfaces[i].w == w && cache.surfaces[i].h == h {
+            return chrome_render(mut cache.surfaces[i])
+        }
+    }
+    let win = ui.Window.open(w.to_f32(), h.to_f32(), "Picarina", .Dark, .Headless { scale: .Scale1x })
+    if !win.is_open() { return 0u64 }
+    let _ = win.font(FACE_SANS_MEDIUM, cache.regular, 1u8)
+    let _ = win.font(FACE_SANS_SEMIBOLD, cache.strong, 2u8)
+    if cache.surfaces.len() >= 5u64 {
+        cache.surfaces[0].win.close()
+        for i in 1u64..cache.surfaces.len() { cache.surfaces.swap(i - 1u64, i) }
+        let _ = try { let _ = cache.surfaces.pop()?
+            true } catch { NotFound => false }
+    }
+    let index = cache.surfaces.len()
+    cache.surfaces.push(ChromeSurface { w, h, win: move win, pixels: alloc_zero_bytes(w * h * 4u64) })
+    chrome_render(mut cache.surfaces[index])
+}

@@ -120,6 +120,14 @@ static void copy_sample(HWND hwnd, Picture *pic) {
     copy_text(hwnd, pic, value);
 }
 
+static void viewer_send(HWND hwnd, Picture *pic, const wchar_t *action) {
+    if (pic->pixels && !studio_frame(action, pic->source ? pic->source : pic->pixels,
+            pic->w, 0, 0, pic->w, pic->h, false))
+        toolbar_notice(hwnd, pic, L"Could not launch the selected tool");
+}
+
+#include "blood_menu.h"
+
 static void choose_color_format(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
     HMENU menu = CreatePopupMenu();
@@ -137,15 +145,17 @@ static void choose_color_format(HWND hwnd, Picture *pic) {
         AppendMenuW(menu, MF_STRING, 111, L"Measure gaps\tL");
         AppendMenuW(menu, MF_STRING, 112, L"Read QR codes\tQ");
     }
+    if (IsRectEmpty(&t->bounds[TOOL_EDIT])) AppendMenuW(menu, MF_STRING, 113, L"Edit image\tE");
     RECT box = t->bounds[TOOL_FORMAT];
     POINT p = {box.right, box.bottom};
     ClientToScreen(hwnd, &p);
-    UINT id = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_NONOTIFY,
-                               p.x, p.y, hwnd, NULL);
+    UINT id = blood_popup(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_NONOTIFY,
+                          p.x, p.y, hwnd);
     DestroyMenu(menu);
     if (id == 110) { toggle_pin(hwnd, pic); return; }
     if (id == 111) inspect_mode(hwnd, pic, RULER);
     if (id == 112) inspect_mode(hwnd, pic, SCAN_QR);
+    if (id == 113) viewer_send(hwnd, pic, L"editor");
     if (id >= 100 && id < 104) inspect_mode(hwnd, pic, PICK_PIXEL + id - 100);
     if (id && id <= COLOR_COUNT) {
         t->format = id - 1;
@@ -180,6 +190,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
     case TOOL_PIN: toggle_pin(hwnd, pic); return;
     case TOOL_RULER: inspect_mode(hwnd, pic, RULER); return;
     case TOOL_QR: inspect_mode(hwnd, pic, SCAN_QR); return;
+    case TOOL_EDIT: viewer_send(hwnd, pic, L"editor"); return;
     case TOOL_ROTATE: {
         if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
         BYTE *temp = malloc(4 * pic->w * pic->h);
@@ -270,7 +281,7 @@ static void toolbar_layout(HWND hwnd, Picture *pic) {
     t->bounds[TOOL_FORMAT] = (RECT){split, y, right, bottom};
     t->bounds[TOOL_SAMPLE] = (RECT){pick + dp(pic, 38), y, split, bottom};
     int x = pad;
-    for (Tool i = TOOL_OUT; i <= TOOL_QR; ++i) {
+    for (Tool i = TOOL_OUT; i <= TOOL_EDIT; ++i) {
         if (i == TOOL_FIT || i == TOOL_PIN) x += dp(pic, 8);
         int end = x + dp(pic, i == TOOL_ACTUAL ? 52 : 34);
         t->bounds[i] = end + pad <= pick ? (RECT){x, y, end, bottom} : (RECT){0};
@@ -288,7 +299,7 @@ static RECT viewer_title_box(const Picture *pic, RECT row) {
     const Toolbar *t = &pic->tools;
     int gap = dp(pic, 12);
     row.left = gap;
-    for (Tool i = TOOL_OUT; i <= TOOL_QR; ++i)
+    for (Tool i = TOOL_OUT; i <= TOOL_EDIT; ++i)
         if (!IsRectEmpty(&t->bounds[i])) row.left = t->bounds[i].right + gap;
     int center = row.right / 2;
     row.right = t->bounds[TOOL_PICK].left - gap;
@@ -307,38 +318,49 @@ static Tool tool_at(const Toolbar *t, POINT point) {
     return TOOL_NONE;
 }
 
+static const wchar_t *const tool_names[TOOL_COUNT] = {NULL, L"Zoom out", L"Actual size (1)",
+        L"Zoom in", L"Fit image (0)", L"Rotate clockwise (R)", L"Pin on top (P) - wheel to resize, Ctrl+wheel for opacity",
+        L"Measure gaps (L) - Shift+wheel for sensitivity", L"Read QR codes (Q)", L"Edit image (E)", L"Pick a pixel (I) - right-click for more tools",
+        L"Copy color (Ctrl+C)", L"Color format and picker modes", L"Toggle full screen (F11)", L"Close (Esc)"};
+
+static LRESULT draw_tooltip(const Picture *pic, NMCUSTOMDRAW *draw) {
+    if (draw->dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    TOOLINFOW tip = {.cbSize = sizeof(tip)};
+    if (!SendMessageW(pic->tools.tips, TTM_GETCURRENTTOOLW, 0, (LPARAM)&tip) ||
+        tip.uId == TOOL_NONE || tip.uId >= TOOL_COUNT) return CDRF_DODEFAULT;
+    RECT box;
+    GetClientRect(pic->tools.tips, &box);
+    BloodPaint ui;
+    bp_begin(&ui, box, native_color(viewer_theme.rim));
+    InflateRect(&box, -1, -1);
+    bp_rect(&ui, box, native_color(viewer_theme.card), 0);
+    bp_text(&ui, box, tool_names[tip.uId], native_color(viewer_theme.text),
+            viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
+    return bp_finish(&ui, draw->hdc) ? CDRF_SKIPDEFAULT : CDRF_DODEFAULT;
+}
+
 static void init_tooltips(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
-    static const wchar_t *const names[TOOL_COUNT] = {NULL, L"Zoom out", L"Actual size (1)",
-        L"Zoom in", L"Fit image (0)", L"Rotate clockwise (R)", L"Pin on top (P) - wheel to resize, Ctrl+wheel for opacity",
-        L"Measure gaps (L) - Shift+wheel for sensitivity", L"Read QR codes (Q)", L"Pick a pixel (I) - right-click for more tools",
-        L"Copy color (Ctrl+C)", L"Color format and picker modes", L"Toggle full screen (F11)", L"Close (Esc)"};
     INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_WIN95_CLASSES};
     InitCommonControlsEx(&controls);
     t->tips = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, NULL,
                              WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0,
                              hwnd, NULL, GetModuleHandleW(NULL), NULL);
     if (t->tips) {
+        RECT margins = {dp(pic,10), dp(pic,5), dp(pic,10), dp(pic,5)};
+        SendMessageW(t->tips, TTM_SETMARGIN, 0, (LPARAM)&margins);
+        SendMessageW(t->tips, WM_SETFONT, (WPARAM)pic->bar.font, FALSE);
         for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
             TOOLINFOW info = {.cbSize = sizeof(info), .uFlags = TTF_SUBCLASS, .hwnd = hwnd,
-                              .uId = i, .rect = t->bounds[i], .lpszText = (LPWSTR)names[i]};
+                              .uId = i, .rect = t->bounds[i], .lpszText = (LPWSTR)tool_names[i]};
             SendMessageW(t->tips, TTM_ADDTOOLW, 0, (LPARAM)&info);
         }
     }
 }
 
-static void draw_mask(HDC dc, const BYTE *mask, int cx, int cy, int size, COLORREF fg, COLORREF bg) {
-    DWORD pixels[40 * 40];
-    for (unsigned i = 0; i < ARRAYSIZE(pixels); ++i) {
-        unsigned a = mask[i], b = 255 - a;
-        pixels[i] = ((a * GetRValue(fg) + b * GetRValue(bg)) / 255 << 16) |
-                    ((a * GetGValue(fg) + b * GetGValue(bg)) / 255 << 8) |
-                    ((a * GetBValue(fg) + b * GetBValue(bg)) / 255);
-    }
-    BITMAPINFO info = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER), .biWidth = 40,
-                      .biHeight = -40, .biPlanes = 1, .biBitCount = 32}};
-    StretchDIBits(dc, cx - size / 2, cy - size / 2, size, size, 0, 0, 40, 40,
-                  pixels, &info, DIB_RGB_COLORS, SRCCOPY);
+static void paint_mask(BloodPaint *ui, const BYTE *mask, int cx, int cy, int size, COLORREF color) {
+    RECT box = {cx - size / 2, cy - size / 2, cx - size / 2 + size, cy - size / 2 + size};
+    bp_icon(ui, box, mask, 40, color);
 }
 
 static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
@@ -348,62 +370,41 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     const COLORREF face = native_color(p->key_bottom), well = native_color(p->deep);
     const BYTE *masks[TOOL_COUNT] = {[TOOL_OUT] = icon_zoom_out_fill, [TOOL_IN] = icon_zoom_in_fill,
         [TOOL_FIT] = icon_fullscreen_fill, [TOOL_ROTATE] = icon_clockwise_fill, [TOOL_PICK] = icon_color_picker_fill,
-        [TOOL_PIN] = icon_pin_fill, [TOOL_RULER] = icon_ruler_fill, [TOOL_QR] = icon_qrcode_fill,
+        [TOOL_PIN] = icon_pin_fill, [TOOL_RULER] = icon_ruler_fill, [TOOL_QR] = icon_qrcode_fill, [TOOL_EDIT] = icon_edit_fill,
         [TOOL_SCREEN] = pic->fullscreen ? icon_fullscreen_exit_fill : icon_fullscreen_2_fill,
         [TOOL_CLOSE] = icon_close_fill};
-    HDC dc = CreateCompatibleDC(target);
-    HBITMAP buffer = CreateCompatibleBitmap(target, row.right, row.bottom);
-    if (!dc || !buffer) {
-        if (buffer) DeleteObject(buffer);
-        if (dc) DeleteDC(dc);
-        return;
-    }
-    HGDIOBJ old = SelectObject(dc, buffer);
-    HBRUSH brush = GetStockObject(DC_BRUSH);
-    SelectObject(dc, brush);
-    SelectObject(dc, GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc, base);
-    FillRect(dc, &row, brush);
-    SetDCBrushColor(dc, native_color(p->rim));
-    RECT line = {0, row.bottom - 1, row.right, row.bottom};
-    FillRect(dc, &line, brush);
-    SetStretchBltMode(dc, HALFTONE);
-    SetBrushOrgEx(dc, 0, 0, NULL);
-    SetBkMode(dc, TRANSPARENT);
-    if (pic->bar.font) SelectObject(dc, pic->bar.font);
-    const int flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    int mid = row.bottom / 2, radius = dp(pic, 16);
-    if (pic->fullscreen) {
+    BloodPaint ui = {0};
+    bp_begin(&ui, row, base);
+    bp_rect(&ui, (RECT){row.left, row.bottom - 1, row.right, row.bottom}, native_color(p->rim), 0);
+    int mid = (row.top + row.bottom) / 2;
+    int radius = dp(pic, 8), inner_radius = view_max(0, radius - 1);
+    int font_px = viewer_font_px(pic->bar.dpi, false), strong_px = viewer_font_px(pic->bar.dpi, true);
+    if (pic->fullscreen && pic->title && *pic->title) {
         RECT name = viewer_title_box(pic, row);
-        if (name.right - name.left >= dp(pic, 90)) {
-            SetTextColor(dc, native_color(p->secondary));
-            if (pic->bar.strong) SelectObject(dc, pic->bar.strong);
-            DrawTextW(dc, pic->title, -1, &name, flags | DT_CENTER | DT_END_ELLIPSIS);
+        if (name.right - name.left >= dp(pic, 90) && RectVisible(target, &name)) {
+            bp_text(&ui, name, pic->title, native_color(p->secondary), strong_px, true, DT_CENTER);
         }
     }
     // Use the hit rectangles for the group edges, even when the last few
     // tools have collapsed into the format menu.
     static const Tool groups[][2] = {{TOOL_OUT, TOOL_IN}, {TOOL_FIT, TOOL_ROTATE},
-                                      {TOOL_PIN, TOOL_QR}, {TOOL_SAMPLE, TOOL_FORMAT}};
+                                      {TOOL_PIN, TOOL_EDIT}, {TOOL_SAMPLE, TOOL_FORMAT}};
     for (unsigned g = 0; g < ARRAYSIZE(groups); ++g) {
         RECT group = {0};
         for (Tool j = groups[g][0]; j <= groups[g][1]; ++j)
             UnionRect(&group, &group, &t->bounds[j]);
         if (IsRectEmpty(&group) || !RectVisible(target, &group)) continue;
-        SetDCBrushColor(dc, native_color(p->rim));
-        RoundRect(dc, group.left, group.top, group.right, group.bottom, radius, radius);
+        bp_rect(&ui, group, native_color(p->rim), radius);
         InflateRect(&group, -1, -1);
-        SetDCBrushColor(dc, groups[g][0] == TOOL_SAMPLE ? well : face);
-        RoundRect(dc, group.left, group.top, group.right, group.bottom, radius-2, radius-2);
+        bp_rect(&ui, group, groups[g][0] == TOOL_SAMPLE ? well : face, inner_radius);
     }
     int split = t->bounds[TOOL_FORMAT].left;
-    RECT divider = {split, mid-dp(pic, 9), split+1, mid+dp(pic, 9)};
-    SetDCBrushColor(dc, native_color(p->rim));
-    FillRect(dc, &divider, brush);
+    RECT divider = {split, mid - dp(pic, 9), split + 1, mid + dp(pic, 9)};
+    if (RectVisible(target, &divider)) bp_rect(&ui, divider, native_color(p->rim), 0);
     for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
         RECT box = t->bounds[i];
         if (IsRectEmpty(&box) || !RectVisible(target, &box)) continue;
-        COLORREF normal = i <= TOOL_QR ? face : i == TOOL_SAMPLE || i == TOOL_FORMAT ? well : base;
+        COLORREF normal = i <= TOOL_EDIT ? face : i == TOOL_SAMPLE || i == TOOL_FORMAT ? well : base;
         COLORREF fg = text, bg = normal;
         if (t->hot == i) bg = native_color(p->key_top);
         if (t->pressed == i) bg = native_color(p->key_rim);
@@ -414,24 +415,21 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
             bg = native_color(p->tile_top);
         }
         if (bg != normal) {
-            SetDCBrushColor(dc, bg);
             int inset = normal == base ? 0 : dp(pic, 2);
-            RoundRect(dc, box.left+inset, box.top+inset, box.right-inset, box.bottom-inset, radius, radius);
+            RECT pill = {box.left + inset, box.top + inset, box.right - inset, box.bottom - inset};
+            bp_rect(&ui, pill, bg, inset ? inner_radius : radius);
         }
-        HFONT font = i == TOOL_SAMPLE ? pic->bar.font : pic->bar.strong;
-        if (font) SelectObject(dc, font);
-        SetTextColor(dc, fg);
         if (masks[i]) {
-            draw_mask(dc, masks[i], (box.left + box.right) / 2, mid, dp(pic, 20), fg, bg);
+            paint_mask(&ui, masks[i], (box.left + box.right) / 2, mid, dp(pic, 20), fg);
         } else if (i == TOOL_ACTUAL) {
-            DrawTextW(dc, L"100%", -1, &box, flags | DT_CENTER);
+            bp_text(&ui, box, L"100%", fg, strong_px, true, DT_CENTER);
         } else if (i == TOOL_FORMAT) {
             int icon = dp(pic, 16);
             box.left += dp(pic, 10);
             box.right -= dp(pic, 10);
-            draw_mask(dc, icon_down_small_fill, box.right - icon/2, mid, icon, native_color(p->secondary), bg);
-            box.right -= icon + dp(pic, 6);
-            DrawTextW(dc, color_names[t->format], -1, &box, flags | DT_LEFT);
+            paint_mask(&ui, icon_down_small_fill, box.right - icon / 2, mid, icon, native_color(p->secondary));
+            box.right -= icon + dp(pic, 2);
+            bp_text(&ui, box, color_names[t->format], fg, strong_px, true, DT_LEFT);
         } else {
             wchar_t label[64];
             const wchar_t *value = sample_prompt(pic);
@@ -447,25 +445,29 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
                 }
             }
             int side = dp(pic, 18), gap = dp(pic, 8), pad = dp(pic, 10);
-            int available = box.right-box.left, content = text_width(dc, value);
+            int available = box.right - box.left;
+            int content = measure_text(target, pic->bar.font, value);
             bool swatch = t->sampled && !t->notice && !t->compact_color;
             if (swatch) content += side + gap;
-            if (available < content + 2*pad) pad = dp(pic, 5);
-            box.left += view_max(pad, (box.right-box.left-content)/2);
-            box.right -= pad;
+            if (available < content + 2 * pad) pad = dp(pic, 5);
             if (swatch) {
-                int x = box.left, y = mid-side/2, corner = dp(pic, 9);
-                SetDCBrushColor(dc, native_color(p->key_rim));
-                RoundRect(dc, x-1, y-1, x+side+1, y+side+1, corner, corner);
-                SetDCBrushColor(dc, RGB(t->bgra >> 16, t->bgra >> 8, t->bgra));
-                RoundRect(dc, x, y, x+side, y+side, corner, corner);
+                box.left += view_max(pad, (available - content) / 2);
+                box.right -= pad;
+                int x = box.left, y = mid - side / 2, corner = view_max(1, dp(pic, 9) / 2);
+                bp_rect(&ui, (RECT){x - 1, y - 1, x + side + 1, y + side + 1},
+                        native_color(p->key_rim), corner);
+                bp_rect(&ui, (RECT){x, y, x + side, y + side},
+                        RGB(t->bgra >> 16, t->bgra >> 8, t->bgra), view_max(0, corner - 1));
                 box.left += side + gap;
-            } else SetTextColor(dc, native_color(t->notice ? p->tint : p->muted));
-            DrawTextW(dc, value, -1, &box, flags | DT_END_ELLIPSIS);
+                bp_text(&ui, box, value, fg, font_px, false, DT_LEFT);
+            } else {
+                box.left += pad;
+                box.right -= pad;
+                COLORREF color = native_color(t->notice ? p->tint : p->muted);
+                bp_text(&ui, box, value, color, font_px, false,
+                        available >= content + 2 * pad ? DT_CENTER : DT_LEFT);
+            }
         }
     }
-    BitBlt(target, 0, 0, row.right, row.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old);
-    DeleteObject(buffer);
-    DeleteDC(dc);
+    (void)bp_finish(&ui, target);
 }

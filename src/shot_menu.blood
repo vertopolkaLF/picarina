@@ -1,0 +1,121 @@
+namespace picarina
+
+// Card-local choices never edit the stored preferences. Only an explicit
+// action hands the retained frame to a native worker, using its original card ID.
+struct ShotProfile {
+    id: u32
+    name: str
+}
+
+pub struct ShotMenu {
+    open: bool = false
+    custom: bool = false
+    load: bool = false
+    base_id: u64 = 0u64
+    profiles: Vec<ShotProfile> = []
+    start: u64 = 0u64
+    clipboard: u64 = 0u64
+    file: u64 = 0u64
+    flags: u32 = 0u32
+    has_program: bool = false
+}
+
+@derive(Copy)
+pub enum ShotMenuEdit {
+    Open
+    Back
+    Customize
+    Page { pub start: u64 }
+    Clipboard { pub index: u64 }
+    File { pub index: u64 }
+    Toggle { pub index: u64 }
+    Apply
+}
+
+const SHOT_PROFILES_PER_PAGE: u64 = 4u64
+// Frame action codes shared with screenshot_cards.h and tools/workflow.rs.
+const SHOT_PROFILE: u32 = 1000u32
+const SHOT_CUSTOM: u32 = 65536u32
+
+fn shot_menu_height(menu: view ShotMenu) -> f32 {
+    if !menu.open { return 108.0 }
+    if !menu.custom { return 356.0 }
+    if menu.has_program { 426.0 } else { 396.0 }
+}
+
+fn fill_shot_menu(mut menu: ShotMenu, prefs: view CaptureOptions) {
+    menu.load = false
+    if !prefs.ready || prefs.data.flows.is_empty() { return }
+    for flow in prefs.data.flows {
+        menu.profiles.push(ShotProfile { id: flow.id.to_u32(), name: capture_lookup(flow.values, "Name") })
+    }
+    let profile = 0u64
+    for i in 0u64..prefs.data.flows.len() {
+        if prefs.data.flows[i].id == menu.base_id { profile = i }
+    }
+    let base = prefs.data.flows[profile]
+    let modes = capture_copy_modes()
+    let mode = capture_lookup(base.values, "Clipboard")
+    for i in 0u64..modes.len() { if modes[i] == mode { menu.clipboard = i } }
+    if capture_lookup(base.values, "Save") == "true" { menu.file = 1u64 }
+    if capture_lookup(base.values, "SaveAs") == "true" { menu.file = 2u64 }
+    let keys: Vec<str> = ["Editor", "Thumbnail", "Pin", "Print", "History", "Reveal", "Analyze", "Notify", "ShowText", "ShowQR", "RunApp"]
+    for i in 0u64..keys.len() {
+        if capture_lookup(base.values, keys[i]) == "true" { menu.flags = menu.flags | (1u32 << i.to_u32()) }
+    }
+    menu.has_program = capture_lookup(base.values, "RunApp") == "true"
+}
+
+fn edit_shot_menu(mut state: AppState, card_id: u64, edit: ShotMenuEdit) {
+    let .Some(i) = find_card_index(state, card_id) else { return }
+    if !state.cards[i].has_capture || state.cards[i].exit_ms is .Some(_) { return }
+    if edit is .Open {
+        if state.cards[i].shot_menu.open { return }
+        state.cards[i].shot_menu = ShotMenu { open: true, load: true, base_id: state.cards[i].result.profile }
+        state.cards[i].focus_requested = true
+        // Expand at the bottom of the stack, including when an older card
+        // was clicked during a burst of screenshots.
+        let pos = i
+        while pos > 0u64 {
+            state.cards.swap(pos, pos - 1u64)
+            pos -= 1u64
+        }
+        return
+    }
+    if !state.cards[i].shot_menu.open { return }
+    match edit {
+        .Back => {
+            if state.cards[i].shot_menu.custom {
+                state.cards[i].shot_menu.custom = false
+            } else if state.cards[i].result.ask {
+                dismiss_card(mut state, card_id)
+            } else {
+                state.cards[i].shot_menu = ShotMenu {}
+                state.cards[i].remaining_ms = card_done_duration_ms(state.config)
+            }
+        }
+        .Customize => state.cards[i].shot_menu.custom = !state.cards[i].shot_menu.profiles.is_empty()
+        .Page { start } => {
+            if start < state.cards[i].shot_menu.profiles.len() { state.cards[i].shot_menu.start = start }
+        }
+        .Clipboard { index } => {
+            if index < capture_copy_modes().len() { state.cards[i].shot_menu.clipboard = index }
+            state.cards[i].format_scroll = .None
+        }
+        .File { index } => {
+            if index <= 2u64 { state.cards[i].shot_menu.file = index }
+        }
+        .Toggle { index } => {
+            if index < 10u64 || (index == 10u64 && state.cards[i].shot_menu.has_program) {
+                state.cards[i].shot_menu.flags = state.cards[i].shot_menu.flags ^ (1u32 << index.to_u32())
+            }
+        }
+        .Apply => {
+            let menu = state.cards[i].shot_menu
+            if !menu.custom { return }
+            let code = SHOT_CUSTOM | menu.flags | (menu.clipboard.to_u32() << 11u32) | (menu.file.to_u32() << 14u32)
+            state.pending_shot_action = .Some((card_id, code))
+        }
+        .Open => ()
+    }
+}

@@ -1,0 +1,618 @@
+//! Screen video and GIF recording with SessionBar (`panel = 2`),
+//! named Win32 stop events, and optional PointerHighlight (`panel = 4`).
+
+use super::ffmpeg::{
+    capture_arguments, check_exit, encoder, format_hms, merge_arguments, run_ffmpeg, start_ffmpeg,
+    Stopwatch,
+};
+use super::*;
+use std::fs;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+// ---------------------------------------------------------------------------
+// Win32 Named EventWaitHandle (AutoReset)
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+struct NamedEvent {
+    handle: isize,
+    existing: bool,
+}
+
+#[cfg(windows)]
+unsafe impl Send for NamedEvent {}
+#[cfg(windows)]
+unsafe impl Sync for NamedEvent {}
+
+#[cfg(windows)]
+impl NamedEvent {
+    fn open_or_create(name: &str) -> Self {
+        use std::os::windows::ffi::OsStrExt;
+        const ERROR_ALREADY_EXISTS: u32 = 183;
+        extern "system" {
+            fn CreateEventW(
+                attrs: *const std::ffi::c_void,
+                manual_reset: i32,
+                initial_state: i32,
+                name: *const u16,
+            ) -> isize;
+            fn GetLastError() -> u32;
+        }
+        let wide: Vec<u16> = std::ffi::OsStr::new(name)
+            .encode_wide()
+            .chain([0])
+            .collect();
+        let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, wide.as_ptr()) };
+        let existing = handle != 0 && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        Self { handle, existing }
+    }
+
+    fn signal(&self) {
+        extern "system" {
+            fn SetEvent(h: isize) -> i32;
+        }
+        if self.handle != 0 {
+            unsafe { SetEvent(self.handle) };
+        }
+    }
+
+    fn try_wait(&self) -> bool {
+        extern "system" {
+            fn WaitForSingleObject(h: isize, ms: u32) -> u32;
+        }
+        if self.handle == 0 {
+            return false;
+        }
+        unsafe { WaitForSingleObject(self.handle, 0) == 0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NamedEvent {
+    fn drop(&mut self) {
+        extern "system" {
+            fn CloseHandle(h: isize) -> i32;
+        }
+        if self.handle != 0 {
+            unsafe { CloseHandle(self.handle) };
+            self.handle = 0;
+        }
+    }
+}
+
+#[cfg(not(windows))]
+struct NamedEvent {
+    existing: bool,
+}
+
+#[cfg(not(windows))]
+impl NamedEvent {
+    fn open_or_create(_name: &str) -> Self {
+        Self { existing: false }
+    }
+    fn signal(&self) {}
+    fn try_wait(&self) -> bool {
+        false
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PointerHighlight (`panel = 4`)
+// ---------------------------------------------------------------------------
+
+struct PointerGuard {
+    stopped: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for PointerGuard {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+pub(in crate::tools) fn toggle_pointer(prefs: &Value) -> Res<()> {
+    let quit = NamedEvent::open_or_create(r"Local\Picarina.PointerHighlight");
+    if quit.existing {
+        quit.signal();
+        return Ok(());
+    }
+    let mut guard = show_pointer(prefs, quit).ok_or("Cannot start pointer highlight")?;
+    if let Some(h) = guard.handle.take() {
+        h.join().map_err(|_| "Pointer highlight failed")?
+    }
+    Ok(())
+}
+fn begin_pointer_highlight(prefs: &Value) -> Option<PointerGuard> {
+    let quit = NamedEvent::open_or_create(r"Local\Picarina.PointerHighlight");
+    if quit.existing {
+        return None;
+    }
+    show_pointer(prefs, quit)
+}
+fn show_pointer(prefs: &Value, quit: NamedEvent) -> Option<PointerGuard> {
+    let ptr = prefs.get("Pointer").unwrap_or(&Value::Null);
+    let radius = pref_i32(ptr, "Radius", 24).clamp(8, 72) as u32;
+    let duration = pref_i32(ptr, "Duration", 460).clamp(100, 5000) as u32;
+    let opacity = pref_i32(ptr, "Opacity", 42).clamp(5, 100) as u32;
+    let halo = pref_bool(ptr, "Halo", true);
+    let ripple = pref_bool(ptr, "Ripple", true);
+    let crosshair = pref_bool(ptr, "Crosshair", false);
+    let buttons = (if pref_bool(ptr, "Left", true) {
+        1u32
+    } else {
+        0
+    }) | (if pref_bool(ptr, "Right", true) { 2 } else { 0 })
+        | (if pref_bool(ptr, "Middle", true) { 4 } else { 0 });
+    let normal = parse_hex_color(&pref_str(ptr, "Normal", "#FFCA55"));
+    let primary = parse_hex_color(&pref_str(ptr, "Primary", "#FF7158"));
+    let secondary = parse_hex_color(&pref_str(ptr, "Secondary", "#82ACFF"));
+    let auxiliary = parse_hex_color(&pref_str(ptr, "Auxiliary", "#4EE6BD"));
+
+    let overlay = json!({
+        "radius": radius,
+        "duration": duration,
+        "opacity": opacity,
+        "halo": halo,
+        "ripple": ripple,
+        "crosshair": crosshair,
+        "buttons": buttons,
+        "normal": normal,
+        "primary": primary,
+        "secondary": secondary,
+        "auxiliary": auxiliary
+    });
+
+    let stopped = Arc::new(AtomicBool::new(false));
+    let bg_stopped = Arc::clone(&stopped);
+    let handle = thread::spawn(move || {
+        let _quit = quit;
+        let make = |done: bool| {
+            json!({
+                "kind": "dialog",
+                "owner": 0,
+                "title": "Pointer highlight",
+                "body": "",
+                "fields": [],
+                "buttons": [],
+                "width": 480,
+                "height": 280,
+                "panel": 4,
+                "interval": 100,
+                "done": done,
+                "px": 0,
+                "py": 0,
+                "rw": 0,
+                "rh": 0,
+                "pw": 0,
+                "ph": 0,
+                "overlay": overlay
+            })
+        };
+        let _ = live(make(false), None, |_code, _val| {
+            if !bg_stopped.load(Ordering::SeqCst) && _quit.try_wait() {
+                bg_stopped.store(true, Ordering::SeqCst);
+            }
+            if bg_stopped.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
+            Ok(Some((make(false), None)))
+        });
+    });
+
+    Some(PointerGuard {
+        stopped,
+        handle: Some(handle),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// SessionBar (`panel = 2`)
+// ---------------------------------------------------------------------------
+
+pub(in crate::tools) struct SessionState {
+    label: Mutex<String>,
+    stopped: AtomicBool,
+    paused: AtomicBool,
+    cancelled: AtomicBool,
+}
+
+impl SessionState {
+    fn new() -> Self {
+        Self {
+            label: Mutex::new("Preparing".into()),
+            stopped: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+        }
+    }
+
+    pub(in crate::tools) fn say(&self, text: impl Into<String>) {
+        if !self.stopped.load(Ordering::SeqCst) {
+            *self.label.lock().unwrap() = text.into();
+        }
+    }
+
+    fn finish(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.paused.store(false, Ordering::SeqCst);
+        *self.label.lock().unwrap() = "Finishing\u{2026}".into();
+    }
+
+    pub(in crate::tools) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub(in crate::tools) fn wait_ms(&self, ms: u64) {
+        let target = Duration::from_millis(ms);
+        let mut elapsed = Duration::ZERO;
+        let mut last = Instant::now();
+        while !self.is_stopped() && elapsed < target {
+            if self.is_paused() {
+                while self.is_paused() && !self.is_stopped() {
+                    thread::sleep(Duration::from_millis(80));
+                }
+                last = Instant::now();
+                continue;
+            }
+            elapsed += last.elapsed();
+            last = Instant::now();
+            if elapsed >= target {
+                break;
+            }
+            let remaining = target - elapsed;
+            thread::sleep(remaining.min(Duration::from_millis(100)));
+        }
+    }
+}
+
+pub(in crate::tools) struct SessionBar {
+    stop_event: NamedEvent,
+    state: Arc<SessionState>,
+}
+
+impl SessionBar {
+    pub(in crate::tools) fn new(command: &str) -> Self {
+        let stop_event = NamedEvent::open_or_create(&format!(r"Local\Picarina.Stop.{command}"));
+        if stop_event.existing {
+            stop_event.signal();
+        }
+        Self {
+            stop_event,
+            state: Arc::new(SessionState::new()),
+        }
+    }
+
+    pub(in crate::tools) fn existing(&self) -> bool {
+        self.stop_event.existing
+    }
+
+    pub(in crate::tools) fn run<W>(
+        &self,
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        can_pause: bool,
+        work: W,
+    ) -> Res<bool>
+    where
+        W: FnOnce(Arc<SessionState>) -> Res<()> + Send + 'static,
+    {
+        if self.existing() {
+            return Ok(false);
+        }
+
+        let done = Arc::new(AtomicBool::new(false));
+        let worker_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let mut work_opt = Some(work);
+        let mut handle: Option<thread::JoinHandle<()>> = None;
+        let mut started = false;
+        let mut bar_err: Option<String> = None;
+
+        let make_model = |state: &SessionState, finished: bool| {
+            let label = state.label.lock().unwrap().clone();
+            json!({
+                "kind": "dialog",
+                "owner": 0,
+                "title": "Capture in progress",
+                "body": "",
+                "fields": [],
+                "buttons": [],
+                "width": 480,
+                "height": 280,
+                "panel": 2,
+                "interval": 100,
+                "done": finished,
+                "px": x,
+                "py": y,
+                "rw": w as i32,
+                "rh": h as i32,
+                "pw": 0,
+                "ph": 0,
+                "overlay": {
+                    "label": label,
+                    "can_pause": can_pause,
+                    "paused": state.is_paused(),
+                    "stopped": state.is_stopped()
+                }
+            })
+        };
+
+        let initial = make_model(&self.state, false);
+        let _ = live(initial, None, |code, _val| {
+            if code == 21 && can_pause && !self.state.is_stopped() {
+                let was = self.state.is_paused();
+                self.state.paused.store(!was, Ordering::SeqCst);
+            }
+            if code == 22 || self.stop_event.try_wait() {
+                self.state.finish();
+            }
+            if code == 23 || code == 24 {
+                self.state.cancelled.store(true, Ordering::SeqCst);
+                self.state.finish();
+                if code == 24 {
+                    bar_err =
+                        Some("Select a smaller area with room for the recording controls.".into());
+                }
+            }
+            if !started {
+                if !self.state.is_stopped() {
+                    started = true;
+                    if let Some(w_fn) = work_opt.take() {
+                        let st = Arc::clone(&self.state);
+                        let d = Arc::clone(&done);
+                        let err_slot = Arc::clone(&worker_err);
+                        handle = Some(thread::spawn(move || {
+                            if let Err(e) = w_fn(st) {
+                                *err_slot.lock().unwrap() = Some(e);
+                            }
+                            d.store(true, Ordering::SeqCst);
+                        }));
+                    }
+                } else {
+                    done.store(true, Ordering::SeqCst);
+                }
+            }
+            if done.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
+            Ok(Some((make_model(&self.state, false), None)))
+        });
+
+        if !done.load(Ordering::SeqCst) {
+            self.state.cancelled.store(true, Ordering::SeqCst);
+            self.state.finish();
+        }
+        if let Some(h) = handle {
+            let _ = h.join();
+        }
+
+        if let Some(err) = bar_err {
+            return Err(err);
+        }
+        if let Some(err) = worker_err.lock().unwrap().take() {
+            return Err(err);
+        }
+        Ok(!self.state.is_cancelled())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Recording implementation (`record` and `gif`)
+// ---------------------------------------------------------------------------
+
+fn record_segment(
+    exe: &Path,
+    args: &[String],
+    state: &SessionState,
+    duration: &mut Stopwatch,
+) -> Res<()> {
+    let mut child = start_ffmpeg(exe, args)?;
+    let stderr = child.stderr.take();
+    let err_thread = thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(mut r) = stderr {
+            let _ = r.read_to_string(&mut s);
+        }
+        s
+    });
+    duration.start();
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(st) => break st,
+            None => {
+                if state.is_stopped() || state.is_paused() {
+                    duration.stop();
+                    if let Some(mut stdin) = child.stdin.take() {
+                        let _ = stdin.write_all(b"q\n");
+                        let _ = stdin.flush();
+                    }
+                    break child.wait().map_err(|e| e.to_string())?;
+                }
+                state.say(format!("Recording   {}", format_hms(duration.elapsed())));
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    };
+    duration.stop();
+    let log = err_thread.join().unwrap_or_default();
+    if !state.is_cancelled() {
+        check_exit(status, &log)?;
+    }
+    Ok(())
+}
+
+pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
+    let bar = SessionBar::new(if gif { "gif" } else { "record" });
+    if bar.existing() {
+        return Ok(());
+    }
+    let exe = encoder(prefs)?;
+    let frame = grab(if gif { 4 } else { 3 })?;
+    if frame.action != 0 {
+        return Ok(());
+    }
+    let (rx, ry) = (frame.x, frame.y);
+    let (rw, rh) = frame.img.dimensions();
+    if rw < 8 || rh < 8 {
+        return Err("Select at least 8 by 8 pixels.".into());
+    }
+
+    let dest_dir = pref_folder(prefs);
+    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    let folder = dest_dir.join(format!(".picarina-recording-{}", unique_token()));
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let ext = if gif { ".gif" } else { ".mp4" };
+    let output = folder.join(format!("result{ext}"));
+
+    let pre_roll = pref_i32(prefs, "PreRoll", 3).max(0);
+    let gif_fps = pref_i32(prefs, "GifFps", 12);
+    let highlight = pref_bool(prefs, "HighlightWhileRecording", false);
+    let prefs_owned = prefs.clone();
+    let folder_worker = folder.clone();
+    let output_worker = output.clone();
+    let exe_worker = exe.clone();
+
+    let run_result = bar.run(rx, ry, rw, rh, true, move |state| {
+        for i in (1..=pre_roll).rev() {
+            if state.is_stopped() {
+                break;
+            }
+            state.say(format!("Starting in {i} s"));
+            state.wait_ms(1000);
+        }
+        let mut entries: Vec<String> = Vec::new();
+        let mut elapsed = Stopwatch::new();
+        while !state.is_stopped() {
+            if state.is_paused() {
+                state.say(format!("Paused   {}", format_hms(elapsed.elapsed())));
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let name = format!("part{:04}.mkv", entries.len());
+            let part = folder_worker.join(&name);
+            let part_str = part.to_string_lossy().into_owned();
+            let args = capture_arguments(rx, ry, rw, rh, &prefs_owned, gif, &part_str)?;
+            let _hl = if highlight {
+                begin_pointer_highlight(&prefs_owned)
+            } else {
+                None
+            };
+            record_segment(&exe_worker, &args, &state, &mut elapsed)?;
+            drop(_hl);
+
+            if fs::metadata(&part).is_ok_and(|m| m.len() > 0) {
+                entries.push(format!("file {name}"));
+            }
+            if !state.is_stopped() && !state.is_paused() {
+                return Err("The recorder exited unexpectedly.".into());
+            }
+        }
+        if state.is_cancelled() || entries.is_empty() {
+            return Ok(());
+        }
+        let list = folder_worker.join("parts.ffconcat");
+        let list_content = entries.join("\n") + "\n";
+        fs::write(&list, list_content.as_bytes()).map_err(|e| e.to_string())?;
+        let merge_args = merge_arguments(
+            &list.to_string_lossy(),
+            &output_worker.to_string_lossy(),
+            gif,
+            gif_fps,
+        )?;
+        run_ffmpeg(&exe_worker, &merge_args, &|| false)
+    });
+
+    let cleanup = |folder: &Path, output: &Path| {
+        if let Ok(rd) = fs::read_dir(folder) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                let name = entry.file_name();
+                let s = name.to_string_lossy();
+                if s.starts_with("part") && s.ends_with(".mkv") {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+        let _ = fs::remove_file(folder.join("parts.ffconcat"));
+        let _ = fs::remove_file(output);
+        if fs::read_dir(folder)
+            .ok()
+            .is_some_and(|mut d| d.next().is_none())
+        {
+            let _ = fs::remove_dir(folder);
+        }
+    };
+
+    match run_result {
+        Ok(false) => {
+            cleanup(&folder, &output);
+            Ok(())
+        }
+        Ok(true) => {
+            if !output.is_file() {
+                cleanup(&folder, &output);
+                return Ok(());
+            }
+            let stem = format_name(&pref_pattern(prefs), rw, rh, 1);
+            match move_new(&output, &dest_dir, &stem, ext) {
+                Ok(dest) => {
+                    cleanup(&folder, &output);
+                    let title = if gif { "GIF saved" } else { "Recording saved" };
+                    let _ = report(title, &dest.to_string_lossy());
+                    Ok(())
+                }
+                Err(e) => {
+                    if has_recorded_segments(&folder) {
+                        Err(format!(
+                            "{e}\nRecorded segments remain in {}",
+                            folder.display()
+                        ))
+                    } else {
+                        cleanup(&folder, &output);
+                        Err(e)
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            if has_recorded_segments(&folder) {
+                Err(format!(
+                    "{e}\nRecorded segments remain in {}",
+                    folder.display()
+                ))
+            } else {
+                cleanup(&folder, &output);
+                Err(e)
+            }
+        }
+    }
+}
+
+fn has_recorded_segments(folder: &Path) -> bool {
+    fs::read_dir(folder).ok().is_some_and(|rd| {
+        rd.flatten().any(|entry| {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            s.starts_with("part")
+                && s.ends_with(".mkv")
+                && entry.metadata().is_ok_and(|m| m.len() > 0)
+        })
+    })
+}

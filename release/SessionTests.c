@@ -53,6 +53,60 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
     return (HDROP)mem;
 }
 
+static int test_capture_menu(void) {
+    CHECK(!wcscmp(studio_extras_title(0x419), L"Дополнительно"));
+    CHECK(!wcscmp(studio_extras_title(0x409), L"Extras"));
+    for (unsigned tray = 0; tray <= 1; ++tray) {
+        // Exercise the exact UTF-8 menu payload the Blood renderer consumes.
+        uint8_t data[32768];
+        int64_t n = studio_menu_data_with_locale(tray, 0x409, L"", data, sizeof(data)-1);
+        CHECK(n > 0 && n < (int64_t)sizeof(data));
+        CHECK(studio_menu_data_with_locale(tray, 0x409, L"", NULL, 0) == -n);
+        data[n] = 0;
+        CHECK(!strncmp((char *)data, "E\tExtras\n", 9));
+        unsigned counts[ARRAYSIZE(studio_tasks)] = {0};
+        char *line = strchr((char *)data, '\n')+1;
+        while (*line) {
+            unsigned id = 0;
+            CHECK(sscanf(line, "T\t%*[^\t]\t%u\t", &id) == 1 && id && id < ARRAYSIZE(counts));
+            ++counts[id];
+            char *end = strchr(line, '\n');
+            CHECK(end);
+            line = end+1;
+        }
+        for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
+            bool native = task == 60 || task == 61;
+            bool on_root = task == 1 || task == 16 || task == 20 || task == 22 || task == 54;
+            CHECK(counts[task] == (unsigned)(!native && !(tray && on_root)));
+        }
+    }
+    return 0;
+}
+
+static int test_profile_menu(void) {
+    CHECK(studio_profile_task(1) == 55 && studio_profile_task(3) == 57);
+    CHECK(studio_profile_task(45) == 1045 && studio_profile_task(0) == 0);
+    CHECK(studio_profile_id(L"60000", NULL) == 60000);
+    CHECK(!studio_profile_id(L"0", NULL) && !studio_profile_id(L"60001", NULL));
+    CHECK(!studio_profile_id(L"21x", NULL) && !studio_profile_id(L"03", NULL));
+    wchar_t temp[MAX_PATH], file[MAX_PATH];
+    DWORD size = GetTempPathW(ARRAYSIZE(temp), temp);
+    CHECK(size && size < ARRAYSIZE(temp) && GetTempFileNameW(temp, L"pic", 0, file));
+    const wchar_t text[] = L"\ufeff[Workflows]\r\n1=Review\r\n45=\u0424\u043e\u0442\u043e & Art\r\n123456=Bad\r\n";
+    HANDLE stream = CreateFileW(file, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(stream != INVALID_HANDLE_VALUE);
+    DWORD bytes;
+    CHECK(WriteFile(stream, text, sizeof(text)-sizeof(wchar_t), &bytes, NULL));
+    CloseHandle(stream);
+    studio_buf_t data = {0};
+    CHECK(studio_profile_entries_from_path(&data, file));
+    CHECK(DeleteFileW(file));
+    const char expected[] = "T\tWorkflows\t55\t1. Review\nT\tWorkflows\t1045\t45. Фото & Art\n";
+    CHECK(!data.oom && data.len == sizeof(expected)-1 && !memcmp(data.data, expected, data.len));
+    free(data.data);
+    return 0;
+}
+
 static int test_picker_commands(void) {
     // Simulate WM_HOTKEY messages without registering keys on the user's desktop.
     HWND window = (HWND)(uintptr_t)42;
@@ -257,6 +311,14 @@ static int test_explorer_menu(void) {
 
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
+    const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
+                                 L"update-failed",L"ui-session",L"grab",L"settings"};
+    for (size_t i=1;i<ARRAYSIZE(studio_tasks);++i) {
+        for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i].key,reserved[k]));
+        for (size_t j=1;j<i;++j) CHECK(wcscmp(studio_tasks[i].key,studio_tasks[j].key));
+    }
+    CHECK(test_profile_menu() == 0);
+    CHECK(test_capture_menu() == 0);
     CHECK(test_explorer_menu() == 0);
     CHECK(test_drop() == 0);
     CHECK(test_picker_commands() == 0);

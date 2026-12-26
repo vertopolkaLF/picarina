@@ -10,7 +10,6 @@ static BOOL ctrl;
 #define SetClipboardData(format, data) ((format) == CF_UNICODETEXT ? (copied = (data)) : NULL)
 #define CloseClipboard() ((void)0)
 #include "../native/viewer.c"
-#include "../native/codecs.h"
 #include "NativeTheme.h"
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Viewer test failed at line %d\n", __LINE__); return 1; } } while (0)
 #include <stdio.h>
@@ -326,15 +325,15 @@ static int test_inspectors(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(pic->inspect.mode == BROWSE && !qr.result);
     SendMessageW(hwnd, WM_KEYDOWN, 'P', 0);
     CHECK(pic->pin.active && (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
-    RECT small, bigger;
-    GetClientRect(hwnd, &small);
-    CHECK(small.right == 200 && small.bottom == 150);
+    RECT original_size, bigger;
+    GetClientRect(hwnd, &original_size);
+    CHECK(original_size.right == 200 && original_size.bottom == 150);
     SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL,-120), 0);
     BYTE alpha;
     CHECK(GetLayeredWindowAttributes(hwnd, NULL, &alpha, NULL) && alpha == 242);
     SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0,120), 0);
     GetClientRect(hwnd, &bigger);
-    CHECK(bigger.right > small.right && bigger.right*3 == bigger.bottom*4);
+    CHECK(bigger.right > original_size.right && bigger.right*3 == bigger.bottom*4);
     SendMessageW(hwnd, WM_KEYDOWN, 'P', 0);
     CHECK(!pic->pin.active && pic->fullscreen && !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
     CHECK(dispatch_frame(hwnd) && pic->overlay.bits);
@@ -402,7 +401,7 @@ static int test_overlay_input(void) {
     return 0;
 }
 
-int main(void) {
+int32_t pp_win_viewer_tests(void) {
     pp_win_viewer_theme(theme, ARRAYSIZE(theme), (const uint8_t *)"assets\\fonts", 12);
     CHECK(test_toolbar_layout() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x"};

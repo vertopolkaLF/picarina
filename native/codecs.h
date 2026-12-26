@@ -3,6 +3,10 @@ typedef size_t (*CodecConvert)(uint32_t, uint32_t, const uint8_t *, size_t, uint
 typedef int32_t (*CodecTake)(uint8_t *, size_t);
 typedef int32_t (*CodecOcr)(const uint8_t *, uint32_t, uint32_t, void *, OcrEmit);
 typedef int32_t (*CodecQr)(const uint8_t *, uint32_t, uint32_t, uint16_t *, size_t);
+typedef int64_t (*CodecCaptureConfig)(int32_t, const uint8_t *, size_t);
+typedef int32_t (*ToolRun)(int32_t (*send)(const uint8_t *, size_t));
+static ToolRun tool_run;
+static CodecCaptureConfig codec_capture_config;
 static CodecQr codec_qr;
 static CodecOcr codec_ocr;
 static CodecConvert codec_convert;
@@ -42,6 +46,8 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     codec_convert = (CodecConvert)(void *)GetProcAddress(module, "pp_convert");
     codec_take = (CodecTake)(void *)GetProcAddress(module, "pp_take");
     if (codec_convert && codec_take) {
+        codec_capture_config = (CodecCaptureConfig)(void *)GetProcAddress(module, "pp_capture_config");
+        tool_run = (ToolRun)(void *)GetProcAddress(module, "pp_tool_run");
         codec_qr = (CodecQr)(void *)GetProcAddress(module, "pp_qr");
         codec_ocr = (CodecOcr)(void *)GetProcAddress(module, "pp_ocr");
         return TRUE;

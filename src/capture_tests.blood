@@ -1,0 +1,125 @@
+namespace picarina
+
+fn capture_fixture() -> CaptureOptions {
+    let c = CaptureOptions { ready: true }
+    for page in 0u64..7u64 {
+        if page == 1u64 { continue }
+        let fields = capture_fields(page)
+        for f in fields {
+            if f.key == "Links" { continue }
+            let value = match f.kind {
+                .Switch => "false"
+                .Number => "${f.low}"
+                .Color => "#112233"
+                _ => ""
+            }
+            let pair = CaptureValue { key: f.key.clone(), value: move value }
+            if page == 2u64 { c.data.blank.push(move pair) }
+            else { c.data.values.push(move pair) }
+        }
+    }
+    for id in 0u64..4u64 {
+        let values = copy_capture_values(c.data.blank)
+        capture_put(mut values, "Name", "Profile $id")
+        c.data.flows.push(CaptureFlow { id, values: move values })
+    }
+    capture_page(mut c, 0u64)
+    move c
+}
+
+test "Capture renders all seven native pages in the main sheet at minimum size" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    let sh = ui.FakeShell {}
+    let sheet = ui.key("settings_root").child("layout").child("sheet")
+    for page in 0u64..7u64 {
+        capture_page(mut st.capture_options, page)
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let .Some(bar) = scene.rect_of(sheet.child("capture_pages")) else { assert false; return }
+        let .Some(vp) = scene.rect_of(settings_content_vp_id()) else { assert false; return }
+        assert vp.y >= bar.y + bar.h && vp.h > 300.0
+        let card = settings_content_body_id().child("section_${page}_0").child("options")
+        let first = st.capture_options.fields[0].key
+        assert scene.rect_of(card.child(first)) is .Some(_)
+        let (_, buttons) = settings_drag_regions(scene, 1.0)
+        assert buttons.len() == 8u64
+    }
+}
+
+test "Capture controls save immediately and inputs only commit on Enter or blur" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .CaptureOption { action: .Edit { index: 0u64 } }, mut cmds)
+    assert capture_value(st.capture_options, "Adjust") == "true" && st.capture_options.pending_write
+    st.capture_options.pending_write = false
+    update_app(mut st, .CaptureOption { action: .Edit { index: 1u64 } }, mut cmds)
+    assert capture_value(st.capture_options, "AutoDetect") == "true" && st.capture_options.pending_write
+    st.capture_options.pending_write = false
+    update_app(mut st, .CaptureOption { action: .Edit { index: 4u64 } }, mut cmds)
+    assert st.capture_options.picker is .Some(_) && !st.capture_options.pending_write
+    update_app(mut st, .CaptureOption { action: .Pick { item: 2u64 } }, mut cmds)
+    assert capture_value(st.capture_options, "ColorFormat") == "RGB" && st.capture_options.pending_write
+    st.capture_options.pending_write = false
+    let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let id = settings_content_body_id().child("section_0_0").child("options").child("Delay").child("input")
+    settings_input(mut scene, mut st, .Focus { id })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "17" })
+    assert capture_value(st.capture_options, "Delay") == "1" && !st.capture_options.pending_write
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert capture_value(st.capture_options, "Delay") == "17" && st.capture_options.pending_write
+    st.capture_options.pending_write = false
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "18" })
+    assert !st.capture_options.pending_write
+    settings_input(mut scene, mut st, .Down { x: 300.0, y: 150.0 })
+    settings_input(mut scene, mut st, .Up { x: 300.0, y: 150.0 })
+    assert capture_value(st.capture_options, "Delay") == "18" && st.capture_options.pending_write
+    st.capture_options.pending_write = false
+    settings_input(mut scene, mut st, .Focus { id })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "301" })
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert !st.capture_options.pending_write && st.status_toast_error
+    assert capture_value(st.capture_options, "Delay") == "18"
+    assert st.capture_options.editors[0].text.value == "18"
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "20" })
+    update_app(mut st, .SelectTab { tab: .Viewer }, mut cmds)
+    assert capture_value(st.capture_options, "Delay") == "20" && st.capture_options.pending_write
+    update_app(mut st, .SelectTab { tab: .Capture }, mut cmds)
+    st.capture_options.pending_write = false
+    settings_input(mut scene, mut st, .Focus { id })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "23" })
+    update_app(mut st, .HideSettings, mut cmds)
+    assert capture_value(st.capture_options, "Delay") == "23" && st.capture_options.pending_write
+}
+
+test "Native capture workflows have independent overrides and never reuse removed IDs" {
+    let c = capture_fixture()
+    capture_page(mut c, 2u64)
+    assert capture_action(mut c, .New { duplicate: true })
+    assert c.pending_write && c.profile == 4u64 && c.data.flows[4].id == 4u64
+    capture_set(mut c, 0u64, "New profile")
+    assert capture_value(c, "Name") == "New profile"
+    assert capture_lookup(c.data.flows[1].values, "Name") == "Profile 1"
+    c.pending_write = false
+    assert capture_action(mut c, .Remove) && c.pending_write
+    assert capture_action(mut c, .New { duplicate: false })
+    assert c.data.flows[4].id == 5u64
+    c.pending_write = false
+    capture_page(mut c, 0u64)
+    assert !c.pending_write
+    assert !capture_action(mut c, .Edit { index: 6u64 })
+    assert c.pending_links && !c.pending_write
+    let copy = std.json.decode<CaptureData>(std.json.encode(c.data))?
+    assert copy.flows.len() == 5u64 && copy.next_id == 6u64
+}

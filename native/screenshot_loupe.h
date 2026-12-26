@@ -20,12 +20,11 @@ static void shot_guides(HDC dc, const Screenshot *s) {
     SelectObject(dc, old);
 }
 
-// Place the lens and its readout as one unit. Prefer a clear quadrant over
-// covering a small control, but don't oscillate between sides in a large window.
-static RECT shot_loupe_bounds(POINT p, RECT monitor, RECT help, RECT target, int u, int readout) {
-    int d = SHOT_CELLS * shot_zoom(monitor);
+// Place the readout and optional lens as one unit. When the lens is off,
+// reserve neither its diameter nor the gap above the card.
+static RECT shot_loupe_bounds(POINT p, RECT monitor, RECT help, RECT target, int u, int readout, int d) {
     int w = d > readout ? d : readout;
-    int h = d + (IsRectEmpty(&target) ? 5 : 8)*u;
+    int h = (d ? d + u : 0) + (IsRectEmpty(&target) ? 4 : 7)*u;
     if (w > monitor.right-monitor.left || h > monitor.bottom-monitor.top) return (RECT){0};
     RECT best = {0};
     int score = -1;
@@ -103,12 +102,17 @@ static ShotReadout shot_measure_readout(HDC dc, const Screenshot *s, RECT target
 
     out.text_x = out.inset + (ui->tile.w ? ui->tile.w + 5*u/4 : 0);
     swprintf(out.dims, ARRAYSIZE(out.dims), L"%ld x %ld px", target.right-target.left, target.bottom-target.top);
+    if (s->mode==1 && !s->dragging && s->original.pixels) {
+        uint32_t color=s->original.pixels[(size_t)s->pointer.y*s->w+s->pointer.x];
+        swprintf(out.dims,ARRAYSIZE(out.dims),L"#%06X", (unsigned)(color&0xffffff));
+    }
     HGDIOBJ prev = SelectObject(dc, ui->title);
     const wchar_t *kind = shot_label(s);
     out.kind_width = shot_width(dc, kind);
     int text_width = shot_width(dc, out.dims);
     SelectObject(dc, ui->meta);
-    int combined = out.kind_width + u + shot_width(dc, out.dims);
+    // Reserve one extra unit for DirectWrite advances vs. integer GDI metrics.
+    int combined = out.kind_width + 2*u + shot_width(dc, out.dims);
     if (out.text_x + combined + out.inset <= 24*u) {
         out.kind = kind;
         text_width = combined;
@@ -125,12 +129,8 @@ static ShotReadout shot_measure_readout(HDC dc, const Screenshot *s, RECT target
     return out;
 }
 
-static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT target, int u) {
-    if (!s->lens_pixels) return;
-    ShotReadout info_text = shot_measure_readout(dc, s, target);
-    RECT box = shot_loupe_bounds(s->pointer, monitor, help, target, u, info_text.width);
-    if (IsRectEmpty(&box)) return;
-    int scale = shot_zoom(monitor), d = SHOT_CELLS * scale;
+static void shot_draw_lens(HDC dc, Screenshot *s, RECT box, int scale) {
+    int d = SHOT_CELLS * scale;
     int x = box.left + (box.right - box.left - d)/2, y = box.top;
     HRGN circle = CreateEllipticRgn(x, y, x + d, y + d);
     if (!circle) return;
@@ -142,8 +142,6 @@ static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT targ
     ExtSelectClipRgn(dc, circle, RGN_AND);
     SetDIBitsToDevice(dc, x, y, d, d, 0, 0, 0, d, s->lens_pixels, &info, DIB_RGB_COLORS);
     HBRUSH brush = GetStockObject(DC_BRUSH);
-    const ShotStyle *ui = &s->ui;
-    const NativePalette *p = &ui->palette;
     DeleteObject(circle);
 
     int start = (d - scale) / 2;
@@ -151,11 +149,20 @@ static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT targ
     SetDCBrushColor(dc, RGB(255, 255, 255));
     FrameRect(dc, &pixel, brush);
     InflateRect(&pixel, 1, 1);
-    SetDCBrushColor(dc, native_color(p->deep));
+    SetDCBrushColor(dc, native_color(s->ui.palette.deep));
     FrameRect(dc, &pixel, brush);
     RestoreDC(dc, saved);
     shot_lens_rim(dc, &s->ui, x, y, d);
+}
 
+static void shot_readout(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT target, int u) {
+    const ShotStyle *ui = &s->ui;
+    const NativePalette *p = &ui->palette;
+    ShotReadout info_text = shot_measure_readout(dc, s, target);
+    int scale = s->hide_lens || !s->lens_pixels ? 0 : shot_zoom(monitor);
+    RECT box = shot_loupe_bounds(s->pointer, monitor, help, target, u, info_text.width, SHOT_CELLS * scale);
+    if (IsRectEmpty(&box)) return;
+    if (scale) shot_draw_lens(dc, s, box, scale);
     bool selected = !IsRectEmpty(&target);
     ShotPanel *panel = selected ? &s->ui.readout : &s->ui.coords;
     int width = info_text.width;
@@ -170,28 +177,31 @@ static void shot_loupe(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT targ
         *panel = resized;
     }
     int left = box.left + (box.right - box.left - width)/2;
-    int top = y + d + u;
-    shot_place(dc, panel, left, top);
+    int top = box.bottom - panel->h;
+    BloodPaint paint;
+    shot_ui_begin(&paint, dc, ui, panel, left, top);
     if (!selected) {
-        shot_text(dc, ui->meta, (RECT){left, top, left+width, box.bottom},
+        shot_text(&paint, ui->meta, (RECT){left, top, left+width, box.bottom},
                   info_text.coords, p->secondary, DT_CENTER);
+        shot_ui_end(&paint, dc, ui);
         return;
     }
     if (ui->tile.w)
-        shot_place(dc, &ui->tile, left + info_text.inset, top + (panel->h - ui->tile.h)/2);
+        shot_ui_tile(&paint, ui, left + info_text.inset, top + (panel->h - ui->tile.h)/2);
 
     // Center two equally spaced baselines against the icon. The quarter-unit
     // adjustment accounts for the extra descent below the numeric text.
     int text_top = top + (panel->h - 4*u)/2 + u/4;
-    RECT row = {left + info_text.text_x, text_top, left + width - info_text.inset, text_top + 2*u};
+    RECT row = {left + info_text.text_x, text_top, left + width - info_text.inset + u/2, text_top + 2*u};
     RECT meta = row;
     OffsetRect(&meta, 0, 2*u);
     if (info_text.kind) {
-        shot_text(dc, ui->title, row, info_text.kind, p->text, DT_LEFT);
+        shot_text(&paint, ui->title, row, info_text.kind, p->text, DT_LEFT);
         row.left += info_text.kind_width + u;
-        shot_text(dc, ui->meta, row, info_text.dims, p->tint, DT_LEFT);
+        shot_text(&paint, ui->meta, row, info_text.dims, p->tint, DT_LEFT);
     } else {
-        shot_text(dc, ui->title, row, info_text.dims, p->text, DT_LEFT);
+        shot_text(&paint, ui->title, row, info_text.dims, p->text, DT_LEFT);
     }
-    shot_text(dc, ui->meta, meta, info_text.coords, p->secondary, DT_LEFT);
+    shot_text(&paint, ui->meta, meta, info_text.coords, p->secondary, DT_LEFT);
+    shot_ui_end(&paint, dc, ui);
 }

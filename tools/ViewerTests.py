@@ -31,16 +31,19 @@ def check_gif(bench, folder):
         image.paste(i, (x, 0, x + 40, 60))
         return image
 
+    # On an inactive desktop, a full-content PrintWindow read can cost 250 ms.
+    # Leave room for two independent samples per frame and pause for longer
+    # than a full frame, so a missed pause can never count as a passing test.
     # Transparent subframes. Green restores the previous canvas, then blue
     # clears its rectangle. The left red block must survive both operations.
     frame(1).save(animated, save_all=True, append_images=[frame(i) for i in (2, 3, 4)],
-                  duration=[240, 160, 240, 160], loop=0, disposal=[1, 3, 2, 1],
+                  duration=[730, 690, 730, 690], loop=0, disposal=[1, 3, 2, 1],
                   transparency=0, optimize=False)
     Image.new("RGB", (120, 60), "white").save(still)
     for file, options in [(finite, {"loop": 1}), (once, {})]:
         Image.new("RGB", (120, 60), "red").save(
             file, save_all=True, append_images=[Image.new("RGB", (120, 60), "blue")],
-            duration=[180, 140], **options)
+            duration=[680, 640], **options)
     for i, file in enumerate((animated, still, finite, once)):
         os.utime(file, (1700000000 + i, 1700000000 + i))
 
@@ -76,7 +79,7 @@ def check_gif(bench, folder):
             expect(red, green, bg)
             key(wc.VK_SPACE)
             moved = animated.rename(folder / "renamed.tmp")
-            sleep(.35)
+            sleep(.85)
             assert sample() == (red, green, bg)
             key(ord("R"))
             rotated = True
@@ -91,7 +94,7 @@ def check_gif(bench, folder):
             key(wc.VK_RIGHT)
             rotated = False
             expect(0xffffff, 0xffffff, 0xffffff)
-            sleep(.35)
+            sleep(.85)
             assert sample() == (0xffffff,) * 3
             key(wc.VK_LEFT)
             expect(red, green, bg)
@@ -101,14 +104,14 @@ def check_gif(bench, folder):
             key(wc.VK_RIGHT)
             for color in [red, blue, red, blue]:
                 expect(color, color, color)
-            sleep(.23)
+            sleep(.8)
             assert sample() == (blue,) * 3
             key(wc.VK_SPACE)
             expect(red, red, red)
             key(wc.VK_RIGHT)
             wait_for(lambda: gui.GetWindowText(hwnd) == once.name)
             expect(blue, blue, blue)
-            sleep(.23)
+            sleep(.8)
             assert sample() == (blue,) * 3
         finally:
             memory.SelectObject(old)

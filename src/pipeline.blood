@@ -19,6 +19,8 @@ pub const CANCEL_DURATION_MS: u64 = 1000u64
 pub enum SettingsTab {
     General
     Hotkeys
+    Viewer
+    Capture
     Convert
     Presets
     About
@@ -33,6 +35,7 @@ pub enum ActionKind {
     OpenSettings
     CaptureArea
     CaptureDesktop
+    Studio { pub task: u32 }
 }
 
 @derive(Copy, Eq, Show)
@@ -72,6 +75,12 @@ pub struct ProgressCard {
     pub focus_requested: bool = false
     pub background_keys: bool = false
     pub keys_unavailable: bool = false
+    pub has_capture: bool = false
+    pub studio_key: str = ""
+    pub studio_answered: bool = false
+    pub result: StudioRequest = StudioRequest {}
+    pub icon_folder: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub shot_menu: ShotMenu = ShotMenu {}
     pub native_handle: u64 = 0u64
     pub drag_path: str = ""
     pub src_dims: (u32, u32) = zero_dims()
@@ -226,6 +235,8 @@ pub struct AppState {
     pub background_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub app_icon_uploaded: bool = false
     pub icons: IconAtlas
+    pub pending_capture_tab: bool = false
+    pub capture_options: CaptureOptions = CaptureOptions {}
     pub active_tab: SettingsTab = .General
     pub search_query: str = ""
     pub content_scroll_target: f32 = 0.0
@@ -266,6 +277,12 @@ pub struct AppState {
     pub pending_viewer_defaults: bool = false
     pub pending_open_url: Option<str> = .None
     pub pending_file_dialog: Option<FileDialogReq> = .None
+    pub pending_shot_action: Option<(u64, u32)> = .None
+    pub dialogs: Vec<StudioDialog> = []
+    pub pending_studio_dismiss: Vec<str> = []
+    pub pending_release_shots: Vec<u64> = []
+    pub pending_studio_menu: bool = false
+    pub tray_menu: TrayMenuState = TrayMenuState {}
     pub pending_recording: Option<bool> = .None
     pub pending_clipboard_read_for_converter: bool = false
     pub pending_converter_save: bool = false
@@ -349,7 +366,8 @@ fn card_target_height(card: view ProgressCard) -> f32 {
     match card.status {
         .ChoosingFormat { .. } => 158.0
         .Running { .. } => 116.0
-        .Done { .. } | .ScreenshotCopied => 108.0
+        .Done { .. } => 108.0
+        .ScreenshotCopied => shot_menu_height(card.shot_menu)
         .Error { is_no_image: true, .. } => EMPTY_CLIPBOARD_TILE_PT + 2.0 * CARD_PAD_X_PT
         .Error { .. } => 108.0
         .Cancelled => 108.0
@@ -742,7 +760,9 @@ pub fn dismiss_card(mut state: AppState, card_id: u64) {
 priv fn release_card(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
     let card = state.cards[ix]
-    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done, card.icon_delta, card.icon_warning]
+    if !card.studio_key.is_empty() { state.pending_studio_dismiss.push(card.studio_key.clone()) }
+    else if card.has_capture && !card.studio_answered { state.pending_release_shots.push(card_id) }
+    let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done, card.icon_delta, card.icon_warning, card.icon_folder]
     for tex in textures {
         if tex.raw != 0u32 { state.pending_release_card_tex.push(TexRelease { card_id, tex }) }
     }
@@ -1019,7 +1039,7 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
             .Done { .. } | .ScreenshotCopied | .Error { .. } | .Cancelled => true
             .ChoosingFormat { .. } | .Running { .. } => false
         }
-        if counts_down && !state.cards[i].hovered && !state.cards[i].renaming {
+        if counts_down && !state.cards[i].hovered && !state.cards[i].renaming && !state.cards[i].shot_menu.open {
             any_active = true
             if dt_ms >= state.cards[i].remaining_ms {
                 state.cards[i].remaining_ms = 0u64
@@ -1060,7 +1080,9 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
 }
 
 pub fn has_any_animation(state: view AppState) -> bool {
+    for d in state.dialogs { if d.form.panel == 4u32 { return true } }
     if state.hk_editor.recording { return true }
+    if state.tray_menu.open && !state.tray_menu.revealed { return true }
     let i: u64 = 0u64
     while i < state.cards.len() {
         if state.cards[i].height_anim.x < 0.0 || ui.motion.moving(state.cards[i].height_anim) { return true }
@@ -1240,6 +1262,7 @@ pub fn save_hotkey_editor(mut state: AppState) {
         .OpenSettings => .OpenSettings
         .CaptureArea => .CaptureArea
         .CaptureDesktop => .CaptureDesktop
+        .Studio { task } => .Studio { task }
     }
     let id = match state.hk_editor.editing_id {
         .Some(existing) => existing
@@ -1326,6 +1349,7 @@ fn hotkey_editor_selection(action: HotkeyAction) -> (ActionKind, OutputFormat) {
         .OpenSettings => (ActionKind.OpenSettings, OutputFormat.Png)
         .CaptureArea => (ActionKind.CaptureArea, OutputFormat.Png)
         .CaptureDesktop => (ActionKind.CaptureDesktop, OutputFormat.Png)
+        .Studio { task } => (ActionKind.Studio { task }, OutputFormat.Png)
     }
 }
 

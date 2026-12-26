@@ -1,10 +1,12 @@
-# Releasing Picarina for Windows x64
+# Building Picarina for Windows x64
+
+Picarina is in development. There are no public releases. Build locally with `.\tools\Build.ps1`. The update check stays enabled. Support for older builds and data migrations is outside the current scope.
 
 Set `APP_VERSION` (for example, `1.2.3`) and `RELEASE_REPO` (`vertopolkaLF/picarina`) in `src/release.blood`. An empty repository name disables GitHub requests. Users of an offline build must install a connected build manually to start receiving updates. To move the update channel, publish a build that points to the new repository in the old repository first.
 
 ## Build and test
 
-Install Blood and the project dependencies, Windows PowerShell, .NET Framework 4.8, and Inno Setup 6 with `x64compatible` support. The test host also needs MinGW-w64 GCC on `PATH`.
+Install Blood and the project dependencies, Windows PowerShell and Inno Setup 6 with x64compatible support. The test host also needs MinGW-w64 GCC on PATH.
 
 The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools, CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
 
@@ -20,6 +22,25 @@ For a local build with an empty repository name, omit `-RequireRepo`. The packag
 
 Run `python tools/ViewerOcrTests.py dist/picarina.exe` with the English and Russian Windows OCR packs to check recognition, selection and cache recovery on an inactive desktop. It uses a temporary cache and leaves the clipboard alone.
 
+### Native tools verification
+
+Use 64-bit Python with Pillow, psutil and pywin32. The optional WinML test runs a self-contained ONNX graph on the CPU. All interactive tests below use temporary profiles and inactive desktops.
+
+~~~powershell
+$env:PICARINA_TEST_WINML = '1'
+.\tools\Build.ps1
+.\tools\Codecs.ps1 -Destination dist -Test
+python tools/NativeToolsTests.py dist/picarina.exe --live
+python tools/ViewerTests.py dist/picarina.exe
+python tools/ViewerOcrTests.py dist/picarina.exe
+~~~
+
+The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, OCR review, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
+
+The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document. Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg and ONNX models are optional local dependencies.
+
+The updater checks the latest public release. When the repository has no releases, the check reports that no updates are available.
+
 ## File Explorer integration
 
 Setup registers the viewer under the current user's **Default apps** and **Open with** entries, independently of the context menu. The optional final step opens Windows Settings. Only Windows changes the user's defaults. Registration includes the built-in formats and image extensions advertised by installed WIC decoders.
@@ -32,7 +53,7 @@ Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a si
 
 The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JXL) output. Picarina can open all of these formats plus SVG. It saves copies beside the originals and adds a suffix if a name is taken.
 
-File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Convert** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
+File Explorer invokes the command once per selected file. For larger batches, drag files into the main window or use **Open files**. The **Converter** tab shows the file count and the first few names. Choose a format and click **Convert**. Picarina processes files one at a time and skips unreadable files. Click **Stop after this file** to finish the current file and stop the queue.
 
 AVIF supports adjustable quality. TIFF and JXL preserve the pixels losslessly after conversion to RGBA8. The AVIF, TIFF, JXL and SVG codecs accept up to 67,108,864 pixels per image. JXL output requires a width and height of at least two pixels.
 
@@ -42,7 +63,7 @@ Disable the menu before moving or deleting a portable copy. For automation, use 
 
 ### Explorer thumbnails and preview pane
 
-The three switches in General are opt-in. Use `picarina.exe --register-previews` to enable all three and `picarina.exe --unregister-previews` before deleting a portable copy. Setup removes registrations owned by its executable on uninstall. Per-user overrides take precedence over machine registrations. Picarina preserves existing user providers and leaves subsequent changes intact.
+The three switches in Viewer are opt-in. Use `picarina.exe --register-previews` to enable all three and `picarina.exe --unregister-previews` before deleting a portable copy. Setup removes registrations owned by its executable on uninstall. Per-user overrides take precedence over machine registrations. Picarina preserves existing user providers and leaves subsequent changes intact.
 
 The codec DLL also exports the COM factories for Windows x64. Explorer loads a versioned copy in `%LOCALAPPDATA%\Picarina\Shell` so the updater can replace the original. The tray refreshes opted-in registrations at startup. The shell consumes streams up to 64 MiB, limits SVG to 8 MiB of UTF-8 XML, ignores external SVG image paths and renders to at most 2048 pixels on the longer side. Windows handles thumbnail caching.
 
@@ -89,6 +110,6 @@ Picarina checks for updates at startup and every six hours. In **About**, you ca
 
 The installer uses the current user's local Programs folder. The helper changes `DisplayVersion` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Picarina_is1` only when `InstallLocation` matches the app directory. Portable copies need a writable folder. Updates leave AppData settings, unrelated files, and the uninstaller intact.
 
-Updates rely on GitHub and the repository's release permissions. SHA-256 verifies that the download matches GitHub's digest. There is no separate publisher signature. When renaming the product, keep the archive name, filenames, and AppId compatible or publish a transitional release. The ZIP contents are fixed in `Updater.Files`. Ship support for any new archive layout before using it.
+Updates rely on GitHub and the repository's release permissions. SHA-256 verifies that the download matches GitHub's digest. There is no separate publisher signature. When renaming the product, keep the archive name, filenames, and AppId compatible or publish a transitional release. The ZIP contents are fixed in `release/updater/src/lib.rs (FILES)`. Ship support for any new archive layout before using it.
 
 The helper creates temporary files next to the app. If replacement or launch fails, it tries to restore the files and registry version. After a crash during replacement, inspect `.update-*/previous`. Automatic rollback does not cover power loss or errors after the new version starts.
