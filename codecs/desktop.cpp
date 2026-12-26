@@ -231,8 +231,7 @@ extern "C" int tool_border(HWND window, int mode, WindowState *saved) {
         SetWindowLongPtrW(window, GWL_STYLE, saved->style);
     return 0;
 }
-extern "C" uint32_t tool_network(uint64_t *values, wchar_t *labels, uint32_t cap,
-                                 const wchar_t *display, const wchar_t *primary) {
+extern "C" uint32_t tool_network(uint64_t *values, wchar_t *labels, uint32_t cap) {
     MIB_IF_TABLE2 *table = nullptr;
     if (GetIfTable2(&table) != NO_ERROR)
         return 0;

@@ -386,6 +386,19 @@ int main(int argc, char **argv) {
     CHECK(test_drop() == 0);
     CHECK(test_picker_commands() == 0);
     CHECK(argc == 1 && session_init());
+    CHECK(SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", NULL));
+    CHECK(pp_win_inherited_lang() == -1);
+    CHECK(SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", L"ru-RU"));
+    CHECK(pp_win_inherited_lang() == -1);
+    CHECK(pp_win_set_ui_lang(0) && pp_win_inherited_lang() == 0);
+    HANDLE request = session->request;
+    session->request = NULL;
+    in_session = true;
+    CHECK(!pp_win_set_ui_lang(1));
+    CHECK(pp_ui_lang() == PP_LANG_RU && pp_win_inherited_lang() == 1);
+    in_session = false;
+    session->request = request;
+    CHECK(pp_win_set_ui_lang(0));
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;
     for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {

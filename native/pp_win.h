@@ -5,6 +5,7 @@
 #include "localized.h"
 #include <stddef.h>
 
+int32_t pp_win_inherited_lang(void);
 int32_t pp_win_system_ru(void);
 int32_t pp_win_set_ui_lang(int32_t ru);
 

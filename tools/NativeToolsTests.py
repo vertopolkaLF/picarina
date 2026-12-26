@@ -66,7 +66,7 @@ def assert_native(*processes):
 
 
 @contextmanager
-def synthetic_frame(bench, image, mode):
+def synthetic_frame(bench, image, mode, inherited=None):
     kernel = ctypes.windll.kernel32
     kernel.CreateFileMappingW.restype = kernel.MapViewOfFile.restype = ctypes.c_void_p
     pixels = image.convert("RGBA").tobytes("raw", "BGRA")
@@ -81,9 +81,14 @@ def synthetic_frame(bench, image, mode):
         si.lpDesktop = bench.desktop_name
         args = [str(bench.exe), "--native-tool", "--frame", mode, "0", "0",
                 str(image.width), str(image.height), str(handle)]
+        env = os.environ.copy()
+        if inherited is None:
+            env.pop("PICARINA_UI_LANGUAGE", None)
+        else:
+            env["PICARINA_UI_LANGUAGE"] = inherited
         hp, thread, pid, _ = win32process.CreateProcess(
             str(bench.exe), subprocess.list2cmdline(args), None, None, True,
-            subprocess.CREATE_NO_WINDOW, None, str(bench.exe.parent), si)
+            subprocess.CREATE_NO_WINDOW | wc.CREATE_UNICODE_ENVIRONMENT, env, str(bench.exe.parent), si)
         try:
             yield psutil.Process(pid)
         finally:
@@ -116,10 +121,15 @@ def check_frames(bench, image, folder, language="en"):
     flows = [dict(Id=i, Clipboard="None", Save=True, Notify=True) for i in range(4)]
     settings = dict(Flows=flows, Folder=str(folder), Pattern="Test-{width}x{height}", ReviewOcr=True, CopyReviewedText=False)
     (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
-    for mode, title in [("area", "Picarina Card "), ("quick", "Picarina Card "),
-                        ("capture-pin", localized_title("recognition", "ocr.pinned", language)),
-                        ("ocr", localized_title("recognition", "ocr.title", language))]:
-        with synthetic_frame(bench, image, mode) as worker:
+    # Simulate a live language change that could not be written to config.json.
+    other = "ru" if language == "en" else "en"
+    for mode, title, inherited in [
+        ("area", "Picarina Card ", None), ("quick", "Picarina Card ", None),
+        ("capture-pin", localized_title("recognition", "ocr.pinned", language), None),
+        ("capture-pin", localized_title("recognition", "ocr.pinned", other), other),
+        ("ocr", localized_title("recognition", "ocr.title", language), "invalid"),
+    ]:
+        with synthetic_frame(bench, image, mode, inherited) as worker:
             handle = wait_for(lambda: next((hw for hw, t in windows(bench) if title in t), None), 10)
             time.sleep(1 if mode in ("capture-pin", "ocr") else .15)
             assert gui.IsWindowVisible(handle)

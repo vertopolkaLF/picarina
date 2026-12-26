@@ -232,6 +232,7 @@ pub struct AppState {
     pub lang: UiLang = .En
     pub system_ru: bool = false
     pub pending_language: bool = false
+    pub language_unsaved: bool = false
     pub config: AppConfig
     pub config_path: str = ""
     pub temp_dir: str = ""

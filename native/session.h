@@ -42,12 +42,18 @@ PpLang pp_ui_lang(void) {
         ? PP_LANG_RU : PP_LANG_EN;
 }
 
+int32_t pp_win_inherited_lang(void) {
+    wchar_t tag[3];
+    if (GetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", tag, ARRAYSIZE(tag)) != 2) return -1;
+    return !wcscmp(tag, L"ru") ? 1 : !wcscmp(tag, L"en") ? 0 : -1;
+}
+
 int32_t pp_win_set_ui_lang(int32_t ru) {
+    // Commit local state first. A dead tray must not leave workers on the old language.
+    if (!SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", ru ? L"ru" : L"en")) return 0;
     InterlockedExchange(&process_ui_ru, !!ru);
     if (g_settings_hwnd) SetWindowTextW(g_settings_hwnd, tr_shell_settings(pp_ui_lang()));
-    if (in_session && !session_call(SESSION_LANGUAGE, !!ru)) return 0;
-    // Process environment only. Loaded codecs and child processes see this value.
-    return SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", ru ? L"ru" : L"en");
+    return !in_session || (session_call(SESSION_LANGUAGE, !!ru) && session->result != 0);
 }
 
 static bool session_init(void) {

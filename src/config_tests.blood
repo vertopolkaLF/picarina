@@ -103,6 +103,36 @@ test "language preserves profiles and resolves automatic UI language" {
     assert import_config_json(export_config_json(st.config))?.language == "en"
 }
 
+test "only tool children inherit a valid live language" {
+    let worker: Vec<str> = ["--native-tool", "record"]
+    let grab: Vec<str> = ["--grab"]
+    let dialog: Vec<str> = ["--tool-ui", "token"]
+    let viewer: Vec<str> = ["--view", "image.png"]
+    let empty: Vec<str> = []
+    assert inherited_tool_language(worker.view_of(), 1i32) is .Some(.Ru)
+    assert inherited_tool_language(grab.view_of(), 0i32) is .Some(.En)
+    assert inherited_tool_language(dialog.view_of(), 1i32) is .Some(.Ru)
+    assert inherited_tool_language(worker.view_of(), -1i32) is .None
+    assert inherited_tool_language(viewer.view_of(), 1i32) is .None
+    assert inherited_tool_language(empty.view_of(), 1i32) is .None
+}
+
+test "failed language save defers Explorer updates across UI sessions" {
+    provide { std.sys.Host, Win32Sys } {
+        let st = AppState.new(default_config())
+        let cmds = ui.Cmds.new<Msg>()
+        update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
+        st.config_path = ""
+        let (saved, refreshed) = persist_ui_config(mut st)
+        assert !saved && !refreshed
+        assert st.lang == .Ru && !st.pending_language && st.language_unsaved
+        let fresh = AppState.new(default_config())
+        assert restore_session(mut fresh, session_json(st))
+        assert fresh.language_unsaved && fresh.lang == .Ru
+        publish_language(.En)
+    }
+}
+
 test "reset restores the initial language and updates native UI" {
     let st = AppState.new(default_config())
     let cmds = ui.Cmds.new<Msg>()

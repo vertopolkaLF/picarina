@@ -27,6 +27,7 @@ fn check_record_toolbar(lang: UiLang) {
         st.dialogs[0].form.overlay.audio = i.to_u32() & 3u32
         st.dialogs[0].form.overlay.paused = i == 1u64
         let countdown = i == 0u64 || i == 3u64
+        st.dialogs[0].form.overlay.started = !countdown
         st.dialogs[0].form.overlay.countdown = countdown
         st.dialogs[0].form.overlay.label = if countdown { tr_record_audio_countdown(lang, "30") } else { "00:00:35" }
         st.dialogs[0].reply = 0u32

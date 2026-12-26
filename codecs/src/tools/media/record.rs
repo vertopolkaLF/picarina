@@ -229,6 +229,7 @@ pub(in crate::tools) struct SessionState {
     lang: UiLang,
     audio: AtomicU32,
     failed: AtomicU32,
+    started: AtomicBool,
     countdown: AtomicBool,
     separate: bool,
     has_audio: bool,
@@ -248,6 +249,7 @@ impl SessionState {
             lang,
             audio: AtomicU32::new(0),
             failed: AtomicU32::new(0),
+            started: AtomicBool::new(false),
             countdown: AtomicBool::new(false),
             separate: false,
             has_audio: false,
@@ -375,6 +377,7 @@ pub(super) fn session_bar_model(
             "audio_failed": state.failed.load(Ordering::SeqCst),
             "separate": state.separate,
             "countdown": state.is_countdown(),
+            "started": state.started.load(Ordering::SeqCst) && !state.is_stopped() && !finished,
             "target_window": target.window as usize,
             "paused": state.is_paused(),
             "stopped": state.is_stopped()
@@ -823,6 +826,11 @@ fn session_bar_overlay_contract_and_countdown_en_ru() {
         let mut state = SessionState::new_with_lang(lang);
         state.has_audio = true;
         state.separate = true;
+        // No pre-roll: opening the bar does not imply a captured frame.
+        assert_eq!(
+            session_bar_model(&state, target, true, false)["overlay"]["started"],
+            false
+        );
         state.set_countdown(true);
         state.say(tr_record_audio_countdown(lang, "3"));
         let model = session_bar_model(&state, target, true, false);
@@ -842,15 +850,27 @@ fn session_bar_overlay_contract_and_countdown_en_ru() {
         assert_eq!(model["overlay"]["audio_failed"], 0);
 
         state.set_countdown(false);
+        assert_eq!(
+            session_bar_model(&state, target, true, false)["overlay"]["started"],
+            false
+        );
+        state.started.store(true, Ordering::SeqCst);
         state.toggle_audio(25);
         state.say("00:00:07");
         let live_model = session_bar_model(&state, target, true, false);
         assert_eq!(live_model["overlay"]["label"], "00:00:07");
         assert_eq!(live_model["overlay"]["countdown"], false);
+        assert_eq!(live_model["overlay"]["started"], true);
+        state.paused.store(true, Ordering::SeqCst);
+        assert_eq!(
+            session_bar_model(&state, target, true, false)["overlay"]["paused"],
+            true
+        );
         assert_eq!(live_model["overlay"]["audio"], 2);
 
         state.finish();
         let done_model = session_bar_model(&state, target, true, true);
+        assert_eq!(done_model["overlay"]["started"], false);
         assert_eq!(done_model["overlay"]["stopped"], true);
         assert_eq!(done_model["overlay"]["countdown"], false);
         assert_eq!(

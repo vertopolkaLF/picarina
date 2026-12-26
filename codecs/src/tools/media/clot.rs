@@ -58,6 +58,9 @@ unsafe extern "C" fn control(ctx: *mut c_void, event: u32, progress: *const Prog
             c.state.audio.fetch_and(!failed, Ordering::SeqCst);
         }
     }
+    if (*progress).frames > 0 && !c.state.started.load(Ordering::Relaxed) {
+        c.state.started.store(true, Ordering::SeqCst);
+    }
     let paused = c.state.is_paused();
     let seconds = (*progress).ticks / c.fps;
     if c.label != Some(seconds) {
@@ -271,6 +274,23 @@ pub(super) fn choose_mix(
             Err(message) => body = message,
         }
     }
+}
+
+#[test]
+fn recording_starts_on_first_frame() {
+    let state = SessionState::new_with_lang(UiLang::En);
+    let mut ctx = Control {
+        state: &state,
+        fps: 30,
+        label: None,
+    };
+    let ptr = (&mut ctx as *mut Control).cast();
+    let mut progress = Progress::default();
+    unsafe { control(ptr, 0, &progress) };
+    assert!(!state.started.load(Ordering::SeqCst));
+    progress.frames = 1;
+    unsafe { control(ptr, 0, &progress) };
+    assert!(state.started.load(Ordering::SeqCst));
 }
 
 #[test]

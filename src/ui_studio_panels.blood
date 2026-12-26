@@ -19,6 +19,7 @@ struct PanelOptions {
     audio: u32 = 0u32
     audio_failed: u32 = 0u32
     separate: bool = false
+    started: bool = false
     countdown: bool = false
     target_window: u64 = 0u64
     can_pause: bool = false
@@ -415,7 +416,7 @@ fn draw_floating_tool_lang(mut v: ui.View<Msg>, fx: view BtnFxState, d: view Stu
                         else if cfg.audio_failed == 3u32 { tr_record_panel_audio_lost(lang) }
                         else if cfg.audio_failed == 2u32 { tr_record_panel_mic_unavailable(lang) }
                         else if cfg.audio_failed == 1u32 { tr_record_panel_system_lost(lang) }
-                        else if cfg.separate { if cfg.countdown { tr_record_panel_mic_and_system(lang) } else { tr_record_panel_both_recording(lang) } }
+                        else if cfg.separate { if cfg.started && !cfg.countdown { tr_record_panel_both_recording(lang) } else { tr_record_panel_mic_and_system(lang) } }
                         else if warning { tr_record_panel_mic_off(lang) }
                         else if cfg.target_window != 0u64 { tr_record_panel_window(lang) }
                         else { "${d.form.rw} × ${d.form.rh}" }

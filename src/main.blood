@@ -903,14 +903,8 @@ fn flush_side_effects(
     // 4. Process pending config/registry/recorder/URL/dialog intents.
     if state.pending_config_save {
         state.pending_config_save = false
-        let saved = try {
-            save_config(state.config_path, state.config)?
-            true
-        } catch {
-            std.sys.IoError { .. } => false
-        }
-        if state.pending_language { sync_language(mut state) }
-        if saved && state.explorer_menu_enabled && sync_menu(state.config, 3i32) == 0i32 {
+        let (saved, refreshed) = persist_ui_config(mut state)
+        if saved && !refreshed {
             push_toast(mut state, tr_feedback_refresh_explorer(state.lang), true)
             dirty = true
         }
@@ -1073,17 +1067,11 @@ fn flush_side_effects(
                             state.lang = resolve_language(state.config.language, state.system_ru)
                             state.pending_language = true
                             state.pending_ui_scale = true
-                            let saved = try {
-                                save_config(state.config_path, state.config)?
-                                true
-                            } catch {
-                                std.sys.IoError { .. } => false
-                            }
+                            let (saved, refreshed) = persist_ui_config(mut state)
                             let _ = win32_set_hotkeys(state.config)
                             let _ = win32_set_autostart(state.config.launch_with_windows)
                             if saved {
-                                if state.pending_language { sync_language(mut state) }
-                                if state.explorer_menu_enabled && sync_menu(state.config, 3i32) == 0i32 {
+                                if !refreshed {
                                     push_toast(mut state, tr_feedback_refresh_explorer(state.lang), true)
                                 } else {
                                     push_toast(mut state, tr_feedback_imported(state.lang), false)
@@ -1128,7 +1116,7 @@ fn flush_side_effects(
 
     if state.pending_language {
         sync_language(mut state)
-        if state.explorer_menu_enabled { let _ = sync_menu(state.config, 3i32) }
+        if !state.language_unsaved { let _ = refresh_shell_labels(state, true) }
         dirty = true
     }
     if sync_capture_options(mut state) { dirty = true }
@@ -1403,17 +1391,47 @@ fn is_studio_candidate(args: [str]) -> bool {
     }
 }
 
+// Only child tools inherit the live UI choice. Independent launches use the profile.
+fn inherited_tool_language(args: [str], inherited: i32) -> Option<UiLang> {
+    if args.len() == 0u64 || (args[0] != "--native-tool" && args[0] != "--grab" && args[0] != "--tool-ui") { return .None }
+    match inherited {
+        0i32 => .Some(.En)
+        1i32 => .Some(.Ru)
+        _ => .None
+    }
+}
+
 fn publish_language(lang: UiLang) needs { Win32Sys } {
     let _ = Win32Sys.set_ui_lang(if lang == .Ru { 1i32 } else { 0i32 })
 }
 
-fn sync_language(mut state: AppState) needs { Win32Sys } {
+fn refresh_shell_labels(state: view AppState, language_changed: bool) -> bool needs { Win32Sys } {
+    let viewer_ok = !language_changed || Win32Sys.viewer_registration(4i32) != 0i32
+    let menu_ok = !state.explorer_menu_enabled || sync_menu(state.config, 3i32) != 0i32
+    viewer_ok && menu_ok
+}
+
+// Keep the live UI responsive even if the profile is read-only. Explorer must
+// only see persisted preferences, including after a later successful retry.
+fn persist_ui_config(mut state: AppState) -> (bool, bool) needs { std.sys.Fs, Win32Sys } {
+    let saved = try {
+        save_config(state.config_path, state.config)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let language_changed = state.pending_language || state.language_unsaved
+    state.language_unsaved = language_changed && !saved
+    if state.pending_language { sync_language(mut state) }
+    if !saved { return (false, false) }
+    (true, refresh_shell_labels(state, language_changed))
+}
+
+fn sync_language(mut state: AppState, inherited: Option<UiLang> = .None) needs { Win32Sys } {
     state.system_ru = Win32Sys.system_ru() != 0i32
-    state.lang = resolve_language(state.config.language, state.system_ru)
-    let refresh_labels = state.pending_language
+    state.lang = if inherited is .Some(lang) { lang } else { resolve_language(state.config.language, state.system_ru) }
     state.pending_language = false
     publish_language(state.lang)
-    if refresh_labels { let _ = Win32Sys.viewer_registration(4i32) }
     if state.tray_menu.open {
         let mode = state.tray_menu.mode
         state.tray_menu.pages = localized_tray_pages(mode, state.tray_menu.raw_studio, state.tray_menu.update_available, state.config, state.lang)
@@ -1425,7 +1443,9 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
         let config_path = join_win_path(win32_get_known_dir(DIR_APPDATA), "Picarina\\config.json")
-        publish_language(resolve_language(read_language(config_path), Win32Sys.system_ru() != 0i32))
+        let inherited = inherited_tool_language(args.view_of(), Win32Sys.inherited_lang())
+        if inherited is .Some(lang) { publish_language(lang) }
+        else { publish_language(resolve_language(read_language(config_path), Win32Sys.system_ru() != 0i32)) }
         if args.len() >= 2u64 && args[0] == "--native-tool" {
             return if Win32Sys.tool_worker() != 0i32 { 0u8 } else { 1u8 }
         }
@@ -1502,12 +1522,13 @@ pub fn main() -> u8 {
             state.config = move loaded.config
             state.work_area = win32_get_work_area()
             state.updates.next_check = 18446744073709551615u64
-            sync_language(mut state)
+            sync_language(mut state, inherited)
             receive_studio_ui(mut state, token)
             if session_idle(state) { return 1u8 }
         } else if session_arg >= 2u64 && args[session_arg - 2u64] == "--ui-session" {
             let handle = try { std.num.parse_u64(args[session_arg - 1u64])? } catch { _ => return 1u8 }
             if Win32Sys.attach_session(handle) == 0i32 || !load_session(mut state) { return 1u8 }
+            sync_language(mut state)
         } else {
             if !win32_try_become_primary() {
                 let command = cli_command(cli)
@@ -1552,7 +1573,6 @@ pub fn main() -> u8 {
             sync_language(mut state)
             return run_tray(mut state, config_path)
         }
-        sync_language(mut state)
         state.config_path = move config_path
         refresh_previews(mut state)
         state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32

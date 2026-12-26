@@ -62,6 +62,7 @@ pub shareable extern service Win32Sys {
     fn previews(group: i32, mode: i32) -> i32 = "pp_win_previews"
     fn refresh_thumbnails(group: i32) -> i32 = "pp_win_refresh_thumbnails"
     fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
+    fn inherited_lang() -> i32 = "pp_win_inherited_lang"
     fn system_ru() -> i32 = "pp_win_system_ru"
     fn set_ui_lang(ru: i32) -> i32 = "pp_win_set_ui_lang"
     fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"

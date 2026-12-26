@@ -96,6 +96,7 @@ fn resume_converter(mut state: AppState) -> bool needs { Win32Sys } {
 @derive(std.Json)
 struct SessionState {
     config: AppConfig
+    language_unsaved: bool = false
     updates: Updates
     next_card_id: u64
     tab: SettingsTab
@@ -130,6 +131,7 @@ struct SessionState {
 fn session_json(state: view AppState) -> str {
     let saved = SessionState {
         config: clone_config(state.config)
+        language_unsaved: state.language_unsaved
         updates: state.updates.clone()
         next_card_id: state.next_card_id
         tab: state.active_tab
@@ -166,6 +168,7 @@ fn session_json(state: view AppState) -> str {
 fn restore_session(mut state: AppState, json: str) -> bool {
     let saved = try { std.json.decode<SessionState>(json)? } catch { _ => return false }
     state.config = move saved.config
+    state.language_unsaved = saved.language_unsaved
     state.lang = resolve_language(state.config.language, state.system_ru)
     state.updates = move saved.updates
     state.next_card_id = saved.next_card_id
@@ -254,6 +257,7 @@ fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.s
         if rc == -2i32 {
             let loaded = load_config(config_path)
             state.config = move loaded.config
+            state.language_unsaved = false
             sync_language(mut state)
             let _ = win32_set_hotkeys(state.config)
             state.updates.busy = false
