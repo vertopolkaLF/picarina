@@ -822,18 +822,26 @@ pub fn draw_btn_secondary(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, la
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move msg)
 }
 
+const SELECT_PAD_X: f32 = 14.0
+// 16-point icon plus an 8-point gap.
+const SELECT_RESERVED: f32 = 2.0 * SELECT_PAD_X + 24.0
+
+priv fn select_caption(mut v: ui.View<Msg>, label: str, width: f32) -> str {
+    fit_label(mut v, label, font_button(), width - SELECT_RESERVED)
+}
+
 fn draw_select(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, label: str, width: f32, open: bool, move msg: Msg) {
     // The overlay owns the entire surface until it has folded back into the field.
     if open {
         v.rect("select", ui.Box.fixed(width, CHOICE_H))
         return
     }
-    let caption = fit_label(mut v, label, font_button(), width - 52.0)
+    let caption = select_caption(mut v, label, width)
     v.stack("select", ui.Box.fixed(width, CHOICE_H)) { mut v =>
         let (h, p, fill) = neon_interaction(mut v, fx, move msg)
         let pal = pal_btn_secondary()
         draw_pill_surface(mut v, pal, width - 2.0, CHOICE_H - 2.0, h, p, fill, true)
-        v.row("face", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(14.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(SELECT_PAD_X, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
             let ink = eval_palette_color(pal.txt_idle, pal.txt_hov, pal.txt_prs, h, p)
             v.text("caption", caption, v.style(ui.Style { font: font_button(), color: .Some(ink), text_trim: .Cap }))
             draw_icon_tex(mut v, "arrow", IconAtlas.get(icons, .ChevronDown, .Secondary), 16.0, 16.0)
@@ -841,41 +849,21 @@ fn draw_select(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, 
     }
 }
 
-// Light the upper shoulder and underside separately. The dark foot and cast
-// shadow carry the depth without outlining the sides of the open list.
 fn draw_select_shell(mut v: ui.View<Msg>, w: f32, h: f32, t: f32) {
     let pal = pal_btn_secondary()
-    let radius = lerpf(16.0, 21.0, t)
-    let depth = 2.5 * t
-    let base = v.style(ui.Style {
-        bg: .Some(c_rgb(0x0A0B10u32))
-        radius
-        shadow_blur: lerpf(5.0, 19.0, t), shadow_dy: lerpf(1.5, 7.0, t), shadow_alpha: lerpf(0.36, 0.65, t)
-    })
-    let face = v.style(ui.Style {
+    let surface = v.style(ui.Style {
         gradient: .Some(ui.Gradient {
-            from: mix_rgb(pal.bg_top_idle, 0x2B303Du32, t)
-            to: mix_rgb(pal.bg_bot_idle, 0x191C25u32, t)
+            from: mix_rgb(pal.bg_top_idle, COL_CONTROL, t)
+            to: mix_rgb(pal.bg_bot_idle, COL_CARD, t)
             vertical: true
         })
-        radius, clip_children: true
+        radius: lerpf(16.0, 12.0, t)
+        shadow_blur: lerpf(5.0, 14.0, t)
+        shadow_dy: lerpf(1.5, 4.0, t)
+        shadow_alpha: lerpf(0.36, 0.50, t)
     })
-    v.stack("surface", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: base }) { mut v =>
-        v.decorative()
-        let edge = h - depth
-        v.stack("graphite", ui.Box { w: .Fill, h: .Fixed { pt: edge }, style: face }) { mut v =>
-            v.canvas_static("sheen", ui.Size { w, h: edge }) { mut c =>
-                let mid = w * 0.5
-                let span = mid - radius
-                let reach = std.num.min<f32>(edge * 0.50, 48.0)
-                paint_double_radial_glow(mut c, w * 0.34, -3.0, w * 0.83, reach, 0xCADCFFu32, 0.07 * t, 0.06 * t)
-                paint_feathered_lip(mut c, mid, 0.75, span, 1.25, 0xE2EEFFu32, 0.35 * t, 1.15)
-                paint_double_radial_glow(mut c, mid, edge + 2.0, w * 0.64, reach, 0x769FFFu32, 0.11 * t, 0.10 * t)
-                paint_radial_fan(mut c, mid, edge, span, 5.5, 0x91BBFFu32, 0.14 * t, 1u64)
-                paint_feathered_lip(mut c, mid, edge - 0.7, span, 1.0, COL_TINT, 0.40 * t, 1.1)
-            }
-        }
-    }
+    v.rect("surface", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: surface })
+    v.decorative()
 }
 
 priv fn draw_choice_light(mut v: ui.View<Msg>, w: f32, active: bool, hot: f32, opacity: f32) {
@@ -905,8 +893,8 @@ priv fn draw_choice_light(mut v: ui.View<Msg>, w: f32, active: bool, hot: f32, o
 }
 
 fn draw_select_choice(mut v: ui.View<Msg>, icons: view IconAtlas, i: u64, label: str, width: f32,
-    active: bool, focused: bool, t: f32, returning: bool, divider: bool) {
-    let caption = fit_label(mut v, label, font_button(), width - 46.0)
+    active: bool, focused: bool, t: f32, returning: bool) {
+    let caption = select_caption(mut v, label, width)
     let style = v.style(ui.Style {
         corners: .Capsule
         pressed_bg: .Some(c_rgb(COL_ACCENT, 0.15))
@@ -916,19 +904,11 @@ fn draw_select_choice(mut v: ui.View<Msg>, icons: view IconAtlas, i: u64, label:
         if !returning { v.on_click(.CaptureOption { action: .Pick { item: i } }) }
         let hot = !returning && (focused || v.hover_within(v.scope_id()))
         let lit = ui.clamp01(v.spring("lit", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
-        if divider {
-            v.canvas_static("seam", ui.Size { w: width, h: CHOICE_H }) { mut c =>
-                let mid = width * 0.5
-                let span = mid - 9.0
-                paint_feathered_lip(mut c, mid, CHOICE_H - 1.0, span, 1.0, 0u32, 0.18 * (1.0 - lit), 0.55)
-                paint_feathered_lip(mut c, mid, CHOICE_H, span, 1.0, 0xFFFFFFu32, 0.028 * (1.0 - lit), 0.55)
-            }
-        }
         if active || lit > 0.005 {
             draw_choice_light(mut v, width - 2.0, active, lit, if active { t } else { lit })
         }
         let ink = if active { mix_rgb(0xE6E8EEu32, 0xE2EFFFu32, t) } else { mix_rgb(COL_KEY_TEXT, COL_TEXT, lit) }
-        let pad = ui.Insets.xy(14.0 - (if active { MENU_PAD * t } else { MENU_PAD }), 0.0)
+        let pad = ui.Insets.xy(SELECT_PAD_X, 0.0)
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad }) { mut v =>
             v.text("value", caption, v.style(ui.Style { font: font_button(), color: .Some(ink), text_trim: .Cap }))
             if active {

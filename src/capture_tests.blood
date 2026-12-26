@@ -188,16 +188,21 @@ test "Capture dropdown keeps all nine file types together and writes the extensi
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
     let trigger = settings_content_body_id().child("section_0_0").child("options").child("Format").child("select")
     let .Some(r) = scene.rect_of(trigger) else { assert false; return }
-    assert scene.rect_of(trigger.child("pill_stage").child("pill")) is .Some(_)
+    let .Some(pill) = scene.rect_of(trigger.child("pill_stage").child("pill")) else { assert false; return }
+    let .Some(caption) = scene.rect_of(trigger.child("face").child("caption")) else { assert false; return }
+    let .Some(arrow) = scene.rect_of(trigger.child("face").child("arrow")) else { assert false; return }
     open_capture_list(mut scene, mut st, trigger)
     let menu = ui.key("settings_root").child("capture_picker").child("place").child("menu")
     let .Some(box) = scene.rect_of(menu) else { assert false; return }
-    assert box.x == r.x && box.w == r.w && box.y == r.y - MENU_PAD
+    assert box.x == r.x - MENU_PAD && box.w == r.w + 2.0 * MENU_PAD && box.y == r.y - MENU_PAD
     let surface = ui.key("settings_root").child("capture_picker").child("place").child("surface")
     assert scene.rect_of(surface) == .Some(box)
     assert scene.rect_of(menu.child("track")) is .None
     let items = menu.child("viewport").child("items")
-    assert scene.rect_of(items.child("item_0").child("face").child("selected")) is .Some(_)
+    let selected = items.child("item_0")
+    assert scene.rect_of(selected.child("light").child("pill")) == .Some(pill)
+    assert scene.rect_of(selected.child("face").child("value")) == .Some(caption)
+    assert scene.rect_of(selected.child("face").child("selected")) == .Some(arrow)
     let .Some(last) = scene.rect_of(items.child("item_8")) else { assert false; return }
     assert last.y + last.h <= box.y + box.h
     settings_input(mut scene, mut st, .Down { x: last.x + 12.0, y: last.y + 15.0 })
@@ -216,6 +221,7 @@ test "Capture dropdown keeps all nine file types together and writes the extensi
     capture_frame(mut scene, mut st, 540u64)
     let .Some(folding) = scene.rect_of(items.child("item_8")) else { assert false; return }
     assert std.f32.abs(folding.y - r.y) < 0.1
+    assert std.f32.abs(folding.x - r.x) < 0.1 && std.f32.abs(folding.w - r.w) < 0.1
     assert scene.rect_of(surface) == scene.rect_of(menu)
     capture_frame(mut scene, mut st, 640u64)
     assert st.capture_options.picker is .None && scene.rect_of(trigger) == .Some(r)
@@ -225,6 +231,25 @@ test "Capture dropdown keeps all nine file types together and writes the extensi
     capture_frame(mut scene, mut st, 300u64)
     capture_frame(mut scene, mut st, 510u64)
     assert st.capture_options.picker is .None && capture_value(st.capture_options, "Format") == "jxl"
+}
+
+test "Text scale shows all five values when only three neighbours fit below Automatic" {
+    let c = capture_fixture()
+    c.fields = [capture_field("Text recognition", "OcrScale", "Text scale", .Choice)]
+    capture_put(mut c.data.values, "OcrScale", "0")
+    let _ = capture_action(mut c, .Open { trigger: ui.key("select"), field: .Some(0u64) })
+    let .Some(menu) = c.picker else { assert false; return }
+    c.list.expansion = 1.0
+    c.list.header_bottom = 68.0
+    let vp = ui.Size { w: 740.0, h: 520.0 }
+    let anchor = ui.Rect.new(482.0, 360.0, 198.0, CHOICE_H)
+    let layout = capture_menu_layout(vp, anchor, anchor.w, menu, c.list)
+    assert layout.reverse && layout.limit == 0.0 && layout.height == CHOICE_H * 5.0
+    assert layout.rect.y + MENU_PAD + 4.0 * CHOICE_H == anchor.y
+    assert choice_index(0u64, 4u64, layout.reverse) == 4u64
+    let upper = ui.Rect.new(anchor.x, 140.0, anchor.w, CHOICE_H)
+    let down = capture_menu_layout(vp, upper, upper.w, menu, c.list)
+    assert !down.reverse && down.limit == 0.0 && down.rect.y + MENU_PAD == upper.y
 }
 
 test "Capture dropdown grows around the value and scrolls independently with keyboard and wheel" {
@@ -263,13 +288,16 @@ test "Capture dropdown grows around the value and scrolls independently with key
     // At the upper edge the last workflow stays over the field. Earlier
     // workflows unfold below it, so scrolling down reveals the first one.
     let .Some(origin) = scene.rect_of(workflows) else { assert false; return }
-    assert last.y == origin.y
+    assert last == origin
     settings_input(mut scene, mut st, .Wheel { x: last.x + 22.0, y: last.y + 15.0, dy: 24.0 })
     let .Some(next) = scene.rect_of(items.child("item_30")) else { assert false; return }
     assert next.y == last.y && st.content_scroll_target == 0.0
     settings_input(mut scene, mut st, .Wheel { x: last.x + 22.0, y: last.y + 15.0, dy: 600.0 })
     assert scene.rect_of(items.child("item_0")) is .Some(_) && st.content_scroll_target == 0.0
     let .Some(track) = scene.rect_of(menu.child("track")) else { assert false; return }
+    let .Some(thumb) = scene.rect_of(menu.child("track").child("thumb")) else { assert false; return }
+    assert thumb.x - (origin.x + origin.w) >= 4.0
+    assert thumb.y >= track.y + MENU_PAD && thumb.y + thumb.h <= track.y + track.h - MENU_PAD + 0.1
     settings_input(mut scene, mut st, .Down { x: track.x + 5.0, y: track.y + track.h - 8.0 })
     settings_input(mut scene, mut st, .Move { x: track.x + 5.0, y: track.y })
     settings_input(mut scene, mut st, .Up { x: track.x + 5.0, y: track.y })
