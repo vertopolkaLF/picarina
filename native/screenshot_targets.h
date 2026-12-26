@@ -54,7 +54,7 @@ static bool shot_add_level(ShotPath *path, RECT rect, int type) {
 }
 
 // The topmost HWND under the pointer is now our own overlay. Use the Z order
-// saved with the frozen frame. Shift only needs this top-level lookup.
+// saved with the frozen frame. Default selection stops at this top-level lookup.
 static HWND shot_window_at(const ShotWindows *windows, POINT point, RECT screen, RECT *bounds) {
     for (unsigned i = 0; i < windows->count; ++i) {
         if (PtInRect(&windows->items[i].rect, point) &&

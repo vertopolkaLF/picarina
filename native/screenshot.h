@@ -187,7 +187,7 @@ static RECT shot_selection(const Screenshot *s) {
     }
     if (s->pressed) return s->pressed_rect;
     if (!s->auto_detect) {
-        if (!s->whole) return (RECT){0};
+        // Default to the frozen top-level bounds. Only explicit control targeting descends.
         POINT point = {s->x + s->pointer.x, s->y + s->pointer.y};
         RECT screen = {s->x, s->y, s->x + s->w, s->y + s->h}, window;
         if (!shot_window_at(&s->windows, point, screen, &window)) return (RECT){0};
@@ -377,7 +377,7 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
     const struct { const wchar_t *key, *action; } keys[] = {
-        {s->auto_detect ? L"Click" : NULL, L"Copy target"}, {L"Space", L"This monitor"},
+        {L"Click", s->mode == 1 ? L"Pick color" : s->auto_detect ? L"Select target" : L"Select window"}, {L"Space", L"This monitor"},
         {L"Drag", L"Select area"}, {L"Enter", L"All screens"},
         {s->auto_detect ? L"Wheel" : NULL, L"Change level"}, {L"Esc", L"Cancel"},
         {L"Shift", L"Window / square"}, {L"F1", L"Hide shortcuts"},
@@ -415,7 +415,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
                   s->fixed ? L"Drag to adjust, Enter to finish" :
                   s->mode==1 ? L"Click a pixel or drag for average" :
                   s->adjust ? L"Select an area, then press Enter" :
-                  !s->auto_detect ? L"Drag to select an area" :
+                  !s->auto_detect ? L"Click a window or drag an area" :
                   s->action || shot_pipe || s->workflow ? L"Click a target or drag to select" :
                   L"Click to copy or drag to select", p->secondary, DT_LEFT);
         shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
@@ -697,9 +697,6 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_SHIFT && !s->whole && !s->pressed) {
-            // In manual mode only an explicit Shift request needs window bounds.
-            if (!s->auto_detect && !s->fixed && s->mode != 1 && !s->windows.count)
-                EnumWindows(shot_window, (LPARAM)&s->windows);
             s->whole = true;
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
@@ -780,7 +777,7 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     }
     if (screen) ReleaseDC(NULL, screen);
     EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, FALSE);
-    if (ok && !desktop && s->auto_detect) EnumWindows(shot_window, (LPARAM)&s->windows);
+    if (ok && !desktop && s->mode != 1) EnumWindows(shot_window, (LPARAM)&s->windows);
     HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, name, L"Picarina Screenshot",
         WS_POPUP, s->x, s->y, s->w, s->h, NULL, NULL, wc.hInstance, NULL) : NULL;
     if (hwnd && !desktop) {

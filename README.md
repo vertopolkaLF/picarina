@@ -13,9 +13,9 @@ You can change the shortcut in Settings or assign a separate shortcut to your fa
 
 ## Take a screenshot
 
-Right-click the Picarina tray icon and choose **Capture area**. Drag to select a rectangle or hold **Shift** and click to capture a whole window. By default, moving the pointer does not highlight anything. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
+Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
 
-- For automatic selection, enable **Capture** > **General** > **Auto-detect windows and controls**. Hover over a control and click to copy it. Scroll up to select a larger enclosing panel or window, or down for a smaller element.
+- For nested controls, enable **Capture** > **General** > **Snap to controls inside windows**. Hover over a control and click to copy it. Scroll up to select a larger enclosing panel or window, or down for a smaller element.
 - The round magnifier follows the pointer. Its white square marks the exact pixel at the intersection of the blue guides. Press **L** to hide or show the magnifier. The size and coordinates stay visible near the pointer either way. Coordinates are relative to the primary monitor and can be negative on other monitors.
 - Drag in any direction to select an exact area, even across monitors. Release to copy it. The guides and magnifier stay out of the screenshot.
 - Press **Space** to copy the monitor under the pointer or **Enter** to copy all monitors. Press **Esc** or right-click to cancel.

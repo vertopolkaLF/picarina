@@ -247,7 +247,7 @@ static int check_readout_toggle(HWND hwnd) {
     return 0;
 }
 
-static int test_window_selection(void) {
+static int test_window_selection(bool targets_only) {
     HINSTANCE instance = GetModuleHandleW(NULL);
     HWND panel = CreateWindowExW(0, L"STATIC", L"Panel", WS_POPUP | WS_VISIBLE,
         100, 110, 480, 320, NULL, NULL, instance, NULL);
@@ -269,13 +269,12 @@ static int test_window_selection(void) {
     RECT tool_rect;
     CHECK(SendMessageW(bar, TB_GETITEMRECT, 0, (LPARAM)&tool_rect));
     MapWindowPoints(bar, NULL, (POINT *)&tool_rect, 2);
-    // No preferences: hovering or clicking even a real nested button must
-    // not start UI Automation, snap a rectangle or copy anything.
+    // Hover and click over a nested button select its top-level window only.
     CHECK(capture(0));
     HWND hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    CHECK(!s->auto_detect && !s->probe && !s->windows.count);
+    CHECK(!s->auto_detect && !s->probe && s->windows.count);
     RECT target;
     CHECK(GetWindowRect(button, &target));
     OffsetRect(&target, -s->x, -s->y);
@@ -283,22 +282,44 @@ static int test_window_selection(void) {
     SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
     SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
     RECT r = shot_selection(s);
-    CHECK(IsRectEmpty(&r) && !s->path.count && !s->probe_queued);
+    CHECK(r.left == 100 - s->x && r.top == 110 - s->y);
+    CHECK(r.right - r.left == 480 && r.bottom - r.top == 320);
+    CHECK(!s->path.count && !s->probe_queued);
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, point);
     SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
-    CHECK(IsWindow(hwnd) && !copied && !shot_result.kind);
-    SendMessageW(hwnd, WM_KEYDOWN, VK_SHIFT, 0);
-    r = shot_selection(s);
-    CHECK(r.right - r.left == 480 && r.bottom - r.top == 320);
-    SendMessageW(hwnd, WM_KEYUP, VK_SHIFT, 0);
-    r = shot_selection(s);
-    CHECK(IsRectEmpty(&r) && !s->probe);
-    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(copied && shot_result.width == 480 && shot_result.height == 320);
+    copied = GlobalFree(copied);
     uint64_t meta[5];
     uint8_t preview[SHOT_PREVIEW * SHOT_PREVIEW * 4];
-    CHECK(shot_poll(meta, NULL, 0) == 0 && meta[0] == PP_EV_SHOT_CANCELLED);
+    CHECK(shot_poll(meta, preview, sizeof(preview)) > 0);
 
-    // Explicit opt-in restores window, native control and UIA targeting.
+    if (targets_only) {
+        // Capture and edit uses the same selector with mode 5.
+        shot_mode = 5;
+        CHECK(capture(0));
+        hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
+        CHECK(hwnd);
+        s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
+        r = shot_selection(s);
+        CHECK(r.right - r.left == 480 && r.bottom - r.top == 320 && !s->probe);
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, point);
+        SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(target.left + 50, target.top + 30));
+        r = shot_selection(s);
+        CHECK(s->dragging && r.right - r.left == 40 && r.bottom - r.top == 20);
+        SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+        DestroyWindow(panel);
+        Screenshot left = {.x = -1920, .y = -200, .w = 4480, .h = 1640, .pointer = {30, 50}};
+        left.windows.count = 1;
+        left.windows.items[0].window = (HWND)1;
+        left.windows.items[0].rect = (RECT){-2000, -180, -1000, 600};
+        r = shot_selection(&left);
+        CHECK(r.left == 0 && r.top == 20 && r.right == 920 && r.bottom == 800);
+        puts("Window hover, click, edit, free drag and negative monitor origin passed");
+        return 0;
+    }
+
+    // Explicit opt-in enables native control and UIA targeting.
     wchar_t temp[MAX_PATH];
     CHECK(GetTempPathW(ARRAYSIZE(temp), temp) && GetTempFileNameW(temp, L"pic", 0, test_ini));
     CHECK(WritePrivateProfileStringW(L"Capture", L"AutoDetect", L"1", test_ini));
@@ -363,7 +384,10 @@ static int test_window_selection(void) {
     hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
     s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    CHECK(!s->auto_detect && !s->probe && !s->windows.count);
+    CHECK(!s->auto_detect && !s->probe && s->windows.count);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
+    r = shot_selection(s);
+    CHECK(r.right - r.left == 480 && r.bottom - r.top == 320);
     CHECK(DeleteFileW(test_ini));
     test_ini[0] = 0;
     SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
@@ -462,7 +486,7 @@ static int test_precision(void) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     wchar_t name[64];
     swprintf(name, ARRAYSIZE(name), L"PicarinaShotTest-%lu", GetCurrentProcessId());
     HDESK isolated = CreateDesktopW(name, NULL, NULL, 0, GENERIC_ALL, NULL);
@@ -474,9 +498,13 @@ int main(void) {
     CHECK(!clipped.left && !clipped.top && clipped.right == 20 && clipped.bottom == 10);
     RECT edges = shot_area((POINT){0, 0}, (POINT){19, 9}, 20, 10);
     CHECK(EqualRect(&clipped, &edges));
+    if (argc == 2 && !strcmp(argv[1], "--targets-only")) {
+        memset(test_icon, 255, sizeof(test_icon));
+        return test_window_selection(true);
+    }
     CHECK(!test_style());
     CHECK(!test_loupe());
-    CHECK(!test_window_selection());
+    CHECK(!test_window_selection(false));
     CHECK(!test_precision());
 
     CHECK(capture(0));
