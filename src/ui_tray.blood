@@ -115,6 +115,7 @@ pub struct TrayMenuState {
     pub revealed: bool = false
     pub focused_once: bool = false
     pub icons: TrayMenuIcons = TrayMenuIcons {}
+    pub raw_studio: str = ""
     pub pages: Vec<TrayMenuPage> = []
     pub current_page: u64 = 0u64
     pub selected: Option<u64> = .None
@@ -202,14 +203,17 @@ priv fn studio_task_icon(group: str, task: u32) -> UiIcon {
     }
 }
 
-priv fn build_group_items(entries: [RawStudioEntry], group: str, cfg: view AppConfig) -> Vec<TrayMenuItem> {
+priv fn build_group_items(entries: [RawStudioEntry], group: str, cfg: view AppConfig, lang: UiLang) -> Vec<TrayMenuItem> {
     let items: Vec<TrayMenuItem> = []
     for e in entries {
         if e.group != group { continue }
         let action = TrayItemAction.StudioTask { task: e.task }
         let hint = tray_action_hotkey(cfg, action)
         items.push(TrayMenuItem {
-            label: e.title.clone()
+            label: if lang == .En || e.task > 75u32 || e.task == 0u32 ||
+                (group == "Workflows" && e.title != studio_task_label(e.task)) {
+                e.title.clone()
+            } else { studio_task_label_lang(lang, e.task) }
             icon: studio_task_icon(group, e.task)
             action
             tone: .Normal
@@ -220,29 +224,39 @@ priv fn build_group_items(entries: [RawStudioEntry], group: str, cfg: view AppCo
     items
 }
 
-pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_available: bool, cfg: view AppConfig) -> Vec<TrayMenuPage> {
+priv fn tray_group_label(lang: UiLang, group: str) -> str {
+    match group {
+        "Video and GIF" => tr_tray_video(lang)
+        "Image utilities" => tr_tray_image_tools(lang)
+        "Text and data" => tr_tray_data(lang)
+        "System" => tr_tray_system(lang)
+        _ => group.clone()
+    }
+}
+
+fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: bool, cfg: view AppConfig, lang: UiLang) -> Vec<TrayMenuPage> {
     let parsed = parse_studio_menu_data(raw_studio)
     let root_items: Vec<TrayMenuItem> = []
     let pages: Vec<TrayMenuPage> = []
     // Reserve page 0 for root; submenus get contiguous IDs starting from 1.
     pages.push(TrayMenuPage {
         id: 0u64
-        title: if mode == .Tray { "Picarina" } else { "Capture tools" }
+        title: if mode == .Tray { "Picarina" } else { tr_tray_tools(lang) }
         parent: .None
         items: []
     })
 
     // Build Capture + nested Text and QR.
-    let capture_items = build_group_items(parsed.entries.view_of(), "Capture", cfg)
-    let text_qr_items = build_group_items(parsed.entries.view_of(), "Text and QR", cfg)
+    let capture_items = build_group_items(parsed.entries.view_of(), "Capture", cfg, lang)
+    let text_qr_items = build_group_items(parsed.entries.view_of(), "Text and QR", cfg, lang)
     let capture_page_id: Option<u64> = if !capture_items.is_empty() || !text_qr_items.is_empty() {
         let cap_id = pages.len()
-        pages.push(TrayMenuPage { id: cap_id, title: "Capture", parent: .Some(0u64), items: [] })
+        pages.push(TrayMenuPage { id: cap_id, title: tr_tray_capture(lang), parent: .Some(0u64), items: [] })
         if !text_qr_items.is_empty() {
             let tq_id = pages.len()
-            pages.push(TrayMenuPage { id: tq_id, title: "Text and QR", parent: .Some(cap_id), items: move text_qr_items })
+            pages.push(TrayMenuPage { id: tq_id, title: tr_tray_text_qr(lang), parent: .Some(cap_id), items: move text_qr_items })
             capture_items.push(TrayMenuItem {
-                label: "Text and QR"
+                label: tr_tray_text_qr(lang)
                 icon: .Search
                 action: .Submenu { page: tq_id }
                 tone: .Accent
@@ -254,18 +268,18 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     } else { .None }
 
     // Build Images.
-    let image_items = build_group_items(parsed.entries.view_of(), "Images", cfg)
+    let image_items = build_group_items(parsed.entries.view_of(), "Images", cfg, lang)
     let images_page_id: Option<u64> = if !image_items.is_empty() {
         let id = pages.len()
-        pages.push(TrayMenuPage { id, title: "Images", parent: .Some(0u64), items: move image_items })
+        pages.push(TrayMenuPage { id, title: tr_tray_images(lang), parent: .Some(0u64), items: move image_items })
         .Some(id)
     } else { .None }
 
     // Build Workflows.
-    let workflow_items = build_group_items(parsed.entries.view_of(), "Workflows", cfg)
+    let workflow_items = build_group_items(parsed.entries.view_of(), "Workflows", cfg, lang)
     let workflows_page_id: Option<u64> = if !workflow_items.is_empty() {
         let id = pages.len()
-        pages.push(TrayMenuPage { id, title: "Workflows", parent: .Some(0u64), items: move workflow_items })
+        pages.push(TrayMenuPage { id, title: tr_tray_workflows(lang), parent: .Some(0u64), items: move workflow_items })
         .Some(id)
     } else { .None }
 
@@ -275,18 +289,18 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     let extras_page_id: Option<u64> = .None
     let extra_children: Vec<(str, Vec<TrayMenuItem>)> = []
     for g in extra_groups {
-        let g_items = build_group_items(parsed.entries.view_of(), g, cfg)
+        let g_items = build_group_items(parsed.entries.view_of(), g, cfg, lang)
         if !g_items.is_empty() { extra_children.push((g.clone(), move g_items)) }
     }
     if !extra_children.is_empty() {
         let ex_id = pages.len()
-        pages.push(TrayMenuPage { id: ex_id, title: "Extras", parent: .Some(0u64), items: [] })
+        pages.push(TrayMenuPage { id: ex_id, title: tr_tray_extras(lang), parent: .Some(0u64), items: [] })
         for child in move extra_children {
             let child_id = pages.len()
             let g_name = child.0
-            pages.push(TrayMenuPage { id: child_id, title: g_name.clone(), parent: .Some(ex_id), items: move child.1 })
+            pages.push(TrayMenuPage { id: child_id, title: tray_group_label(lang, g_name), parent: .Some(ex_id), items: move child.1 })
             extras_items.push(TrayMenuItem {
-                label: g_name.clone()
+                label: tray_group_label(lang, g_name)
                 icon: studio_group_icon(g_name)
                 action: .Submenu { page: child_id }
                 tone: .Normal
@@ -299,7 +313,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     if mode == .Tray {
         let paste_act = TrayItemAction.PastePng
         root_items.push(TrayMenuItem {
-            label: "Paste as PNG"
+            label: tr_tray_paste(lang)
             icon: .Convert
             action: paste_act
             tone: .Accent
@@ -307,7 +321,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
         })
         let area_act = TrayItemAction.CaptureArea
         root_items.push(TrayMenuItem {
-            label: "Capture area..."
+            label: tr_tray_area(lang)
             icon: .CaptureArea
             action: area_act
             tone: .Accent
@@ -316,28 +330,28 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
         })
         let desk_act = TrayItemAction.CaptureDesktop
         root_items.push(TrayMenuItem {
-            label: "Capture full desktop"
+            label: tr_tray_desktop(lang)
             icon: .Desktop
             action: desk_act
             hotkey_hint: tray_action_hotkey(cfg, desk_act)
         })
         let edit_cap_act = TrayItemAction.StudioTask { task: 1u32 }
         root_items.push(TrayMenuItem {
-            label: "Capture and edit..."
+            label: tr_tray_edit(lang)
             icon: .Edit
             action: edit_cap_act
             hotkey_hint: tray_action_hotkey(cfg, edit_cap_act)
         })
         let record_act = TrayItemAction.StudioTask { task: 11u32 }
         root_items.push(TrayMenuItem {
-            label: "Record screen..."
+            label: tr_tray_record(lang)
             icon: .Video
             action: record_act
             hotkey_hint: tray_action_hotkey(cfg, record_act)
         })
         let ocr_act = TrayItemAction.StudioTask { task: 16u32 }
         root_items.push(TrayMenuItem {
-            label: "Recognize text..."
+            label: tr_tray_ocr(lang)
             icon: .Search
             action: ocr_act
             hotkey_hint: tray_action_hotkey(cfg, ocr_act)
@@ -347,7 +361,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     let first_studio = mode == .Tray
     if capture_page_id is .Some(pid) {
         root_items.push(TrayMenuItem {
-            label: "Capture"
+            label: tr_tray_capture(lang)
             icon: .CaptureArea
             action: .Submenu { page: pid }
             separator_before: first_studio
@@ -356,7 +370,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     }
     if images_page_id is .Some(pid) {
         root_items.push(TrayMenuItem {
-            label: "Images"
+            label: tr_tray_images(lang)
             icon: .Explorer
             action: .Submenu { page: pid }
             separator_before: first_studio
@@ -365,7 +379,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     }
     if workflows_page_id is .Some(pid) {
         root_items.push(TrayMenuItem {
-            label: "Workflows"
+            label: tr_tray_workflows(lang)
             icon: .Hotkeys
             action: .Submenu { page: pid }
             separator_before: first_studio
@@ -374,7 +388,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     }
     if extras_page_id is .Some(pid) {
         root_items.push(TrayMenuItem {
-            label: "Extras"
+            label: tr_tray_extras(lang)
             icon: .Mica
             action: .Submenu { page: pid }
             separator_before: first_studio
@@ -384,7 +398,7 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
     if mode == .Tray {
         let editor_act = TrayItemAction.StudioTask { task: 20u32 }
         root_items.push(TrayMenuItem {
-            label: "Image editor..."
+            label: tr_tray_editor(lang)
             icon: .Edit
             action: editor_act
             separator_before: true
@@ -392,34 +406,34 @@ pub fn build_tray_menu_pages(mode: TrayMenuMode, raw_studio: str, update_availab
         })
         let hist_act = TrayItemAction.StudioTask { task: 22u32 }
         root_items.push(TrayMenuItem {
-            label: "Capture history"
+            label: tr_tray_history(lang)
             icon: .Timer
             action: hist_act
             hotkey_hint: tray_action_hotkey(cfg, hist_act)
         })
         let cap_set_act = TrayItemAction.CaptureSettings
         root_items.push(TrayMenuItem {
-            label: "Capture settings..."
+            label: tr_tray_capture_settings(lang)
             icon: .Sliders
             action: cap_set_act
             hotkey_hint: tray_action_hotkey(cfg, cap_set_act)
         })
         let open_set_act = TrayItemAction.OpenSettings
         root_items.push(TrayMenuItem {
-            label: "Open settings"
+            label: tr_tray_settings(lang)
             icon: .General
             action: open_set_act
             separator_before: true
             hotkey_hint: tray_action_hotkey(cfg, open_set_act)
         })
         root_items.push(TrayMenuItem {
-            label: if update_available { "Update available..." } else { "Check for updates..." }
+            label: if update_available { tr_tray_update(lang) } else { tr_tray_check(lang) }
             icon: .Refresh
             action: .CheckUpdates
             tone: if update_available { .Success } else { .Normal }
         })
         root_items.push(TrayMenuItem {
-            label: "Exit"
+            label: tr_tray_quit(lang)
             icon: .Power
             action: .Exit
             tone: .Danger
@@ -442,11 +456,11 @@ pub fn open_tray_menu(
     title: str,
     raw_studio: str,
 ) {
-    let resolved_title = if title.is_empty() {
-        if mode == .Tray { "Picarina v$APP_VERSION" } else { "Capture tools" }
+    let resolved_title = if mode == .StudioPicker { tr_tray_tools(state.lang) } else if title.is_empty() {
+        "Picarina v$APP_VERSION"
     } else { title.clone() }
     let has_update = update_available || !state.updates.available.is_empty()
-    let pages = build_tray_menu_pages(mode, raw_studio, has_update, state.config)
+    let pages = localized_tray_pages(mode, raw_studio, has_update, state.config, state.lang)
     let keep_handle = state.tray_menu.native_handle
     let keep_icons = std.mem.replace(mut state.tray_menu.icons, TrayMenuIcons {})
     let keep_fg = if foreground != 0u64 { foreground } else { state.tray_menu.foreground }
@@ -465,6 +479,7 @@ pub fn open_tray_menu(
         revealed: keep_handle != 0u64 && state.tray_menu.revealed
         focused_once: state.tray_menu.focused_once
         icons: move keep_icons
+        raw_studio: raw_studio.clone()
         pages: move pages
         current_page: 0u64
         selected: .None
@@ -479,6 +494,7 @@ pub fn close_tray_menu(mut state: AppState, restore_foreground: bool) {
     if handle != 0u64 {
         state.tray_menu.pending_close_restore = .Some((handle, restore))
     }
+    state.tray_menu.raw_studio = ""
     state.tray_menu.open = false
     state.tray_menu.native_handle = 0u64
     state.tray_menu.revealed = false
@@ -876,7 +892,7 @@ priv fn draw_tray_header(mut v: ui.View<Msg>, fx: view BtnFxState, menu: view Tr
                 draw_icon_tex(mut v, "back_ic", menu.icons.chevron_left, 16.0, 14.0)
                 if parent_id != 0u64 && parent_id < menu.pages.len() {
                     let parent_lbl = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_MUTED)) })
-                    v.text("parent_lbl", menu.pages[parent_id].title, parent_lbl)
+                    v.text("parent_lbl", fit_label(mut v, menu.pages[parent_id].title, font_caption(), 74.0), parent_lbl)
                     draw_icon_tex(mut v, "sep_ic", menu.icons.chevron_right, 12.0, 10.0)
                 }
                 let title_lbl = v.style(ui.Style { font: font_row_title(), color: .Some(c_rgb(COL_TEXT)) })
@@ -1100,7 +1116,7 @@ pub fn sync_tray_menu(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
                 if task == 54u32 {
                     state.pending_capture_tab = true
                 } else if Win32Sys.studio_for_window(task, foreground) == 0i32 {
-                    show_error_card(mut state, "Screenshot", "Could not copy or open the capture")
+                    show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_copy_capture(state.lang))
                 }
             }
             .PickStudioTask { task } => {
@@ -1492,5 +1508,40 @@ test "native studio menu data covers every Studio task with zero duplicates" {
         }
         open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 0u64, false, "Capture tools", pick_raw)
         assert st.tray_menu.pages.len() == 10u64 && st.tray_menu.pages[0].items.len() == 4u64
+    }
+}
+
+test "language tray preserves task IDs hotkeys and custom workflow labels" {
+    let cfg = default_config()
+    let long_name = "99. Очень длинное пользовательское название сценария для обработки фотографий и снимков экрана"
+    let raw = "${sample_studio_menu_payload(true, "Extras")}T\tWorkflows\t1099\t$long_name\n"
+    let en = localized_tray_pages(.Tray, raw, false, cfg, .En)
+    let ru = localized_tray_pages(.Tray, raw, false, cfg, .Ru)
+    assert ru.len() == en.len()
+    assert ru[0].items[15].label == "Выход"
+    assert ru[0].items[9].label == "Дополнительно"
+    assert ru[0].items[4].label == "Запись экрана…"
+    let .Submenu { page } = ru[0].items[8].action else { assert false; return }
+    assert ru[page].items[0].label == "1. Review"
+    assert ru[page].items[2].label == long_name
+    for i in 0u64..ru.len() {
+        assert ru[i].id == en[i].id && ru[i].items.len() == en[i].items.len()
+        for j in 0u64..ru[i].items.len() {
+            assert ru[i].items[j].action == en[i].items[j].action
+            assert ru[i].items[j].hotkey_hint == en[i].items[j].hotkey_hint
+        }
+    }
+    let st = AppState.new(default_config())
+    st.config.language = "ru"
+    st.lang = .Ru
+    open_tray_menu(mut st, .Tray, 0.0, 0.0, WorkArea {}, 0u64, false, "", raw)
+    st.tray_menu.current_page = page
+    let (_, _, w, h) = tray_menu_window_rect(st.tray_menu, 1.0)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, w, h)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    assert scene.rect_of(tray_menu_list_body_id(page).child("item_2")) is .Some(_)
+    for task in 1u32..76u32 {
+        assert studio_task_label_lang(.Ru, task) != studio_task_label_lang(.En, task)
     }
 }

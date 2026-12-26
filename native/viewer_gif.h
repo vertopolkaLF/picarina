@@ -172,7 +172,7 @@ static bool load_gif(const wchar_t *path, IWICBitmapDecoder *decoder, Picture *p
     if (!pic->pixels || !gif_frame(pic, decoder, 0)) goto fail;
     pic->w = gif->w;
     pic->h = gif->h;
-    pic->bar.playback = L"Space to pause";
+    pic->bar.playback = tr_viewer_gif_space_to_pause(pp_ui_lang());
     wcscpy_s(pic->bar.format, ARRAYSIZE(pic->bar.format), L"GIF");
     return true;
 fail:
@@ -211,7 +211,8 @@ static void toggle_gif(HWND hwnd, Picture *pic) {
         gif->completed = 0;
         gif->ended = false;
     } else gif->paused = !gif->paused;
-    pic->bar.playback = gif->paused ? L"Paused (Space to resume)" : L"Space to pause";
+    const PpLang lang = pp_ui_lang();
+    pic->bar.playback = gif->paused ? tr_viewer_gif_paused_resume(lang) : tr_viewer_gif_space_to_pause(lang);
     if (gif->paused) KillTimer(hwnd, gif_timer);
     else start_gif(hwnd, pic);
     schedule_ocr(hwnd, pic);
@@ -257,7 +258,8 @@ static void advance_gif(HWND hwnd, Picture *pic) {
     return;
 end:
     gif->ended = true;
-    pic->bar.playback = gif->decoder ? L"Space to replay" : L"Playback unavailable";
+    const PpLang lang = pp_ui_lang();
+    pic->bar.playback = gif->decoder ? tr_viewer_gif_space_to_replay(lang) : tr_viewer_gif_playback_unavailable(lang);
     schedule_ocr(hwnd, pic);
     viewer_redraw(hwnd, pic, NULL);
 }

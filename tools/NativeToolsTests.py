@@ -31,12 +31,15 @@ def check_commands():
     root = Path(__file__).resolve().parents[1]
     header = (root / "native/studio.h").read_text(encoding="utf-8")
     labels = (root / "src/studio.blood").read_text(encoding="utf-8")
+    tray = json.loads((root / "locales/tray.json").read_text(encoding="utf-8"))
     dispatcher = (root / "codecs/src/tools.rs").read_text(encoding="utf-8")
     commands = re.findall(r'\{L"([^"]+)", L"([^"]+)", L"[^"]+"\}, // (\d+)', header)
     assert len(commands) >= 75
     for index, (key, caption, number) in enumerate(commands, start=1):
         assert index == int(number)
-        assert f'{number}u32 => "{caption.rstrip(".")}"' in labels, key
+        entry = tray[f"tray.task_{number}"]
+        assert entry["en"].rstrip(".") == caption.rstrip(".") and entry["ru"].strip(), key
+        assert f"{number}u32 => tr_tray_task_{number}(lang)" in labels, key
         verb = "workflow-" if key.startswith("workflow-") else key
         assert f'"{verb}"' in dispatcher, key
     print(f"Verified {len(commands)} stable shortcut identifiers and native dispatch commands")
@@ -63,7 +66,7 @@ def assert_native(*processes):
 
 
 @contextmanager
-def synthetic_frame(bench, image, mode):
+def synthetic_frame(bench, image, mode, inherited=None):
     kernel = ctypes.windll.kernel32
     kernel.CreateFileMappingW.restype = kernel.MapViewOfFile.restype = ctypes.c_void_p
     pixels = image.convert("RGBA").tobytes("raw", "BGRA")
@@ -78,9 +81,14 @@ def synthetic_frame(bench, image, mode):
         si.lpDesktop = bench.desktop_name
         args = [str(bench.exe), "--native-tool", "--frame", mode, "0", "0",
                 str(image.width), str(image.height), str(handle)]
+        env = os.environ.copy()
+        if inherited is None:
+            env.pop("PICARINA_UI_LANGUAGE", None)
+        else:
+            env["PICARINA_UI_LANGUAGE"] = inherited
         hp, thread, pid, _ = win32process.CreateProcess(
             str(bench.exe), subprocess.list2cmdline(args), None, None, True,
-            subprocess.CREATE_NO_WINDOW, None, str(bench.exe.parent), si)
+            subprocess.CREATE_NO_WINDOW | wc.CREATE_UNICODE_ENVIRONMENT, env, str(bench.exe.parent), si)
         try:
             yield psutil.Process(pid)
         finally:
@@ -98,15 +106,30 @@ def synthetic_frame(bench, image, mode):
         win32api.CloseHandle(handle)
 
 
-def check_frames(bench, image, folder):
+def localized_title(catalog, key, language):
+    directory = Path(__file__).resolve().parents[1] / "locales"
+    return json.loads((directory / f"{catalog}.json").read_text(encoding="utf8"))[key][language]
+
+
+def check_frames(bench, image, folder, language="en"):
     profile = folder / "Picarina"
     profile.mkdir(exist_ok=True)
+    (profile / "config.json").write_text(json.dumps({
+        "schema_version": 1, "hotkeys": [], "language": language, "auto_update": False,
+        "launch_with_windows": False, "card_duration_secs": 4
+    }), encoding="utf-8")
     flows = [dict(Id=i, Clipboard="None", Save=True, Notify=True) for i in range(4)]
-    settings = dict(Flows=flows, Folder=str(folder), Pattern="Test-{width}x{height}", ReviewOcr=True)
+    settings = dict(Flows=flows, Folder=str(folder), Pattern="Test-{width}x{height}", ReviewOcr=True, CopyReviewedText=False)
     (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
-    for mode, title in [("area", "Picarina Card "), ("quick", "Picarina Card "),
-                        ("capture-pin", "Pinned image"), ("ocr", "Recognized text")]:
-        with synthetic_frame(bench, image, mode) as worker:
+    # Simulate a live language change that could not be written to config.json.
+    other = "ru" if language == "en" else "en"
+    for mode, title, inherited in [
+        ("area", "Picarina Card ", None), ("quick", "Picarina Card ", None),
+        ("capture-pin", localized_title("recognition", "ocr.pinned", language), None),
+        ("capture-pin", localized_title("recognition", "ocr.pinned", other), other),
+        ("ocr", localized_title("recognition", "ocr.title", language), "invalid"),
+    ]:
+        with synthetic_frame(bench, image, mode, inherited) as worker:
             handle = wait_for(lambda: next((hw for hw, t in windows(bench) if title in t), None), 10)
             time.sleep(1 if mode in ("capture-pin", "ocr") else .15)
             assert gui.IsWindowVisible(handle)
@@ -136,10 +159,11 @@ def check_frames(bench, image, folder):
     print("Native frame, exact PNG, cards, pin, OCR, unique naming, filters, thumbnail and protected history passed")
 
 
-def check_editor(bench, output=None, expected=(48, 96, 164)):
+def check_editor(bench, output=None, expected=(48, 96, 164), language="en"):
+    caption = localized_title("editor", "editor.title", language) + "   ["
     import win32ui
     def ready():
-        return next((hwnd for hwnd, title in windows(bench) if "Image editor   [" in title), None)
+        return next((hwnd for hwnd, title in windows(bench) if caption in title), None)
     try:
         window = wait_for(ready, 12)
         wait_for(lambda: (gui.GetClientRect(window)[2] > 650 and gui.GetClientRect(window)[3] > 380), 4)
@@ -184,7 +208,7 @@ def check_editor(bench, output=None, expected=(48, 96, 164)):
                 gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
 
 
-def main(exe, output, live):
+def main(exe, output, live, language="en", frames_only=False):
     ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     with TemporaryDirectory(prefix="picarina-studio-") as root:
         folder = Path(root)
@@ -208,13 +232,15 @@ def main(exe, output, live):
         if output:
             img.save(output.with_name('sample.png'))
         bench = Bench(exe, folder, 0)
-        check_frames(bench, img, folder)
+        check_frames(bench, img, folder, language)
+        if frames_only:
+            return
         # Reopen the actual DPAPI-encrypted archive on this isolated desktop.
         restored = bench.launch("--restore")
         try:
             assert win32event.WaitForSingleObject(restored.process, 10000) == 0
             assert win32process.GetExitCodeProcess(restored.process) == 0
-            check_editor(bench, expected=(207, 159, 91))
+            check_editor(bench, expected=(207, 159, 91), language=language)
             print("Encrypted capture history reopened with the expected pixels")
         finally:
             win32api.CloseHandle(restored.process)
@@ -222,13 +248,13 @@ def main(exe, output, live):
         try:
             assert win32event.WaitForSingleObject(native.process, 10000) == 0
             assert win32process.GetExitCodeProcess(native.process) == 0
-            check_editor(bench, output)
+            check_editor(bench, output, language=language)
         finally:
             win32api.CloseHandle(native.process)
 
         def from_viewer(hwnd):
             gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("E"), 0)
-            check_editor(bench)
+            check_editor(bench, language=language)
 
         open_once(bench, sample, True, from_viewer)
         print("Image editor, Unicode file path, viewer handoff and clean close passed")
@@ -247,7 +273,8 @@ def main(exe, output, live):
                     gui.SendMessage(overlay, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(36, 46))
                     gui.SendMessage(overlay, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(356, 246))
                     gui.SendMessage(overlay, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(356, 246))
-                    editor = wait_for(lambda: next((h for h, t in windows(bench) if "Image editor   [" in t), None), 12)
+                    caption = localized_title("editor", "editor.title", language) + "   ["
+                    editor = wait_for(lambda: next((h for h, t in windows(bench) if caption in t), None), 12)
                     gui.PostMessage(editor, wc.WM_CLOSE, 0, 0)
                     wait_for(lambda: not gui.IsWindow(editor), 5)
                     last = (folder / "Picarina" / "Capture.ini").read_text(encoding="ascii")
@@ -296,6 +323,8 @@ if __name__ == "__main__":
     parser.add_argument("exe", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--live", action="store_true", help="Build and test an inactive synthetic screen selector")
+    parser.add_argument("--language", choices=["en", "ru"], default="en")
+    parser.add_argument("--frames-only", action="store_true", help="Test only isolated frame workers and notifications")
     options = parser.parse_args()
     check_commands()
-    main(options.exe.resolve(strict=True), options.output.resolve() if options.output else None, options.live)
+    main(options.exe.resolve(strict=True), options.output.resolve() if options.output else None, options.live, options.language, options.frames_only)

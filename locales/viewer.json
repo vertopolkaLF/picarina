@@ -1,0 +1,314 @@
+{
+  "viewer.error.open_image": {
+    "en": "Could not open this image.",
+    "ru": "Не удалось открыть это изображение."
+  },
+  "viewer.gif.paused_resume": {
+    "en": "Paused (Space to resume)",
+    "ru": "Пауза (Пробел — продолжить)"
+  },
+  "viewer.gif.playback_unavailable": {
+    "en": "Playback unavailable",
+    "ru": "Воспроизведение недоступно"
+  },
+  "viewer.gif.space_to_pause": {
+    "en": "Space to pause",
+    "ru": "Пробел — пауза"
+  },
+  "viewer.gif.space_to_replay": {
+    "en": "Space to replay",
+    "ru": "Пробел — повтор"
+  },
+  "viewer.inspect.adjust": {
+    "en": "Adjust",
+    "ru": "Точность"
+  },
+  "viewer.inspect.average_color": {
+    "en": "Average color",
+    "ru": "Средний цвет"
+  },
+  "viewer.inspect.contrast_aa_large": {
+    "en": "AA large text only",
+    "ru": "Только крупный текст AA"
+  },
+  "viewer.inspect.contrast_below_aa": {
+    "en": "Below AA",
+    "ru": "Ниже AA"
+  },
+  "viewer.inspect.contrast_title": {
+    "en": "WCAG contrast",
+    "ru": "Контраст WCAG"
+  },
+  "viewer.inspect.copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
+  "viewer.inspect.copy_area_average": {
+    "en": "Copy area average",
+    "ru": "Скопировать средний цвет"
+  },
+  "viewer.inspect.copy_contrast": {
+    "en": "Copy contrast",
+    "ru": "Копировать контраст"
+  },
+  "viewer.inspect.dimensions": {
+    "en": "Width {width} px      Height {height} px",
+    "ru": "Ширина {width} пикс.      Высота {height} пикс."
+  },
+  "viewer.inspect.exit": {
+    "en": "Exit",
+    "ru": "Выход"
+  },
+  "viewer.inspect.eyedropper_options": {
+    "en": "Eyedropper options",
+    "ru": "Режимы пипетки"
+  },
+  "viewer.inspect.lock": {
+    "en": "Lock",
+    "ru": "Закрепить"
+  },
+  "viewer.inspect.pick_first_color": {
+    "en": "Pick first color",
+    "ru": "Выбрать первый цвет"
+  },
+  "viewer.inspect.pill_size": {
+    "en": "{width} x {height} px",
+    "ru": "{width} x {height} пикс."
+  },
+  "viewer.inspect.pixel_color": {
+    "en": "Pixel color",
+    "ru": "Цвет пикселя"
+  },
+  "viewer.inspect.qr_copy_of": {
+    "en": "Copy QR {index} of {total}",
+    "ru": "Копировать QR {index} из {total}"
+  },
+  "viewer.inspect.qr_next": {
+    "en": "Next code",
+    "ru": "Следующий"
+  },
+  "viewer.inspect.qr_none": {
+    "en": "No QR code found",
+    "ru": "QR-код не найден"
+  },
+  "viewer.inspect.qr_reading": {
+    "en": "Reading QR codes...",
+    "ru": "Чтение QR-кодов..."
+  },
+  "viewer.inspect.qr_unavailable": {
+    "en": "QR reader unavailable",
+    "ru": "Сканер QR недоступен"
+  },
+  "viewer.inspect.ruler_prompt": {
+    "en": "Hover over a gap",
+    "ru": "Наведите на отступ"
+  },
+  "viewer.inspect.sensitivity": {
+    "en": "Sensitivity {level}/{max}",
+    "ru": "Чувствительность {level}/{max}"
+  },
+  "viewer.inspect.text_color_near": {
+    "en": "Text color near the pointer",
+    "ru": "Цвет текста рядом с курсором"
+  },
+  "viewer.inspect.unlock": {
+    "en": "Unlock",
+    "ru": "Открепить"
+  },
+  "viewer.key.click": {
+    "en": "Click",
+    "ru": "ЛКМ"
+  },
+  "viewer.key.drag": {
+    "en": "Drag",
+    "ru": "Перетащить"
+  },
+  "viewer.key.right_click": {
+    "en": "Right-click",
+    "ru": "ПКМ"
+  },
+  "viewer.key.shift_wheel": {
+    "en": "Shift + wheel",
+    "ru": "Shift + колесо"
+  },
+  "viewer.menu.average_area": {
+    "en": "Average area",
+    "ru": "Средний цвет"
+  },
+  "viewer.menu.close": {
+    "en": "Close",
+    "ru": "Закрыть"
+  },
+  "viewer.menu.contrast": {
+    "en": "Contrast (WCAG)",
+    "ru": "Контраст (WCAG)"
+  },
+  "viewer.menu.edit_image": {
+    "en": "Edit image",
+    "ru": "Изменить"
+  },
+  "viewer.menu.measure_gaps": {
+    "en": "Measure gaps",
+    "ru": "Замер отступов"
+  },
+  "viewer.menu.pin_on_top": {
+    "en": "Pin on top",
+    "ru": "Поверх окон"
+  },
+  "viewer.menu.pixel": {
+    "en": "Pixel",
+    "ru": "Пиксель"
+  },
+  "viewer.menu.read_qr": {
+    "en": "Read QR codes",
+    "ru": "Чтение QR"
+  },
+  "viewer.menu.text_color": {
+    "en": "Text color",
+    "ru": "Цвет текста"
+  },
+  "viewer.notice.cannot_open_image": {
+    "en": "Cannot open image",
+    "ru": "Не удалось открыть"
+  },
+  "viewer.notice.clipboard_unavailable": {
+    "en": "Clipboard unavailable",
+    "ru": "Буфер недоступен"
+  },
+  "viewer.notice.copied": {
+    "en": "Copied",
+    "ru": "Скопировано"
+  },
+  "viewer.notice.format_not_saved": {
+    "en": "Format not saved",
+    "ru": "Формат не сохранён"
+  },
+  "viewer.notice.launch_tool_failed": {
+    "en": "Could not launch the selected tool",
+    "ru": "Не удалось запустить инструмент"
+  },
+  "viewer.notice.not_enough_memory": {
+    "en": "Not enough memory",
+    "ru": "Недостаточно памяти"
+  },
+  "viewer.notice.scan_failed": {
+    "en": "Scan failed",
+    "ru": "Ошибка сканирования"
+  },
+  "viewer.ocr.reading": {
+    "en": "Reading text...",
+    "ru": "Распознавание текста..."
+  },
+  "viewer.ocr.ready": {
+    "en": "Text ready (Ctrl+A)",
+    "ru": "Текст готов (Ctrl+A)"
+  },
+  "viewer.ocr.unavailable": {
+    "en": "OCR unavailable",
+    "ru": "OCR недоступен"
+  },
+  "viewer.pin.copy_image": {
+    "en": "Copy image",
+    "ru": "Копировать"
+  },
+  "viewer.pin.opacity": {
+    "en": "Opacity {percent}%",
+    "ru": "Непрозрачность {percent}%"
+  },
+  "viewer.pin.save_as": {
+    "en": "Save as...",
+    "ru": "Сохранить как..."
+  },
+  "viewer.pin.unpin": {
+    "en": "Unpin",
+    "ru": "Открепить"
+  },
+  "viewer.status.dimensions_px": {
+    "en": "{width} × {height} px",
+    "ru": "{width} × {height} пикс."
+  },
+  "viewer.status.size_b": {
+    "en": "{value} B",
+    "ru": "{value} Б"
+  },
+  "viewer.status.size_gb": {
+    "en": "{value} GB",
+    "ru": "{value} ГБ"
+  },
+  "viewer.status.size_kb": {
+    "en": "{value} KB",
+    "ru": "{value} КБ"
+  },
+  "viewer.status.size_mb": {
+    "en": "{value} MB",
+    "ru": "{value} МБ"
+  },
+  "viewer.status.transparency": {
+    "en": "Transparency",
+    "ru": "Прозрачность"
+  },
+  "viewer.tip.actual_size": {
+    "en": "Actual size (1)",
+    "ru": "Исходный размер (1)"
+  },
+  "viewer.tip.close": {
+    "en": "Close (Esc)",
+    "ru": "Закрыть (Esc)"
+  },
+  "viewer.tip.color_format": {
+    "en": "Color format and picker modes",
+    "ru": "Формат цвета и режимы пипетки"
+  },
+  "viewer.tip.copy_color": {
+    "en": "Copy color (Ctrl+C)",
+    "ru": "Копировать цвет (Ctrl+C)"
+  },
+  "viewer.tip.edit_image": {
+    "en": "Edit image (E)",
+    "ru": "Изменить изображение (E)"
+  },
+  "viewer.tip.fit_image": {
+    "en": "Fit image (0)",
+    "ru": "По размеру окна (0)"
+  },
+  "viewer.tip.full_screen": {
+    "en": "Toggle full screen (F11)",
+    "ru": "На весь экран (F11)"
+  },
+  "viewer.tip.measure_gaps": {
+    "en": "Measure gaps (L) - Shift+wheel for sensitivity",
+    "ru": "Замер отступов (L) — Shift+колесо для чувствительности"
+  },
+  "viewer.tip.pick_pixel": {
+    "en": "Pick a pixel (I) - right-click for more tools",
+    "ru": "Пипетка (I) — ПКМ для других режимов"
+  },
+  "viewer.tip.pin_on_top": {
+    "en": "Pin on top (P) - wheel to resize, Ctrl+wheel for opacity",
+    "ru": "Поверх окон (P) — колесо для размера, Ctrl+колесо для прозрачности"
+  },
+  "viewer.tip.read_qr": {
+    "en": "Read QR codes (Q)",
+    "ru": "Чтение QR-кодов (Q)"
+  },
+  "viewer.tip.rotate_cw": {
+    "en": "Rotate clockwise (R)",
+    "ru": "Повернуть по часовой (R)"
+  },
+  "viewer.tip.zoom_in": {
+    "en": "Zoom in",
+    "ru": "Увеличить"
+  },
+  "viewer.tip.zoom_out": {
+    "en": "Zoom out",
+    "ru": "Уменьшить"
+  },
+  "viewer.toolbar.click_to_copy": {
+    "en": "Click to copy",
+    "ru": "Нажмите для копирования"
+  },
+  "viewer.toolbar.hover_over_image": {
+    "en": "Hover over image",
+    "ru": "Наведите на изображение"
+  }
+}

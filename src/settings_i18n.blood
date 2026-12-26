@@ -1,0 +1,68 @@
+namespace picarina
+
+/// Case-folds ASCII and Cyrillic text for settings search, folding Yo (Ё/ё) into Ye (е).
+pub fn search_fold(s: str) -> str {
+    let out = std.text.Builder.new()
+    for ch in s.chars() {
+        let folded = if ch >= 0x41u32 && ch <= 0x5Au32 {
+            ch + 0x20u32
+        } else if ch >= 0x0410u32 && ch <= 0x042Fu32 {
+            ch + 0x20u32
+        } else if ch == 0x0401u32 || ch == 0x0451u32 {
+            0x0435u32
+        } else {
+            ch + 0u32
+        }
+        let _ = out.push_scalar(folded)
+    }
+    out.finish()
+}
+
+pub fn settings_matches_search(query: str, haystack: str) -> bool {
+    let q = search_fold(query.trim())
+    if q.is_empty() { return true }
+    search_fold(haystack).contains(q)
+}
+
+pub fn settings_row_matches_search(query: str, title: str, subtitle: str, extra: str) -> bool {
+    let q = search_fold(query.trim())
+    if q.is_empty() { return true }
+    search_fold("$title $subtitle $extra").contains(q)
+}
+
+pub fn settings_language_choice(raw: str) -> str {
+    normalized_language(raw)
+}
+
+pub fn settings_action_label(lang: UiLang, action: HotkeyAction) -> str {
+    match action {
+        .SelectFormatAndPaste => tr_settings_actions_select_format_and_paste(lang)
+        .PasteAsFormat { format } => tr_settings_actions_paste_as_format(lang, OutputFormat.label(format))
+        .PastePreset { id } => tr_settings_actions_paste_preset(lang, "$id")
+        .PasteAsFile => tr_settings_actions_paste_as_file(lang)
+        .OpenSettings => tr_settings_actions_open_settings(lang)
+        .CaptureArea => tr_settings_actions_capture_area(lang)
+        .CaptureDesktop => tr_settings_actions_capture_desktop(lang)
+        .Studio { task } => studio_task_label_lang(lang, task)
+    }
+}
+
+pub fn settings_preset_action_label(lang: UiLang, cfg: view AppConfig, action: HotkeyAction) -> str {
+    if action is .PastePreset { id } {
+        if preset_index(cfg, id) is .Some(i) {
+            return tr_settings_presets_action_paste(lang, preset_display_name(lang, cfg.presets[i]))
+        }
+    }
+    settings_action_label(lang, action)
+}
+
+pub fn settings_recorded_key_label(lang: UiLang, slot: u64, raw: str) -> str {
+    match slot {
+        5u64 => tr_settings_hotkeys_mouse_left(lang)
+        6u64 => tr_settings_hotkeys_mouse_right(lang)
+        7u64 => tr_settings_hotkeys_mouse_middle(lang)
+        8u64 => tr_settings_hotkeys_mouse_x1(lang)
+        9u64 => tr_settings_hotkeys_mouse_x2(lang)
+        _ => raw.clone()
+    }
+}

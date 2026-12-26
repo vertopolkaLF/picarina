@@ -79,3 +79,76 @@ test "auto installation defaults on for legacy configs and preserves opt out" {
     let decoded = import_config_json(saved)?
     assert !decoded.auto_update
 }
+
+test "language preserves profiles and resolves automatic UI language" {
+    let old = import_config_json("{\"schema_version\":1,\"hotkeys\":[]}")?
+    assert old.language == "en"
+    assert resolve_language("auto", true) == .Ru
+    assert resolve_language("auto", false) == .En
+    assert resolve_language("en", true) == .En
+    let st = AppState.new(move old)
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
+    assert st.lang == .Ru && st.pending_config_save && st.pending_language
+    let text = export_config_json(st.config)
+    let fast = std.json.decode<LanguagePreference>(text)?
+    assert fast.language == "ru"
+    let cfg = import_config_json(text)?
+    assert cfg.language == "ru"
+    assert clone_config(cfg).language == "ru"
+    let fresh = AppState.new(default_config())
+    assert restore_session(mut fresh, session_json(st))
+    assert fresh.lang == .Ru && fresh.config.language == "ru"
+    st.config.language = "invalid"
+    assert import_config_json(export_config_json(st.config))?.language == "en"
+}
+
+test "only tool children inherit a valid live language" {
+    let worker: Vec<str> = ["--native-tool", "record"]
+    let grab: Vec<str> = ["--grab"]
+    let dialog: Vec<str> = ["--tool-ui", "token"]
+    let viewer: Vec<str> = ["--view", "image.png"]
+    let empty: Vec<str> = []
+    assert inherited_tool_language(worker.view_of(), 1i32) is .Some(.Ru)
+    assert inherited_tool_language(grab.view_of(), 0i32) is .Some(.En)
+    assert inherited_tool_language(dialog.view_of(), 1i32) is .Some(.Ru)
+    assert inherited_tool_language(worker.view_of(), -1i32) is .None
+    assert inherited_tool_language(viewer.view_of(), 1i32) is .None
+    assert inherited_tool_language(empty.view_of(), 1i32) is .None
+}
+
+test "failed language save defers Explorer updates across UI sessions" {
+    provide { std.sys.Host, Win32Sys } {
+        let st = AppState.new(default_config())
+        let cmds = ui.Cmds.new<Msg>()
+        update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
+        st.config_path = ""
+        let (saved, refreshed) = persist_ui_config(mut st)
+        assert !saved && !refreshed
+        assert st.lang == .Ru && !st.pending_language && st.language_unsaved
+        let fresh = AppState.new(default_config())
+        assert restore_session(mut fresh, session_json(st))
+        assert fresh.language_unsaved && fresh.lang == .Ru
+        publish_language(.En)
+    }
+}
+
+test "reset restores the initial language and updates native UI" {
+    let st = AppState.new(default_config())
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
+    st.pending_language = false
+    update_app(mut st, .ConfirmResetSettings, mut cmds)
+    assert st.lang == .En && st.config.language == "en" && st.pending_language
+    assert st.status_toast == tr_feedback_reset(.En)
+}
+
+test "language changes preserve shortcut identifiers and localization of diagnostics" {
+    let st = AppState.new(default_config())
+    let before = std.json.encode(st.config.hotkeys)
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
+    assert std.json.encode(st.config.hotkeys) == before
+    assert codec_detail(st.lang, .InvalidSvg) == "Некорректное изображение SVG"
+    assert codec_detail(st.lang, .DecodeFailed { detail: "Invalid ICO directory" }) == "Повреждён каталог ICO"
+}

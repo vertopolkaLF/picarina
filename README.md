@@ -11,6 +11,12 @@
 
 You can change the shortcut in Settings or assign a separate shortcut to your favorite format to skip the picker.
 
+## Interface language
+
+Open **Settings**, then **General** and **Language**. Choose **English**, **Русский**, or **System default**. The default is English. System default follows the Windows display language and uses English when the display language is unsupported.
+
+The tray and settings update immediately. Reopen a viewer or tool that was already running to pick up the new language. The language used for OCR stays independent.
+
 ## Take a screenshot
 
 Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Click the desktop to capture the monitor under the pointer, including its taskbar. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.

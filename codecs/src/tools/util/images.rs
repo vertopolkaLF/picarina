@@ -4,9 +4,9 @@ fn write(img: &RgbaImage, dir: &Path, stem: &str, ext: &str, prefs: &Value) -> R
     let bytes = storage::encode(img, ext, prefs["Quality"].as_i64().unwrap_or(92) as i32)?;
     unique(dir, stem, ext, &bytes)
 }
-fn select_format(prefs: &Value) -> Value {
+fn select_format(prefs: &Value, lang: UiLang) -> Value {
     choose(
-        "Format",
+        tr_util_batch_format(lang),
         FORMATS,
         FORMATS
             .iter()
@@ -15,56 +15,70 @@ fn select_format(prefs: &Value) -> Value {
     )
 }
 fn batch(cmd: &str, prefs: &Value) -> Res<()> {
-    let files = pick_many(IMAGES)?;
-    let mut fields = vec![select_format(prefs)];
-    let recipes: Vec<_> = std::iter::once("Single effect")
-        .chain(
-            prefs["Recipes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|r| r["Name"].as_str()),
-        )
+    let lang = ui_lang();
+    let files = pick_many(&images_filter(lang))?;
+    let mut fields = vec![select_format(prefs, lang)];
+    let recipe_names: Vec<&str> = prefs["Recipes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["Name"].as_str())
         .collect();
+    let recipe_choices: Vec<&str> = std::iter::once(tr_util_batch_single_effect(lang))
+        .chain(recipe_names.iter().copied())
+        .collect();
+    let effect_labels = filter_labels(lang);
     let title = match cmd {
         "batch-effects" => {
             fields.extend([
-                choose("Preset", &recipes, 0),
-                choose("Effect", FILTER_NAMES, 1),
-                number_field("Strength", 20, -100..=100, 1, ""),
+                choose(tr_util_batch_preset(lang), &recipe_choices, 0),
+                choose(tr_util_batch_effect(lang), &effect_labels, 1),
+                number_field(tr_util_batch_strength(lang), 20, -100..=100, 1, ""),
             ]);
-            "Batch effects"
+            tr_util_batch_title_effects(lang)
         }
         "watermark" => {
             fields.extend([
-                entry("Watermark", ""),
-                number_field("Opacity", 80, 0..=100, 1, "%"),
-                number_field("Font size", 22, 1..=512, 1, " px"),
+                entry(tr_util_batch_watermark(lang), ""),
+                number_field(tr_util_batch_opacity_percent(lang), 80, 0..=100, 1, "%"),
+                number_field(
+                    tr_util_batch_font_size(lang),
+                    22,
+                    1..=512,
+                    1,
+                    loc::tr_settings_common_unit_px(lang),
+                ),
             ]);
-            "Watermark images"
+            tr_util_batch_title_watermark(lang)
         }
         "icon" => {
             fields.clear();
-            "Create Windows icons"
+            tr_util_batch_title_icons(lang)
         }
-        "remove-meta" => "Remove metadata",
+        "remove-meta" => tr_util_batch_title_remove_meta(lang),
         "thumbnails" => {
-            fields.push(number_field("Longest side", 320, 1..=16384, 1, " px"));
-            "Make thumbnails"
+            fields.push(number_field(
+                tr_util_batch_longest_side(lang),
+                320,
+                1..=16384,
+                1,
+                loc::tr_settings_common_unit_px(lang),
+            ));
+            tr_util_batch_title_thumbnails(lang)
         }
         _ => {
             fields.extend([
-                number_field("Maximum width", 1920, 1..=65535, 1, " px"),
-                number_field("Maximum height", 1080, 1..=65535, 1, " px"),
-                json!({"kind":"switch","label":"Keep aspect ratio","value":"true"}),
+                number_field(tr_util_batch_max_width(lang), 1920, 1..=65535, 1, loc::tr_settings_common_unit_px(lang)),
+                number_field(tr_util_batch_max_height(lang), 1080, 1..=65535, 1, loc::tr_settings_common_unit_px(lang)),
+                json!({"kind":"switch","label":tr_util_batch_keep_aspect_ratio(lang),"value":"true"}),
             ]);
-            "Resize and convert"
+            tr_util_batch_title_resize(lang)
         }
     };
     let v = if fields.is_empty() {
         Value::Null
     } else {
-        ask(title, fields, "Choose destination")?
+        ask(title, fields, tr_util_action_choose_destination(lang))?
     };
     let ext = if cmd == "icon" {
         "ico"
@@ -73,7 +87,7 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
     };
     let dir = pick_folder()?;
     let mut errors = vec![];
-    let mut saved = 0;
+    let mut saved: u32 = 0;
     for path in files {
         let process = || -> Res<()> {
             let mut img = load(&path)?;
@@ -95,7 +109,7 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
                         (w, h)
                     };
                     let raw = crate::raster::scale(&img, img.width(), img.height(), w, h)
-                        .ok_or("Invalid target size")?;
+                        .ok_or_else(|| tr_util_batch_error_invalid_target_size(lang).to_string())?;
                     img = RgbaImage::from_raw(w, h, raw).unwrap()
                 }
                 "thumbnails" => img = appearance::fit_image(&img, number(&v[1], 1, 16384)? as u32)?,
@@ -106,7 +120,7 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
                     number(&v[3], 1, 512)? as i32,
                 )?,
                 "batch-effects" => {
-                    let i = number(&v[1], 0, recipes.len() - 1)?;
+                    let i = number(&v[1], 0, recipe_choices.len() - 1)?;
                     if i == 0 {
                         filter(
                             &mut img,
@@ -114,10 +128,14 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
                             v[3].as_str()
                                 .unwrap_or("")
                                 .parse()
-                                .map_err(|_| "Invalid strength")?,
+                                .map_err(|_| tr_util_batch_error_invalid_strength(lang))?,
                         )?
                     } else {
-                        appearance::prepare(&mut img, &json!({"Recipe":recipes[i]}), prefs)?
+                        appearance::prepare(
+                            &mut img,
+                            &json!({"Recipe": recipe_names[i - 1]}),
+                            prefs,
+                        )?
                     }
                 }
                 _ => (),
@@ -127,33 +145,46 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
             Ok(())
         };
         match process() {
-            Ok(()) => saved += 1,
+            Ok(()) => saved = saved.saturating_add(1),
             Err(e) => errors.push(format!("{}   {e}", path.display())),
         }
     }
     output(
         title,
         &format!(
-            "Saved {saved} files in {}\n{}",
-            dir.display(),
+            "{}\n{}",
+            tr_util_batch_saved_files(lang, saved, &dir.display().to_string()),
             errors.join("\n")
         ),
     )
 }
 fn join(paths: &[PathBuf], sheet: bool) -> Res<RgbaImage> {
+    let lang = ui_lang();
     if paths.is_empty() || paths.len() > 4096 {
-        return Err("Choose up to 4096 images.".into());
+        return Err(tr_util_combine_error_max_images(lang).into());
     }
     let (cols, gap, edge, vertical, labels) = if sheet {
         let v = ask(
-            "Contact sheet",
+            tr_util_sheet_title(lang),
             vec![
-                number_field("Columns", 4, 1..=60, 1, ""),
-                number_field("Tile size", 280, 32..=2048, 1, " px"),
-                number_field("Gap", 12, 0..=512, 1, " px"),
-                json!({"kind":"switch","label":"File names","value":"true"}),
+                number_field(tr_util_sheet_columns(lang), 4, 1..=60, 1, ""),
+                number_field(
+                    tr_util_sheet_tile_size(lang),
+                    280,
+                    32..=2048,
+                    1,
+                    loc::tr_settings_common_unit_px(lang),
+                ),
+                number_field(
+                    tr_util_combine_gap(lang),
+                    12,
+                    0..=512,
+                    1,
+                    loc::tr_settings_common_unit_px(lang),
+                ),
+                json!({"kind":"switch","label":tr_util_sheet_file_names(lang),"value":"true"}),
             ],
-            "Create",
+            tr_util_action_create(lang),
         )?;
         (
             number(&v[0], 1, 60)?,
@@ -164,12 +195,25 @@ fn join(paths: &[PathBuf], sheet: bool) -> Res<RgbaImage> {
         )
     } else {
         let v = ask(
-            "Combine images",
+            tr_util_combine_title(lang),
             vec![
-                choose("Direction", &["Vertical", "Horizontal"], 0),
-                number_field("Gap", 0, 0..=1024, 1, " px"),
+                choose(
+                    tr_util_combine_direction(lang),
+                    &[
+                        tr_util_combine_direction_vertical(lang),
+                        tr_util_combine_direction_horizontal(lang),
+                    ],
+                    0,
+                ),
+                number_field(
+                    tr_util_combine_gap(lang),
+                    0,
+                    0..=1024,
+                    1,
+                    loc::tr_settings_common_unit_px(lang),
+                ),
             ],
-            "Combine",
+            tr_util_action_combine(lang),
         )?;
         (
             1,
@@ -203,7 +247,7 @@ fn join(paths: &[PathBuf], sheet: bool) -> Res<RgbaImage> {
         }
     }
     if w > 65535 || h > 65535 || w * h > 64 * 1024 * 1024 {
-        return Err("Choose fewer or smaller images.".into());
+        return Err(tr_util_combine_error_fewer_or_smaller(lang).into());
     }
     let mut out = RgbaImage::from_pixel(
         w as u32,
@@ -245,16 +289,29 @@ fn join(paths: &[PathBuf], sheet: bool) -> Res<RgbaImage> {
     Ok(out)
 }
 fn split(prefs: &Value) -> Res<()> {
-    let path = pick(IMAGES)?;
+    let lang = ui_lang();
+    let path = pick(&images_filter(lang))?;
     let img = load(&path)?;
     let v = ask(
-        "Split image",
+        tr_util_split_title(lang),
         vec![
-            number_field("Columns", 2, 1..=img.width().min(100) as i32, 1, ""),
-            number_field("Rows", 2, 1..=img.height().min(100) as i32, 1, ""),
-            select_format(prefs),
+            number_field(
+                tr_util_sheet_columns(lang),
+                2,
+                1..=img.width().min(100) as i32,
+                1,
+                "",
+            ),
+            number_field(
+                tr_util_split_rows(lang),
+                2,
+                1..=img.height().min(100) as i32,
+                1,
+                "",
+            ),
+            select_format(prefs, lang),
         ],
-        "Choose destination",
+        tr_util_action_choose_destination(lang),
     )?;
     let cols = number(&v[0], 1, 100.min(img.width() as usize))? as u32;
     let rows = number(&v[1], 1, 100.min(img.height() as usize))? as u32;
@@ -282,21 +339,23 @@ fn split(prefs: &Value) -> Res<()> {
         }
     }
     report(
-        "Split image",
-        &format!("Saved {} tiles in {}", rows * cols, folder.display()),
+        tr_util_split_title(lang),
+        &tr_util_split_saved_tiles(lang, rows * cols, &folder.display().to_string()),
     )
 }
 fn compare(prefs: &Value) -> Res<()> {
-    let a = load(&pick(IMAGES)?)?;
-    let b = load(&pick(IMAGES)?)?;
+    let lang = ui_lang();
+    let filter_str = images_filter(lang);
+    let a = load(&pick(&filter_str)?)?;
+    let b = load(&pick(&filter_str)?)?;
     if a.dimensions() != b.dimensions() {
-        return Err("Choose two images with the same dimensions.".into());
+        return Err(tr_util_compare_error_same_dimensions(lang).into());
     }
-    let mut changes = 0;
+    let mut changes: u32 = 0;
     let diff = RgbaImage::from_fn(a.width(), a.height(), |x, y| {
         let (p, q) = (a[(x, y)], b[(x, y)]);
         if p != q {
-            changes += 1
+            changes = changes.saturating_add(1);
         }
         let d = p[3].abs_diff(q[3]);
         image::Rgba([
@@ -307,21 +366,26 @@ fn compare(prefs: &Value) -> Res<()> {
         ])
     });
     show_image_result(
-        "Compare images",
-        &format!("{changes} pixels differ"),
+        tr_util_compare_title(lang),
+        &tr_util_compare_pixels_differ(lang, changes),
         &diff,
         prefs,
     )
 }
 pub(super) fn run(cmd: &str, prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
     match cmd {
-        "analyze" => appearance::analyze(&load(&pick(IMAGES)?)?),
+        "analyze" => appearance::analyze(&load(&pick(&images_filter(lang))?)?),
         "combine" | "contact-sheet" => {
-            let files = pick_many(IMAGES)?;
+            let files = pick_many(&images_filter(lang))?;
             let img = join(&files, cmd == "contact-sheet")?;
             show_image_result(
-                "Combined image",
-                &format!("{} x {} px", img.width(), img.height()),
+                tr_util_combine_combined_title(lang),
+                &tr_util_combine_dimensions_px(
+                    lang,
+                    &img.height().to_string(),
+                    &img.width().to_string(),
+                ),
                 &img,
                 prefs,
             )

@@ -278,7 +278,7 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
     } else if (job == gallery.wanted + 1) {
         if (!next->pixels) {
             gallery.wanted = gallery.active;
-            toolbar_notice(hwnd, pic, L"Cannot open image");
+            toolbar_notice(hwnd, pic, tr_viewer_notice_cannot_open_image(pp_ui_lang()));
         } else {
             if (pic->pin.active) toggle_pin(hwnd, pic);
             if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);

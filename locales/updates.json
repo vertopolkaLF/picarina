@@ -1,0 +1,54 @@
+{
+  "updates.unconfigured": {
+    "en": "Update source not configured.",
+    "ru": "Источник обновлений не настроен."
+  },
+  "updates.no_repo": {
+    "en": "No GitHub repository configured.",
+    "ru": "Не указан репозиторий GitHub."
+  },
+  "updates.cancelled": {
+    "en": "Automatic installation cancelled.",
+    "ru": "Автоматическая установка отменена."
+  },
+  "updates.waiting": {
+    "en": "Waiting for active tasks to finish.",
+    "ru": "Ожидание завершения текущих задач."
+  },
+  "updates.ready": {
+    "en": "Ready. Close settings to install.",
+    "ru": "Всё готово. Закройте настройки для установки."
+  },
+  "updates.available": {
+    "en": "A new release is available.",
+    "ru": "Доступна новая версия."
+  },
+  "updates.current": {
+    "en": "No updates available.",
+    "ru": "Обновлений нет."
+  },
+  "updates.failed": {
+    "en": "Update failed. Try again.",
+    "ru": "Не удалось обновить приложение. Повторите попытку."
+  },
+  "updates.check_failed": {
+    "en": "Check failed. Try again.",
+    "ru": "Не удалось проверить обновления. Повторите попытку."
+  },
+  "updates.unavailable": {
+    "en": "Updater unavailable.",
+    "ru": "Модуль обновлений недоступен."
+  },
+  "updates.downloading": {
+    "en": "Downloading and verifying...",
+    "ru": "Скачивание и проверка…"
+  },
+  "updates.checking": {
+    "en": "Checking GitHub...",
+    "ru": "Проверка обновлений на GitHub…"
+  },
+  "updates.install_failed": {
+    "en": "Installation failed. Retry later.",
+    "ru": "Не удалось установить обновление. Повторите попытку позже."
+  }
+}

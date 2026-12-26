@@ -97,3 +97,184 @@ fn frame_disposal_preserves_previous_and_clears_only_patch() {
         assert_eq!(&prior[4..8], &expected);
     }
 }
+
+#[test]
+fn media_localization_en_ru_and_plurals() {
+    use crate::localized::*;
+    use serde_json::json;
+    use std::path::Path;
+
+    // File filters keep technical glob patterns intact across locales.
+    let vf_en = super::videos_filter(UiLang::En);
+    let vf_ru = super::videos_filter(UiLang::Ru);
+    assert!(vf_en.starts_with("Video and animation|*.mp4;"));
+    assert!(vf_en.ends_with("|All files|*.*"));
+    assert!(vf_ru.starts_with("Видео и анимация|*.mp4;"));
+    assert!(vf_ru.ends_with("|Все файлы|*.*"));
+
+    let if_en = super::image_filter(UiLang::En);
+    let if_ru = super::image_filter(UiLang::Ru);
+    assert!(if_en.starts_with("Images|*.png;"));
+    assert!(if_ru.starts_with("Изображения|*.png;"));
+
+    // Multi-argument parameter ordering verified with distinct values.
+    assert_eq!(
+        super::parse_number_lang("bad", 20, 600_000, UiLang::En).unwrap_err(),
+        "Enter a number from 20 to 600000."
+    );
+    assert_eq!(
+        super::parse_number_lang("bad", 20, 600_000, UiLang::Ru).unwrap_err(),
+        "Введите число от 20 до 600000."
+    );
+    assert_eq!(
+        tr_media_sheet_dimensions_px(UiLang::En, "1080", "1920"),
+        "1920 \u{00D7} 1080 px"
+    );
+    assert_eq!(
+        tr_media_sheet_dimensions_px(UiLang::Ru, "1080", "1920"),
+        "1920 \u{00D7} 1080 пикс."
+    );
+    assert_eq!(
+        tr_media_player_info(UiLang::En, "59.94", "1080", "1920"),
+        "1920 x 1080 px     59.94 fps"
+    );
+    assert_eq!(
+        tr_media_player_info(UiLang::Ru, "59.94", "1080", "1920"),
+        "1920 x 1080 пикс.     59.94 кадр/с"
+    );
+    assert_eq!(
+        tr_media_gif_trim_frame_position(UiLang::En, "3", "1.25", "18"),
+        "Frame 3 / 18      1.25 s"
+    );
+    assert_eq!(
+        tr_media_gif_trim_frame_position(UiLang::Ru, "3", "1.25", "18"),
+        "Кадр 3 / 18      1.25 с"
+    );
+    assert_eq!(
+        tr_media_sheet_reading_frame(UiLang::Ru, "4", "12"),
+        "Чтение кадра 4 из 12"
+    );
+    assert_eq!(
+        tr_media_record_error_preserved_at(UiLang::Ru, "err1", "C:\\clip.mp4"),
+        "err1\nЗапись сохранена по пути C:\\clip.mp4"
+    );
+    assert_eq!(
+        tr_media_record_error_segments_remain(UiLang::Ru, "err2", "C:\\tmp"),
+        "err2\nЗаписанные фрагменты остались в папке C:\\tmp"
+    );
+
+    // Plural rules for contact sheet metadata across boundary values.
+    let expected_ru = [
+        (0u32, "кадров"),
+        (1, "кадр"),
+        (2, "кадра"),
+        (4, "кадра"),
+        (5, "кадров"),
+        (11, "кадров"),
+        (12, "кадров"),
+        (14, "кадров"),
+        (21, "кадр"),
+        (22, "кадра"),
+        (25, "кадров"),
+        (101, "кадр"),
+        (111, "кадров"),
+        (112, "кадров"),
+    ];
+    for (n, word) in expected_ru {
+        let ru = tr_media_sheet_metadata(UiLang::Ru, n, "demo.mp4", "4.20");
+        assert_eq!(ru, format!("demo.mp4     4.20 МБ     {n} {word}"));
+        let en = tr_media_sheet_metadata(UiLang::En, n, "demo.mp4", "4.20");
+        let en_word = if n == 1 { "frame" } else { "frames" };
+        assert_eq!(en, format!("demo.mp4     4.20 MB     {n} {en_word}"));
+    }
+
+    // Clot MP4 failure composition in EN and RU.
+    let clot_en = super::record::clot::format_failure(UiLang::En, -2147467259, 2, 32, true);
+    assert_eq!(
+        clot_en,
+        "MP4 recording failed (0x80004005). Check microphone access and the selected input. HEVC needs a compatible encoder. Try H.264. The selected window must support Windows Graphics Capture."
+    );
+    let clot_ru = super::record::clot::format_failure(UiLang::Ru, -2147467259, 2, 32, true);
+    assert_eq!(
+        clot_ru,
+        "Не удалось записать MP4 (0x80004005). Проверьте доступ к микрофону и выбранный источник. Для HEVC нужен совместимый кодировщик. Попробуйте H.264. Выбранное окно должно поддерживать Windows Graphics Capture."
+    );
+
+    // Recording result card keeps protocol tags ("card", "MP4"/"GIF") unchanged while localizing verb.
+    let card_en = super::record::recording_card_lang(&json!({}), Path::new("clip.mp4"), false, UiLang::En).unwrap();
+    assert_eq!(card_en["kind"], "card");
+    assert_eq!(card_en["recording"], "MP4");
+    assert_eq!(card_en["verb"], "Saved");
+    let card_ru = super::record::recording_card_lang(&json!({}), Path::new("clip.gif"), true, UiLang::Ru).unwrap();
+    assert_eq!(card_ru["kind"], "card");
+    assert_eq!(card_ru["recording"], "GIF");
+    assert_eq!(card_ru["verb"], "Сохранено");
+
+    // Convert dialog & encoder labels preserve technical codecs and localize UI labels.
+    assert_eq!(
+        super::ffmpeg::encoder_label(&super::ffmpeg::ENCODERS[0], UiLang::Ru),
+        "H.264  \u{00B7}  MP4"
+    );
+    assert_eq!(
+        super::ffmpeg::encoder_label(&super::ffmpeg::ENCODERS[7], UiLang::Ru),
+        "Анимированный GIF"
+    );
+    assert_eq!(
+        super::ffmpeg::encoder_label(&super::ffmpeg::ENCODERS[8], UiLang::Ru),
+        "Анимированный WebP"
+    );
+    assert_eq!(
+        super::ffmpeg::encoder_label(&super::ffmpeg::ENCODERS[9], UiLang::Ru),
+        "Анимированный PNG"
+    );
+    let conv_ru = super::convert::convert_model(
+        UiLang::Ru,
+        "sample.mp4",
+        7,
+        0,
+        "20",
+        "4000",
+        "12",
+        "0",
+        "0",
+        "0",
+        false,
+        true,
+        "",
+    );
+    assert_eq!(conv_ru["kind"], "dialog");
+    assert_eq!(conv_ru["title"], "Конвертация видео");
+    assert_eq!(conv_ru["buttons"][0], "Отмена");
+    assert_eq!(conv_ru["buttons"][1], "Сохранить как");
+    assert_eq!(conv_ru["fields"][1]["label"], "Кодировщик видео");
+    assert_eq!(conv_ru["fields"][1]["choices"][7], "Анимированный GIF");
+    assert_eq!(
+        conv_ru["fields"][6]["label"],
+        "В анимации нет звука. Параметр FPS задаёт частоту кадров воспроизведения."
+    );
+
+    // Before / after dialog model in EN and RU.
+    let ba_en = super::before_after_model(UiLang::En, "800", true, "");
+    assert_eq!(ba_en["title"], "Before / after GIF");
+    assert_eq!(ba_en["buttons"][1], "Save as");
+    let ba_ru = super::before_after_model(UiLang::Ru, "800", true, "");
+    assert_eq!(ba_ru["title"], "GIF до и после");
+    assert_eq!(ba_ru["fields"][0]["label"], "Задержка кадра");
+    assert_eq!(ba_ru["fields"][0]["suffix"], " мс");
+    assert_eq!(ba_en["fields"][0]["suffix"], " ms");
+    for model in [&ba_en, &ba_ru] {
+        assert_eq!(model["fields"][0]["numeric"], true);
+        assert_eq!(model["fields"][0]["value"], "800");
+        assert_eq!(model["fields"][0]["step"], 10);
+    }
+    assert_eq!(ba_ru["buttons"][0], "Отмена");
+    assert_eq!(ba_ru["buttons"][1], "Сохранить как");
+
+    // SessionState initial & finishing statuses in EN and RU.
+    let ss_ru = super::record::SessionState::new_with_lang(UiLang::Ru);
+    assert_eq!(tr_media_record_status_preparing(UiLang::Ru), "Подготовка");
+    assert_eq!(tr_media_record_status_recording(UiLang::Ru, "00:00:05"), "Запись   00:00:05");
+    assert_eq!(tr_media_record_status_paused(UiLang::Ru, "00:00:05"), "Пауза   00:00:05");
+    assert_eq!(tr_media_record_status_starting_in(UiLang::Ru, "3"), "Запуск через 3 с");
+    drop(ss_ru);
+}

@@ -1,3 +1,34 @@
+#[path = "../../../locales/localized.rs"]
+pub mod localized;
+
+pub fn ui_lang() -> localized::UiLang {
+    match std::env::var("PICARINA_UI_LANGUAGE").as_deref() {
+        Ok("ru") => localized::UiLang::Ru,
+        Ok("en") => localized::UiLang::En,
+        _ => {
+            // Standalone launch without a parent process to supply the preference.
+            let config = std::env::var_os("APPDATA")
+                .map(|base| PathBuf::from(base).join(r"Picarina\config.json"))
+                .and_then(|path| fs::read(path).ok())
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            match config.as_ref().and_then(|v| v["language"].as_str()) {
+                Some("ru") => localized::UiLang::Ru,
+                Some("auto") => {
+                    #[link(name = "kernel32")]
+                    extern "system" { fn GetUserDefaultUILanguage() -> u16; }
+                    // SAFETY: this Windows API takes no arguments or pointers.
+                    if unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x19 {
+                        localized::UiLang::Ru
+                    } else {
+                        localized::UiLang::En
+                    }
+                }
+                _ => localized::UiLang::En,
+            }
+        }
+    }
+}
+
 pub mod win32;
 
 use serde_json::Value;

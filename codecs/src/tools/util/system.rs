@@ -12,14 +12,72 @@ struct Saved {
     thread: u32,
     style: isize,
 }
+#[repr(C)]
+struct WindowInfo {
+    title: [u16; 512],
+    class_name: [u16; 256],
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    handle: usize,
+    pid: u32,
+    thread: u32,
+    style: u32,
+    ex_style: u32,
+}
+impl Default for WindowInfo {
+    fn default() -> Self {
+        Self {
+            title: [0; 512],
+            class_name: [0; 256],
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            handle: 0,
+            pid: 0,
+            thread: 0,
+            style: 0,
+            ex_style: 0,
+        }
+    }
+}
 extern "C" {
-    fn tool_describe(w: isize, out: *mut u16, n: usize) -> i32;
+    fn tool_describe(w: isize, out: *mut WindowInfo) -> i32;
     fn tool_border(w: isize, mode: i32, saved: *mut Saved) -> i32;
     fn tool_network(values: *mut u64, labels: *mut u16, n: u32) -> u32;
     fn tool_metadata(path: *const u16, out: *mut u16, n: usize);
 }
 fn text(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..buf.iter().position(|n| *n == 0).unwrap_or(buf.len())])
+}
+fn format_window_info(info: &WindowInfo, lang: UiLang) -> String {
+    let title = text(&info.title);
+    let class_name = text(&info.class_name);
+    let x = info.x.to_string();
+    let y = info.y.to_string();
+    let width = info.width.to_string();
+    let height = info.height.to_string();
+    let handle = format!("{:0width$X}", info.handle, width = std::mem::size_of::<usize>() * 2);
+    let pid = info.pid.to_string();
+    let thread = info.thread.to_string();
+    let style = format!("{:08X}", info.style);
+    let ex_style = format!("{:08X}", info.ex_style);
+    tr_util_inspect_report(
+        lang,
+        &class_name,
+        &ex_style,
+        &handle,
+        &height,
+        &pid,
+        &style,
+        &thread,
+        &title,
+        &width,
+        &x,
+        &y,
+    )
 }
 struct Restore(isize, Saved);
 impl Drop for Restore {
@@ -30,23 +88,30 @@ impl Drop for Restore {
     }
 }
 fn borderless(w: isize) -> Res<()> {
+    let lang = ui_lang();
     let v = ask(
-        "Borderless window",
-        vec![json!({"kind":"switch","label":"Fill the current monitor","value":"false"})],
-        "Apply",
+        tr_util_borderless_title(lang),
+        vec![json!({"kind":"switch","label":tr_util_borderless_fill_monitor(lang),"value":"false"})],
+        tr_util_action_apply(lang),
     )?;
     let mut state = Saved::default();
     if unsafe { tool_border(w, if v[0] == "true" { 2 } else { 1 }, &mut state) } == 0 {
-        return Err("Cannot change this window.".into());
+        return Err(tr_util_borderless_error_cannot_change(lang).into());
     }
     let _guard = Restore(w, state);
     dialog(
-        json!({"title":"Borderless window","body":"Close this panel to restore the window.","buttons":["Restore"],"height":250}),
+        json!({
+            "title": tr_util_borderless_title(lang),
+            "body": tr_util_borderless_restore_hint(lang),
+            "buttons": [tr_util_action_restore(lang)],
+            "height": 250
+        }),
         None,
     )?;
     Ok(())
 }
 fn network() -> Res<()> {
+    let lang = ui_lang();
     let mut prev = HashMap::new();
     let mut stamp = Instant::now();
     let mut update = || {
@@ -61,34 +126,40 @@ fn network() -> Res<()> {
             let pair = (stats[2 * i], stats[2 * i + 1]);
             let (a, b) = prev.insert(name.clone(), pair).unwrap_or(pair);
             let rate = |v: u64| v as f64 / elapsed / 1024.;
-            rows.push(format!(
-                "{name}\nReceived   {:.1} KiB/s      Sent   {:.1} KiB/s",
-                rate(pair.0.saturating_sub(a)),
-                rate(pair.1.saturating_sub(b))
-            ));
+            let received = format!("{:.1}", rate(pair.0.saturating_sub(a)));
+            let sent = format!("{:.1}", rate(pair.1.saturating_sub(b)));
+            rows.push(tr_util_network_rates(lang, &name, &received, &sent));
         }
-        json!({"title":"Network monitor","body":rows.join("\n\n"),"interval":1000,"width":630,"height":440,"buttons":["Close"]})
+        json!({
+            "title": tr_util_network_title(lang),
+            "body": rows.join("\n\n"),
+            "interval": 1000,
+            "width": 630,
+            "height": 440,
+            "buttons": [tr_util_action_close(lang)]
+        })
     };
     live(update(), None, |_, _| Ok(Some((update(), None))))?;
     Ok(())
 }
 fn watch(prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
     let src = pick_folder()?;
     let values = ask(
-        "Watch folder",
+        tr_util_watch_title(lang),
         vec![
-            entry("Output folder", src.join("Processed").display()),
-            choose("Format", FORMATS, 0),
+            entry(tr_util_watch_output_folder(lang), src.join("Processed").display()),
+            choose(tr_util_batch_format(lang), FORMATS, 0),
         ],
-        "Start",
+        tr_util_action_start(lang),
     )?;
     let dir = PathBuf::from(values[0].as_str().unwrap_or(""));
     if !dir.is_absolute() {
-        return Err("Choose an absolute output path.".into());
+        return Err(tr_util_watch_error_absolute_path(lang).into());
     }
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if src.canonicalize().ok() == dir.canonicalize().ok() {
-        return Err("Use a separate output folder.".into());
+        return Err(tr_util_watch_error_separate_folder(lang).into());
     }
     let ext = item(&values[1], FORMATS)?;
     let list = || -> Res<HashSet<PathBuf>> {
@@ -110,8 +181,16 @@ fn watch(prefs: &Value) -> Res<()> {
     };
     let mut known = list()?;
     let mut pending = HashMap::new();
-    let mut status = "Waiting for new images".to_string();
-    let model = |msg: &str| json!({"title":"Watch folder","body":format!("{}\n\n{msg}",src.display()),"interval":800,"buttons":["Stop"],"height":360});
+    let mut status = tr_util_watch_waiting(lang).to_string();
+    let model = |msg: &str| {
+        json!({
+            "title": tr_util_watch_title(lang),
+            "body": format!("{}\n\n{msg}", src.display()),
+            "interval": 800,
+            "buttons": [tr_util_action_stop(lang)],
+            "height": 360
+        })
+    };
     live(model(&status), None, |_, _| {
         let current = list()?;
         for path in current.difference(&known) {
@@ -146,7 +225,7 @@ fn watch(prefs: &Value) -> Res<()> {
                 )
             };
             match process() {
-                Ok(out) => status = format!("Saved {}", out.display()),
+                Ok(out) => status = tr_util_status_saved_path(lang, &out.display().to_string()),
                 Err(_) if *attempts < 10 => return true,
                 Err(e) => status = format!("{}   {e}", path.display()),
             }
@@ -157,9 +236,10 @@ fn watch(prefs: &Value) -> Res<()> {
     Ok(())
 }
 pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
+    let lang = ui_lang();
     match cmd {
         "metadata" => {
-            let path = pick(ALL)?;
+            let path = pick(&all_files_filter(lang))?;
             let wide = path
                 .as_os_str()
                 .encode_wide()
@@ -170,7 +250,7 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
                 tool_metadata(wide.as_ptr(), buf.as_mut_ptr(), buf.len());
             }
             output(
-                "File metadata",
+                tr_util_metadata_title(lang),
                 &format!("{}\n\n{}", path.display(), text(&buf)),
             )
         }
@@ -179,22 +259,67 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             if cmd == "borderless" {
                 return borderless(target.window);
             }
-            let mut buf = vec![0; 2048];
-            if unsafe { tool_describe(target.window, buf.as_mut_ptr(), buf.len()) } <= 0 {
-                return Err("This window is no longer available.".into());
+            let mut info = WindowInfo::default();
+            if unsafe { tool_describe(target.window, &mut info) } <= 0 {
+                return Err(tr_util_inspect_error_unavailable(lang).into());
             }
-            output("Window information", &text(&buf))
+            output(tr_util_inspect_title(lang), &format_window_info(&info, lang))
         }
         "monitor-test" => {
             let r = capture::pick_region(1, fg, true)?;
             dialog(
-                json!({"panel":3,"title":"Monitor test","px":r.x,"py":r.y,"rw":r.w,"rh":r.h,"overlay":{}}),
+                json!({"panel":3,"title":tr_util_monitor_test_title(lang),"px":r.x,"py":r.y,"rw":r.w,"rh":r.h,"overlay":{}}),
                 None,
             )?;
             Ok(())
         }
         "network" => network(),
         "watch" => watch(prefs),
-        _ => Err("Unknown tool".into()),
+        _ => Err(tr_util_error_unknown_tool(lang).into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put_wide<const N: usize>(dst: &mut [u16; N], s: &str) {
+        for (slot, unit) in dst.iter_mut().zip(s.encode_utf16()) {
+            *slot = unit;
+        }
+    }
+
+    #[test]
+    fn window_info_report_en_ru_unicode_and_negative_coords() {
+        let mut info = WindowInfo {
+            x: -1920,
+            y: -48,
+            width: 2560,
+            height: 1440,
+            handle: 0x0000_0000_0012_34AB,
+            pid: 4242,
+            thread: 8484,
+            style: 0x14CF_0000,
+            ex_style: 0x0000_0100,
+            ..WindowInfo::default()
+        };
+        put_wide(&mut info.title, "Документ — Привет 🚀");
+        put_wide(&mut info.class_name, "PicarinaTestClass_Ω");
+
+        let en = format_window_info(&info, UiLang::En);
+        assert_eq!(
+            en,
+            "Документ — Привет 🚀\n\nClass   PicarinaTestClass_Ω\nPosition   -1920, -48\nSize   2560 x 1440 px\nWindow   00000000001234AB\nProcess   4242\nThread   8484\nStyle   0x14CF0000\nExtended style   0x00000100"
+        );
+
+        let ru = format_window_info(&info, UiLang::Ru);
+        assert_eq!(
+            ru,
+            "Документ — Привет 🚀\n\nКласс   PicarinaTestClass_Ω\nПозиция   -1920, -48\nРазмер   2560 x 1440 пикс.\nОкно   00000000001234AB\nПроцесс   4242\nПоток   8484\nСтиль   0x14CF0000\nРасширенный стиль   0x00000100"
+        );
+
+        // Null/invalid HWND must fail safely without inspecting any real user window.
+        let mut empty = WindowInfo::default();
+        assert_eq!(unsafe { tool_describe(0, &mut empty) }, 0);
     }
 }

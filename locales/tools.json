@@ -1,0 +1,418 @@
+{
+  "tools.trim": {
+    "en": "Invalid trim area",
+    "ru": "Недопустимая область обрезки"
+  },
+  "tools.selector": {
+    "en": "Missing selector output",
+    "ru": "Нет ответа от окна выделения"
+  },
+  "tools.desktop": {
+    "en": "Windows could not read this desktop.",
+    "ru": "Windows не удалось получить снимок рабочего стола."
+  },
+  "tools.mode": {
+    "en": "Unknown capture mode",
+    "ru": "Неизвестный режим захвата"
+  },
+  "tools.dimensions": {
+    "en": "Invalid capture dimensions",
+    "ru": "Недопустимые размеры снимка"
+  },
+  "tools.incomplete": {
+    "en": "Incomplete capture",
+    "ru": "Снимок получен не полностью"
+  },
+  "tools.pin_to_screen": {
+    "en": "Pin to screen",
+    "ru": "Закрепить на экране"
+  },
+  "tools.region": {
+    "en": "Screen region",
+    "ru": "Область экрана"
+  },
+  "tools.file": {
+    "en": "File",
+    "ru": "Файл"
+  },
+  "tools.clipboard": {
+    "en": "Clipboard",
+    "ru": "Буфер обмена"
+  },
+  "tools.source": {
+    "en": "Source",
+    "ru": "Источник"
+  },
+  "tools.pin": {
+    "en": "Pin",
+    "ru": "Закрепить"
+  },
+  "tools.qr": {
+    "en": "QR contents",
+    "ru": "Содержимое QR-кода"
+  },
+  "tools.no_qr": {
+    "en": "No QR code detected.",
+    "ru": "QR-код не найден."
+  },
+  "tools.profile": {
+    "en": "Invalid profile",
+    "ru": "Некорректный профиль"
+  },
+  "tools.workflow_source": {
+    "en": "Unknown workflow source",
+    "ru": "Неизвестный источник сценария"
+  },
+  "tools.arguments": {
+    "en": "Invalid tool arguments",
+    "ru": "Некорректные параметры инструмента"
+  },
+  "tools.area_first": {
+    "en": "Capture an area first.",
+    "ru": "Сначала сделайте снимок области."
+  },
+  "tools.size": {
+    "en": "Invalid capture size",
+    "ru": "Недопустимый размер снимка"
+  },
+  "tools.outside": {
+    "en": "The selected region is outside the desktop or no longer available.",
+    "ru": "Выбранная область вне рабочего стола или уже недоступна."
+  },
+  "tools.covered": {
+    "en": "Covered parts of the screen remain covered.",
+    "ru": "На снимке будут видны перекрывающие окна."
+  },
+  "tools.window_hint": {
+    "en": "Record only this window. Minimizing it ends the recording.",
+    "ru": "Записывается только выбранное окно. Если свернуть его, запись завершится."
+  },
+  "tools.closed": {
+    "en": "The selected window is unavailable.",
+    "ru": "Выбранное окно недоступно."
+  },
+  "tools.no_target": {
+    "en": "No visible capture target.",
+    "ru": "Нет доступных окон или мониторов."
+  },
+  "tools.monitor": {
+    "en": "Choose monitor",
+    "ru": "Выбор монитора"
+  },
+  "tools.window": {
+    "en": "Choose window",
+    "ru": "Выбор окна"
+  },
+  "tools.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "tools.capture": {
+    "en": "Capture",
+    "ru": "Снять"
+  },
+  "tools.target": {
+    "en": "Select a target.",
+    "ru": "Выберите объект захвата."
+  },
+  "tools.number": {
+    "en": "Enter a valid number.",
+    "ru": "Введите корректное число."
+  },
+  "tools.left": {
+    "en": "Left",
+    "ru": "Слева"
+  },
+  "tools.top": {
+    "en": "Top",
+    "ru": "Сверху"
+  },
+  "tools.width": {
+    "en": "Width",
+    "ru": "Ширина"
+  },
+  "tools.height": {
+    "en": "Height",
+    "ru": "Высота"
+  },
+  "tools.custom": {
+    "en": "Custom region",
+    "ru": "Задать область"
+  },
+  "tools.delayed": {
+    "en": "Delayed capture",
+    "ru": "Снимок с задержкой"
+  },
+  "tools.switch": {
+    "en": "Switch to the target. Hold Esc to cancel.",
+    "ru": "Перейдите к нужному окну. Для отмены удерживайте Esc."
+  },
+  "tools.area": {
+    "en": "Area",
+    "ru": "Область"
+  },
+  "tools.active_monitor": {
+    "en": "Active monitor",
+    "ru": "Активный монитор"
+  },
+  "tools.active_window": {
+    "en": "Active window",
+    "ru": "Активное окно"
+  },
+  "tools.all": {
+    "en": "Full desktop",
+    "ru": "Весь рабочий стол"
+  },
+  "tools.last": {
+    "en": "Last region",
+    "ru": "Последняя область"
+  },
+  "tools.seconds": {
+    "en": "Seconds",
+    "ru": "Секунды"
+  },
+  "tools.start": {
+    "en": "Start",
+    "ru": "Начать"
+  },
+  "tools.bad_source": {
+    "en": "Invalid capture source",
+    "ru": "Неверный источник захвата"
+  },
+  "tools.auto": {
+    "en": "Auto capture",
+    "ru": "Автосъёмка"
+  },
+  "tools.count_label": {
+    "en": "Count",
+    "ru": "Число снимков"
+  },
+  "tools.interval": {
+    "en": "Interval in seconds",
+    "ru": "Интервал в секундах"
+  },
+  "tools.folder": {
+    "en": "Folder",
+    "ru": "Папка"
+  },
+  "tools.full_path": {
+    "en": "Choose a full folder path",
+    "ru": "Укажите полный путь к папке"
+  },
+  "tools.source_invalid": {
+    "en": "Invalid source",
+    "ru": "Недопустимый источник"
+  },
+  "tools.larger": {
+    "en": "Select a larger scrolling area.",
+    "ru": "Выделите область прокрутки побольше."
+  },
+  "tools.mismatch": {
+    "en": "Could not match the next frame. Select a smaller scroll step.",
+    "ru": "Не удалось совместить кадры. Уменьшите шаг прокрутки."
+  },
+  "tools.scroll_limit": {
+    "en": "Select a scrolling area within the configured height limit.",
+    "ru": "Выберите область в пределах заданного ограничения по высоте."
+  },
+  "tools.manual": {
+    "en": "Scroll manually",
+    "ru": "Прокручивайте вручную"
+  },
+  "tools.scrolling": {
+    "en": "Scrolling",
+    "ru": "Прокрутка"
+  },
+  "tools.blocked": {
+    "en": "Scrolling was blocked. Try manual scrolling.",
+    "ru": "Прокрутка заблокирована. Попробуйте прокрутить вручную."
+  },
+  "tools.no_scroll": {
+    "en": "No scrolling detected. Try manual scrolling.",
+    "ru": "Движение не обнаружено. Прокрутите вручную."
+  },
+  "tools.removed": {
+    "en": "This workflow has been removed. Choose another workflow.",
+    "ru": "Этот сценарий удалён. Выберите другой."
+  },
+  "tools.bad_clipboard": {
+    "en": "Invalid clipboard action",
+    "ru": "Неверное действие с буфером обмена"
+  },
+  "tools.save_mode": {
+    "en": "Invalid save mode",
+    "ru": "Неверный режим сохранения"
+  },
+  "tools.action": {
+    "en": "Unknown action",
+    "ru": "Неизвестное действие"
+  },
+  "tools.windir": {
+    "en": "Windows directory unavailable",
+    "ru": "Папка Windows недоступна"
+  },
+  "tools.program": {
+    "en": "Select an installed application in Capture settings.",
+    "ru": "Выберите установленное приложение в настройках захвата."
+  },
+  "tools.bad_mode": {
+    "en": "Invalid capture mode",
+    "ru": "Неверный режим захвата"
+  },
+  "tools.no_text": {
+    "en": "No text or QR code found.",
+    "ru": "Текст и QR-коды не найдены."
+  },
+  "tools.encode": {
+    "en": "Cannot encode capture",
+    "ru": "Не удалось закодировать снимок"
+  },
+  "tools.png": {
+    "en": "Missing PNG",
+    "ru": "Нет изображения PNG"
+  },
+  "tools.no_folder": {
+    "en": "Missing folder",
+    "ru": "Папка не найдена"
+  },
+  "tools.thumb": {
+    "en": "Thumbnail encoding failed",
+    "ru": "Не удалось создать миниатюру"
+  },
+  "tools.pin_failed": {
+    "en": "Pin failed",
+    "ru": "Не удалось закрепить изображение"
+  },
+  "tools.copied": {
+    "en": "Copied text",
+    "ru": "Скопированный текст"
+  },
+  "tools.limit": {
+    "en": "Image file exceeds 512 MiB",
+    "ru": "Размер изображения превышает 512 МиБ"
+  },
+  "tools.decode": {
+    "en": "Cannot decode this image",
+    "ru": "Не удалось декодировать изображение"
+  },
+  "tools.pixels": {
+    "en": "Invalid pixels",
+    "ru": "Повреждены данные изображения"
+  },
+  "tools.format": {
+    "en": "Unsupported image format",
+    "ru": "Формат изображения не поддерживается"
+  },
+  "tools.image_failed": {
+    "en": "Image encoding failed",
+    "ru": "Не удалось закодировать изображение"
+  },
+  "tools.another": {
+    "en": "Choose another file name",
+    "ru": "Выберите другое имя файла"
+  },
+  "tools.output": {
+    "en": "Choose an output folder",
+    "ru": "Выберите папку для сохранения"
+  },
+  "tools.decrypt": {
+    "en": "Cannot decrypt this history entry.",
+    "ru": "Не удалось расшифровать эту запись истории."
+  },
+  "tools.protect": {
+    "en": "Cannot protect capture history",
+    "ru": "Не удалось защитить историю снимков"
+  },
+  "tools.link": {
+    "en": "Invalid Picarina link",
+    "ru": "Некорректная ссылка Picarina"
+  },
+  "tools.link_scheme": {
+    "en": "Expected a picarina:// URL",
+    "ru": "Нужна ссылка вида picarina://"
+  },
+  "tools.delay_range": {
+    "en": "Use a delay from 1 to 300 seconds.",
+    "ru": "Укажите задержку от 1 до 300 секунд."
+  },
+  "tools.unknown_link": {
+    "en": "Unknown Picarina link",
+    "ru": "Неизвестная ссылка Picarina"
+  },
+  "tools.no_args": {
+    "en": "This action takes no parameters",
+    "ru": "Для этого действия параметры не нужны"
+  },
+  "tools.then": {
+    "en": "Expected a then list",
+    "ru": "Укажите список действий в параметре then"
+  },
+  "tools.allowed": {
+    "en": "Use copy, save, pin, edit or thumbnail.",
+    "ru": "Используйте copy, save, pin, edit или thumbnail."
+  },
+  "tools.run": {
+    "en": "Run",
+    "ru": "Выполнить"
+  },
+  "tools.combined": {
+    "en": "Combined image is too large",
+    "ru": "Размер объединённого изображения слишком велик"
+  },
+  "tools.frame": {
+    "en": "Missing frame",
+    "ru": "Кадр отсутствует"
+  },
+  "tools.open_frame": {
+    "en": "Could not open frame",
+    "ru": "Не удалось открыть кадр"
+  },
+  "tools.model": {
+    "en": "UI model exceeds 1 MiB",
+    "ru": "Размер данных интерфейса превышает 1 МиБ"
+  },
+  "tools.preview": {
+    "en": "Preview exceeds display limits",
+    "ru": "Слишком большой размер предпросмотра"
+  },
+  "tools.create": {
+    "en": "Cannot create UI request",
+    "ru": "Не удалось создать запрос к интерфейсу"
+  },
+  "tools.map": {
+    "en": "Cannot map UI request",
+    "ru": "Не удалось загрузить запрос к интерфейсу"
+  },
+  "tools.reply": {
+    "en": "Invalid reply length",
+    "ru": "Неверный размер ответа"
+  },
+  "tools.unknown": {
+    "en": "Unknown tool {cmd}",
+    "ru": "Неизвестный инструмент: {cmd}"
+  },
+  "tools.effect": {
+    "en": "Unknown image effect {effect}",
+    "ru": "Неизвестный эффект: {effect}"
+  },
+  "tools.progress": {
+    "en": "Saved {i} of {n}",
+    "ru": "Сохранено {i} из {n}"
+  },
+  "tools.confirm": {
+    "en": "Run this local Picarina action?\n\n{url}",
+    "ru": "Выполнить это действие Picarina на компьютере?\n\n{url}"
+  },
+  "tools.display": {
+    "en": "Display",
+    "ru": "Монитор"
+  },
+  "tools.primary": {
+    "en": "Primary",
+    "ru": "Основной"
+  },
+  "tools.icon": {
+    "en": "Windows icon",
+    "ru": "Значок Windows"
+  }
+}

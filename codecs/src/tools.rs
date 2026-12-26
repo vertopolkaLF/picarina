@@ -1,4 +1,5 @@
 //! Native capture and editing worker. No graphics/UI runtime is initialized in the tray.
+use crate::localized as loc;
 use image::RgbaImage;
 use serde_json::{json, Value};
 use std::{
@@ -30,8 +31,12 @@ fn number_field(
     value: impl ToString,
     range: std::ops::RangeInclusive<i32>,
     step: i32,
-    suffix: &str,
+    unit: &str,
 ) -> Value {
+    let suffix = match unit {
+        "" | "%" | "°" => unit.to_owned(),
+        _ => format!(" {unit}"),
+    };
     json!({"kind":"input","numeric":true,"label":label,"value":value.to_string(),
         "min":range.start(),"max":range.end(),"step":step,"suffix":suffix})
 }
@@ -80,7 +85,7 @@ fn filter(img: &mut RgbaImage, effect: &str, amount: i32) -> Res<()> {
             let (w, h) = (r - l + 1, b - t + 1);
             let mut out = RgbaImage::new(w, h);
             crate::raster::crop(img, img.width(), img.height(), l, t, w, h, &mut out)
-                .ok_or("Invalid trim area")?;
+                .ok_or(loc::tr_tools_trim(crate::ui_lang()))?;
             *img = out;
         }
         return Ok(());
@@ -90,7 +95,7 @@ fn filter(img: &mut RgbaImage, effect: &str, amount: i32) -> Res<()> {
     if ok {
         Ok(())
     } else {
-        Err(format!("Unknown image effect {effect}"))
+        Err(loc::tr_tools_effect(crate::ui_lang(), effect))
     }
 }
 fn grab(mode: u32) -> Res<Frame> {
@@ -102,7 +107,10 @@ fn grab(mode: u32) -> Res<Frame> {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut pipe = child.stdout.take().ok_or("Missing selector output")?;
+    let mut pipe = child
+        .stdout
+        .take()
+        .ok_or(loc::tr_tools_selector(crate::ui_lang()))?;
     let mut header = [0u8; 20];
     if pipe.read_exact(&mut header).is_err() {
         let _ = child.wait();
@@ -111,14 +119,15 @@ fn grab(mode: u32) -> Res<Frame> {
     let num = |n: usize| u32::from_le_bytes(header[n * 4..n * 4 + 4].try_into().unwrap());
     let (x, y, w, h, action) = (num(0) as i32, num(1) as i32, num(2), num(3), num(4));
     if action == u32::MAX {
-        return Err("Windows could not read this desktop.".into());
+        return Err(loc::tr_tools_desktop(crate::ui_lang()).into());
     }
     if action > 9 {
-        return Err("Unknown capture mode".into());
+        return Err(loc::tr_tools_mode(crate::ui_lang()).into());
     }
-    let mut pixels = vec![0; crate::rgba_len(w, h).ok_or("Invalid capture dimensions")?];
+    let mut pixels =
+        vec![0; crate::rgba_len(w, h).ok_or(loc::tr_tools_dimensions(crate::ui_lang()))?];
     pipe.read_exact(&mut pixels)
-        .map_err(|_| "Incomplete capture")?;
+        .map_err(|_| loc::tr_tools_incomplete(crate::ui_lang()))?;
     drop(pipe);
     let _ = child.wait();
     for p in pixels.chunks_exact_mut(4) {
@@ -134,6 +143,7 @@ fn grab(mode: u32) -> Res<Frame> {
 }
 const IMAGES:&str="Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.svg;*.avif;*.jxl;*.ico;*.heic;*.heif|All files|*.*";
 fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
+    let lang = crate::ui_lang();
     match cmd {
         "editor" | "project" | "history" | "restore" => editor::open(cmd, prefs),
         "clipboard" | "remove-background" | "beautify" | "effects" => {
@@ -154,7 +164,7 @@ fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
                 "pin-clipboard" => 1,
                 _ => {
                     let (c, v) = dialog(
-                        json!({"title":"Pin to screen","height":240,"fields":[{"kind":"choice","label":"Source","value":"0","choices":["Screen region","Clipboard","File"]}],"buttons":["Cancel","Pin"]}),
+                        json!({"title":loc::tr_tools_pin_to_screen(lang),"height":240,"fields":[{"kind":"choice","label":loc::tr_tools_source(lang),"value":"0","choices":[loc::tr_tools_region(lang),loc::tr_tools_clipboard(lang),loc::tr_tools_file(lang)]}],"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_pin(lang)]}),
                         None,
                     )?;
                     if c != 11 {
@@ -179,9 +189,9 @@ fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             if cmd.starts_with("qr-") {
                 let s = recognition::qr(&img)?;
                 report(
-                    "QR contents",
+                    loc::tr_tools_qr(lang),
                     if s.is_empty() {
-                        "No QR code detected."
+                        loc::tr_tools_no_qr(lang)
                     } else {
                         &s
                     },
@@ -209,7 +219,9 @@ fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             workflow(capture::get(cmd, fg, prefs)?, cmd, prefs, None)
         }
         _ if cmd.starts_with("workflow-") => {
-            let id = cmd[9..].parse::<u32>().map_err(|_| "Invalid profile")?;
+            let id = cmd[9..]
+                .parse::<u32>()
+                .map_err(|_| loc::tr_tools_profile(lang))?;
             let f = workflow::profile(prefs, id)?;
             let src = match f["Source"].as_str().unwrap_or("Area") {
                 "Area" => "area",
@@ -225,16 +237,16 @@ fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
                 "Scrolling upwards" => "scroll-up",
                 "Clipboard image" => "clipboard",
                 "Image file" => "file",
-                _ => return Err("Unknown workflow source".into()),
+                _ => return Err(loc::tr_tools_workflow_source(lang).into()),
             };
             workflow(capture::get(src, fg, prefs)?, "area", prefs, Some(f))
         }
-        _ => Err(format!("Unknown tool {cmd}")),
+        _ => Err(loc::tr_tools_unknown(lang, cmd)),
     }
 }
 fn run(args: &[String]) -> Res<()> {
     let prefs = settings()?;
-    let bad = "Invalid tool arguments";
+    let bad = loc::tr_tools_arguments(crate::ui_lang());
     match args {
         [task, cmd, hwnd] if task == "--task" => {
             dispatch(cmd, &prefs, hwnd.parse().map_err(|_| bad)?)

@@ -22,13 +22,13 @@ fn stepper_center_width(mut v: ui.View<Msg>, spec: view StepperSpec, value: str)
     std.num.max(36.0, units + digits.to_f32() * v.measure_text("0", font) + 4.0)
 }
 
-fn capture_stepper(f: view CaptureField) -> StepperSpec {
+fn capture_stepper(lang: UiLang, f: view CaptureField) -> StepperSpec {
     let unit = match f.key {
-        "Delay" | "Interval" | "PreRoll" => " s"
-        "Pointer.Duration" | "ScrollDelay" => " ms"
+        "Delay" | "Interval" | "PreRoll" => " ${tr_settings_common_unit_s(lang)}"
+        "Pointer.Duration" | "ScrollDelay" => " ${tr_settings_common_unit_ms(lang)}"
         "PinScale" | "PinStep" | "PinOpacity" | "PinFade" | "Pointer.Opacity" | "Quality" => "%"
-        "ThumbnailSize" | "Frame.Padding" | "Frame.Radius" | "Frame.Shadow" | "Pointer.Radius" | "PinMini" | "ScrollLimit" => " px"
-        "Fps" | "GifFps" => " fps"
+        "ThumbnailSize" | "Frame.Padding" | "Frame.Radius" | "Frame.Shadow" | "Pointer.Radius" | "PinMini" | "ScrollLimit" => " ${tr_settings_common_unit_px(lang)}"
+        "Fps" | "GifFps" => " ${tr_settings_common_unit_fps(lang)}"
         _ => ""
     }
     let step = match f.key {
@@ -107,7 +107,8 @@ fn duration_input(mut state: AppState, move event: InputEdit) {
     let n = try { std.num.parse_i64(state.duration_editor.text.value.trim())? } catch { _ => 0i64 }
     if n < 1i64 || n > 15i64 {
         set_number(mut state.duration_editor, raw, raw)
-        push_toast(mut state, "Notification duration must be between 1 and 15 seconds.", true)
+        let message = tr_capture_invalid_number(state.lang, "15", tr_settings_general_card_duration_title(state.lang), "1")
+        push_toast(mut state, message, true)
         return
     }
     set_number(mut state.duration_editor, raw, "$n")
@@ -267,7 +268,7 @@ fn settings_stepper(mut v: ui.View<Msg>, state: view AppState, key: str, spec: v
 fn draw_duration_stepper(mut v: ui.View<Msg>, state: view AppState, key: str) {
     let minus = IconAtlas.get(state.icons, .Minus, .Primary)
     let plus = IconAtlas.get(state.icons, .Plus, .Primary)
-    let spec = StepperSpec { low: 1i32, high: 15i32, suffix: " s" }
+    let spec = StepperSpec { low: 1i32, high: 15i32, suffix: " ${tr_settings_common_unit_s(state.lang)}" }
     let value = "${state.config.card_duration_secs}"
     if state.duration_editor.focused || state.duration_editor.text.value == value {
         draw_stepper(mut v, state.btn_fx, minus, plus, key, spec, state.duration_editor)

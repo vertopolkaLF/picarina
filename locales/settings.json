@@ -1,0 +1,970 @@
+{
+  "settings.about.privacy.subtitle": {
+    "en": "Your images stay on this device.",
+    "ru": "Ваши изображения не покидают это устройство."
+  },
+  "settings.about.privacy.title": {
+    "en": "Local processing",
+    "ru": "Локальная обработка"
+  },
+  "settings.about.shortcuts.cancel_dismiss": {
+    "en": "Cancel or dismiss",
+    "ru": "Отменить или закрыть"
+  },
+  "settings.about.shortcuts.load_clipboard": {
+    "en": "Load from clipboard",
+    "ru": "Загрузить из буфера обмена"
+  },
+  "settings.about.shortcuts.next_format": {
+    "en": "Next format in the picker",
+    "ru": "Следующий формат в меню выбора"
+  },
+  "settings.about.shortcuts.open_image": {
+    "en": "Open an image",
+    "ru": "Открыть изображение"
+  },
+  "settings.about.shortcuts.paste_selected": {
+    "en": "Paste the selected format",
+    "ru": "Вставить в выбранном формате"
+  },
+  "settings.about.shortcuts.rename_popup": {
+    "en": "Rename a file in the popup",
+    "ru": "Переименовать файл в карточке"
+  },
+  "settings.about.shortcuts.section": {
+    "en": "Keyboard shortcuts",
+    "ru": "Сочетания клавиш"
+  },
+  "settings.about.shortcuts.switch_tabs": {
+    "en": "Switch settings tabs",
+    "ru": "Переключение вкладок настроек"
+  },
+  "settings.about.tagline": {
+    "en": "Convert and paste images as files anywhere in Windows.",
+    "ru": "Конвертируйте и вставляйте изображения как файлы в любом приложении Windows."
+  },
+  "settings.about.updates.auto_subtitle": {
+    "en": "Install in the tray. Checks always stay on.",
+    "ru": "Установка в трее. Проверка обновлений всегда включена."
+  },
+  "settings.about.updates.auto_title": {
+    "en": "Automatic updates",
+    "ru": "Автоматические обновления"
+  },
+  "settings.about.updates.check": {
+    "en": "Check for updates",
+    "ru": "Проверить обновления"
+  },
+  "settings.about.updates.install_button": {
+    "en": "Update now",
+    "ru": "Обновить сейчас"
+  },
+  "settings.about.updates.install_subtitle": {
+    "en": "Picarina will restart.",
+    "ru": "Picarina перезапустится."
+  },
+  "settings.about.updates.install_title": {
+    "en": "Install update",
+    "ru": "Установить обновление"
+  },
+  "settings.about.updates.title": {
+    "en": "Updates",
+    "ru": "Обновления"
+  },
+  "settings.about.updates.version_available": {
+    "en": "Version {version} available",
+    "ru": "Доступна версия {version}"
+  },
+  "settings.actions.capture_area": {
+    "en": "Capture area",
+    "ru": "Снимок области"
+  },
+  "settings.actions.capture_desktop": {
+    "en": "Capture full desktop",
+    "ru": "Снимок всего рабочего стола"
+  },
+  "settings.actions.open_settings": {
+    "en": "Open settings",
+    "ru": "Открыть настройки"
+  },
+  "settings.actions.paste_as_file": {
+    "en": "Paste as file",
+    "ru": "Вставить как файл"
+  },
+  "settings.actions.paste_as_format": {
+    "en": "Paste as {format}",
+    "ru": "Вставить как {format}"
+  },
+  "settings.actions.paste_preset": {
+    "en": "Preset {id}",
+    "ru": "Пресет {id}"
+  },
+  "settings.actions.select_format_and_paste": {
+    "en": "Select format and paste",
+    "ru": "Выбрать формат и вставить"
+  },
+  "settings.common.apply": {
+    "en": "Apply",
+    "ru": "Применить"
+  },
+  "settings.common.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "settings.common.edit": {
+    "en": "Edit",
+    "ru": "Изменить"
+  },
+  "settings.common.reset": {
+    "en": "Reset",
+    "ru": "Сбросить"
+  },
+  "settings.common.save": {
+    "en": "Save",
+    "ru": "Сохранить"
+  },
+  "settings.common.unit_fps": {
+    "en": "fps",
+    "ru": "кадр/с"
+  },
+  "settings.common.unit_kb": {
+    "en": "KB",
+    "ru": "КБ"
+  },
+  "settings.common.unit_kbps": {
+    "en": "kb/s",
+    "ru": "кбит/с"
+  },
+  "settings.common.unit_ms": {
+    "en": "ms",
+    "ru": "мс"
+  },
+  "settings.common.unit_px": {
+    "en": "px",
+    "ru": "пикс."
+  },
+  "settings.common.unit_s": {
+    "en": "s",
+    "ru": "с"
+  },
+  "settings.converter.background.hex_placeholder": {
+    "en": "Hex",
+    "ru": "HEX"
+  },
+  "settings.converter.background.subtitle": {
+    "en": "Fills transparent areas.",
+    "ru": "Заливает прозрачные области."
+  },
+  "settings.converter.background.title": {
+    "en": "Background",
+    "ru": "Фон"
+  },
+  "settings.converter.batch.add_files": {
+    "en": "Add files",
+    "ru": "Добавить файлы"
+  },
+  "settings.converter.batch.clear": {
+    "en": "Clear",
+    "ru": "Очистить"
+  },
+  "settings.converter.batch.convert_files": {
+    "en": {
+      "one": "Convert {count} file",
+      "other": "Convert {count} files"
+    },
+    "ru": {
+      "few": "Конвертировать {count} файла",
+      "many": "Конвертировать {count} файлов",
+      "one": "Конвертировать {count} файл"
+    }
+  },
+  "settings.converter.batch.converting": {
+    "en": "Converting to {format}    {name}",
+    "ru": "Конвертация в {format}    {name}"
+  },
+  "settings.converter.batch.counter": {
+    "en": "{done} of {total} processed, {failed} failed",
+    "ru": "Обработано {done} из {total}, ошибок: {failed}"
+  },
+  "settings.converter.batch.file_count": {
+    "en": {
+      "one": "{count} file",
+      "other": "{count} files"
+    },
+    "ru": {
+      "few": "{count} файла",
+      "many": "{count} файлов",
+      "one": "{count} файл"
+    }
+  },
+  "settings.converter.batch.page": {
+    "en": "{page} of {total}",
+    "ru": "{page} из {total}"
+  },
+  "settings.converter.batch.resume": {
+    "en": "Resume",
+    "ru": "Продолжить"
+  },
+  "settings.converter.batch.stop": {
+    "en": "Stop after this file",
+    "ru": "Остановить после файла"
+  },
+  "settings.converter.batch.stopping": {
+    "en": "Stopping after the current file",
+    "ru": "Остановка после текущего файла"
+  },
+  "settings.converter.copy_as_file": {
+    "en": "Copy as file",
+    "ru": "Копировать как файл"
+  },
+  "settings.converter.dimensions_px": {
+    "en": "{width} x {height} px",
+    "ru": "{width} × {height} пикс."
+  },
+  "settings.converter.empty.formats": {
+    "en": "PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, JXL and SVG",
+    "ru": "PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, JXL и SVG"
+  },
+  "settings.converter.empty.title": {
+    "en": "Drop images here or open files",
+    "ru": "Перетащите изображения сюда или выберите файлы"
+  },
+  "settings.converter.export.choose_folder": {
+    "en": "Choose folder",
+    "ru": "Выбрать папку"
+  },
+  "settings.converter.export.downloads": {
+    "en": "Downloads",
+    "ru": "Загрузки"
+  },
+  "settings.converter.export.file_name": {
+    "en": "File name",
+    "ru": "Имя файла"
+  },
+  "settings.converter.export.file_names": {
+    "en": "File names",
+    "ru": "Имена файлов"
+  },
+  "settings.converter.export.keep_original_names": {
+    "en": "Keep original names",
+    "ru": "Оставить исходные имена"
+  },
+  "settings.converter.export.next_to_originals": {
+    "en": "Next to originals",
+    "ru": "Рядом с исходными"
+  },
+  "settings.converter.export.pattern_help": {
+    "en": "A base name adds numbers. Use {{name}} for the original and {{n}} for 001, 002, 003.",
+    "ru": "К базовому имени добавляется номер. {{name}} — исходное имя, {{n}} — 001, 002, 003."
+  },
+  "settings.converter.export.preview": {
+    "en": "Preview: {name}",
+    "ru": "Пример: {name}"
+  },
+  "settings.converter.export.safe_note": {
+    "en": "Existing files are kept. Conflicting names get a suffix.",
+    "ru": "Существующие файлы не перезаписываются — при совпадении добавляется суффикс."
+  },
+  "settings.converter.export.save_to": {
+    "en": "Save to",
+    "ru": "Сохранять в"
+  },
+  "settings.converter.ico.subtitle": {
+    "en": "Output is automatically resized to 256 x 256 (Lanczos)",
+    "ru": "Изображение автоматически приводится к 256 × 256 (Lanczos)"
+  },
+  "settings.converter.ico.title": {
+    "en": "Icon dimensions",
+    "ru": "Размер значка"
+  },
+  "settings.converter.jump_name_folder": {
+    "en": "Name & folder",
+    "ru": "Имя и папка"
+  },
+  "settings.converter.open_files": {
+    "en": "Open files",
+    "ru": "Открыть файлы"
+  },
+  "settings.converter.paste_image": {
+    "en": "Paste image",
+    "ru": "Вставить изображение"
+  },
+  "settings.converter.png_compression.level": {
+    "en": "Level {level}",
+    "ru": "Уровень {level}"
+  },
+  "settings.converter.png_compression.subtitle": {
+    "en": "Lossless at every level.",
+    "ru": "Без потерь на любом уровне."
+  },
+  "settings.converter.png_compression.title": {
+    "en": "Compression",
+    "ru": "Сжатие"
+  },
+  "settings.converter.preview_hint": {
+    "en": "Drag to crop or move. Scroll to zoom.",
+    "ru": "Тяните для обрезки или сдвига. Колесо — масштаб."
+  },
+  "settings.converter.quality.subtitle": {
+    "en": "Higher quality makes a larger file.",
+    "ru": "Чем выше качество, тем больше размер файла."
+  },
+  "settings.converter.quality.title": {
+    "en": "Quality",
+    "ru": "Качество"
+  },
+  "settings.converter.save_image": {
+    "en": "Save image",
+    "ru": "Сохранить изображение"
+  },
+  "settings.converter.section.output_format": {
+    "en": "Output format",
+    "ru": "Формат вывода"
+  },
+  "settings.converter.webp_lossy.subtitle": {
+    "en": "Turn off for lossless encoding.",
+    "ru": "Выключите для сжатия без потерь."
+  },
+  "settings.converter.webp_lossy.title": {
+    "en": "Lossy WebP",
+    "ru": "WebP с потерями"
+  },
+  "settings.drop.append_hint": {
+    "en": "Keep the selected format, names and destination",
+    "ru": "Сохранить выбранный формат, имена и папку"
+  },
+  "settings.drop.append_title": {
+    "en": "Add to the current batch",
+    "ru": "Добавить в текущую очередь"
+  },
+  "settings.drop.multiple_hint": {
+    "en": "Choose one output format for all files",
+    "ru": "Выберите общий формат для всех файлов"
+  },
+  "settings.drop.multiple_title": {
+    "en": {
+      "one": "Drop {count} file to convert",
+      "other": "Drop {count} files to convert"
+    },
+    "ru": {
+      "few": "Перетащите {count} файла для конвертации",
+      "many": "Перетащите {count} файлов для конвертации",
+      "one": "Перетащите {count} файл для конвертации"
+    }
+  },
+  "settings.drop.single_hint": {
+    "en": "Preview the image and choose a format",
+    "ru": "Просмотрите изображение и выберите формат"
+  },
+  "settings.drop.single_title": {
+    "en": "Drop image to convert",
+    "ru": "Перетащите изображение для конвертации"
+  },
+  "settings.frame.anchor_horizontal": {
+    "en": "Horizontal position   {percent}%",
+    "ru": "По горизонтали   {percent}%"
+  },
+  "settings.frame.anchor_vertical": {
+    "en": "Vertical position   {percent}%",
+    "ru": "По вертикали   {percent}%"
+  },
+  "settings.frame.crop_guide": {
+    "en": "Drag a rectangle to crop. Drag inside to move. Scroll to zoom.",
+    "ru": "Выделите область для обрезки. Тяните внутри для сдвига. Колесо — масштаб."
+  },
+  "settings.frame.crop_ratio.subtitle": {
+    "en": "Set both sides or leave blank.",
+    "ru": "Укажите обе стороны или оставьте пустыми."
+  },
+  "settings.frame.crop_ratio.title": {
+    "en": "Crop ratio",
+    "ru": "Пропорции обрезки"
+  },
+  "settings.frame.crop_size.subtitle": {
+    "en": "Keep {percent}% of each side.",
+    "ru": "Оставлять {percent}% по каждой стороне."
+  },
+  "settings.frame.crop_size.title": {
+    "en": "Crop size",
+    "ru": "Область обрезки"
+  },
+  "settings.frame.height": {
+    "en": "Height",
+    "ru": "Высота"
+  },
+  "settings.frame.ratio_original": {
+    "en": "Original",
+    "ru": "Исходные"
+  },
+  "settings.frame.ratio_separator": {
+    "en": "to",
+    "ru": "к"
+  },
+  "settings.frame.resize.subtitle_default": {
+    "en": "Fit inside, never enlarge.",
+    "ru": "Вписать без увеличения."
+  },
+  "settings.frame.resize.subtitle_dims": {
+    "en": "Up to {width} x {height} px",
+    "ru": "До {width} × {height} пикс."
+  },
+  "settings.frame.resize.title": {
+    "en": "Maximum dimensions",
+    "ru": "Максимальный размер"
+  },
+  "settings.frame.section": {
+    "en": "Crop & resize",
+    "ru": "Обрезка и размер"
+  },
+  "settings.frame.size_limit.placeholder": {
+    "en": "No limit",
+    "ru": "Без лимита"
+  },
+  "settings.frame.size_limit.subtitle": {
+    "en": "May resize. Leave blank for no limit.",
+    "ru": "Без лимита оставьте поле пустым."
+  },
+  "settings.frame.size_limit.title": {
+    "en": "File size limit",
+    "ru": "Ограничение размера файла"
+  },
+  "settings.frame.width": {
+    "en": "Width",
+    "ru": "Ширина"
+  },
+  "settings.general.autostart.subtitle": {
+    "en": "Start in the system tray when you sign in.",
+    "ru": "Запуск в системном трее при входе в систему."
+  },
+  "settings.general.autostart.title": {
+    "en": "Launch with Windows",
+    "ru": "Запускать вместе с Windows"
+  },
+  "settings.general.background_chooser.subtitle": {
+    "en": "Use arrows and Enter to paste into the active app.",
+    "ru": "Используйте стрелки и Enter для вставки в активное окно."
+  },
+  "settings.general.background_chooser.title": {
+    "en": "Choose format without taking focus",
+    "ru": "Выбор формата без перехвата фокуса"
+  },
+  "settings.general.banner.empty_title": {
+    "en": "Paste images as files",
+    "ru": "Вставляйте изображения как файлы"
+  },
+  "settings.general.banner.paste_png": {
+    "en": "Paste PNG",
+    "ru": "Вставить PNG"
+  },
+  "settings.general.banner.set_shortcut": {
+    "en": "Set a shortcut",
+    "ru": "Назначить сочетание"
+  },
+  "settings.general.card_duration.seconds": {
+    "en": "{seconds} s",
+    "ru": "{seconds} с"
+  },
+  "settings.general.card_duration.subtitle": {
+    "en": "How long completed cards stay visible.",
+    "ru": "Сколько секунд отображаются готовые карточки."
+  },
+  "settings.general.card_duration.title": {
+    "en": "Notification duration",
+    "ru": "Длительность уведомлений"
+  },
+  "settings.general.explorer_menu.subtitle": {
+    "en": "Show View and Convert on images.",
+    "ru": "Показывать «Просмотр» и «Конвертировать» для изображений."
+  },
+  "settings.general.explorer_menu.title": {
+    "en": "File Explorer menu",
+    "ru": "Меню Проводника"
+  },
+  "settings.general.export.button": {
+    "en": "Export JSON",
+    "ru": "Экспорт JSON"
+  },
+  "settings.general.export.subtitle": {
+    "en": "Back up preferences and hotkeys to a JSON file.",
+    "ru": "Сохранить настройки и сочетания клавиш в файл JSON."
+  },
+  "settings.general.export.title": {
+    "en": "Export settings",
+    "ru": "Экспорт настроек"
+  },
+  "settings.general.import.button": {
+    "en": "Import JSON",
+    "ru": "Импорт JSON"
+  },
+  "settings.general.import.subtitle": {
+    "en": "Restore a saved JSON backup.",
+    "ru": "Восстановить настройки из файла JSON."
+  },
+  "settings.general.import.title": {
+    "en": "Import settings",
+    "ru": "Импорт настроек"
+  },
+  "settings.general.language.en": {
+    "en": "English",
+    "ru": "English"
+  },
+  "settings.general.language.ru": {
+    "en": "Русский",
+    "ru": "Русский"
+  },
+  "settings.general.language.subtitle": {
+    "en": "Choose the interface language.",
+    "ru": "Выберите язык интерфейса."
+  },
+  "settings.general.language.system": {
+    "en": "System default",
+    "ru": "Язык системы"
+  },
+  "settings.general.language.title": {
+    "en": "Language",
+    "ru": "Язык"
+  },
+  "settings.general.reset.button": {
+    "en": "Reset…",
+    "ru": "Сбросить…"
+  },
+  "settings.general.reset.subtitle": {
+    "en": "Restore default preferences and hotkeys.",
+    "ru": "Вернуть параметры и сочетания клавиш по умолчанию."
+  },
+  "settings.general.reset.title": {
+    "en": "Reset settings",
+    "ru": "Сброс настроек"
+  },
+  "settings.general.screenshots.button": {
+    "en": "Capture settings",
+    "ru": "Настройки захвата"
+  },
+  "settings.general.screenshots.subtitle": {
+    "en": "Saving, history, recording and actions after capture.",
+    "ru": "Сохранение, история, запись экрана и действия после снимка."
+  },
+  "settings.general.screenshots.title": {
+    "en": "Screenshots",
+    "ru": "Снимки экрана"
+  },
+  "settings.general.section.behavior": {
+    "en": "Behavior",
+    "ru": "Поведение"
+  },
+  "settings.general.section.configuration": {
+    "en": "Configuration",
+    "ru": "Конфигурация"
+  },
+  "settings.header.add_hotkey": {
+    "en": "Add hotkey",
+    "ru": "Добавить сочетание"
+  },
+  "settings.header.edit_preset": {
+    "en": "Edit preset",
+    "ru": "Изменить пресет"
+  },
+  "settings.header.new_preset": {
+    "en": "New preset",
+    "ru": "Новый пресет"
+  },
+  "settings.header.no_shortcuts": {
+    "en": "No shortcuts",
+    "ru": "Нет сочетаний"
+  },
+  "settings.header.paste_hint": {
+    "en": "Paste",
+    "ru": "Вставить"
+  },
+  "settings.header.shortcuts_count": {
+    "en": {
+      "one": "{count} shortcut",
+      "other": "{count} shortcuts"
+    },
+    "ru": {
+      "few": "{count} сочетания",
+      "many": "{count} сочетаний",
+      "one": "{count} сочетание"
+    }
+  },
+  "settings.hotkeys.empty": {
+    "en": "Use Add hotkey to create a shortcut.",
+    "ru": "Нажмите «Добавить сочетание», чтобы создать горячую клавишу."
+  },
+  "settings.hotkeys.hint.copy_screenshot": {
+    "en": "Copy a screenshot to the clipboard.",
+    "ru": "Копирование снимка в буфер обмена."
+  },
+  "settings.hotkeys.hint.pick_format": {
+    "en": "Pick a format before pasting.",
+    "ru": "Выбор формата перед вставкой."
+  },
+  "settings.hotkeys.hint.runs_once": {
+    "en": "Runs once per press.",
+    "ru": "Срабатывает один раз при нажатии."
+  },
+  "settings.hotkeys.modal.action.choose_format": {
+    "en": "Choose format on paste",
+    "ru": "Выбрать формат при вставке"
+  },
+  "settings.hotkeys.modal.action.paste_format": {
+    "en": "Paste as format",
+    "ru": "Вставить в формате"
+  },
+  "settings.hotkeys.modal.action.paste_preset": {
+    "en": "Paste preset",
+    "ru": "Вставить по пресету"
+  },
+  "settings.hotkeys.modal.action_heading": {
+    "en": "Action",
+    "ru": "Действие"
+  },
+  "settings.hotkeys.modal.add_title": {
+    "en": "Add hotkey",
+    "ru": "Добавить сочетание"
+  },
+  "settings.hotkeys.modal.conflict": {
+    "en": "Shortcut already in use",
+    "ru": "Сочетание уже используется"
+  },
+  "settings.hotkeys.modal.edit_title": {
+    "en": "Edit hotkey",
+    "ru": "Изменить сочетание"
+  },
+  "settings.hotkeys.modal.listening": {
+    "en": "Press your shortcut",
+    "ru": "Нажмите сочетание клавиш"
+  },
+  "settings.hotkeys.modal.more_capture_tools": {
+    "en": "More capture tools...",
+    "ru": "Другие инструменты…"
+  },
+  "settings.hotkeys.modal.press_prefix": {
+    "en": "Press",
+    "ru": "Нажмите"
+  },
+  "settings.hotkeys.modal.press_suffix": {
+    "en": "to record",
+    "ru": "для записи"
+  },
+  "settings.hotkeys.modal.record": {
+    "en": "Record",
+    "ru": "Записать"
+  },
+  "settings.hotkeys.modal.rerecord": {
+    "en": "Re-record",
+    "ru": "Перезаписать"
+  },
+  "settings.hotkeys.modal.stop": {
+    "en": "Stop",
+    "ru": "Стоп"
+  },
+  "settings.hotkeys.modal.target_format": {
+    "en": "Target format",
+    "ru": "Целевой формат"
+  },
+  "settings.hotkeys.mouse.left": {
+    "en": "Mouse L",
+    "ru": "ЛКМ"
+  },
+  "settings.hotkeys.mouse.middle": {
+    "en": "Mouse M",
+    "ru": "СКМ"
+  },
+  "settings.hotkeys.mouse.right": {
+    "en": "Mouse R",
+    "ru": "ПКМ"
+  },
+  "settings.hotkeys.mouse.x1": {
+    "en": "Mouse X1",
+    "ru": "Мышь X1"
+  },
+  "settings.hotkeys.mouse.x2": {
+    "en": "Mouse X2",
+    "ru": "Мышь X2"
+  },
+  "settings.hotkeys.quick.capture_area.subtitle": {
+    "en": "Click a window or control, or drag an area.",
+    "ru": "Нажмите на окно или элемент либо выделите область."
+  },
+  "settings.hotkeys.quick.capture_desktop.subtitle": {
+    "en": "Capture every monitor in a single image.",
+    "ru": "Захватить все мониторы одним изображением."
+  },
+  "settings.hotkeys.quick.open_settings.subtitle": {
+    "en": "Bring Picarina to the foreground.",
+    "ru": "Вывести окно Picarina на передний план."
+  },
+  "settings.hotkeys.quick.paste_file.subtitle": {
+    "en": "Keep the original encoding.",
+    "ru": "Сохранить исходное кодирование."
+  },
+  "settings.hotkeys.quick.paste_file.title": {
+    "en": "Paste the original file",
+    "ru": "Вставить исходный файл"
+  },
+  "settings.hotkeys.quick.paste_format.subtitle": {
+    "en": "Choose a format once and skip the picker.",
+    "ru": "Выберите формат один раз, чтобы не открывать меню выбора."
+  },
+  "settings.hotkeys.quick.paste_format.title": {
+    "en": "Paste in a fixed format",
+    "ru": "Вставить в заданном формате"
+  },
+  "settings.hotkeys.quick.paste_preset.subtitle": {
+    "en": "Apply saved settings.",
+    "ru": "Применить сохранённые параметры."
+  },
+  "settings.hotkeys.quick.select_format.subtitle": {
+    "en": "Open the format picker before pasting.",
+    "ru": "Открывать выбор формата перед вставкой."
+  },
+  "settings.hotkeys.quick.select_format.title": {
+    "en": "Choose a format each time",
+    "ru": "Выбирать формат каждый раз"
+  },
+  "settings.hotkeys.quick.studio.subtitle": {
+    "en": "Run this capture tool.",
+    "ru": "Запустить этот инструмент захвата."
+  },
+  "settings.hotkeys.section.global": {
+    "en": "Global shortcuts",
+    "ru": "Глобальные сочетания"
+  },
+  "settings.hotkeys.section.quick_setup": {
+    "en": "Quick setup",
+    "ru": "Быстрая настройка"
+  },
+  "settings.hotkeys.set_shortcut": {
+    "en": "Set shortcut",
+    "ru": "Назначить"
+  },
+  "settings.presets.action_paste": {
+    "en": "Paste: {name}",
+    "ru": "Вставить: {name}"
+  },
+  "settings.presets.editor.name_label": {
+    "en": "Preset name",
+    "ru": "Название пресета"
+  },
+  "settings.presets.editor.name_placeholder": {
+    "en": "Enter a name",
+    "ru": "Введите название"
+  },
+  "settings.presets.explorer.master_subtitle": {
+    "en": "Choose which items appear when you right-click an image.",
+    "ru": "Выберите пункты контекстного меню для изображений."
+  },
+  "settings.presets.explorer.master_title": {
+    "en": "Convert with Picarina",
+    "ru": "Конвертировать с помощью Picarina"
+  },
+  "settings.presets.explorer.preset_item": {
+    "en": "Preset: {name}",
+    "ru": "Пресет: {name}"
+  },
+  "settings.presets.explorer.section": {
+    "en": "File Explorer",
+    "ru": "Проводник"
+  },
+  "settings.presets.library.apply_preset": {
+    "en": "Apply preset",
+    "ru": "Выбрать пресет"
+  },
+  "settings.presets.library.close_list": {
+    "en": "Close list",
+    "ru": "Скрыть список"
+  },
+  "settings.presets.library.empty": {
+    "en": "No saved presets yet.",
+    "ru": "Сохранённых пресетов пока нет."
+  },
+  "settings.presets.library.manage": {
+    "en": "Manage",
+    "ru": "Управление"
+  },
+  "settings.presets.section.saved": {
+    "en": "Saved presets",
+    "ru": "Сохранённые пресеты"
+  },
+  "settings.presets.starter.avatar": {
+    "en": "Avatar",
+    "ru": "Аватар"
+  },
+  "settings.presets.starter.under_500_kb": {
+    "en": "Under 500 KB",
+    "ru": "До 500 КБ"
+  },
+  "settings.presets.starter.web": {
+    "en": "Web",
+    "ru": "Веб"
+  },
+  "settings.presets.toast.duplicate_name": {
+    "en": "A preset with this name already exists",
+    "ru": "Пресет с таким названием уже существует"
+  },
+  "settings.presets.toast.invalid_name": {
+    "en": "Enter a preset name (up to 48 bytes)",
+    "ru": "Введите название пресета (до 48 байт)"
+  },
+  "settings.presets.toast.keep_one_menu_item": {
+    "en": "Keep at least one menu item",
+    "ru": "Оставьте хотя бы один пункт в меню"
+  },
+  "settings.presets.toast.remove_linked_shortcut": {
+    "en": "Remove the linked shortcut in Hotkeys first",
+    "ru": "Сначала удалите связанное сочетание во вкладке «Горячие клавиши»"
+  },
+  "settings.presets.toast.select_another_explorer_item": {
+    "en": "Select another Explorer item first",
+    "ru": "Сначала выберите другой пункт для Проводника"
+  },
+  "settings.reset_modal.confirm": {
+    "en": "Reset settings",
+    "ru": "Сбросить настройки"
+  },
+  "settings.reset_modal.description": {
+    "en": "This restores default options and resets hotkeys back to Ctrl + Alt + V.",
+    "ru": "Параметры вернутся к значениям по умолчанию, а сочетания клавиш — к Ctrl + Alt + V."
+  },
+  "settings.reset_modal.title": {
+    "en": "Reset all settings?",
+    "ru": "Сбросить все настройки?"
+  },
+  "settings.search.autostart": {
+    "en": "launch windows startup background autostart",
+    "ru": "автозапуск запуск windows загрузка фон трей вход"
+  },
+  "settings.search.background_chooser": {
+    "en": "background keyboard chooser picker focus format paste active app",
+    "ru": "фон клавиатура выбор формат фокус вставка активное окно"
+  },
+  "settings.search.capture": {
+    "en": "capture screenshots workflow editor history after capture recording ocr settings",
+    "ru": "захват скриншоты снимки съёмка сценарии редактор история после захвата запись ocr текст настройки"
+  },
+  "settings.search.card_duration": {
+    "en": "card duration time visibility seconds popup",
+    "ru": "карточка уведомление длительность время показ секунды всплывающее"
+  },
+  "settings.search.default_viewer": {
+    "en": "default image viewer choose defaults windows open with file associations formats jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw",
+    "ru": "просмотрщик изображений по умолчанию ассоциации открыть с помощью форматы windows jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw"
+  },
+  "settings.search.empty": {
+    "en": "No matching shortcuts",
+    "ru": "Сочетания не найдены"
+  },
+  "settings.search.explorer_menu": {
+    "en": "file explorer context menu right click view convert with picarina",
+    "ru": "проводник контекстное меню правый клик просмотр конвертировать picarina"
+  },
+  "settings.search.export": {
+    "en": "export json backup save config",
+    "ru": "экспорт json резервная копия сохранить конфигурация настройки"
+  },
+  "settings.search.hint": {
+    "en": "Search settings",
+    "ru": "Поиск по настройкам"
+  },
+  "settings.search.import": {
+    "en": "import json restore load config",
+    "ru": "импорт json восстановить загрузить конфигурация настройки"
+  },
+  "settings.search.jxl_thumbnails": {
+    "en": "file explorer jpeg xl jxl thumbnails previews",
+    "ru": "проводник jpeg xl jxl эскизы миниатюры превью"
+  },
+  "settings.search.language": {
+    "en": "language locale english russian translation",
+    "ru": "язык локаль перевод русский английский интерфейс"
+  },
+  "settings.search.preview_pane": {
+    "en": "file explorer preview pane svg jxl jpeg xl alt p",
+    "ru": "проводник область просмотра предпросмотр svg jxl jpeg xl alt p"
+  },
+  "settings.search.reset": {
+    "en": "reset defaults config clear",
+    "ru": "сброс сбросить умолчание стандартные очистить настройки"
+  },
+  "settings.search.svg_thumbnails": {
+    "en": "file explorer svg thumbnails previews",
+    "ru": "проводник svg эскизы миниатюры превью вектор"
+  },
+  "settings.sidebar.quit": {
+    "en": "Quit",
+    "ru": "Выход"
+  },
+  "settings.sidebar.update_available": {
+    "en": "Update available",
+    "ru": "Доступно обновление"
+  },
+  "settings.tabs.about": {
+    "en": "About",
+    "ru": "О программе"
+  },
+  "settings.tabs.capture": {
+    "en": "Capture",
+    "ru": "Захват"
+  },
+  "settings.tabs.converter": {
+    "en": "Converter",
+    "ru": "Конвертер"
+  },
+  "settings.tabs.general": {
+    "en": "General",
+    "ru": "Общие"
+  },
+  "settings.tabs.hotkeys": {
+    "en": "Hotkeys",
+    "ru": "Горячие клавиши"
+  },
+  "settings.tabs.presets": {
+    "en": "Presets",
+    "ru": "Пресеты"
+  },
+  "settings.tabs.viewer": {
+    "en": "Viewer",
+    "ru": "Просмотр"
+  },
+  "settings.viewer.default_viewer.button": {
+    "en": "Choose defaults",
+    "ru": "Выбрать форматы"
+  },
+  "settings.viewer.default_viewer.subtitle": {
+    "en": "Choose file types in Windows Settings.",
+    "ru": "Выберите типы файлов в Параметрах Windows."
+  },
+  "settings.viewer.default_viewer.title": {
+    "en": "Default image viewer",
+    "ru": "Просмотрщик изображений по умолчанию"
+  },
+  "settings.viewer.jxl_thumbnails.subtitle": {
+    "en": "Show JXL images in File Explorer.",
+    "ru": "Показывать изображения JXL в Проводнике."
+  },
+  "settings.viewer.jxl_thumbnails.title": {
+    "en": "JPEG XL thumbnails",
+    "ru": "Эскизы JPEG XL"
+  },
+  "settings.viewer.preview_pane.subtitle": {
+    "en": "Preview SVG and JXL files with Alt+P.",
+    "ru": "Предпросмотр файлов SVG и JXL по Alt+P."
+  },
+  "settings.viewer.preview_pane.title": {
+    "en": "File Explorer preview pane",
+    "ru": "Область просмотра Проводника"
+  },
+  "settings.viewer.section.windows_integration": {
+    "en": "Windows integration",
+    "ru": "Интеграция с Windows"
+  },
+  "settings.viewer.svg_thumbnails.subtitle": {
+    "en": "Show vector images in File Explorer.",
+    "ru": "Показывать векторные изображения в Проводнике."
+  },
+  "settings.viewer.svg_thumbnails.title": {
+    "en": "SVG thumbnails",
+    "ru": "Эскизы SVG"
+  }
+}

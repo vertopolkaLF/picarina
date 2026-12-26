@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 AppId=Picarina
 AppName=Picarina
 AppVersion={#Version}
@@ -16,6 +16,16 @@ Compression=lzma2
 SolidCompression=yes
 AppMutex=Local\Picarina_SingleInstance_v1
 
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[CustomMessages]
+en.ExplorerMenu=Add View and Convert commands to the File Explorer context menu
+ru.ExplorerMenu=Добавить команды просмотра и конвертации в контекстное меню Проводника
+en.ViewerDefaults=Choose image types for Picarina in Windows Settings
+ru.ViewerDefaults=Выбрать типы изображений для Picarina в параметрах Windows
+
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
@@ -23,13 +33,13 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{userprograms}\Picarina"; Filename: "{app}\picarina.exe"
 
 [Tasks]
-Name: "explorer"; Description: "Add View and Convert commands to the File Explorer context menu"
+Name: "explorer"; Description: "{cm:ExplorerMenu}"
 
 [Run]
 Filename: "{app}\picarina.exe"; Parameters: "--register-viewer"; Flags: runhidden waituntilterminated
 Filename: "{app}\picarina.exe"; Parameters: "--register-explorer-menu"; Tasks: explorer; Flags: runhidden waituntilterminated
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-explorer-menu"; Tasks: not explorer; Flags: runhidden waituntilterminated
-Filename: "{app}\picarina.exe"; Parameters: "--viewer-defaults"; Description: "Choose image types for Picarina in Windows Settings"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\picarina.exe"; Parameters: "--viewer-defaults"; Description: "{cm:ViewerDefaults}"; Flags: postinstall nowait skipifsilent unchecked
 
 [UninstallRun]
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-previews"; RunOnceId: "ExplorerPreviews"; Flags: runhidden waituntilterminated skipifdoesntexist

@@ -49,11 +49,12 @@ where
     F: FnMut(usize),
     S: FnMut(&RgbaImage, usize) -> Res<()>,
 {
+    let lang = ui_lang();
     if duration <= 0.0 {
         duration = probe_length(exe, file)? - start;
     }
     if duration <= 0.0 {
-        return Err("The start point is outside the video.".into());
+        return Err(tr_media_sheet_error_start_outside(lang).into());
     }
     let mut frames = Vec::new();
     let mut labels = Vec::new();
@@ -83,14 +84,14 @@ where
         if collect {
             pixels = pixels.saturating_add(u64::from(frame.width()) * u64::from(frame.height()));
             if pixels > MAX_PIXELS {
-                return Err("Choose a smaller grid or tile width.".into());
+                return Err(tr_media_sheet_error_smaller_grid(lang).into());
             }
             frames.push(frame);
         }
         labels.push(timestamp(seconds));
     }
     if labels.is_empty() {
-        return Err("No frames found in this clip.".into());
+        return Err(tr_media_sheet_error_no_frames(lang).into());
     }
     Ok((frames, labels))
 }
@@ -123,13 +124,14 @@ fn font_db() -> Arc<usvg::fontdb::Database> {
 }
 
 fn render_svg_layer(svg: &str, w: u32, h: u32) -> Res<Vec<u8>> {
+    let lang = ui_lang();
     let mut opts = usvg::Options::default();
     opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
     opts.fontdb = font_db();
     let tree = usvg::Tree::from_str(svg, &opts)
-        .map_err(|_| "Could not render contact sheet layout.".to_string())?;
+        .map_err(|_| tr_media_sheet_error_render_layout(lang).to_string())?;
     let mut pix = tiny_skia::Pixmap::new(w, h)
-        .ok_or_else(|| "Contact sheet dimensions are too large.".to_string())?;
+        .ok_or_else(|| tr_media_sheet_error_too_large(lang).to_string())?;
     resvg::render(&tree, tiny_skia::Transform::identity(), &mut pix.as_mut());
     // Convert premultiplied RGBA from tiny_skia to straight RGBA
     let mut data = pix.take();
@@ -197,8 +199,9 @@ pub(super) fn render_sheet(
     outlines: bool,
     shadows: bool,
 ) -> Res<RgbaImage> {
+    let lang = ui_lang();
     if images.is_empty() || columns < 1 {
-        return Err("Choose at least one image.".into());
+        return Err(tr_media_sheet_error_at_least_one_image(lang).into());
     }
     let cols = columns.min(images.len() as u32);
     let rows = (images.len() as u32).div_ceil(cols);
@@ -214,13 +217,13 @@ pub(super) fn render_sheet(
         .checked_mul(thumb_width)
         .and_then(|v| v.checked_add((cols - 1) * gap))
         .and_then(|v| v.checked_add(padding * 2))
-        .ok_or_else(|| "Contact sheet dimensions overflow.".to_string())?;
+        .ok_or_else(|| tr_media_sheet_error_overflow(lang).to_string())?;
     let height = rows
         .checked_mul(thumb_height + label_height)
         .and_then(|v| v.checked_add((rows - 1) * gap))
         .and_then(|v| v.checked_add(padding * 2))
         .and_then(|v| v.checked_add(heading))
-        .ok_or_else(|| "Contact sheet dimensions overflow.".to_string())?;
+        .ok_or_else(|| tr_media_sheet_error_overflow(lang).to_string())?;
     validate_image_size(width, height)?;
 
     let bg_hex = if dark { "#0E1016" } else { "#FFFFFF" };
@@ -360,12 +363,13 @@ pub(super) fn render_sheet(
     }
 
     RgbaImage::from_raw(width, height, pixels)
-        .ok_or_else(|| "Could not assemble contact sheet.".to_string())
+        .ok_or_else(|| tr_media_sheet_error_assemble(lang).to_string())
 }
 
 pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
     let exe = encoder(prefs)?;
-    let file = pick(VIDEOS)?;
+    let file = pick(&videos_filter(lang))?;
     let fname = file
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
@@ -375,11 +379,15 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| pref_folder(prefs).to_string_lossy().into_owned());
 
-    let sampling_choices: &[&str] = &["From start", "Evenly spaced", "Random per interval"];
+    let sampling_choices: &[&str] = &[
+        tr_media_sheet_sampling_from_start(lang),
+        tr_media_sheet_sampling_evenly(lang),
+        tr_media_sheet_sampling_random(lang),
+    ];
     let dest_choices: &[&str] = &[
-        "Contact sheet",
-        "Individual frames",
-        "Sheet and individual frames",
+        tr_media_sheet_output_sheet(lang),
+        tr_media_sheet_output_frames(lang),
+        tr_media_sheet_output_both(lang),
     ];
     let pref_fmt = pref_format(prefs);
     let mut format_idx = FORMATS
@@ -429,33 +437,56 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
         let export = dest_idx != 0;
         let grid = dest_idx != 1;
         dialog_model(
-            "Video contact sheet",
+            tr_media_sheet_title(lang),
             error,
             vec![
                 field_label(&fname),
-                number_field("Columns", columns, 1..=12, 1, ""),
-                number_field("Rows", rows, 1..=12, 1, ""),
-                number_field("Width (0 = source)", width, 0..=4096, 1, " px"),
-                time_field("Start", start),
-                time_field("Length (0 = all)", length),
-                field_choice("Sampling", sampling_idx, sampling_choices, true),
-                field_choice("Output", dest_idx, dest_choices, true),
-                field_choice("Image format", format_idx, FORMATS, export),
-                field_input("Name suffix", suffix, export),
-                field_input("Output folder", folder_text, export),
-                field_switch("Show first saved frame in Explorer", reveal, export),
-                media_number("Tile gap", gap, 0, 256, " px", grid),
-                media_number("Outer padding", padding, 0, 512, " px", grid),
-                field_switch("Show timestamps", show_ts, grid),
-                field_switch("Video details", metadata, grid),
-                field_switch("Dark background", dark, grid),
-                field_switch("Borders", border, grid),
-                field_switch("Shadows", shadow, grid),
-                field_label(
-                    "Rows times columns sets the number of frames. Cancelling keeps completed files.",
+                number_field(tr_media_sheet_columns(lang), columns, 1..=12, 1, ""),
+                number_field(tr_media_sheet_rows(lang), rows, 1..=12, 1, ""),
+                number_field(
+                    tr_media_field_width_source(lang),
+                    width,
+                    0..=4096,
+                    1,
+                    loc::tr_settings_common_unit_px(lang),
                 ),
+                time_field(tr_media_field_start(lang), start),
+                time_field(tr_media_field_length_all(lang), length),
+                field_choice(
+                    tr_media_sheet_sampling(lang),
+                    sampling_idx,
+                    sampling_choices,
+                    true,
+                ),
+                field_choice(tr_media_sheet_output(lang), dest_idx, dest_choices, true),
+                field_choice(tr_media_sheet_image_format(lang), format_idx, FORMATS, export),
+                field_input(tr_media_sheet_name_suffix(lang), suffix, export),
+                field_input(tr_media_sheet_output_folder(lang), folder_text, export),
+                field_switch(tr_media_sheet_show_first_in_explorer(lang), reveal, export),
+                media_number(
+                    tr_media_sheet_tile_gap(lang),
+                    gap,
+                    0,
+                    256,
+                    loc::tr_settings_common_unit_px(lang),
+                    grid,
+                ),
+                media_number(
+                    tr_media_sheet_outer_padding(lang),
+                    padding,
+                    0,
+                    512,
+                    loc::tr_settings_common_unit_px(lang),
+                    grid,
+                ),
+                field_switch(tr_media_sheet_show_timestamps(lang), show_ts, grid),
+                field_switch(tr_media_sheet_video_details(lang), metadata, grid),
+                field_switch(tr_media_sheet_dark_background(lang), dark, grid),
+                field_switch(tr_media_sheet_borders(lang), border, grid),
+                field_switch(tr_media_sheet_shadows(lang), shadow, grid),
+                field_label(tr_media_sheet_help(lang)),
             ],
-            &["Cancel", "Create"],
+            &[tr_media_action_cancel(lang), tr_media_action_create(lang)],
             606,
             760,
         )
@@ -644,18 +675,16 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
             let count = (cols * r) as usize;
             let tile = parse_number(&width, 0, 4096)?;
             if tile > 0 && tile < 32 {
-                return Err("Use at least 32 pixels or 0 for the source width.".into());
+                return Err(tr_media_sheet_error_min_tile_width(lang).into());
             }
             let space = parse_number(&gap, 0, 256)? as u32;
             let outer = parse_number(&padding, 0, 512)? as u32;
-            let from = read_time(&start).ok_or_else(|| {
-                "Enter non-negative times in seconds or hh:mm:ss.fff.".to_string()
-            })?;
-            let seconds = read_time(&length).ok_or_else(|| {
-                "Enter non-negative times in seconds or hh:mm:ss.fff.".to_string()
-            })?;
+            let from = read_time(&start)
+                .ok_or_else(|| tr_media_error_invalid_time_format(lang).to_string())?;
+            let seconds = read_time(&length)
+                .ok_or_else(|| tr_media_error_invalid_time_format(lang).to_string())?;
             if dest_idx != 0 && !Path::new(&folder_text).is_absolute() {
-                return Err("Choose a full output folder path.".into());
+                return Err(tr_media_sheet_error_full_folder_path(lang).into());
             }
             Ok((cols, count, tile, space, outer, from, seconds))
         })();
@@ -691,8 +720,8 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
     let fname_worker = fname.clone();
 
     let completed = run_with_progress(
-        "Video contact sheet",
-        "Reading video",
+        tr_media_sheet_title(lang),
+        tr_media_sheet_reading_video(lang),
         Some(count as i32),
         move |cancel, status| {
             let save_cb = folder_worker.as_ref().map(|dir| {
@@ -719,7 +748,10 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
                 count,
                 &|| cancel.load(Ordering::SeqCst),
                 |i| {
-                    *status.lock().unwrap() = (format!("Reading frame {i} of {count}"), i as i32);
+                    *status.lock().unwrap() = (
+                        tr_media_sheet_reading_frame(lang, &i.to_string(), &count.to_string()),
+                        i as i32,
+                    );
                 },
                 sampling_idx,
                 save_cb,
@@ -728,9 +760,12 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
 
             if combine && !cancel.load(Ordering::SeqCst) {
                 let title_str = if metadata {
-                    Some(format!(
-                        "{fname_worker}     {file_size_mb:.2} MB     {} frames",
-                        frames.len()
+                    let size_str = format!("{file_size_mb:.2}");
+                    Some(tr_media_sheet_metadata(
+                        lang,
+                        frames.len() as u32,
+                        &fname_worker,
+                        &size_str,
                     ))
                 } else {
                     None
@@ -771,13 +806,17 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
         let preview = fit_image(&sheet, 960);
         let (pw, ph) = preview.dimensions();
         let mut model = dialog_model(
-            "Video contact sheet",
+            tr_media_sheet_title(lang),
             "",
             vec![
-                field_label(&format!("{} \u{00D7} {} px", sheet.width(), sheet.height())),
+                field_label(&tr_media_sheet_dimensions_px(
+                    lang,
+                    &sheet.height().to_string(),
+                    &sheet.width().to_string(),
+                )),
                 field_image(pw, ph, 440),
             ],
-            &["Close", "Save as"],
+            &[tr_media_action_close(lang), tr_media_action_save_as(lang)],
             920,
             600,
         );
@@ -789,7 +828,7 @@ pub(super) fn video_sheet(prefs: &Value) -> Res<()> {
         }
     } else if first_path.is_some() && !reveal {
         if let Some(ref dir) = export_folder {
-            let _ = report("Frames saved", &dir.to_string_lossy());
+            let _ = report(tr_media_sheet_frames_saved(lang), &dir.to_string_lossy());
         }
     }
 

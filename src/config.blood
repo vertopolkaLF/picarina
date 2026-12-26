@@ -40,6 +40,7 @@ pub struct HotkeyBinding {
 
 @derive(Eq, Show, std.Json)
 pub struct AppConfig {
+    pub language: str = "en"
     pub schema_version: u32 = 1u32
     pub auto_update: bool = true
     pub launch_with_windows: bool = true
@@ -89,6 +90,7 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
         i += 1u64
     }
     AppConfig {
+        language: cfg.language.clone()
         schema_version: cfg.schema_version
         auto_update: cfg.auto_update
         background_chooser: cfg.background_chooser
@@ -163,6 +165,7 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
         j += 1u64
     }
     AppConfig {
+        language: normalized_language(cfg.language)
         schema_version: 1u32
         auto_update: cfg.auto_update
         background_chooser: cfg.background_chooser
@@ -402,4 +405,23 @@ pub fn pack_hotkeys_for_win32(cfg: view AppConfig) -> Vec<u8> {
         i += 1u64
     }
     out
+}
+
+fn normalized_language(value: str) -> str {
+    match value { "auto" => "auto", "ru" => "ru", _ => "en" }
+}
+
+fn resolve_language(value: str, system_ru: bool) -> UiLang {
+    if value == "ru" || (value == "auto" && system_ru) { .Ru } else { .En }
+}
+
+// Fast paths must never migrate or save the user's profile.
+@derive(std.Json)
+struct LanguagePreference { language: str = "en" }
+
+fn read_language(path: str) -> str needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { _ => return "en" }
+    let text = try { std.text.from_utf8_slice(bytes.view_of())? } catch { _ => return "en" }
+    let pref = try { std.json.decode<LanguagePreference>(text)? } catch { _ => return "en" }
+    normalized_language(pref.language)
 }

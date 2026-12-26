@@ -51,6 +51,26 @@ test "stepper limits and custom steps do not round manually entered values" {
     assert step_timecode("2.5", -1i32) == "1.5"
 }
 
+test "switching languages keeps the stepper value, selection and step" {
+    let st = AppState.new(default_config())
+    let cmds = ui.Cmds.new<Msg>()
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    st.capture_options.fields = [capture_field("Capture", "ScrollDelay", "Settle time (ms)", .Number, 100i32, 5000i32)]
+    capture_set(mut st.capture_options, 0u64, "123")
+    st.capture_options.pending_write = false
+    let target = InputTarget.Capture { index: 0u64 }
+    update_text_input(mut st, target, .Focus)
+    for language in ["ru", "en"] {
+        update_app(mut st, .SetLanguage { language: language.clone() }, mut cmds)
+        let spec = capture_stepper(st.lang, st.capture_options.fields[0])
+        let expected = if language == "ru" { " мс" } else { " ms" }
+        assert spec.suffix == expected && spec.step == 50i32
+        assert st.capture_options.editors[0].text.selected() == "123"
+        assert capture_value(st.capture_options, "ScrollDelay") == "123" && !st.capture_options.pending_write
+    }
+}
+
 test "studio stepper decorations stay out of the dialog response" {
     let st = AppState.new(default_config())
     let fields: Vec<StudioField> = [StudioField { kind: "input", numeric: true, label: "Frames", value: "9", choices: [],

@@ -10,11 +10,8 @@ use std::{
 };
 use windows::{Media::Ocr::OcrEngine, Win32::System::Com::CoIncrementMTAUsage};
 
-const OCR_UNAVAILABLE: &str =
-    "Windows OCR could not read this image. Select an installed recognition language or try Automatic.";
 const IMAGE_FILTER: &str =
     "Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.svg;*.avif;*.jxl;*.ico;*.heic;*.heif|All files|*.*";
-const SCALES: [&str; 5] = ["Automatic", "100%", "200%", "300%", "400%"];
 const PAGE_LINES: usize = 64;
 
 #[link(name = "user32")]
@@ -29,7 +26,7 @@ fn ensure_mta() -> Res<()> {
     if *MTA.get_or_init(|| unsafe { CoIncrementMTAUsage().is_ok() }) {
         Ok(())
     } else {
-        Err("Windows OCR could not initialize COM MTA.".into())
+        Err(loc::tr_ocr_init(crate::ui_lang()).into())
     }
 }
 
@@ -73,7 +70,6 @@ fn is_cancel(err: &str) -> bool {
     trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("canceled")
         || trimmed.eq_ignore_ascii_case("cancelled")
-        || trimmed.to_ascii_lowercase().contains("cancel")
 }
 
 fn fit_image(img: &RgbaImage, edge: u32) -> Res<RgbaImage> {
@@ -86,8 +82,9 @@ fn fit_image(img: &RgbaImage, edge: u32) -> Res<RgbaImage> {
     let nw = ((f64::from(w) * factor).round() as u32).max(1);
     let nh = ((f64::from(h) * factor).round() as u32).max(1);
     let raw = crate::raster::scale(img.as_raw(), w, h, nw, nh)
-        .ok_or_else(|| "Could not scale image.".to_string())?;
-    RgbaImage::from_raw(nw, nh, raw).ok_or_else(|| "Could not scale image.".to_string())
+        .ok_or_else(|| loc::tr_ocr_scale_error(crate::ui_lang()).to_string())?;
+    RgbaImage::from_raw(nw, nh, raw)
+        .ok_or_else(|| loc::tr_ocr_scale_error(crate::ui_lang()).to_string())
 }
 
 fn to_gray(img: &RgbaImage) -> Vec<u8> {
@@ -110,10 +107,10 @@ fn recognize_text(
     scale: u32,
 ) -> Res<String> {
     if w == 0 || h == 0 || w.max(h) > 4096 || language.len() > 85 {
-        return Err(OCR_UNAVAILABLE.into());
+        return Err(loc::tr_ocr_unavailable(crate::ui_lang()).into());
     }
     let words = crate::ocr::recognize(gray, w, h, language, scale.clamp(0, 4))
-        .map_err(|_| OCR_UNAVAILABLE.to_string())?;
+        .map_err(|_| loc::tr_ocr_unavailable(crate::ui_lang()).to_string())?;
     let mut text = String::new();
     let mut previous = 0u32;
     for (line, _bounds, word) in words {
@@ -131,7 +128,7 @@ fn recognize_text(
 }
 
 fn available_languages() -> Vec<String> {
-    let mut result = vec!["Automatic".to_string()];
+    let mut result = vec![loc::tr_ocr_auto(crate::ui_lang()).to_string()];
     if ensure_mta().is_err() {
         return result;
     }
@@ -195,7 +192,7 @@ fn open_preferences() -> Res<()> {
 /// Recognize text in `img` using Windows OCR on an MTA worker thread.
 pub(super) fn ocr(img: &RgbaImage, prefs: &Value) -> Res<String> {
     if img.width() == 0 || img.height() == 0 {
-        return Err(OCR_UNAVAILABLE.into());
+        return Err(loc::tr_ocr_unavailable(crate::ui_lang()).into());
     }
     ensure_mta()?;
     let fitted = fit_image(img, 4096)?;
@@ -212,7 +209,7 @@ pub(super) fn ocr(img: &RgbaImage, prefs: &Value) -> Res<String> {
     // Complete them in the MTA, outside any calling STA thread.
     std::thread::spawn(move || recognize_text(&gray, w, h, join, &language, scale))
         .join()
-        .map_err(|_| OCR_UNAVAILABLE.to_string())?
+        .map_err(|_| loc::tr_ocr_unavailable(crate::ui_lang()).to_string())?
 }
 
 /// Decode all QR codes in `img`, returning an empty string if none match.
@@ -237,7 +234,7 @@ pub(super) fn qr(img: &RgbaImage) -> Res<String> {
         )
     };
     if count < 0 {
-        return Err("QR decoding failed.".into());
+        return Err(loc::tr_ocr_qr_error(crate::ui_lang()).into());
     }
     Ok(data
         .split(|n| *n == 0)
@@ -443,7 +440,16 @@ impl ReviewState {
         let worker = OcrWorker::new()?;
         let mut state = Self {
             languages,
-            scales: SCALES.iter().map(|s| (*s).to_string()).collect(),
+            scales: [
+                loc::tr_ocr_auto(crate::ui_lang()),
+                "100%",
+                "200%",
+                "300%",
+                "400%",
+            ]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
             lang_idx,
             scale_idx,
             join,
@@ -466,7 +472,7 @@ impl ReviewState {
 
     fn set_image(&mut self, img: RgbaImage, path: Option<PathBuf>) {
         if img.width() == 0 || img.height() == 0 {
-            self.status = "Image is empty.".into();
+            self.status = loc::tr_ocr_empty(crate::ui_lang()).into();
             return;
         }
         match fit_image(&img, 960) {
@@ -503,7 +509,7 @@ impl ReviewState {
             String::new()
         };
         self.working = true;
-        self.status = "Recognizing on this computer…".into();
+        self.status = loc::tr_ocr_working(crate::ui_lang()).into();
         self.worker.submit(OcrJob {
             revision: self.revision,
             gray,
@@ -534,7 +540,7 @@ impl ReviewState {
     fn result_text(&self) -> Res<String> {
         let text = self.full_text();
         if self.working || text.trim().is_empty() {
-            return Err("There is no recognized text to save.".into());
+            return Err(loc::tr_ocr_nothing(crate::ui_lang()).into());
         }
         Ok(text)
     }
@@ -551,18 +557,16 @@ impl ReviewState {
             Ok(text) => {
                 self.set_text(&text);
                 if text.trim().is_empty() {
-                    self.status = "No text found. Try another language or scale.".into();
+                    self.status = loc::tr_ocr_not_found(crate::ui_lang()).into();
                 } else if self.auto_copy && !text.is_empty() {
                     match copy_text(&text) {
                         Ok(()) => {
-                            self.status = "Text copied. Edit below to correct the result.".into();
+                            self.status = loc::tr_ocr_review(crate::ui_lang()).into();
                         }
                         Err(e) => self.status = e,
                     }
                 } else {
-                    self.status =
-                        "You can edit this text. Changing recognition settings replaces edits."
-                            .into();
+                    self.status = loc::tr_ocr_editable(crate::ui_lang()).into();
                 }
             }
             Err(e) => self.status = e,
@@ -659,7 +663,7 @@ impl ReviewState {
             }
             ReviewAction::Copy => {
                 match self.result_text().and_then(|text| copy_text(&text)) {
-                    Ok(()) => self.status = "Text copied.".into(),
+                    Ok(()) => self.status = loc::tr_ocr_copied(crate::ui_lang()).into(),
                     Err(e) => self.status = e,
                 }
                 false
@@ -678,17 +682,20 @@ impl ReviewState {
                     .and_then(|p| p.file_stem())
                     .and_then(|s| s.to_str())
                     .filter(|s| !s.is_empty())
-                    .unwrap_or("Recognized text");
+                    .unwrap_or(loc::tr_ocr_title(crate::ui_lang()));
                 match choose_save("Text|*.txt", default_name) {
                     Ok(file) => {
                         if !file
                             .extension()
                             .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
                         {
-                            self.status = "Save recognized text as a .txt file.".into();
+                            self.status = loc::tr_ocr_txt(crate::ui_lang()).into();
                         } else {
                             match write_atomic(&file, text.as_bytes()) {
-                                Ok(()) => self.status = format!("Saved {}", file.display()),
+                                Ok(()) => {
+                                    self.status =
+                                        loc::tr_ocr_saved(crate::ui_lang(), &file.to_string_lossy())
+                                }
                                 Err(e) => self.status = e,
                             }
                         }
@@ -750,9 +757,21 @@ impl ReviewState {
         };
 
         // Source controls
-        push_button("Select region", true, ReviewAction::SelectRegion);
-        push_button("Select image", false, ReviewAction::SelectImage);
-        push_button("Clipboard", false, ReviewAction::Clipboard);
+        push_button(
+            loc::tr_ocr_region(crate::ui_lang()),
+            true,
+            ReviewAction::SelectRegion,
+        );
+        push_button(
+            loc::tr_ocr_image(crate::ui_lang()),
+            false,
+            ReviewAction::SelectImage,
+        );
+        push_button(
+            loc::tr_ocr_clipboard(crate::ui_lang()),
+            false,
+            ReviewAction::Clipboard,
+        );
 
         // Preview image
         let (pw, ph) = self.preview.dimensions();
@@ -765,7 +784,7 @@ impl ReviewState {
         self.bindings.push(ReviewBinding::Language);
         fields.push(form_field(
             "choice",
-            "Language",
+            loc::tr_ocr_language(crate::ui_lang()),
             &self.lang_idx.to_string(),
             true,
             false,
@@ -777,7 +796,7 @@ impl ReviewState {
         self.bindings.push(ReviewBinding::Scale);
         fields.push(form_field(
             "choice",
-            "Scale",
+            loc::tr_ocr_scale(crate::ui_lang()),
             &self.scale_idx.to_string(),
             true,
             false,
@@ -789,7 +808,7 @@ impl ReviewState {
         self.bindings.push(ReviewBinding::Join);
         fields.push(form_field(
             "switch",
-            "Single line",
+            loc::tr_ocr_single(crate::ui_lang()),
             if self.join { "true" } else { "false" },
             true,
             false,
@@ -801,7 +820,7 @@ impl ReviewState {
         self.bindings.push(ReviewBinding::AutoCopy);
         fields.push(form_field(
             "switch",
-            "Auto-copy",
+            loc::tr_ocr_automatic_copy(crate::ui_lang()),
             if self.auto_copy { "true" } else { "false" },
             true,
             false,
@@ -837,9 +856,9 @@ impl ReviewState {
             0,
             0,
             &[
-                "Copy".to_string(),
-                "Save text".to_string(),
-                "Recognize again".to_string(),
+                loc::tr_ocr_copy(crate::ui_lang()).to_string(),
+                loc::tr_ocr_save(crate::ui_lang()).to_string(),
+                loc::tr_ocr_repeat(crate::ui_lang()).to_string(),
             ],
         ));
 
@@ -860,7 +879,7 @@ impl ReviewState {
                 self.bindings.push(ReviewBinding::None);
                 fields.push(form_field(
                     "button",
-                    "Previous lines",
+                    loc::tr_ocr_prev(crate::ui_lang()),
                     &idx.to_string(),
                     true,
                     false,
@@ -873,7 +892,7 @@ impl ReviewState {
                 let line_label = if self.lines.len() == 1 {
                     String::new()
                 } else {
-                    format!("Line {}", i + 1)
+                    loc::tr_ocr_line(crate::ui_lang(), &(i + 1).to_string())
                 };
                 self.bindings.push(ReviewBinding::Line(i));
                 fields.push(form_field(
@@ -893,7 +912,7 @@ impl ReviewState {
                 self.bindings.push(ReviewBinding::None);
                 fields.push(form_field(
                     "button",
-                    "Next lines",
+                    loc::tr_ocr_next(crate::ui_lang()),
                     &idx.to_string(),
                     true,
                     false,
@@ -907,7 +926,7 @@ impl ReviewState {
                 self.bindings.push(ReviewBinding::None);
                 fields.push(form_field(
                     "button",
-                    "Add line",
+                    loc::tr_ocr_add(crate::ui_lang()),
                     &add_idx.to_string(),
                     true,
                     false,
@@ -921,7 +940,7 @@ impl ReviewState {
                     self.bindings.push(ReviewBinding::None);
                     fields.push(form_field(
                         "button",
-                        "Remove last line",
+                        loc::tr_ocr_remove(crate::ui_lang()),
                         &rem_idx.to_string(),
                         true,
                         false,
@@ -935,10 +954,10 @@ impl ReviewState {
 
         json!({
             "kind": "dialog",
-            "title": "Recognized text",
+            "title": loc::tr_ocr_title(crate::ui_lang()),
             "body": "",
             "fields": fields,
-            "buttons": ["Close"],
+            "buttons": [loc::tr_ocr_close(crate::ui_lang())],
             "width": 762,
             "height": 710,
             "pw": pw,
@@ -954,7 +973,7 @@ impl ReviewState {
 /// Show the live OCR review dialog for `img`.
 pub(super) fn review(img: &RgbaImage, prefs: &Value) -> Res<()> {
     if img.width() == 0 || img.height() == 0 {
-        return Err("Image is empty.".into());
+        return Err(loc::tr_ocr_empty(crate::ui_lang()).into());
     }
     let mut state = ReviewState::new(img, prefs)?;
     let initial = state.build_model();
@@ -993,7 +1012,7 @@ fn pin_model(
     let (px, py) = pos.unwrap_or((0, 0));
     json!({
         "kind": "dialog",
-        "title": "Pinned image",
+        "title": loc::tr_ocr_pinned(crate::ui_lang()),
         "body": "",
         "fields": [],
         "buttons": [],
@@ -1027,7 +1046,7 @@ fn pin_model(
 /// Pin `img` on screen using the Blood floating panel protocol, reloading pin options on change.
 pub(super) fn pin(img: &RgbaImage, pos: Option<(i32, i32)>, prefs: &Value) -> Res<()> {
     if img.width() == 0 || img.height() == 0 {
-        return Err("Image is empty.".into());
+        return Err(loc::tr_ocr_empty(crate::ui_lang()).into());
     }
     let preview = fit_image(img, 4096)?;
     let root = data_dir();
@@ -1100,4 +1119,15 @@ pub(super) fn unpin() -> Res<()> {
         EnumWindows(close_pinned_window, flag.as_ptr() as isize);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    #[test]
+    fn cancellation_does_not_match_arbitrary_file_names() {
+        assert!(is_cancel(""));
+        assert!(!is_cancel("Cannot decode canceled-document.png"));
+        assert_eq!(loc::tr_ocr_line(loc::UiLang::Ru, "21"), "Строка 21");
+    }
 }

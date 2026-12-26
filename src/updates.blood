@@ -1,9 +1,44 @@
 namespace picarina
 
+@derive(Copy, Eq, std.Json)
+pub enum UpdateStatus {
+    Unconfigured
+    NoRepo
+    Cancelled
+    Waiting
+    Ready
+    Available
+    Current
+    Failed
+    CheckFailed
+    Unavailable
+    Downloading
+    Checking
+    InstallFailed
+}
+
+fn update_status_label(lang: UiLang, status: UpdateStatus) -> str {
+    match status {
+        .Unconfigured => tr_updates_unconfigured(lang)
+        .NoRepo => tr_updates_no_repo(lang)
+        .Cancelled => tr_updates_cancelled(lang)
+        .Waiting => tr_updates_waiting(lang)
+        .Ready => tr_updates_ready(lang)
+        .Available => tr_updates_available(lang)
+        .Current => tr_updates_current(lang)
+        .Failed => tr_updates_failed(lang)
+        .CheckFailed => tr_updates_check_failed(lang)
+        .Unavailable => tr_updates_unavailable(lang)
+        .Downloading => tr_updates_downloading(lang)
+        .Checking => tr_updates_checking(lang)
+        .InstallFailed => tr_updates_install_failed(lang)
+    }
+}
+
 @derive(std.Json)
 pub struct Updates {
     pub available: str = ""
-    pub status: str = "Update source not configured."
+    pub status: UpdateStatus = .Unconfigured
     pub check: bool = false
     pub install: bool = false
     pub busy: bool = false
@@ -34,7 +69,7 @@ fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
     if RELEASE_REPO.is_empty() {
         if !state.updates.check { return false }
         state.updates.check = false
-        state.updates.status = "No GitHub repository configured."
+        state.updates.status = .NoRepo
         return true
     }
     if state.updates.busy {
@@ -44,7 +79,7 @@ fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
         if state.updates.downloading && !state.updates.manual && !state.config.auto_update {
             let _ = update_command(5i32)
             state.updates.busy = false
-            state.updates.status = "Automatic installation cancelled."
+            state.updates.status = .Cancelled
             return true
         }
         if now < state.updates.next_poll { return false }
@@ -53,7 +88,7 @@ fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
         if rc == -1i32 { return false }
         if rc > 0i32 && state.updates.downloading {
             state.updates.ready = true
-            state.updates.status = if state.updates.manual { "Waiting for active tasks to finish." } else { "Ready. Close settings to install." }
+            state.updates.status = if state.updates.manual { .Waiting } else { .Ready }
             if !update_idle(state) || (!state.updates.manual && state.settings_visible) { return true }
             let (ack, _) = update_command(if state.settings_visible { 4i32 } else { 6i32 })
             if ack == 0i32 {
@@ -63,14 +98,14 @@ fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
         } else if rc > 0i32 {
             state.updates.available = version
             state.updates.auto_pending = true
-            state.updates.status = "A new release is available."
+            state.updates.status = .Available
         } else if rc == 0i32 {
             state.updates.available = ""
             state.updates.auto_pending = false
-            state.updates.status = "No updates available."
+            state.updates.status = .Current
         }
         if rc < 0i32 || state.updates.downloading {
-            state.updates.status = if state.updates.downloading { "Update failed. Try again." } else { "Check failed. Try again." }
+            state.updates.status = if state.updates.downloading { .Failed } else { .CheckFailed }
         }
         state.updates.busy = false
         return true
@@ -87,6 +122,6 @@ fn tick_updates(mut state: AppState) -> bool needs { Win32Sys } {
     state.updates.auto_pending = false
     let (rc, _) = update_command(if install { 2i32 } else { 1i32 })
     state.updates.busy = rc == 0i32
-    state.updates.status = if rc != 0i32 { "Updater unavailable." } else if install { "Downloading and verifying..." } else { "Checking GitHub..." }
+    state.updates.status = if rc != 0i32 { .Unavailable } else if install { .Downloading } else { .Checking }
     true
 }

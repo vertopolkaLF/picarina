@@ -26,7 +26,7 @@ test "updates wait between files in a running batch" {
 test "available update renders on sidebar and About tab" {
     let st = AppState.new(default_config())
     st.updates.available = "1.10.0"
-    st.updates.status = "A new release is available."
+    st.updates.status = .Available
     st.config.auto_update = false
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 800.0, 600.0)
@@ -38,4 +38,14 @@ test "available update renders on sidebar and About tab" {
         draw_settings_window(s, mut v)
     }
     assert st.updates.available == "1.10.0"
+}
+
+test "An active update keeps its status when switching languages" {
+    let st = AppState.new(default_config())
+    st.updates.status = .Downloading
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
+    assert update_status_label(st.lang, st.updates.status) == "Скачивание и проверка…"
+    update_app(mut st, .SetLanguage { language: "en" }, mut cmds)
+    assert update_status_label(st.lang, st.updates.status) == "Downloading and verifying..."
 }

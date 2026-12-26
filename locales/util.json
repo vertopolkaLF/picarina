@@ -1,0 +1,697 @@
+{
+  "util.action.apply": {
+    "en": "Apply",
+    "ru": "Применить"
+  },
+  "util.action.browse": {
+    "en": "Browse",
+    "ru": "Обзор"
+  },
+  "util.action.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "util.action.choose_destination": {
+    "en": "Choose destination",
+    "ru": "Выбрать папку"
+  },
+  "util.action.close": {
+    "en": "Close",
+    "ru": "Закрыть"
+  },
+  "util.action.combine": {
+    "en": "Combine",
+    "ru": "Объединить"
+  },
+  "util.action.copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
+  "util.action.copy_color": {
+    "en": "Copy color",
+    "ru": "Копировать цвет"
+  },
+  "util.action.copy_image": {
+    "en": "Copy image",
+    "ru": "Копировать изображение"
+  },
+  "util.action.create": {
+    "en": "Create",
+    "ru": "Создать"
+  },
+  "util.action.edit": {
+    "en": "Edit",
+    "ru": "Изменить"
+  },
+  "util.action.preview": {
+    "en": "Preview",
+    "ru": "Предпросмотр"
+  },
+  "util.action.remove": {
+    "en": "Remove",
+    "ru": "Удалить"
+  },
+  "util.action.restore": {
+    "en": "Restore",
+    "ru": "Восстановить"
+  },
+  "util.action.save_as": {
+    "en": "Save as",
+    "ru": "Сохранить как"
+  },
+  "util.action.start": {
+    "en": "Start",
+    "ru": "Запустить"
+  },
+  "util.action.stop": {
+    "en": "Stop",
+    "ru": "Остановить"
+  },
+  "util.appearance.analysis_dimensions": {
+    "en": "{width} × {height} px",
+    "ru": "{width} × {height} пикс."
+  },
+  "util.appearance.analysis_empty": {
+    "en": "Empty image.",
+    "ru": "Пустое изображение."
+  },
+  "util.appearance.analysis_entry": {
+    "en": "#{hex}   {percent}%     White {white}     Black {black}",
+    "ru": "#{hex}   {percent}%     Белый {white}     Чёрный {black}"
+  },
+  "util.appearance.analysis_footnote": {
+    "en": "Estimated from a 1,024 px sample grouped by nearby colors. Ratios use WCAG relative luminance.",
+    "ru": "Оценка по выборке 1 024 пикс. с группировкой близких цветов. Контраст рассчитан по относительной яркости WCAG."
+  },
+  "util.appearance.analysis_frequent": {
+    "en": "Frequent colors",
+    "ru": "Частые цвета"
+  },
+  "util.appearance.analysis_summary": {
+    "en": "Average color   {color}     Transparent pixels   {transparent}%",
+    "ru": "Средний цвет   {color}     Прозрачные пиксели   {transparent}%"
+  },
+  "util.appearance.analysis_title": {
+    "en": "Image analysis",
+    "ru": "Анализ изображения"
+  },
+  "util.appearance.error_color_empty": {
+    "en": "Color value cannot be empty.",
+    "ru": "Значение цвета не может быть пустым."
+  },
+  "util.appearance.error_color_invalid": {
+    "en": "Invalid color '{value}'.",
+    "ru": "Недопустимый цвет «{value}»."
+  },
+  "util.appearance.error_color_unknown": {
+    "en": "Unknown color '{value}'.",
+    "ru": "Неизвестный цвет «{value}»."
+  },
+  "util.appearance.error_flip": {
+    "en": "Could not flip image.",
+    "ru": "Не удалось отразить изображение."
+  },
+  "util.appearance.error_flip_invalid": {
+    "en": "Invalid flipped image.",
+    "ru": "Недопустимое отражённое изображение."
+  },
+  "util.appearance.error_frame_invalid": {
+    "en": "Invalid framed image.",
+    "ru": "Недопустимое изображение в рамке."
+  },
+  "util.appearance.error_image_size": {
+    "en": "Choose an image up to 64 megapixels and 65,535 pixels per side.",
+    "ru": "Выберите изображение не более 64 мегапикселей и до 65 535 пикселей по каждой стороне."
+  },
+  "util.appearance.error_rotate_invalid": {
+    "en": "Invalid rotated image.",
+    "ru": "Недопустимое повёрнутое изображение."
+  },
+  "util.appearance.error_rotate_multiple": {
+    "en": "Rotation must be a multiple of 90 degrees.",
+    "ru": "Угол поворота должен быть кратен 90 градусам."
+  },
+  "util.appearance.error_scale": {
+    "en": "Could not scale image.",
+    "ru": "Не удалось масштабировать изображение."
+  },
+  "util.appearance.error_watermark_bounds": {
+    "en": "Invalid watermark bounds.",
+    "ru": "Недопустимые границы водяного знака."
+  },
+  "util.appearance.error_watermark_empty": {
+    "en": "Enter some watermark text.",
+    "ru": "Введите текст водяного знака."
+  },
+  "util.appearance.error_watermark_render": {
+    "en": "Watermark rendering failed: {error}",
+    "ru": "Не удалось отрисовать водяной знак: {error}"
+  },
+  "util.batch.effect": {
+    "en": "Effect",
+    "ru": "Эффект"
+  },
+  "util.batch.error_invalid_strength": {
+    "en": "Invalid strength",
+    "ru": "Недопустимая сила эффекта"
+  },
+  "util.batch.error_invalid_target_size": {
+    "en": "Invalid target size",
+    "ru": "Недопустимый целевой размер"
+  },
+  "util.batch.font_size": {
+    "en": "Font size",
+    "ru": "Размер шрифта"
+  },
+  "util.batch.format": {
+    "en": "Format",
+    "ru": "Формат"
+  },
+  "util.batch.keep_aspect_ratio": {
+    "en": "Keep aspect ratio",
+    "ru": "Сохранять пропорции"
+  },
+  "util.batch.longest_side": {
+    "en": "Longest side",
+    "ru": "Длинная сторона"
+  },
+  "util.batch.max_height": {
+    "en": "Maximum height",
+    "ru": "Максимальная высота"
+  },
+  "util.batch.max_width": {
+    "en": "Maximum width",
+    "ru": "Максимальная ширина"
+  },
+  "util.batch.opacity_percent": {
+    "en": "Opacity",
+    "ru": "Непрозрачность"
+  },
+  "util.batch.preset": {
+    "en": "Preset",
+    "ru": "Пресет"
+  },
+  "util.batch.saved_files": {
+    "en": {
+      "one": "Saved {count} file in {folder}",
+      "other": "Saved {count} files in {folder}"
+    },
+    "ru": {
+      "one": "Сохранён {count} файл в {folder}",
+      "few": "Сохранено {count} файла в {folder}",
+      "many": "Сохранено {count} файлов в {folder}"
+    }
+  },
+  "util.batch.single_effect": {
+    "en": "Single effect",
+    "ru": "Один эффект"
+  },
+  "util.batch.strength": {
+    "en": "Strength",
+    "ru": "Сила"
+  },
+  "util.batch.title_effects": {
+    "en": "Batch effects",
+    "ru": "Пакетные эффекты"
+  },
+  "util.batch.title_icons": {
+    "en": "Create Windows icons",
+    "ru": "Создание значков Windows"
+  },
+  "util.batch.title_remove_meta": {
+    "en": "Remove metadata",
+    "ru": "Удаление метаданных"
+  },
+  "util.batch.title_resize": {
+    "en": "Resize and convert",
+    "ru": "Изменение размера и конвертация"
+  },
+  "util.batch.title_thumbnails": {
+    "en": "Make thumbnails",
+    "ru": "Создание миниатюр"
+  },
+  "util.batch.title_watermark": {
+    "en": "Watermark images",
+    "ru": "Водяной знак на изображениях"
+  },
+  "util.batch.watermark": {
+    "en": "Watermark",
+    "ru": "Водяной знак"
+  },
+  "util.borderless.error_cannot_change": {
+    "en": "Cannot change this window.",
+    "ru": "Не удалось изменить это окно."
+  },
+  "util.borderless.fill_monitor": {
+    "en": "Fill the current monitor",
+    "ru": "Заполнить текущий монитор"
+  },
+  "util.borderless.restore_hint": {
+    "en": "Close this panel to restore the window.",
+    "ru": "Закройте эту панель, чтобы восстановить окно."
+  },
+  "util.borderless.title": {
+    "en": "Borderless window",
+    "ru": "Окно без рамки"
+  },
+  "util.clipboard.image_title": {
+    "en": "Clipboard image",
+    "ru": "Изображение из буфера"
+  },
+  "util.clipboard.text_title": {
+    "en": "Clipboard text",
+    "ru": "Текст из буфера"
+  },
+  "util.combine.combined_title": {
+    "en": "Combined image",
+    "ru": "Объединённое изображение"
+  },
+  "util.combine.dimensions_px": {
+    "en": "{width} x {height} px",
+    "ru": "{width} x {height} пикс."
+  },
+  "util.combine.direction": {
+    "en": "Direction",
+    "ru": "Направление"
+  },
+  "util.combine.direction_horizontal": {
+    "en": "Horizontal",
+    "ru": "Горизонтально"
+  },
+  "util.combine.direction_vertical": {
+    "en": "Vertical",
+    "ru": "Вертикально"
+  },
+  "util.combine.error_fewer_or_smaller": {
+    "en": "Choose fewer or smaller images.",
+    "ru": "Выберите меньше изображений или изображения меньшего размера."
+  },
+  "util.combine.error_max_images": {
+    "en": "Choose up to 4096 images.",
+    "ru": "Выберите не более 4096 изображений."
+  },
+  "util.combine.gap": {
+    "en": "Gap",
+    "ru": "Отступ"
+  },
+  "util.combine.title": {
+    "en": "Combine images",
+    "ru": "Объединение изображений"
+  },
+  "util.compare.error_same_dimensions": {
+    "en": "Choose two images with the same dimensions.",
+    "ru": "Выберите два изображения одинакового размера."
+  },
+  "util.compare.pixels_differ": {
+    "en": {
+      "one": "{count} pixel differs",
+      "other": "{count} pixels differ"
+    },
+    "ru": {
+      "one": "Отличается {count} пиксель",
+      "few": "Отличаются {count} пикселя",
+      "many": "Отличается {count} пикселей"
+    }
+  },
+  "util.compare.title": {
+    "en": "Compare images",
+    "ru": "Сравнение изображений"
+  },
+  "util.effect.blur": {
+    "en": "Blur",
+    "ru": "Размытие"
+  },
+  "util.effect.brightness": {
+    "en": "Brightness",
+    "ru": "Яркость"
+  },
+  "util.effect.contrast": {
+    "en": "Contrast",
+    "ru": "Контраст"
+  },
+  "util.effect.duotone": {
+    "en": "Duotone",
+    "ru": "Два тона"
+  },
+  "util.effect.edge_detection": {
+    "en": "Edge detection",
+    "ru": "Выделение краёв"
+  },
+  "util.effect.emboss": {
+    "en": "Emboss",
+    "ru": "Тиснение"
+  },
+  "util.effect.exposure": {
+    "en": "Exposure",
+    "ru": "Экспозиция"
+  },
+  "util.effect.gamma": {
+    "en": "Gamma",
+    "ru": "Гамма"
+  },
+  "util.effect.grayscale": {
+    "en": "Grayscale",
+    "ru": "Оттенки серого"
+  },
+  "util.effect.highlights": {
+    "en": "Highlights",
+    "ru": "Светлые участки"
+  },
+  "util.effect.hue": {
+    "en": "Hue",
+    "ru": "Оттенок"
+  },
+  "util.effect.invert": {
+    "en": "Invert",
+    "ru": "Инверсия"
+  },
+  "util.effect.noise": {
+    "en": "Noise",
+    "ru": "Шум"
+  },
+  "util.effect.opacity": {
+    "en": "Opacity",
+    "ru": "Непрозрачность"
+  },
+  "util.effect.original": {
+    "en": "Original",
+    "ru": "Оригинал"
+  },
+  "util.effect.pixelate": {
+    "en": "Pixelate",
+    "ru": "Пикселизация"
+  },
+  "util.effect.posterize": {
+    "en": "Posterize",
+    "ru": "Постеризация"
+  },
+  "util.effect.remove_edge_color": {
+    "en": "Remove edge color",
+    "ru": "Убрать цвет края"
+  },
+  "util.effect.saturation": {
+    "en": "Saturation",
+    "ru": "Насыщенность"
+  },
+  "util.effect.sepia": {
+    "en": "Sepia",
+    "ru": "Сепия"
+  },
+  "util.effect.shadows": {
+    "en": "Shadows",
+    "ru": "Тени"
+  },
+  "util.effect.sharpen": {
+    "en": "Sharpen",
+    "ru": "Резкость"
+  },
+  "util.effect.solarize": {
+    "en": "Solarize",
+    "ru": "Соляризация"
+  },
+  "util.effect.threshold": {
+    "en": "Threshold",
+    "ru": "Порог"
+  },
+  "util.effect.trim_borders": {
+    "en": "Trim borders",
+    "ru": "Обрезать поля"
+  },
+  "util.effect.vibrance": {
+    "en": "Vibrance",
+    "ru": "Красочность"
+  },
+  "util.effect.vignette": {
+    "en": "Vignette",
+    "ru": "Виньетка"
+  },
+  "util.effect.warmth": {
+    "en": "Warmth",
+    "ru": "Теплота"
+  },
+  "util.error.enter_value_between": {
+    "en": "Enter a value between {min} and {max}.",
+    "ru": "Введите значение от {min} до {max}."
+  },
+  "util.error.unknown_tool": {
+    "en": "Unknown tool",
+    "ru": "Неизвестный инструмент"
+  },
+  "util.error.unknown_utility": {
+    "en": "Unknown utility",
+    "ru": "Неизвестная утилита"
+  },
+  "util.filter.all_files": {
+    "en": "All files",
+    "ru": "Все файлы"
+  },
+  "util.filter.images": {
+    "en": "Images",
+    "ru": "Изображения"
+  },
+  "util.filter.onnx": {
+    "en": "ONNX model",
+    "ru": "Модель ONNX"
+  },
+  "util.filter.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "util.hash.title": {
+    "en": "File hashes",
+    "ru": "Хеши файлов"
+  },
+  "util.index.bytes": {
+    "en": {
+      "one": "{count} byte",
+      "other": "{count} bytes"
+    },
+    "ru": {
+      "one": "{count} байт",
+      "few": "{count} байта",
+      "many": "{count} байт"
+    }
+  },
+  "util.index.bytes_large": {
+    "en": "{size} bytes",
+    "ru": "{size} байт"
+  },
+  "util.index.error_smaller_dir": {
+    "en": "Select a smaller directory.",
+    "ru": "Выберите папку меньшего размера."
+  },
+  "util.index.files": {
+    "en": {
+      "one": "{count} file",
+      "other": "{count} files"
+    },
+    "ru": {
+      "one": "{count} файл",
+      "few": "{count} файла",
+      "many": "{count} файлов"
+    }
+  },
+  "util.index.title": {
+    "en": "Folder index",
+    "ru": "Индекс папки"
+  },
+  "util.inspect.error_unavailable": {
+    "en": "This window is no longer available.",
+    "ru": "Это окно больше недоступно."
+  },
+  "util.inspect.report": {
+    "en": "{title}\n\nClass   {class_name}\nPosition   {x}, {y}\nSize   {width} x {height} px\nWindow   {handle}\nProcess   {pid}\nThread   {thread}\nStyle   0x{style}\nExtended style   0x{ex_style}",
+    "ru": "{title}\n\nКласс   {class_name}\nПозиция   {x}, {y}\nРазмер   {width} x {height} пикс.\nОкно   {handle}\nПроцесс   {pid}\nПоток   {thread}\nСтиль   0x{style}\nРасширенный стиль   0x{ex_style}"
+  },
+  "util.inspect.title": {
+    "en": "Window information",
+    "ru": "Сведения об окне"
+  },
+  "util.metadata.title": {
+    "en": "File metadata",
+    "ru": "Метаданные файла"
+  },
+  "util.monitor_test.title": {
+    "en": "Monitor test",
+    "ru": "Тест монитора"
+  },
+  "util.network.rates": {
+    "en": "{name}\nReceived   {received} KiB/s      Sent   {sent} KiB/s",
+    "ru": "{name}\nПолучено   {received} КиБ/с      Отправлено   {sent} КиБ/с"
+  },
+  "util.network.title": {
+    "en": "Network monitor",
+    "ru": "Монитор сети"
+  },
+  "util.palette.background": {
+    "en": "Background",
+    "ru": "Фон"
+  },
+  "util.palette.contrast_ratio": {
+    "en": "Contrast   {ratio} : 1",
+    "ru": "Контраст   {ratio} : 1"
+  },
+  "util.palette.copy_as": {
+    "en": "Copy as",
+    "ru": "Копировать как"
+  },
+  "util.palette.foreground": {
+    "en": "Foreground",
+    "ru": "Передний план"
+  },
+  "util.palette.title": {
+    "en": "Color picker",
+    "ru": "Выбор цвета"
+  },
+  "util.qr.create_title": {
+    "en": "Create QR code",
+    "ru": "Создание QR-кода"
+  },
+  "util.qr.ec_high": {
+    "en": "High",
+    "ru": "Высокий"
+  },
+  "util.qr.ec_low": {
+    "en": "Low",
+    "ru": "Низкий"
+  },
+  "util.qr.ec_medium": {
+    "en": "Medium",
+    "ru": "Средний"
+  },
+  "util.qr.ec_quartile": {
+    "en": "Quartile",
+    "ru": "Повышенный"
+  },
+  "util.qr.error_correction": {
+    "en": "Error correction",
+    "ru": "Коррекция ошибок"
+  },
+  "util.qr.error_smaller_module": {
+    "en": "Choose a smaller module size.",
+    "ru": "Выберите меньший размер модуля."
+  },
+  "util.qr.error_text_fits": {
+    "en": "Enter text that fits in a QR code.",
+    "ru": "Введите текст, который поместится в QR-код."
+  },
+  "util.qr.module_size": {
+    "en": "Module size",
+    "ru": "Размер модуля"
+  },
+  "util.qr.result_title": {
+    "en": "QR code",
+    "ru": "QR-код"
+  },
+  "util.qr.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "util.segmentation.body": {
+    "en": "Remove connected edge colors or use a local foreground model.",
+    "ru": "Удаление связанных цветов по краям или локальная модель выделения объекта."
+  },
+  "util.segmentation.color_tolerance": {
+    "en": "Color tolerance",
+    "ru": "Допуск цвета"
+  },
+  "util.segmentation.device": {
+    "en": "Device",
+    "ru": "Устройство"
+  },
+  "util.segmentation.device_auto": {
+    "en": "Automatic",
+    "ru": "Автоматически"
+  },
+  "util.segmentation.device_cpu": {
+    "en": "CPU",
+    "ru": "ЦП"
+  },
+  "util.segmentation.device_gpu": {
+    "en": "DirectX GPU",
+    "ru": "DirectX GPU"
+  },
+  "util.segmentation.error_choose_model": {
+    "en": "Choose a local ONNX model first.",
+    "ru": "Сначала выберите локальную модель ONNX."
+  },
+  "util.segmentation.error_invalid_model": {
+    "en": "Expected an RGB NCHW input and a single float foreground mask.",
+    "ru": "Ожидается вход RGB NCHW и одна маска переднего плана типа float."
+  },
+  "util.segmentation.model": {
+    "en": "Model",
+    "ru": "Модель"
+  },
+  "util.segmentation.title": {
+    "en": "Remove background",
+    "ru": "Удаление фона"
+  },
+  "util.segmentation.use_onnx": {
+    "en": "Use local ONNX model",
+    "ru": "Использовать локальную модель ONNX"
+  },
+  "util.sheet.columns": {
+    "en": "Columns",
+    "ru": "Столбцы"
+  },
+  "util.sheet.file_names": {
+    "en": "File names",
+    "ru": "Имена файлов"
+  },
+  "util.sheet.tile_size": {
+    "en": "Tile size",
+    "ru": "Размер миниатюры"
+  },
+  "util.sheet.title": {
+    "en": "Contact sheet",
+    "ru": "Контакт-лист"
+  },
+  "util.split.rows": {
+    "en": "Rows",
+    "ru": "Строки"
+  },
+  "util.split.saved_tiles": {
+    "en": {
+      "one": "Saved {count} tile in {folder}",
+      "other": "Saved {count} tiles in {folder}"
+    },
+    "ru": {
+      "one": "Сохранён {count} фрагмент в {folder}",
+      "few": "Сохранено {count} фрагмента в {folder}",
+      "many": "Сохранено {count} фрагментов в {folder}"
+    }
+  },
+  "util.split.title": {
+    "en": "Split image",
+    "ru": "Разделение изображения"
+  },
+  "util.status.copied_to_clipboard": {
+    "en": "Copied to clipboard.",
+    "ru": "Скопировано в буфер обмена."
+  },
+  "util.status.saved_path": {
+    "en": "Saved {path}",
+    "ru": "Сохранено: {path}"
+  },
+  "util.watch.error_absolute_path": {
+    "en": "Choose an absolute output path.",
+    "ru": "Укажите полный путь к папке назначения."
+  },
+  "util.watch.error_separate_folder": {
+    "en": "Use a separate output folder.",
+    "ru": "Выберите отдельную папку назначения."
+  },
+  "util.watch.output_folder": {
+    "en": "Output folder",
+    "ru": "Папка назначения"
+  },
+  "util.watch.title": {
+    "en": "Watch folder",
+    "ru": "Наблюдение за папкой"
+  },
+  "util.watch.waiting": {
+    "en": "Waiting for new images",
+    "ru": "Ожидание новых изображений"
+  }
+}

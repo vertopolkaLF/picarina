@@ -311,23 +311,24 @@ static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
 }
 
 static const wchar_t *shot_label(const Screenshot *s) {
-    if (s->mode==1 && !s->dragging) return L"Pixel";
-    if (s->dragging || s->fixed) return L"Area";
+    const PpLang lang = pp_ui_lang();
+    if (s->mode==1 && !s->dragging) return tr_capture_overlay_pixel(lang);
+    if (s->dragging || s->fixed) return tr_capture_overlay_area(lang);
     RECT target;
-    if (shot_monitor_fallback(s) && !shot_target_bounds(s, &target)) return L"Monitor";
-    if (s->whole || !s->level) return L"Window";
+    if (shot_monitor_fallback(s) && !shot_target_bounds(s, &target)) return tr_capture_overlay_monitor(lang);
+    if (s->whole || !s->level) return tr_capture_overlay_window(lang);
     int type = s->path.levels[s->level].type;
-    if (type == UIA_ButtonControlTypeId || type == UIA_SplitButtonControlTypeId) return L"Button";
-    if (type == UIA_EditControlTypeId) return L"Text field";
-    if (type == UIA_TextControlTypeId) return L"Text";
-    if (type == UIA_ImageControlTypeId) return L"Image";
-    if (type == UIA_HyperlinkControlTypeId) return L"Link";
-    if (type == UIA_TabItemControlTypeId) return L"Tab";
-    if (type == UIA_ToolBarControlTypeId) return L"Toolbar";
-    if (type == UIA_MenuItemControlTypeId) return L"Menu item";
-    if (type == UIA_ListItemControlTypeId || type == UIA_TreeItemControlTypeId) return L"Item";
-    if (type == UIA_PaneControlTypeId || type == UIA_GroupControlTypeId) return L"Panel";
-    return L"Element";
+    if (type == UIA_ButtonControlTypeId || type == UIA_SplitButtonControlTypeId) return tr_capture_overlay_button(lang);
+    if (type == UIA_EditControlTypeId) return tr_capture_overlay_text_field(lang);
+    if (type == UIA_TextControlTypeId) return tr_capture_overlay_text(lang);
+    if (type == UIA_ImageControlTypeId) return tr_capture_overlay_image(lang);
+    if (type == UIA_HyperlinkControlTypeId) return tr_capture_overlay_link(lang);
+    if (type == UIA_TabItemControlTypeId) return tr_capture_overlay_tab(lang);
+    if (type == UIA_ToolBarControlTypeId) return tr_capture_overlay_toolbar(lang);
+    if (type == UIA_MenuItemControlTypeId) return tr_capture_overlay_menu_item(lang);
+    if (type == UIA_ListItemControlTypeId || type == UIA_TreeItemControlTypeId) return tr_capture_overlay_item(lang);
+    if (type == UIA_PaneControlTypeId || type == UIA_GroupControlTypeId) return tr_capture_overlay_panel(lang);
+    return tr_capture_overlay_element(lang);
 }
 
 static int shot_width(HDC dc, const wchar_t *text) {
@@ -385,17 +386,18 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
 }
 
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
+    const PpLang lang = pp_ui_lang();
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
     const struct { const wchar_t *key, *action; } keys[] = {
-        {L"Click", s->mode == 1 ? L"Pick color" : s->auto_detect || shot_monitor_fallback(s) ? L"Select target" : L"Select window"}, {L"Space", L"This monitor"},
-        {L"Drag", L"Select area"}, {L"Enter", L"All screens"},
-        {s->auto_detect ? L"Wheel" : NULL, L"Change level"}, {L"Esc", L"Cancel"},
-        {L"Shift", L"Window / square"}, {L"F1", L"Hide shortcuts"},
-        {L"F2", L"Adjust area"}, {L"Arrows", L"Move by 1 px"},
-        {L"E", L"Edit"}, {L"P", L"Pin"},
-        {L"O", L"Copy text"}, {L"Q", L"Read QR"},
-        {L"L / Z", L"Lens / zoom"}, {L"Tab", L"Copy color"},
-        {L"F3", L"Annotate first"}, {L"Ctrl", L"Slow / move"}
+        {tr_capture_overlay_click(lang), s->mode == 1 ? tr_capture_overlay_pick_color(lang) : s->auto_detect || shot_monitor_fallback(s) ? tr_capture_overlay_select_target(lang) : tr_capture_overlay_select_window(lang)}, {tr_capture_overlay_space(lang), tr_capture_overlay_this_monitor(lang)},
+        {tr_capture_overlay_drag(lang), tr_capture_overlay_select_area(lang)}, {L"Enter", tr_capture_overlay_all_screens(lang)},
+        {s->auto_detect ? tr_capture_overlay_wheel(lang) : NULL, tr_capture_overlay_change_level(lang)}, {L"Esc", tr_capture_overlay_cancel(lang)},
+        {L"Shift", tr_capture_overlay_window_square(lang)}, {L"F1", tr_capture_overlay_hide_shortcuts(lang)},
+        {L"F2", tr_capture_overlay_adjust_area(lang)}, {tr_capture_overlay_arrows(lang), tr_capture_overlay_move_by_1_px(lang)},
+        {L"E", tr_capture_overlay_edit(lang)}, {L"P", tr_capture_overlay_pin(lang)},
+        {L"O", tr_capture_overlay_copy_text(lang)}, {L"Q", tr_capture_overlay_read_qr(lang)},
+        {L"L / Z", tr_capture_overlay_lens_zoom(lang)}, {L"Tab", tr_capture_overlay_copy_color(lang)},
+        {L"F3", tr_capture_overlay_annotate_first(lang)}, {L"Ctrl", tr_capture_overlay_slow_move(lang)}
     };
     const ShotStyle *ui = &s->ui;
     const NativePalette *p = &ui->palette;
@@ -414,25 +416,25 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     }
     if (compact) {
         shot_text(&paint, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
-                  s->fixed ? L"Adjust area" : s->action == SHOT_EDIT ? L"Capture and edit" :
-                  s->mode==1 ? L"Pick a color" : s->mode==2 ? L"Scrolling capture" :
-                  s->mode==3 ? L"Record screen" : s->mode==4 ? L"Record GIF" :
-                  s->mode==5 ? L"Capture and edit" : s->mode==6 ? L"Recognize text" :
-                  s->mode==7 ? L"Scan QR code" : s->mode==8 ? L"Pin area" :
-                  s->action == SHOT_PIN ? L"Pin area" : s->action == SHOT_OCR ? L"Recognize text" :
-                  s->action == SHOT_QR ? L"Scan QR code" : L"Capture area", p->text, DT_LEFT);
+                  s->fixed ? tr_capture_overlay_adjust_area(lang) : s->action == SHOT_EDIT ? tr_capture_overlay_capture_and_edit(lang) :
+                  s->mode==1 ? tr_capture_overlay_pick_a_color(lang) : s->mode==2 ? tr_capture_overlay_scrolling_capture(lang) :
+                  s->mode==3 ? tr_capture_overlay_record_screen(lang) : s->mode==4 ? tr_capture_overlay_record_gif(lang) :
+                  s->mode==5 ? tr_capture_overlay_capture_and_edit(lang) : s->mode==6 ? tr_capture_overlay_recognize_text(lang) :
+                  s->mode==7 ? tr_capture_overlay_scan_qr_code(lang) : s->mode==8 ? tr_capture_overlay_pin_area(lang) :
+                  s->action == SHOT_PIN ? tr_capture_overlay_pin_area(lang) : s->action == SHOT_OCR ? tr_capture_overlay_recognize_text(lang) :
+                  s->action == SHOT_QR ? tr_capture_overlay_scan_qr_code(lang) : tr_capture_overlay_capture_area(lang), p->text, DT_LEFT);
         shot_text(&paint, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
-                  s->fixed ? L"Drag to adjust, Enter to finish" :
-                  s->mode==1 ? L"Click a pixel or drag for average" :
-                  s->adjust ? L"Select an area, then press Enter" :
-                  shot_monitor_fallback(s) && !s->auto_detect ? L"Click window or screen, or drag" :
-                  !s->auto_detect ? L"Click a window or drag an area" :
-                  s->action || shot_pipe || s->workflow ? L"Click a target or drag to select" :
-                  L"Click to copy or drag to select", p->secondary, DT_LEFT);
+                  s->fixed ? tr_capture_overlay_drag_to_adjust_enter_to_finish(lang) :
+                  s->mode==1 ? tr_capture_overlay_click_a_pixel_or_drag_for_average(lang) :
+                  s->adjust ? tr_capture_overlay_select_an_area_then_press_enter(lang) :
+                  shot_monitor_fallback(s) && !s->auto_detect ? tr_capture_overlay_click_window_or_screen_or_drag(lang) :
+                  !s->auto_detect ? tr_capture_overlay_click_a_window_or_drag_an_area(lang) :
+                  s->action || shot_pipe || s->workflow ? tr_capture_overlay_click_a_target_or_drag_to_select(lang) :
+                  tr_capture_overlay_click_to_copy_or_drag_to_select(lang), p->secondary, DT_LEFT);
         shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
-        shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, L"Shortcuts", p->secondary, DT_LEFT);
+        shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, tr_capture_overlay_shortcuts(lang), p->secondary, DT_LEFT);
     } else {
-        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, L"Capture shortcuts", p->text, DT_LEFT);
+        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, tr_capture_overlay_capture_shortcuts(lang), p->text, DT_LEFT);
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
         bp_rect(&paint, divider, native_color(p->rim), 0);
         int slot = 0;
@@ -441,7 +443,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
             int col = x + 2*u + (slot%2)*w/2, top = y + 8*u + (slot/2)*4*u;
             ++slot;
             shot_key(&paint, ui, &ui->keycap, col, top+u/2, keys[i].key);
-            shot_text(&paint, ui->body, (RECT){col+8*u, top, col+21*u, top+4*u},
+            shot_text(&paint, ui->body, (RECT){col+8*u, top, col+w/2-3*u, top+4*u},
                       keys[i].action, p->secondary, DT_LEFT);
         }
     }

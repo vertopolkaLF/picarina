@@ -194,10 +194,11 @@ pub struct HotkeyEditorState {
 
 pub enum WorkerRequest {
     Card { pub job: WorkerJob }
-    BatchFile { pub path: str, pub output: str, pub format: OutputFormat, pub options: ConvertOptions }
+    BatchFile { pub lang: UiLang, pub path: str, pub output: str, pub format: OutputFormat, pub options: ConvertOptions }
 }
 
 pub struct WorkerJob {
+    pub lang: UiLang = .En
     pub manual_output: str = ""
     pub options: ConvertOptions = ConvertOptions.hotkey_default()
     pub card_id: u64
@@ -228,6 +229,10 @@ pub enum WorkerResult {
 }
 
 pub struct AppState {
+    pub lang: UiLang = .En
+    pub system_ru: bool = false
+    pub pending_language: bool = false
+    pub language_unsaved: bool = false
     pub config: AppConfig
     pub config_path: str = ""
     pub temp_dir: str = ""
@@ -246,6 +251,7 @@ pub struct AppState {
     pub capture_options: CaptureOptions = CaptureOptions {}
     pub active_tab: SettingsTab = .General
     pub search_query: str = ""
+    pub search_editor: InputEditor = InputEditor { target: .Search }
     pub content_scroll_target: f32 = 0.0
     pub content_scroll_grab: Option<f32> = .None
     pub scrollbar: ScrollbarVisibility = .Reveal
@@ -311,6 +317,7 @@ pub struct AppState {
 
 pub fn AppState.new(move config: AppConfig) -> AppState {
     AppState {
+        lang: resolve_language(config.language, false)
         config: move config
         work_area: WorkArea {}
         icons: IconAtlas {}
@@ -477,7 +484,7 @@ fn tick_toast(mut state: AppState, now_ns: u64) -> bool {
     true
 }
 
-/// Shows `"No image in clipboard"`, deduplicating and shaking an existing identical error card.
+/// Shows `tr_feedback_empty(state.lang)`, deduplicating and shaking an existing identical error card.
 pub fn show_no_image_error(mut state: AppState) {
     let i: u64 = 0u64
     while i < state.cards.len() {
@@ -496,7 +503,7 @@ pub fn show_no_image_error(mut state: AppState) {
         id
         stem: "Clipboard"
         src_format_label: "EMPTY"
-        status: .Error { message: "No image in clipboard", is_no_image: true }
+        status: .Error { message: tr_feedback_empty(state.lang), is_no_image: true }
         remaining_ms: ERROR_DURATION_MS
         should_paste: false
     })
@@ -511,7 +518,7 @@ fn push_result_card(mut state: AppState, w: u32, h: u32, move preview: Option<Rg
     state.next_card_id += 1u64
     state.cards.push(ProgressCard {
         id
-        stem: "Screenshot"
+        stem: tr_feedback_screenshot(state.lang)
         src_dims: (w, h)
         preview_rgba: move preview
         status: .ScreenshotCopied
@@ -613,6 +620,7 @@ pub fn start_paste_job(
         should_paste: true
     })
     state.pending_jobs.push(WorkerJob {
+        lang: state.lang
         options
         card_id: id
         source: move job_src
@@ -650,6 +658,7 @@ pub fn start_side_by_side_job(
         side_by_side_src_path: .Some(src_path.clone())
     })
     state.pending_jobs.push(WorkerJob {
+        lang: state.lang
         card_id: id
         source: move source
         target: .Some(target)
@@ -682,7 +691,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
         .None => Option<ImageSource>.None
     }
     let .Some(src) = src_opt else {
-        state.cards[ix].status = .Error { message: "Source missing", is_no_image: false }
+        state.cards[ix].status = .Error { message: tr_feedback_missing(state.lang), is_no_image: false }
         state.cards[ix].remaining_ms = ERROR_DURATION_MS
         return
     }
@@ -690,6 +699,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
     state.cards[ix].status = .Running { target_label: move target_label, progress: 0.1 }
     state.cards[ix].renaming = false
     state.pending_jobs.push(WorkerJob {
+        lang: state.lang
         card_id
         paste_window: state.cards[ix].return_window
         source: move src
@@ -898,11 +908,12 @@ fn batch_output_path(conv: view ManualConverterState, index: u64) -> str {
 
 // Reserve ID zero for the manual converter. Only one file is in flight so
 // a large selection never queues decoded images or crowds out hotkey jobs.
-fn next_batch_request(mut conv: ManualConverterState) -> Option<WorkerRequest> {
+fn next_batch_request(mut conv: ManualConverterState, lang: UiLang = .En) -> Option<WorkerRequest> {
     if !conv.batch.running || conv.batch.waiting || conv.batch.finished >= conv.batch.paths.len() { return .None }
     conv.batch.waiting = true
     let path = conv.batch.paths[conv.batch.finished].clone()
     .Some(.BatchFile {
+        lang
         path: move path
         output: batch_output_path(conv, conv.batch.finished)
         format: conv.output_format
@@ -910,7 +921,7 @@ fn next_batch_request(mut conv: ManualConverterState) -> Option<WorkerRequest> {
     })
 }
 
-fn finish_batch_file(mut conv: ManualConverterState, error: str, output: str = "") {
+fn finish_batch_file(mut conv: ManualConverterState, error: str, output: str = "", lang: UiLang = .En) {
     if !conv.batch.waiting { return }
     conv.batch.waiting = false
     let (_, stem) = split_dir_and_stem(output)
@@ -927,13 +938,16 @@ fn finish_batch_file(mut conv: ManualConverterState, error: str, output: str = "
     if conv.batch.stopping || conv.batch.finished == conv.batch.paths.len() {
         conv.batch.running = false
         let saved = conv.batch.finished - conv.batch.failed
-        let prefix = if conv.batch.stopping && conv.batch.finished < conv.batch.paths.len() { "Stopped. " } else { "" }
+        let stopped = conv.batch.stopping && conv.batch.finished < conv.batch.paths.len()
         conv.status_is_error = conv.batch.failed > 0u64
-        let where_to = if conv.output_dir.is_empty() { "beside the originals" } else { "to ${conv.output_dir}" }
-        conv.status_message = "${prefix}Saved $saved of ${conv.batch.paths.len()} $where_to"
-        if conv.status_is_error {
-            conv.status_message = "${prefix}Saved $saved, failed ${conv.batch.failed}. ${conv.batch.first_error}"
+        let summary = if conv.status_is_error {
+            tr_feedback_batch_failed(lang, conv.batch.first_error, "${conv.batch.failed}", "$saved")
+        } else if conv.output_dir.is_empty() {
+            tr_feedback_batch_originals(lang, "$saved", "${conv.batch.paths.len()}")
+        } else {
+            tr_feedback_batch_folder(lang, conv.output_dir, "$saved", "${conv.batch.paths.len()}")
         }
+        conv.status_message = if stopped { tr_feedback_stopped(lang, summary) } else { move summary }
     }
 }
 
@@ -948,7 +962,7 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
             }
         }
         .Done { card_id, output_path, output_size, target_label, dims, preview_rgba, should_paste, original_source } => {
-            if card_id == 0u64 { finish_batch_file(mut state.converter, "", output_path); return }
+            if card_id == 0u64 { finish_batch_file(mut state.converter, "", output_path, state.lang); return }
             if should_paste {
                 OriginCache.record_output(mut state.origin_cache, output_path, original_source)
             }
@@ -968,7 +982,7 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
             state.cards[ix].remaining_ms = card_done_duration_ms(state.config)
         }
         .Failed { card_id, message } => {
-            if card_id == 0u64 { finish_batch_file(mut state.converter, message); return }
+            if card_id == 0u64 { finish_batch_file(mut state.converter, message, "", state.lang); return }
             let .Some(ix) = find_card_index(state, card_id) else { return }
             if state.cards[ix].status is .Cancelled { return }
             state.cards[ix].status = .Error { message: move message, is_no_image: false }
@@ -1146,12 +1160,12 @@ pub fn execute_worker_job(
     // File conversion from Explorer or the manual queue.
     if job.side_by_side_src_path is .Some(src_path) {
         let .Some(target_fmt) = job.target else {
-            return .Failed { card_id: job.card_id, message: "Missing target format" }
+            return .Failed { card_id: job.card_id, message: tr_feedback_format(job.lang) }
         }
         let decoded = try {
             decode_image(job.source.raw_bytes.view_of(), job.source.input_format)?
         } catch {
-            e => return .Failed { card_id: job.card_id, message: "Decode failed: $e" }
+            e => return .Failed { card_id: job.card_id, message: tr_feedback_decode(job.lang, codec_detail(job.lang, e)) }
         }
         if is_cancelled() { return .Cancelled { card_id: job.card_id } }
         let dims = (decoded.w, decoded.h)
@@ -1160,20 +1174,20 @@ pub fn execute_worker_job(
         let encoded = try {
             encode_image(decoded, target_fmt, job.options)?
         } catch {
-            e => return .Failed { card_id: job.card_id, message: "Encode failed: $e" }
+            e => return .Failed { card_id: job.card_id, message: tr_feedback_encode(job.lang, codec_detail(job.lang, e)) }
         }
         if is_cancelled() { return .Cancelled { card_id: job.card_id } }
         emit_progress(0.85)
         let out_size = encoded.len()
         let out_path = if !job.manual_output.is_empty() {
             let .Some(saved) = write_conversion(job.manual_output, encoded.view_of()) else {
-                return .Failed { card_id: job.card_id, message: "Cannot write to the output folder" }
+                return .Failed { card_id: job.card_id, message: tr_feedback_output_dir(job.lang) }
             }
             move saved
         } else {
             let path = resolve_side_by_side_path(src_path, OutputFormat.ext(target_fmt), file_exists)
             if !write_file(path, encoded) {
-                return .Failed { card_id: job.card_id, message: "Failed to write output file" }
+                return .Failed { card_id: job.card_id, message: tr_feedback_output(job.lang) }
             }
             move path
         }
@@ -1211,11 +1225,11 @@ pub fn execute_worker_job(
             let out_size = raw_copy.len()
             emit_progress(0.75)
             if !write_file(out_path, raw_copy) {
-                return .Failed { card_id: job.card_id, message: "Failed to write temp file" }
+                return .Failed { card_id: job.card_id, message: tr_feedback_temp_file(job.lang) }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
             if !clip_write_and_paste(out_path) {
-                return .Failed { card_id: job.card_id, message: "Could not paste into the target window" }
+                return .Failed { card_id: job.card_id, message: tr_feedback_paste(job.lang) }
             }
             .Done {
                 card_id: job.card_id
@@ -1232,7 +1246,7 @@ pub fn execute_worker_job(
             let decoded = try {
                 decode_image(job.source.raw_bytes.view_of(), job.source.input_format)?
             } catch {
-                e => return .Failed { card_id: job.card_id, message: "Decode failed: $e" }
+                e => return .Failed { card_id: job.card_id, message: tr_feedback_decode(job.lang, codec_detail(job.lang, e)) }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
             let dims = (decoded.w, decoded.h)
@@ -1241,18 +1255,18 @@ pub fn execute_worker_job(
             let encoded = try {
                 encode_image(decoded, target_fmt, job.options)?
             } catch {
-                e => return .Failed { card_id: job.card_id, message: "Encode failed: $e" }
+                e => return .Failed { card_id: job.card_id, message: tr_feedback_encode(job.lang, codec_detail(job.lang, e)) }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
             emit_progress(0.85)
             let out_path = join_win_path(job.temp_dir, "$clean_stem.${OutputFormat.ext(target_fmt)}")
             let out_size = encoded.len()
             if !write_file(out_path, encoded) {
-                return .Failed { card_id: job.card_id, message: "Failed to write temp file" }
+                return .Failed { card_id: job.card_id, message: tr_feedback_temp_file(job.lang) }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
             if !clip_write_and_paste(out_path) {
-                return .Failed { card_id: job.card_id, message: "Could not paste into the target window" }
+                return .Failed { card_id: job.card_id, message: tr_feedback_paste(job.lang) }
             }
             .Done {
                 card_id: job.card_id
@@ -1326,7 +1340,7 @@ pub fn save_hotkey_editor(mut state: AppState) {
     state.pending_recording = .Some(false)
     state.pending_config_save = true
     state.pending_hotkey_sync = true
-    push_toast(mut state, "Hotkey saved", false)
+    push_toast(mut state, tr_feedback_shortcut_saved(state.lang), false)
 }
 
 pub fn delete_hotkey(mut state: AppState, binding_id: u64) {
@@ -1348,7 +1362,7 @@ pub fn delete_hotkey(mut state: AppState, binding_id: u64) {
             if removed {
                 state.pending_config_save = true
                 state.pending_hotkey_sync = true
-                push_toast(mut state, "Hotkey deleted", false)
+                push_toast(mut state, tr_feedback_shortcut_deleted(state.lang), false)
             }
             return
         }

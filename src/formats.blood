@@ -56,6 +56,30 @@ pub enum CodecError {
     EmptyInput
 }
 
+// Render internal diagnostics at the UI boundary, leaving external details intact.
+fn codec_detail(lang: UiLang, error: CodecError) -> str {
+    match error {
+        .InvalidSvg => tr_feedback_invalid_svg(lang)
+        .EmptyInput => tr_feedback_empty_image(lang)
+        .UnsupportedFormat { format } => tr_feedback_unsupported_type(lang, format)
+        .DecodeFailed { detail } | .EncodeFailed { detail } => match detail {
+            "ICO header truncated" => tr_feedback_ico_short(lang)
+            "Invalid ICO signature" => tr_feedback_ico_signature(lang)
+            "Invalid ICO directory" => tr_feedback_ico_directory(lang)
+            "No valid ICO entry" => tr_feedback_ico_entry(lang)
+            "ICO DIB header truncated" => tr_feedback_dib_short(lang)
+            "Unsupported ICO DIB header" => tr_feedback_dib_format(lang)
+            "Could not load picarina_codecs.dll" => tr_feedback_codec_dll(lang)
+            "Image conversion failed" => tr_feedback_conversion(lang)
+            "Empty image" => tr_feedback_empty_image(lang)
+            "Invalid RGBA buffer size" => tr_feedback_rgba(lang)
+            "JXL requires at least 2 pixels on each side" => tr_feedback_jxl(lang)
+            "Cannot fit this format within the file size limit" => tr_feedback_size_limit(lang)
+            _ => if lang == .Ru && detail.starts_with("Resize failed: ") { tr_feedback_resize(lang) } else { detail.clone() }
+        }
+    }
+}
+
 pub fn OutputFormat.ext(f: OutputFormat) -> str {
     match f {
         .Png => "png"
@@ -1026,18 +1050,18 @@ pub fn resolve_rename_path(old_path: str, new_stem: str, exists_fn: |str| -> boo
 }
 
 /// Formats byte count in a compact human-readable form.
-pub fn format_bytes_human(n: u64) -> str {
-    if n < 1024u64 { return "$n B" }
+pub fn format_bytes_human(n: u64, lang: UiLang = .En) -> str {
+    if n < 1024u64 { return tr_cards_bytes(lang, "$n") }
     if n < 1024u64 * 1024u64 {
         let tenths = (n * 10u64 + 512u64) / 1024u64
         let whole = tenths / 10u64
         let frac = tenths % 10u64
-        return "$whole.$frac KB"
+        return tr_cards_kb(lang, "$frac", "$whole")
     }
     let tenths = (n * 10u64 + 524288u64) / (1024u64 * 1024u64)
     let whole = tenths / 10u64
     let frac = tenths % 10u64
-    "$whole.$frac MB"
+    tr_cards_mb(lang, "$frac", "$whole")
 }
 
 priv fn hex_val(b: u8) -> Option<u32> {

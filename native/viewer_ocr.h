@@ -233,7 +233,7 @@ static void start_ocr(HWND hwnd, Picture *pic) {
 failed:
     free_ocr(job);
     KillTimer(hwnd, ocr_progress_timer);
-    ocr_status(hwnd, pic, L"OCR unavailable");
+    ocr_status(hwnd, pic, tr_viewer_ocr_unavailable(pp_ui_lang()));
 }
 
 static void finish_ocr(HWND hwnd, Picture *pic) {
@@ -241,15 +241,16 @@ static void finish_ocr(HWND hwnd, Picture *pic) {
     if (!job) return;
     KillTimer(hwnd, ocr_progress_timer);
     ocr.busy = false;
+    const PpLang lang = pp_ui_lang();
     if (ocr.superseded) {
         free_ocr(job);
         schedule_ocr(hwnd, pic);
     } else if (!job->success) {
         free_ocr(job);
-        ocr_status(hwnd, pic, L"OCR unavailable");
+        ocr_status(hwnd, pic, tr_viewer_ocr_unavailable(lang));
     } else {
         ocr.result = job;
-        ocr_status(hwnd, pic, job->count ? L"Text ready (Ctrl+A)" : NULL);
+        ocr_status(hwnd, pic, job->count ? tr_viewer_ocr_ready(lang) : NULL);
         POINT cursor;
         if (!GetCapture() && GetForegroundWindow() == hwnd &&
             GetCursorPos(&cursor) && WindowFromPoint(cursor) == hwnd)

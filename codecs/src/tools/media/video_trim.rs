@@ -129,6 +129,7 @@ pub(super) fn compose_trim_preview(
 }
 
 pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
+    let lang = ui_lang();
     let ext = source
         .extension()
         .and_then(|e| e.to_str())
@@ -136,9 +137,12 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
         .to_ascii_lowercase();
     let supports_copy = COPY_EXTS.contains(&ext.as_str());
     let mode_labels: Vec<String> = if supports_copy {
-        vec![format!("Lossless (.{ext})"), "Re-encode (MP4)".into()]
+        vec![
+            tr_media_video_trim_mode_lossless(lang, &ext),
+            tr_media_video_trim_mode_reencode(lang).into(),
+        ]
     } else {
-        vec!["Re-encode (MP4)".into()]
+        vec![tr_media_video_trim_mode_reencode(lang).into()]
     };
     let mode_refs: Vec<&str> = mode_labels.iter().map(String::as_str).collect();
     let fname = source
@@ -181,7 +185,8 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
                     }
                     {
                         let mut st = bg_shared.lock().unwrap();
-                        st.preview_status = format!("Overview   {} of 12", i + 1);
+                        st.preview_status =
+                            tr_media_video_trim_overview_progress(lang, &(i + 1).to_string());
                     }
                     let at = length * (i as f64) / 12.0;
                     if let Ok(Some(thumb)) = frame_at(&bg_exe, &bg_src, at, 144, 120) {
@@ -201,7 +206,7 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
             }
             Ok(_) => {
                 let mut st = bg_shared.lock().unwrap();
-                st.preview_status = "The clip has no video duration.".into();
+                st.preview_status = tr_media_video_trim_no_duration(lang).into();
                 st.loading = false;
             }
             Err(e) => {
@@ -237,7 +242,8 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
                                 st.main_frame = Some(img);
                                 st.preview_status.clear();
                             } else {
-                                st.preview_status = "Showing nearest overview frame".into();
+                                st.preview_status =
+                                    tr_media_video_trim_nearest_overview_frame(lang).into();
                             }
                             st.dirty = true;
                         }
@@ -287,21 +293,21 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
         };
         let copy = supports_copy && mode_idx == 0;
         let selection = if valid {
-            format!("Selected   {}", timestamp(to - from))
+            tr_media_video_trim_selected_duration(lang, &timestamp(to - from))
         } else if total > 0.0 {
-            "Check start and end times".into()
+            tr_media_video_trim_check_times(lang).into()
         } else {
             String::new()
         };
         let hint = if copy {
-            "Keeps the video, audio tracks and subtitles. Cuts align with keyframes and may include extra frames."
+            tr_media_video_trim_hint_lossless(lang)
         } else {
-            "Re-encodes H.264 and AAC for a more precise cut. Subtitles are omitted."
+            tr_media_video_trim_hint_reencode(lang)
         };
         let position = if total > 0.0 {
             format!("{}   /   {}", timestamp(seek_val), timestamp(total))
         } else {
-            "Reading clip\u{2026}".into()
+            tr_media_video_trim_reading_clip(lang).into()
         };
         let pos_10k = if total > 0.0 {
             ((seek_val / total).clamp(0.0, 1.0) * 10000.0).round() as i32
@@ -329,7 +335,7 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
         drop(st);
 
         let mut model = dialog_model(
-            "Trim video",
+            tr_media_video_trim_title(lang),
             "",
             vec![
                 field_label(&fname),
@@ -337,15 +343,22 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
                 field_label(&position),
                 field_range(from_10k, to_10k, pos_10k),
                 field_label(&preview_status),
-                field_buttons(0, &["Set start", "Set end", "Reset"]),
-                time_field("Start time", start_text),
-                time_field("End time", end_text),
-                field_choice("Mode", mode_idx, &mode_refs, true),
+                field_buttons(
+                    0,
+                    &[
+                        tr_media_action_set_start(lang),
+                        tr_media_action_set_end(lang),
+                        tr_media_action_reset(lang),
+                    ],
+                ),
+                time_field(tr_media_field_start_time(lang), start_text),
+                time_field(tr_media_field_end_time(lang), end_text),
+                field_choice(tr_media_video_trim_mode(lang), mode_idx, &mode_refs, true),
                 field_label(hint),
                 field_label(&selection),
-                field_button("Trim", 3, valid),
+                field_button(tr_media_action_trim(lang), 3, valid),
             ],
-            &["Close"],
+            &[tr_media_action_close(lang)],
             984,
             752,
         );

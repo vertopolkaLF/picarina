@@ -1,0 +1,39 @@
+namespace picarina
+
+fn render_gap(lang: UiLang, path: str) -> u8 needs { std.sys.Fs, ui.WindowHost, Win32Sys } {
+    let st = AppState.new(default_config())
+    st.lang = lang
+    open_studio_dialog(mut st, "record", StudioForm {
+        kind: "dialog", title: "Capture", body: "", width: 480u32, height: 280u32, fields: [], buttons: []
+        panel: 2u32, px: 100i32, py: 150i32, rw: 1280i32, rh: 720i32
+        overlay: PanelOptions { recording: true, has_audio: true, can_pause: true, label: "00:00:35" }
+    }, .Some(WorkArea { width: 1536.0, height: 864.0, dpi: 120u32 }))
+    let p = st.dialogs[0].panel.clone()
+    let win = ui.Window.open(p.w, p.h, "Gap", .Dark, .Headless { scale: .Scale1x })
+    if !win.is_open() { return 2u8 }
+    let .Some(medium) = find_bundled_font("GoogleSans-Medium.ttf") else { return 3u8 }
+    let .Some(strong) = find_bundled_font("GoogleSans-SemiBold.ttf") else { return 4u8 }
+    let _ = win.font(FACE_SANS_MEDIUM, medium, 1u8)
+    let _ = win.font(FACE_SANS_SEMIBOLD, strong, 2u8)
+    let scene = ui.Scene.open<Msg>(4096u64, p.w, p.h)
+    scene.prefer(.Instant)
+    let frame = scene.step_host_with(st, mut win) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    let _ = win.present_offscreen(mut scene, frame, false)
+    let n = 448u64 * 60u64 * 4u64
+    let pixels = alloc_zero_bytes(n)
+    let got = win.read_pixels(mut pixels.items.slice_mut(0u64, n))
+    scene.close()
+    win.close()
+    if got != n { return 5u8 }
+    try { std.sys.Fs.write(path, pixels)? } catch { _ => return 6u8 }
+    0u8
+}
+
+namespace gaplab
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, picarina.Win32Sys } {
+        let rc = picarina.render_gap(.En, "en.raw")
+        if rc != 0u8 { return rc }
+        picarina.render_gap(.Ru, "ru.raw")
+    }
+}

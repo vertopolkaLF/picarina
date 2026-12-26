@@ -4,9 +4,13 @@ Picarina is in development. There are no public releases. Build locally with `.\
 
 Set `APP_VERSION` (for example, `1.2.3`) and `RELEASE_REPO` (`vertopolkaLF/picarina`) in `src/release.blood`. An empty repository name disables GitHub requests. Users of an offline build must install a connected build manually to start receiving updates. To move the update channel, publish a build that points to the new repository in the old repository first.
 
+## Interface translations
+
+The app embeds English and Russian resources. Edit the UTF-8 catalogs in `locales/`, run `python tools/Localize.py`, then verify them with `python tools/Localize.py --check` and `python tools/LocalizeTests.py`. Include the regenerated files with the catalogs. [Localization API](../docs/localization-api.md) describes the shared Blood, Rust and C bindings. The installer uses Inno Setup language resources in `release/Setup.iss`. The portable ZIP needs no extra files.
+
 ## Build and test
 
-Install Blood and the project dependencies, Windows PowerShell and Inno Setup 6 with x64compatible support. The test host also needs MinGW-w64 GCC on PATH.
+Install Blood and the project dependencies, Python 3, Windows PowerShell and Inno Setup 6 with x64compatible support and the Russian message file. The test host also needs MinGW-w64 GCC on PATH.
 
 The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools (and the Windows SDK), CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. The built-in MP4 screen recorder from `clot-win` is integrated via Git subtree in `codecs/vendor/clot` and compiled directly into `picarina_codecs.dll`, so MP4 recording does not require FFmpeg or a standalone `clot.exe`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
 

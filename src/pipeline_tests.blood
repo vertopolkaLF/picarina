@@ -272,3 +272,13 @@ test "equal filenames from concurrent popup jobs have independent drag sources" 
     assert st.pending_jobs[0].stem == st.pending_jobs[1].stem
     assert st.pending_jobs[0].temp_dir != st.pending_jobs[1].temp_dir
 }
+
+test "format picker localizes file and size without changing the output format" {
+    let labels = format_labels(all_output_formats(), true, .Ru)
+    assert labels[0] == "Файл" && labels[1] == "PNG"
+    assert chooser_option_format(true, 0u64) is .None
+    assert chooser_option_format(true, 1u64) is .Some(.Png)
+    assert format_bytes_human(512u64, .Ru) == "512 Б"
+    assert format_bytes_human(1536u64, .Ru) == "1,5 КБ"
+    assert format_bytes_human(1536u64, .En) == "1.5 KB"
+}

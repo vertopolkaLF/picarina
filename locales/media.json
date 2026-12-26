@@ -1,0 +1,777 @@
+{
+  "media.action.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "media.action.close": {
+    "en": "Close",
+    "ru": "Закрыть"
+  },
+  "media.action.create": {
+    "en": "Create",
+    "ru": "Создать"
+  },
+  "media.action.down": {
+    "en": "Down",
+    "ru": "Вниз"
+  },
+  "media.action.ok": {
+    "en": "OK",
+    "ru": "ОК"
+  },
+  "media.action.reset": {
+    "en": "Reset",
+    "ru": "Сбросить"
+  },
+  "media.action.save_as": {
+    "en": "Save as",
+    "ru": "Сохранить как"
+  },
+  "media.action.save_gif": {
+    "en": "Save GIF",
+    "ru": "Сохранить GIF"
+  },
+  "media.action.set_end": {
+    "en": "Set end",
+    "ru": "Задать конец"
+  },
+  "media.action.set_start": {
+    "en": "Set start",
+    "ru": "Задать начало"
+  },
+  "media.action.trim": {
+    "en": "Trim",
+    "ru": "Обрезать"
+  },
+  "media.action.up": {
+    "en": "Up",
+    "ru": "Вверх"
+  },
+  "media.convert.animation_fps": {
+    "en": "Animation FPS",
+    "ru": "FPS анимации"
+  },
+  "media.convert.bitrate_kbps": {
+    "en": "Bitrate",
+    "ru": "Битрейт"
+  },
+  "media.convert.help_animation": {
+    "en": "Animation has no sound. FPS controls its playback sampling rate.",
+    "ru": "В анимации нет звука. Параметр FPS задаёт частоту кадров воспроизведения."
+  },
+  "media.convert.help_hardware": {
+    "en": "Hardware encoding requires a compatible device, driver and FFmpeg build.",
+    "ru": "Аппаратное кодирование требует совместимого устройства, драйвера и сборки FFmpeg."
+  },
+  "media.convert.help_quality": {
+    "en": "A lower quality number increases visual quality. Start and length accept seconds or hh:mm:ss.fff.",
+    "ru": "Меньшее значение качества даёт более высокое качество изображения. Начало и длительность задаются в секундах или в формате чч:мм:сс.ммм."
+  },
+  "media.convert.quality_range": {
+    "en": "Quality (0–51)",
+    "ru": "Качество (0–51)"
+  },
+  "media.convert.rate_constant_quality": {
+    "en": "Constant quality",
+    "ru": "Постоянное качество"
+  },
+  "media.convert.rate_control": {
+    "en": "Rate control",
+    "ru": "Управление битрейтом"
+  },
+  "media.convert.rate_target_bitrate": {
+    "en": "Target bitrate",
+    "ru": "Целевой битрейт"
+  },
+  "media.convert.remove_audio": {
+    "en": "Remove audio",
+    "ru": "Удалить звук"
+  },
+  "media.convert.show_in_explorer": {
+    "en": "Show output file in Explorer",
+    "ru": "Показать готовый файл в Проводнике"
+  },
+  "media.convert.title": {
+    "en": "Convert video",
+    "ru": "Конвертация видео"
+  },
+  "media.convert.video_encoder": {
+    "en": "Video encoder",
+    "ru": "Кодировщик видео"
+  },
+  "media.encoder.animated_gif": {
+    "en": "Animated GIF",
+    "ru": "Анимированный GIF"
+  },
+  "media.encoder.animated_png": {
+    "en": "Animated PNG",
+    "ru": "Анимированный PNG"
+  },
+  "media.encoder.animated_webp": {
+    "en": "Animated WebP",
+    "ru": "Анимированный WebP"
+  },
+  "media.error.choose_destination_folder": {
+    "en": "Choose a destination folder.",
+    "ru": "Выберите папку назначения."
+  },
+  "media.error.choose_different_name_or_folder": {
+    "en": "Choose a different filename or folder.",
+    "ru": "Выберите другое имя файла или папку."
+  },
+  "media.error.choose_other_recording_name": {
+    "en": "Choose another recording filename.",
+    "ru": "Выберите другое имя файла записи."
+  },
+  "media.error.enter_number_range": {
+    "en": "Enter a number from {min} to {max}.",
+    "ru": "Введите число от {min} до {max}."
+  },
+  "media.error.image_size_limit": {
+    "en": "Choose an image up to 64 megapixels and 65,535 pixels per side.",
+    "ru": "Выберите изображение не более 64 мегапикселей и до 65 535 пикселей по каждой стороне."
+  },
+  "media.error.invalid_destination_path": {
+    "en": "Invalid destination path.",
+    "ru": "Недопустимый путь назначения."
+  },
+  "media.error.invalid_time_format": {
+    "en": "Enter non-negative times in seconds or hh:mm:ss.fff.",
+    "ru": "Введите неотрицательное время в секундах или в формате чч:мм:сс.ммм."
+  },
+  "media.error.select_at_least_two_images": {
+    "en": "Select at least two images.",
+    "ru": "Выберите не менее двух изображений."
+  },
+  "media.error.select_fewer_images": {
+    "en": "Select fewer images.",
+    "ru": "Выберите меньше изображений."
+  },
+  "media.error.unknown_command": {
+    "en": "Unknown media command: {command}",
+    "ru": "Неизвестная команда медиа: {command}"
+  },
+  "media.ffmpeg.choose_new_file": {
+    "en": "Choose a new file for the result.",
+    "ru": "Выберите новый файл для сохранения результата."
+  },
+  "media.ffmpeg.could_not_finish": {
+    "en": "FFmpeg could not finish.\n{detail}",
+    "ru": "FFmpeg не удалось завершить работу.\n{detail}"
+  },
+  "media.ffmpeg.default_error_detail": {
+    "en": "Check the selected device, codec and file permissions.",
+    "ru": "Проверьте выбранное устройство, кодек и права доступа к файлу."
+  },
+  "media.ffmpeg.end_after_start": {
+    "en": "Set the end after the start.",
+    "ru": "Укажите время окончания позже времени начала."
+  },
+  "media.ffmpeg.frame_decode_failed": {
+    "en": "The image codec could not process this frame.",
+    "ru": "Кодеку изображений не удалось обработать этот кадр."
+  },
+  "media.ffmpeg.invalid_media_path": {
+    "en": "Invalid media path or device name.",
+    "ru": "Недопустимый путь к медиафайлу или имя устройства."
+  },
+  "media.ffmpeg.invalid_output_folder": {
+    "en": "Invalid output folder.",
+    "ru": "Недопустимая папка назначения."
+  },
+  "media.ffmpeg.invalid_video_settings": {
+    "en": "Invalid video settings.",
+    "ru": "Недопустимые параметры видео."
+  },
+  "media.ffmpeg.no_frames_in_range": {
+    "en": "No frames found in the selected range.",
+    "ru": "В выбранном диапазоне не найдено кадров."
+  },
+  "media.ffmpeg.processing_file": {
+    "en": "Processing {file}",
+    "ru": "Обработка {file}"
+  },
+  "media.ffmpeg.processing_title": {
+    "en": "Processing video",
+    "ru": "Обработка видео"
+  },
+  "media.ffmpeg.required": {
+    "en": "FFmpeg is required for recording and video tools. Select ffmpeg.exe in Capture settings under Recording.",
+    "ru": "Для записи и инструментов видео требуется FFmpeg. Выберите ffmpeg.exe в настройках захвата в разделе «Запись»."
+  },
+  "media.ffmpeg.save_with_extension": {
+    "en": "Save this output with a .{ext} extension.",
+    "ru": "Сохраните результат с расширением .{ext}."
+  },
+  "media.ffmpeg.select_encoder": {
+    "en": "Select an encoder for this container.",
+    "ru": "Выберите кодировщик для этого контейнера."
+  },
+  "media.ffmpeg.unable_probe_length": {
+    "en": "Unable to determine the video length. Enter a clip length.",
+    "ru": "Не удалось определить длительность видео. Укажите длину клипа вручную."
+  },
+  "media.ffmpeg.unsupported_encoder": {
+    "en": "Unsupported video encoder.",
+    "ru": "Неподдерживаемый видеокодировщик."
+  },
+  "media.ffmpeg.video_saved": {
+    "en": "Video saved",
+    "ru": "Видео сохранено"
+  },
+  "media.field.end_time": {
+    "en": "End time",
+    "ru": "Время окончания"
+  },
+  "media.field.length_all": {
+    "en": "Length (0 = all)",
+    "ru": "Длительность (0 = всё)"
+  },
+  "media.field.start": {
+    "en": "Start",
+    "ru": "Начало"
+  },
+  "media.field.start_time": {
+    "en": "Start time",
+    "ru": "Время начала"
+  },
+  "media.field.width_source": {
+    "en": "Width (0 = source)",
+    "ru": "Ширина (0 = исходная)"
+  },
+  "media.filter.all_files": {
+    "en": "All files",
+    "ru": "Все файлы"
+  },
+  "media.filter.images": {
+    "en": "Images",
+    "ru": "Изображения"
+  },
+  "media.filter.video_and_animation": {
+    "en": "Video and animation",
+    "ru": "Видео и анимация"
+  },
+  "media.gif.before_after_title": {
+    "en": "Before / after GIF",
+    "ru": "GIF до и после"
+  },
+  "media.gif.before_after_warning": {
+    "en": "The first frame includes the original image. Check it for sensitive details before sharing.",
+    "ru": "Первый кадр содержит исходное изображение. Перед отправкой проверьте, нет ли на нём конфиденциальных данных."
+  },
+  "media.gif.error_cannot_decode_frames": {
+    "en": "Cannot decode these GIF frames.",
+    "ru": "Не удалось декодировать кадры этого GIF."
+  },
+  "media.gif.error_choose_frames_limit": {
+    "en": "Choose between 1 and 20,000 frames.",
+    "ru": "Выберите от 1 до 20 000 кадров."
+  },
+  "media.gif.error_dependent_first_frame": {
+    "en": "The first frame depends on previous pixels. Choose Re-encode to preserve appearance.",
+    "ru": "Первый кадр зависит от предыдущих пикселей. Выберите «Перекодировать», чтобы сохранить вид изображения."
+  },
+  "media.gif.error_dimensions_exceed": {
+    "en": "GIF dimensions exceed 65,535 pixels.",
+    "ru": "Размеры GIF превышают 65 535 пикселей."
+  },
+  "media.gif.error_fewer_frames_or_smaller": {
+    "en": "Use fewer frames or smaller images.",
+    "ru": "Используйте меньше кадров или изображения меньшего размера."
+  },
+  "media.gif.error_frame_index_out_of_bounds": {
+    "en": "Frame index out of bounds.",
+    "ru": "Индекс кадра выходит за пределы анимации."
+  },
+  "media.gif.error_frame_index_out_of_range": {
+    "en": "GIF frame index out of range.",
+    "ru": "Индекс кадра GIF вне допустимого диапазона."
+  },
+  "media.gif.error_frame_range_out_of_bounds": {
+    "en": "Frame range out of bounds.",
+    "ru": "Диапазон кадров выходит за пределы анимации."
+  },
+  "media.gif.error_invalid": {
+    "en": "Invalid GIF.",
+    "ru": "Недопустимый файл GIF."
+  },
+  "media.gif.error_invalid_code_size": {
+    "en": "Invalid GIF code size.",
+    "ru": "Недопустимый размер кода GIF."
+  },
+  "media.gif.error_invalid_descriptor": {
+    "en": "Invalid GIF image descriptor.",
+    "ru": "Недопустимый дескриптор изображения GIF."
+  },
+  "media.gif.error_invalid_frame_dimensions": {
+    "en": "Invalid GIF frame dimensions.",
+    "ru": "Недопустимые размеры кадра GIF."
+  },
+  "media.gif.error_long_clip_reencode": {
+    "en": "Use a shorter selection, lossless mode or Convert video for this long clip.",
+    "ru": "Для такого длинного клипа выберите более короткий фрагмент, режим без потерь или инструмент «Конвертация видео»."
+  },
+  "media.gif.error_too_many_frames": {
+    "en": "Too many animation frames.",
+    "ru": "Слишком много кадров анимации."
+  },
+  "media.gif.error_truncated": {
+    "en": "Truncated GIF.",
+    "ru": "Неполный файл GIF."
+  },
+  "media.gif.error_unable_decode_frame": {
+    "en": "Unable to decode GIF frame.",
+    "ru": "Не удалось декодировать кадр GIF."
+  },
+  "media.gif.error_unable_encode": {
+    "en": "Unable to encode animation.",
+    "ru": "Не удалось закодировать анимацию."
+  },
+  "media.gif.frame_delay_ms": {
+    "en": "Frame delay",
+    "ru": "Задержка кадра"
+  },
+  "media.gif.loop_continuously": {
+    "en": "Loop continuously",
+    "ru": "Зациклить воспроизведение"
+  },
+  "media.gif.saved": {
+    "en": "GIF saved",
+    "ru": "GIF сохранён"
+  },
+  "media.gif_trim.encoding": {
+    "en": "Encoding",
+    "ru": "Кодирование"
+  },
+  "media.gif_trim.error_choose_different_file": {
+    "en": "Choose a different file to keep the original GIF.",
+    "ru": "Выберите другой файл, чтобы сохранить исходный GIF."
+  },
+  "media.gif_trim.error_choose_gif_file": {
+    "en": "Choose a GIF file.",
+    "ru": "Выберите файл GIF."
+  },
+  "media.gif_trim.error_size_limit": {
+    "en": "Choose a GIF up to 256 MB.",
+    "ru": "Выберите GIF размером до 256 МБ."
+  },
+  "media.gif_trim.first_frame": {
+    "en": "First frame",
+    "ru": "Первый кадр"
+  },
+  "media.gif_trim.frame_position": {
+    "en": "Frame {index} / {total}      {seconds} s",
+    "ru": "Кадр {index} / {total}      {seconds} с"
+  },
+  "media.gif_trim.last_frame": {
+    "en": "Last frame",
+    "ru": "Последний кадр"
+  },
+  "media.gif_trim.mode_lossless": {
+    "en": "Lossless",
+    "ru": "Без потерь"
+  },
+  "media.gif_trim.mode_reencode": {
+    "en": "Re-encode",
+    "ru": "Перекодировать"
+  },
+  "media.gif_trim.selection_lossless": {
+    "en": "Selection   {seconds} s   ·   Lossless trim available",
+    "ru": "Фрагмент   {seconds} с   ·   Доступна обрезка без потерь"
+  },
+  "media.gif_trim.selection_reencode": {
+    "en": "Selection   {seconds} s   ·   Dependent first frame requires re-encoding",
+    "ru": "Фрагмент   {seconds} с   ·   Первый кадр зависимый — требуется перекодирование"
+  },
+  "media.gif_trim.title": {
+    "en": "Trim animated GIF",
+    "ru": "Обрезка анимированного GIF"
+  },
+  "media.panel.compact_copy": {
+    "en": "Copy",
+    "ru": "Копия"
+  },
+  "media.panel.compact_edit": {
+    "en": "Edit",
+    "ru": "Правка"
+  },
+  "media.panel.finish": {
+    "en": "Finish",
+    "ru": "Завершить"
+  },
+  "media.panel.pin_copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
+  "media.panel.pin_edit": {
+    "en": "Edit",
+    "ru": "Изменить"
+  },
+  "media.panel.resume": {
+    "en": "Resume",
+    "ru": "Продолжить"
+  },
+  "media.player.cannot_play": {
+    "en": "Cannot play this file with Windows codecs. Try Convert video.",
+    "ru": "Не удалось воспроизвести этот файл кодеками Windows. Попробуйте «Конвертация видео»."
+  },
+  "media.player.compact_full": {
+    "en": "Full screen",
+    "ru": "На весь экран"
+  },
+  "media.player.compact_mute": {
+    "en": "Mute",
+    "ru": "Выкл. звук"
+  },
+  "media.player.compact_play": {
+    "en": "Play",
+    "ru": "Пуск"
+  },
+  "media.player.compact_unmute": {
+    "en": "Unmute",
+    "ru": "Вкл. звук"
+  },
+  "media.player.full_screen": {
+    "en": "Full screen",
+    "ru": "Во весь экран"
+  },
+  "media.player.info": {
+    "en": "{width} x {height} px     {fps} fps",
+    "ru": "{width} x {height} пикс.     {fps} кадр/с"
+  },
+  "media.player.mute": {
+    "en": "Mute",
+    "ru": "Выключить звук"
+  },
+  "media.player.next": {
+    "en": "Next",
+    "ru": "Вперёд"
+  },
+  "media.player.open": {
+    "en": "Open",
+    "ru": "Открыть"
+  },
+  "media.player.opening": {
+    "en": "Opening video",
+    "ru": "Открытие видео"
+  },
+  "media.player.pause": {
+    "en": "Pause",
+    "ru": "Пауза"
+  },
+  "media.player.play": {
+    "en": "Play",
+    "ru": "Воспроизвести"
+  },
+  "media.player.previous": {
+    "en": "Previous",
+    "ru": "Назад"
+  },
+  "media.player.restore": {
+    "en": "Restore",
+    "ru": "Восстановить"
+  },
+  "media.player.stop": {
+    "en": "Stop",
+    "ru": "Стоп"
+  },
+  "media.player.title": {
+    "en": "Video player",
+    "ru": "Видеоплеер"
+  },
+  "media.player.unmute": {
+    "en": "Unmute",
+    "ru": "Включить звук"
+  },
+  "media.record.card_saved": {
+    "en": "Saved",
+    "ru": "Сохранено"
+  },
+  "media.record.error_area_too_small": {
+    "en": "Select at least 8 by 8 pixels.",
+    "ru": "Выберите область не менее 8 на 8 пикселей."
+  },
+  "media.record.error_check_microphone": {
+    "en": "Check microphone access and the selected input.",
+    "ru": "Проверьте доступ к микрофону и выбранный источник."
+  },
+  "media.record.error_exited_unexpectedly": {
+    "en": "The recorder exited unexpectedly.",
+    "ru": "Средство записи неожиданно завершило работу."
+  },
+  "media.record.error_hevc_encoder": {
+    "en": "HEVC needs a compatible encoder. Try H.264.",
+    "ru": "Для HEVC нужен совместимый кодировщик. Попробуйте H.264."
+  },
+  "media.record.error_mp4_failed": {
+    "en": "MP4 recording failed (0x{code}).",
+    "ru": "Не удалось записать MP4 (0x{code})."
+  },
+  "media.record.error_no_room_for_controls": {
+    "en": "Select a smaller area with room for the recording controls.",
+    "ru": "Выберите область поменьше, чтобы осталось место для панели управления записью."
+  },
+  "media.record.error_pointer_failed": {
+    "en": "Pointer highlight failed",
+    "ru": "Сбой подсветки курсора"
+  },
+  "media.record.error_pointer_start": {
+    "en": "Cannot start pointer highlight",
+    "ru": "Не удалось запустить подсветку курсора"
+  },
+  "media.record.error_preserved_at": {
+    "en": "{error}\nRecording preserved at {path}",
+    "ru": "{error}\nЗапись сохранена по пути {path}"
+  },
+  "media.record.error_segments_remain": {
+    "en": "{error}\nRecorded segments remain in {folder}",
+    "ru": "{error}\nЗаписанные фрагменты остались в папке {folder}"
+  },
+  "media.record.error_unknown_audio_mode": {
+    "en": "Unknown recording audio mode.",
+    "ru": "Неизвестный режим записи звука."
+  },
+  "media.record.error_unknown_mp4_source": {
+    "en": "Unknown MP4 capture source.",
+    "ru": "Неизвестный источник захвата MP4."
+  },
+  "media.record.error_window_capture": {
+    "en": "The selected window must support Windows Graphics Capture.",
+    "ru": "Выбранное окно должно поддерживать Windows Graphics Capture."
+  },
+  "media.record.pointer_title": {
+    "en": "Pointer highlight",
+    "ru": "Подсветка курсора"
+  },
+  "media.record.session_title": {
+    "en": "Capture in progress",
+    "ru": "Идёт захват"
+  },
+  "media.record.status_finishing": {
+    "en": "Finishing…",
+    "ru": "Завершение…"
+  },
+  "media.record.status_paused": {
+    "en": "Paused   {time}",
+    "ru": "Пауза   {time}"
+  },
+  "media.record.status_preparing": {
+    "en": "Preparing",
+    "ru": "Подготовка"
+  },
+  "media.record.status_recording": {
+    "en": "Recording   {time}",
+    "ru": "Запись   {time}"
+  },
+  "media.record.status_starting_in": {
+    "en": "Starting in {seconds} s",
+    "ru": "Запуск через {seconds} с"
+  },
+  "media.sheet.borders": {
+    "en": "Borders",
+    "ru": "Рамки"
+  },
+  "media.sheet.columns": {
+    "en": "Columns",
+    "ru": "Столбцы"
+  },
+  "media.sheet.dark_background": {
+    "en": "Dark background",
+    "ru": "Тёмный фон"
+  },
+  "media.sheet.dimensions_px": {
+    "en": "{width} × {height} px",
+    "ru": "{width} × {height} пикс."
+  },
+  "media.sheet.error_assemble": {
+    "en": "Could not assemble contact sheet.",
+    "ru": "Не удалось собрать контакт-лист."
+  },
+  "media.sheet.error_at_least_one_image": {
+    "en": "Choose at least one image.",
+    "ru": "Выберите хотя бы одно изображение."
+  },
+  "media.sheet.error_full_folder_path": {
+    "en": "Choose a full output folder path.",
+    "ru": "Укажите полный путь к папке сохранения."
+  },
+  "media.sheet.error_min_tile_width": {
+    "en": "Use at least 32 pixels or 0 for the source width.",
+    "ru": "Укажите не менее 32 пикселей или 0 для исходной ширины."
+  },
+  "media.sheet.error_no_frames": {
+    "en": "No frames found in this clip.",
+    "ru": "В этом клипе не найдено кадров."
+  },
+  "media.sheet.error_overflow": {
+    "en": "Contact sheet dimensions overflow.",
+    "ru": "Размеры контакт-листа превышают допустимый предел."
+  },
+  "media.sheet.error_render_layout": {
+    "en": "Could not render contact sheet layout.",
+    "ru": "Не удалось отрисовать макет контакт-листа."
+  },
+  "media.sheet.error_smaller_grid": {
+    "en": "Choose a smaller grid or tile width.",
+    "ru": "Выберите меньшую сетку или меньшую ширину миниатюр."
+  },
+  "media.sheet.error_start_outside": {
+    "en": "The start point is outside the video.",
+    "ru": "Начальная точка выходит за пределы видео."
+  },
+  "media.sheet.error_too_large": {
+    "en": "Contact sheet dimensions are too large.",
+    "ru": "Размеры контакт-листа слишком велики."
+  },
+  "media.sheet.frames_saved": {
+    "en": "Frames saved",
+    "ru": "Кадры сохранены"
+  },
+  "media.sheet.help": {
+    "en": "Rows times columns sets the number of frames. Cancelling keeps completed files.",
+    "ru": "Количество кадров равно произведению строк и столбцов. При отмене уже сохранённые файлы останутся."
+  },
+  "media.sheet.image_format": {
+    "en": "Image format",
+    "ru": "Формат изображения"
+  },
+  "media.sheet.metadata": {
+    "en": {
+      "one": "{file}     {size} MB     {count} frame",
+      "other": "{file}     {size} MB     {count} frames"
+    },
+    "ru": {
+      "few": "{file}     {size} МБ     {count} кадра",
+      "many": "{file}     {size} МБ     {count} кадров",
+      "one": "{file}     {size} МБ     {count} кадр"
+    }
+  },
+  "media.sheet.name_suffix": {
+    "en": "Name suffix",
+    "ru": "Суффикс имени"
+  },
+  "media.sheet.outer_padding": {
+    "en": "Outer padding",
+    "ru": "Внешние поля"
+  },
+  "media.sheet.output": {
+    "en": "Output",
+    "ru": "Результат"
+  },
+  "media.sheet.output_both": {
+    "en": "Sheet and individual frames",
+    "ru": "Контакт-лист и отдельные кадры"
+  },
+  "media.sheet.output_folder": {
+    "en": "Output folder",
+    "ru": "Папка сохранения"
+  },
+  "media.sheet.output_frames": {
+    "en": "Individual frames",
+    "ru": "Отдельные кадры"
+  },
+  "media.sheet.output_sheet": {
+    "en": "Contact sheet",
+    "ru": "Контакт-лист"
+  },
+  "media.sheet.reading_frame": {
+    "en": "Reading frame {index} of {total}",
+    "ru": "Чтение кадра {index} из {total}"
+  },
+  "media.sheet.reading_video": {
+    "en": "Reading video",
+    "ru": "Чтение видео"
+  },
+  "media.sheet.rows": {
+    "en": "Rows",
+    "ru": "Строки"
+  },
+  "media.sheet.sampling": {
+    "en": "Sampling",
+    "ru": "Выборка кадров"
+  },
+  "media.sheet.sampling_evenly": {
+    "en": "Evenly spaced",
+    "ru": "Равномерно"
+  },
+  "media.sheet.sampling_from_start": {
+    "en": "From start",
+    "ru": "С начала"
+  },
+  "media.sheet.sampling_random": {
+    "en": "Random per interval",
+    "ru": "Случайно в интервале"
+  },
+  "media.sheet.shadows": {
+    "en": "Shadows",
+    "ru": "Тени"
+  },
+  "media.sheet.show_first_in_explorer": {
+    "en": "Show first saved frame in Explorer",
+    "ru": "Показать первый сохранённый кадр в Проводнике"
+  },
+  "media.sheet.show_timestamps": {
+    "en": "Show timestamps",
+    "ru": "Показывать метки времени"
+  },
+  "media.sheet.tile_gap": {
+    "en": "Tile gap",
+    "ru": "Отступ между миниатюрами"
+  },
+  "media.sheet.title": {
+    "en": "Video contact sheet",
+    "ru": "Контакт-лист видео"
+  },
+  "media.sheet.video_details": {
+    "en": "Video details",
+    "ru": "Сведения о видео"
+  },
+  "media.video_trim.check_times": {
+    "en": "Check start and end times",
+    "ru": "Проверьте время начала и окончания"
+  },
+  "media.video_trim.hint_lossless": {
+    "en": "Keeps the video, audio tracks and subtitles. Cuts align with keyframes and may include extra frames.",
+    "ru": "Сохраняет видео, звуковые дорожки и субтитры. Срезы выравниваются по ключевым кадрам и могут содержать лишние кадры."
+  },
+  "media.video_trim.hint_reencode": {
+    "en": "Re-encodes H.264 and AAC for a more precise cut. Subtitles are omitted.",
+    "ru": "Перекодирует в H.264 и AAC для более точной обрезки. Субтитры не сохраняются."
+  },
+  "media.video_trim.mode": {
+    "en": "Mode",
+    "ru": "Режим"
+  },
+  "media.video_trim.mode_lossless": {
+    "en": "Lossless (.{ext})",
+    "ru": "Без потерь (.{ext})"
+  },
+  "media.video_trim.mode_reencode": {
+    "en": "Re-encode (MP4)",
+    "ru": "Перекодировать (MP4)"
+  },
+  "media.video_trim.nearest_overview_frame": {
+    "en": "Showing nearest overview frame",
+    "ru": "Показан ближайший кадр обзора"
+  },
+  "media.video_trim.no_duration": {
+    "en": "The clip has no video duration.",
+    "ru": "У клипа отсутствует длительность видео."
+  },
+  "media.video_trim.overview_progress": {
+    "en": "Overview   {index} of 12",
+    "ru": "Обзор   {index} из 12"
+  },
+  "media.video_trim.reading_clip": {
+    "en": "Reading clip…",
+    "ru": "Чтение клипа…"
+  },
+  "media.video_trim.selected_duration": {
+    "en": "Selected   {duration}",
+    "ru": "Выбрано   {duration}"
+  },
+  "media.video_trim.title": {
+    "en": "Trim video",
+    "ru": "Обрезка видео"
+  }
+}

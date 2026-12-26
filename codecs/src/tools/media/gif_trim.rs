@@ -28,13 +28,14 @@ pub(super) fn nearest_boundary(times: &[i64], seconds: f64) -> usize {
 }
 
 pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
+    let lang = ui_lang();
     let path = match path {
         Some(p) => p,
-        None => pick("Animated GIF|*.gif")?,
+        None => pick(&format!("{}|*.gif", tr_media_encoder_animated_gif(lang)))?,
     };
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > 256 * 1024 * 1024 {
-        return Err("Choose a GIF up to 256 MB.".into());
+        return Err(tr_media_gif_trim_error_size_limit(lang).into());
     }
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     let mut gif = GifSequence::new(bytes)?;
@@ -98,39 +99,71 @@ pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
         let from_10k = ((times[s] as f64 / total_ms).clamp(0.0, 1.0) * 10000.0).round() as i32;
         let to_10k = ((times[e + 1] as f64 / total_ms).clamp(0.0, 1.0) * 10000.0).round() as i32;
 
-        let position = format!(
-            "Frame {} / {}      {:.2} s",
-            index + 1,
-            count,
-            times[index] as f64 / 1000.0
+        let position = tr_media_gif_trim_frame_position(
+            lang,
+            &(index + 1).to_string(),
+            &format!("{:.2}", times[index] as f64 / 1000.0),
+            &count.to_string(),
         );
-        let hint = format!(
-            "Selection   {:.2} s   \u{00B7}   {}",
-            (times[e + 1] - times[s]) as f64 / 1000.0,
-            if indep {
-                "Lossless trim available"
-            } else {
-                "Dependent first frame requires re-encoding"
-            }
-        );
+        let sel_secs = format!("{:.2}", (times[e + 1] - times[s]) as f64 / 1000.0);
+        let hint = if indep {
+            tr_media_gif_trim_selection_lossless(lang, &sel_secs)
+        } else {
+            tr_media_gif_trim_selection_reencode(lang, &sel_secs)
+        };
 
         let mut model = dialog_model(
-            "Trim animated GIF",
+            tr_media_gif_trim_title(lang),
             "",
             vec![
                 field_image(pw, ph, 265),
                 field_label(&position),
                 field_range(from_10k, to_10k, pos_10k),
-                field_buttons(0, &["Previous", "Play", "Pause", "Next"]),
-                field_buttons(4, &["Set start", "Set end", "Save GIF"]),
-                number_field("First frame", first_text, 1..=count as i32, 1, ""),
-                number_field("Last frame", last_text, 1..=count as i32, 1, ""),
-                time_field("Start time", start_time_text),
-                time_field("End time", end_time_text),
-                field_choice("Encoding", *mode_idx, &["Lossless", "Re-encode"], true),
+                field_buttons(
+                    0,
+                    &[
+                        tr_media_player_previous(lang),
+                        tr_media_player_play(lang),
+                        tr_media_player_pause(lang),
+                        tr_media_player_next(lang),
+                    ],
+                ),
+                field_buttons(
+                    4,
+                    &[
+                        tr_media_action_set_start(lang),
+                        tr_media_action_set_end(lang),
+                        tr_media_action_save_gif(lang),
+                    ],
+                ),
+                number_field(
+                    tr_media_gif_trim_first_frame(lang),
+                    first_text,
+                    1..=count as i32,
+                    1,
+                    "",
+                ),
+                number_field(
+                    tr_media_gif_trim_last_frame(lang),
+                    last_text,
+                    1..=count as i32,
+                    1,
+                    "",
+                ),
+                time_field(tr_media_field_start_time(lang), start_time_text),
+                time_field(tr_media_field_end_time(lang), end_time_text),
+                field_choice(
+                    tr_media_gif_trim_encoding(lang),
+                    *mode_idx,
+                    &[
+                        tr_media_gif_trim_mode_lossless(lang),
+                        tr_media_gif_trim_mode_reencode(lang),
+                    ],
+                    true,
+                ),
                 field_label(&hint),
             ],
-            &["Close"],
+            &[tr_media_action_close(lang)],
             866,
             760,
         );
@@ -274,14 +307,14 @@ pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
                             Err(e) => return Err(e),
                         };
                         if paths_equal(&output, &path) {
-                            return Err("Choose a different file to keep the original GIF.".into());
+                            return Err(tr_media_gif_trim_error_choose_different_file(lang).into());
                         }
                         let is_gif = output
                             .extension()
                             .and_then(|e| e.to_str())
                             .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
                         if !is_gif {
-                            return Err("Choose a GIF file.".into());
+                            return Err(tr_media_gif_trim_error_choose_gif_file(lang).into());
                         }
                         let out_bytes = if mode_idx == 0 {
                             gif.trim(a, b)?

@@ -51,9 +51,9 @@ static bool viewer_register(HKEY root, const wchar_t *exe, const ViewerTypes *ty
     swprintf(command, ARRAYSIZE(command), L"\"%ls\" --view \"%%1\"", exe);
     if (!menu_string(root, VIEW_CAPS, L"PicarinaPath", exe) ||
         !menu_string(root, VIEW_CAPS, L"ApplicationName", L"Picarina") ||
-        !menu_string(root, VIEW_CAPS, L"ApplicationDescription", L"Open individual images and SVG files with Picarina.") ||
+        !menu_string(root, VIEW_CAPS, L"ApplicationDescription", tr_shell_description(pp_ui_lang())) ||
         !menu_string(root, VIEW_CAPS, L"ApplicationIcon", icon) ||
-        !menu_string(root, VIEW_CLASS, NULL, L"Picarina Image") ||
+        !menu_string(root, VIEW_CLASS, NULL, tr_shell_image(pp_ui_lang())) ||
         !menu_string(root, VIEW_CLASS L"\\Application", L"ApplicationName", L"Picarina") ||
         !menu_string(root, VIEW_CLASS L"\\Application", L"ApplicationIcon", icon) ||
         !menu_string(root, VIEW_CLASS L"\\DefaultIcon", NULL, icon) ||
@@ -77,14 +77,28 @@ static bool viewer_unregister(HKEY root, const wchar_t *exe) {
 }
 
 // 0 uninstall, 1 register, 2 migrate a previous installation, 3 user clicked
-// Choose defaults. Do not claim registration just by running a portable copy.
+// Choose defaults, 4 refresh localized labels only. Do not claim registration just by running a portable copy.
 int32_t pp_win_viewer_registration(int32_t action) {
     wchar_t exe[2 * MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, exe, ARRAYSIZE(exe));
     if (!n || n >= ARRAYSIZE(exe)) return 0;
     HKEY root = HKEY_CURRENT_USER;
-    if (action == 2 && (!viewer_matches(root, VIEW_UNINSTALL, L"DisplayIcon", exe) ||
-                       viewer_matches(root, VIEW_APPS, L"Picarina", VIEW_CAPS))) return 1;
+    if (action == 2 || action == 4) {
+        // Language changes only refresh labels owned by this copy. Never re-register
+        // an uninstalled handler or change the user's extension defaults.
+        if (viewer_matches(root, VIEW_APPS, L"Picarina", VIEW_CAPS)) {
+            if (!viewer_matches(root, VIEW_CAPS, L"PicarinaPath", exe)) return 1;
+            const wchar_t *description = tr_shell_description(pp_ui_lang());
+            const wchar_t *image = tr_shell_image(pp_ui_lang());
+            if (viewer_matches(root, VIEW_CAPS, L"ApplicationDescription", description) &&
+                viewer_matches(root, VIEW_CLASS, NULL, image)) return 1;
+            if (!menu_string(root, VIEW_CAPS, L"ApplicationDescription", description) ||
+                !menu_string(root, VIEW_CLASS, NULL, image)) return 0;
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+            return 1;
+        }
+        if (action == 4 || !viewer_matches(root, VIEW_UNINSTALL, L"DisplayIcon", exe)) return 1;
+    }
     if (action == 0) {
         if (!viewer_unregister(root, exe)) return 0;
     } else {

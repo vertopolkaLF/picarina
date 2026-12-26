@@ -199,7 +199,7 @@ fn commit_capture_input(mut state: AppState) {
     if f.kind == .Number {
         let n = try { std.num.parse_i64(value.trim())? } catch { _ => 999999999i64 }
         if n < f.low.to_i64() || n > f.high.to_i64() {
-            let error = "${f.label} must be between ${f.low} and ${f.high}."
+            let error = tr_capture_invalid_number(state.lang, "${f.high}", capture_label(state.lang, f.label), "${f.low}")
             let original = capture_value(state.capture_options, f.key)
             state.capture_options.editors[i].text.set(original)
             push_toast(mut state, error, true)
@@ -315,7 +315,8 @@ fn capture_picker(mut c: CaptureOptions, index: u64, move choices: Vec<str>) {
     let display = capture_display(key, capture_value(c, key))
     let selected: Option<u64> = .None
     if key != "Pattern" {
-        for i in 0u64..choices.len() { if choices[i] == display { selected = .Some(i); break } }
+        for i in 0u64..choices.len() { if i == 0u64 && capture_is_named_choice(key) && !capture_value(c, key).is_empty() { continue }
+            if choices[i] == display { selected = .Some(i); break } }
     }
     c.picker = .Some(CapturePicker { index, choices: move choices, selected })
 }
@@ -371,7 +372,7 @@ fn copy_capture_values(src: view Vec<CaptureValue>) -> Vec<CaptureValue> {
     move values
 }
 
-fn capture_action(mut c: CaptureOptions, action: CaptureAction) -> bool {
+fn capture_action(mut c: CaptureOptions, action: CaptureAction, lang: UiLang = .En) -> bool {
     if c.picker is .Some(_) && c.list.returning is .Some(_) { return false }
     match action {
         .Retry => {
@@ -408,7 +409,7 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction) -> bool {
             let id = c.data.next_id
             let values = if duplicate { copy_capture_values(c.data.flows[c.profile].values) } else { copy_capture_values(c.data.blank) }
             let old = capture_lookup(values, "Name")
-            let name = if duplicate { "$old copy" } else { "Workflow $id" }
+            let name = if duplicate { tr_capture_duplicate_name(lang, old) } else { tr_capture_new_name(lang, "$id") }
             capture_put(mut values, "Name", name)
             c.data.flows.push(CaptureFlow { id, values: move values })
             c.pending_write = true
@@ -448,10 +449,10 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction) -> bool {
 fn update_capture_options(mut state: AppState, action: CaptureAction, mut cmds: ui.Cmds<Msg>) {
     commit_capture_input(mut state)
     if action is .New { .. } && (state.capture_options.data.flows.len() >= 257u64 || state.capture_options.data.next_id > 60000u64) {
-        push_toast(mut state, "Workflow limit reached", true)
+        push_toast(mut state, tr_capture_other_workflow_limit_reached(state.lang), true)
         return
     }
-    if capture_action(mut state.capture_options, action) {
+    if capture_action(mut state.capture_options, action, state.lang) {
         scroll_settings_to(mut state, 0.0, mut cmds)
     }
 }

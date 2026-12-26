@@ -1,14 +1,14 @@
 namespace picarina
 
-priv fn tab_label(tab: SettingsTab) -> str {
+priv fn tab_label(lang: UiLang, tab: SettingsTab) -> str {
     match tab {
-        .General => "General"
-        .Hotkeys => "Hotkeys"
-        .Viewer => "Viewer"
-        .Capture => "Capture"
-        .Convert => "Converter"
-        .Presets => "Presets"
-        .About => "About"
+        .General => tr_settings_tabs_general(lang)
+        .Hotkeys => tr_settings_tabs_hotkeys(lang)
+        .Viewer => tr_settings_tabs_viewer(lang)
+        .Capture => tr_settings_tabs_capture(lang)
+        .Convert => tr_settings_tabs_converter(lang)
+        .Presets => tr_settings_tabs_presets(lang)
+        .About => tr_settings_tabs_about(lang)
     }
 }
 
@@ -36,9 +36,7 @@ priv fn action_icon(action: HotkeyAction) -> UiIcon {
 }
 
 priv fn matches_search(query: str, haystack: str) -> bool {
-    let q = ascii_lower(query.trim())
-    if q.is_empty() { return true }
-    ascii_lower(haystack).contains(q)
+    settings_matches_search(query, haystack)
 }
 
 const SHEET_GAP: f32 = 10.0
@@ -110,7 +108,6 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 
     // Modal bindings are exclusive so recording a shortcut cannot launch the converter.
     v.stack("settings_root", ui.Box { w: .Fill, h: .Fill, style: shell_st }) { mut v =>
-        let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
         if !state.confirm_reset_open && !state.hk_editor.open && state.capture_options.picker is .None {
             let ctrl = ui.Mods { cmd: true }
             if state.active_tab == .Presets && state.preset_editor_open {
@@ -120,11 +117,12 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                     v.key(.Enter, ui.Mods {}, .CommitCaptureInput)
                 }
             } else {
-                if !state.duration_editor.focused && (state.active_tab != .Convert || !input_active(state.converter)) {
+                if !state.duration_editor.focused && !state.search_editor.focused && (state.active_tab != .Convert || !input_active(state.converter)) {
                     v.key(.Char { ch: 118u32 }, ctrl, .ConverterPasteClipboard)
                 }
                 v.key(.Char { ch: 111u32 }, ctrl, .ConverterOpenFile)
             }
+            let tabs = settings_nav_order()
             for i in 0u64..tabs.len() {
                 v.key(.Char { ch: 49u32 + i.to_u32() }, ctrl, .SelectTab { tab: tabs[i] })
             }
@@ -136,7 +134,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             v.decorative()
         }
         v.row("layout", ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v =>
-            draw_sidebar(state, mut v, tabs)
+            draw_sidebar(state, mut v)
 
             // The light stays fixed to the window as the content scrolls.
             v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
@@ -148,9 +146,12 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                     // A stack caps its Hug children at the viewport height. Measure in a column.
                     v.col("flow", ui.Box.fill()) { mut v =>
                         v.col("content_body", ui.Box { w: .Fill, h: .Hug, gap: 22.0, pad: ui.Insets.all(content_padding(v.width())) }) { mut v =>
+                            if state.active_tab == .General || state.active_tab == .Viewer || state.active_tab == .Hotkeys {
+                                draw_text_input(mut v, "search", tr_settings_search_hint(state.lang), .Search, state.search_editor.text, .Fill, 32.0, state.search_editor.focused)
+                            }
                             match state.active_tab {
                                 .General => draw_tab_general(state, mut v)
-                                .Viewer => draw_tab_viewer(state, mut v, "")
+                                .Viewer => draw_tab_viewer(state, mut v, state.search_query)
                                 .Capture => draw_capture_options(state, mut v)
                                 .Hotkeys => draw_tab_hotkeys(state, mut v)
                                 .Presets => draw_tab_presets(state, mut v)
@@ -195,18 +196,19 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             })
             let title = v.style(ui.Style { font: font_page_title(), color: .Some(c_rgb(COL_TEXT)) })
             let hint = v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
+            let lang = state.lang
             v.col("drop_overlay", ui.Box { w: .Fill, h: .Fill, style: backdrop }) { mut v =>
                 v.col("drop_zone", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center, style: zone }) { mut v =>
                     draw_postcards(mut v, state.postcards_tex, 152.0)
                     if !state.converter.batch.paths.is_empty() {
-                        v.text("append", "Add to the current batch", title)
-                        v.text("hint", "Keep the selected format, names and destination", hint)
+                        v.text("append", tr_settings_drop_append_title(lang), title)
+                        v.text("hint", tr_settings_drop_append_hint(lang), hint)
                     } else if state.drag_count == 1u32 {
-                        v.text("single", "Drop image to convert", title)
-                        v.text("hint", "Preview the image and choose a format", hint)
+                        v.text("single", tr_settings_drop_single_title(lang), title)
+                        v.text("hint", tr_settings_drop_single_hint(lang), hint)
                     } else {
-                        v.text("multiple", "Drop ${state.drag_count} files to convert", title)
-                        v.text("hint", "Choose one output format for all files", hint)
+                        v.text("multiple", tr_settings_drop_multiple_title(lang, state.drag_count), title)
+                        v.text("hint", tr_settings_drop_multiple_hint(lang), hint)
                     }
                 }
             }
@@ -214,8 +216,12 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn settings_nav_order() -> Vec<SettingsTab> {
+    [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
+}
+
 priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, key: str,
-    tab: SettingsTab, active: bool, width: f32) {
+    tab: SettingsTab, active: bool, width: f32, lang: UiLang = .En) {
     let compact = width < 150.0
     let height = if v.height() < 580.0 { 34.0 } else { 40.0 }
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: height } }) { mut v =>
@@ -230,27 +236,32 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
                 draw_pill_surface(mut v, pal_btn_primary(), width - 2.0, height - 2.0, h, p, fill, selected > 0.002)
             }
         }
+        let label_font = ui.Font.sized(13.0, if active { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
         let label = v.style(ui.Style {
             color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xFFFFFFu32, lit))
-            font: ui.Font.sized(13.0, if active { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
+            font: label_font
             text_trim: .Cap
         })
         let inset = if compact { 13.0 } else { 15.0 }
-        v.row("row", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: if compact { 7.0 } else { 10.0 }, pad: ui.Insets.xy(inset, 0.0) }) { mut v =>
+        let gap = if compact { 7.0 } else { 10.0 }
+        let label_max = std.num.max<f32>(40.0, width - 2.0 * inset - 18.0 - gap)
+        let title = fit_label(mut v, tab_label(lang, tab), label_font, label_max)
+        v.row("row", ui.Box { w: .Fill, h: .Fill, align: .Center, gap, pad: ui.Insets.xy(inset, 0.0) }) { mut v =>
             let glyph = tab_icon(tab)
             draw_icon_crossfade(mut v, "nav_ic", IconAtlas.get(icons, glyph, .Secondary), IconAtlas.get(icons, glyph, .Primary), lit, 18.0, 18.0)
-            v.text("nav_lbl", tab_label(tab), label)
+            v.text("nav_lbl", title, label)
         }
     }
 }
 
-priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas) {
+priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, lang: UiLang = .En) {
     // Grow towards the version label, keeping the power glyph under the pointer.
     let hovered = v.hover_within(v.scope_id().child("foot_quit"))
     let motion = ui.motion.Token { enter: SPRING_UI, exit: ui.motion.Spring { duration: 0.30, bounce: 0.0 } }
     let open = ui.clamp01(v.spring("quit_width", if hovered { 1.0 } else { 0.0 }, motion))
     let font = ui.Font.sized(11.5, FACE_SANS_SEMIBOLD)
-    let label_w = std.f32.ceil(v.measure_text("Quit", font))
+    let quit_lbl = tr_settings_sidebar_quit(lang)
+    let label_w = std.f32.ceil(v.measure_text(quit_lbl, font))
     let width = 28.0 + (label_w + 11.0) * open
     v.stack("foot_quit", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 28.0 } }) { mut v =>
         let (h, p, fill) = neon_interaction(mut v, fx, .QuitApp)
@@ -265,7 +276,7 @@ priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view I
             let reveal = ui.clamp01((width - 32.0 - label_w) / 7.0)
             if reveal > 0.002 {
                 let text = v.style(ui.Style { font, color: .Some(c_rgb(0xFFD2CEu32, reveal)) })
-                v.text("label", "Quit", text)
+                v.text("label", quit_lbl, text)
             }
             v.row("icon", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 draw_icon_crossfade(mut v, "power", IconAtlas.get(icons, .Power, .Muted),
@@ -275,7 +286,7 @@ priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view I
     }
 }
 
-priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>, tabs: view Vec<SettingsTab>) {
+priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     let ver_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_medium(11.0)
@@ -313,15 +324,16 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>, tabs: view Vec<S
         }
 
         v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            let tabs = settings_nav_order()
             for i in 0u64..tabs.len() {
                 let tab = tabs[i]
-                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, width - 2.0 * side_pad)
+                draw_nav_button(mut v, state.btn_fx, state.icons, "nav_$i", tab, state.active_tab == tab, width - 2.0 * side_pad, state.lang)
             }
         }
 
         v.spacer("nav_push", .Fill, .Fill)
         if !state.updates.available.is_empty() && state.active_tab != .About {
-            draw_btn_primary(mut v, state.btn_fx, "update_badge", "Update available", .SelectTab { tab: .About })
+            draw_btn_primary(mut v, state.btn_fx, "update_badge", tr_settings_sidebar_update_available(state.lang), .SelectTab { tab: .About })
         }
 
         draw_settings_notice(state, mut v)
@@ -339,7 +351,7 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>, tabs: view Vec<S
         ) { mut v =>
             v.text("foot_ver", "v$APP_VERSION", ver_st)
             v.spacer("foot_sp", .Fill, .Fixed { pt: 1.0 })
-            draw_quit_button(mut v, state.btn_fx, state.icons)
+            draw_quit_button(mut v, state.btn_fx, state.icons, state.lang)
         }
     }
 }
@@ -367,6 +379,7 @@ fn settings_drag_regions(scene: view ui.Scene<Msg>, scale: f32) -> (f32, Vec<f32
 }
 
 priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
+    let lang = state.lang
     let title_st = v.style(ui.Style {
         color: .Some(c_rgb(0xFAFAFAu32))
         font: font_page_title()
@@ -386,8 +399,8 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
         },
     ) { mut v =>
         let title = if state.active_tab == .Presets && state.preset_editor_open {
-            if state.preset_edit_id is .Some(_) { "Edit preset" } else { "New preset" }
-        } else { tab_label(state.active_tab) }
+            if state.preset_edit_id is .Some(_) { tr_settings_header_edit_preset(lang) } else { tr_settings_header_new_preset(lang) }
+        } else { tab_label(lang, state.active_tab) }
         v.text("page_title", title, title_st)
         v.row("hdr_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
             match state.active_tab {
@@ -398,28 +411,28 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                     if count > 0u64 {
                         v.row("hdr_meta", ui.Box { w: .Hug, h: .Hug, gap: 7.0, style: badge, align: .Center }) { mut v =>
                             draw_status_dot(mut v, "dot", c_rgb(COL_OK))
-                            v.text("count", if count == 1u64 { "1 shortcut" } else { "$count shortcuts" }, status)
+                            v.text("count", tr_settings_header_shortcuts_count(lang, count.to_u32()), status)
                         }
                     } else {
-                        v.text("hdr_meta", "No shortcuts", hint_st)
+                        v.text("hdr_meta", tr_settings_header_no_shortcuts(lang), hint_st)
                     }
                 }
                 .Hotkeys => {
-                    draw_btn_primary(mut v, state.btn_fx, "hdr_add_hk", "Add hotkey", .OpenNewHotkey)
+                    draw_btn_primary(mut v, state.btn_fx, "hdr_add_hk", tr_settings_header_add_hotkey(lang), .OpenNewHotkey)
                 }
                 .Convert => {
                     v.row("hdr_paste_hint", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                        v.text("hdr_p_lbl", "Paste", hint_st)
+                        v.text("hdr_p_lbl", tr_settings_header_paste_hint(lang), hint_st)
                         draw_micro_keycap(mut v, "hdr_ctrl", "Ctrl")
                         draw_micro_keycap(mut v, "hdr_v", "V")
                     }
                 }
                 .Presets => {
                     if state.preset_editor_open {
-                        draw_btn_secondary(mut v, state.btn_fx, "cancel_preset", "Cancel", .CancelPreset)
-                        draw_btn_primary(mut v, state.btn_fx, "save_preset", "Save", .SavePreset)
+                        draw_btn_secondary(mut v, state.btn_fx, "cancel_preset", tr_settings_common_cancel(lang), .CancelPreset)
+                        draw_btn_primary(mut v, state.btn_fx, "save_preset", tr_settings_common_save(lang), .SavePreset)
                     } else {
-                        draw_btn_primary(mut v, state.btn_fx, "new_preset", "New preset", .OpenPreset { id: .None })
+                        draw_btn_primary(mut v, state.btn_fx, "new_preset", tr_settings_header_new_preset(lang), .OpenPreset { id: .None })
                     }
                 }
                 .Capture | .Viewer | .About => ()
@@ -437,6 +450,7 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
+    let lang = state.lang
     let q = state.search_query
     let sec_st = v.style(ui.Style { transition: TRANS_UI })
     let compact = v.width() < 820.0
@@ -449,46 +463,81 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     })
     v.col("sec_status", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
         v.stack("status_card", ui.Box { w: .Fill, h: .Fixed { pt: 112.0 }, style: banner }) { mut v =>
-            v.row("st_row", ui.Box { w: .Fill, h: .Fill, gap: if compact { 10.0 } else { 16.0 }, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-                draw_postcards(mut v, state.postcards_tex, if compact { 84.0 } else { 112.0 })
+            let row_gap = if compact { 10.0 } else { 16.0 }
+            let art_w = if compact { 84.0 } else { 112.0 }
+            let paste_lbl = tr_settings_general_banner_paste_png(lang)
+            let paste_w = std.num.max<f32>(56.0, std.f32.ceil(v.measure_text(paste_lbl, ui.Font.sized(12.5, FACE_SANS_SEMIBOLD))) + 36.0)
+            let title_font = ui.Font.sized(16.5, FACE_SANS_SEMIBOLD)
+            let title_max = std.num.max<f32>(80.0, settings_group_width(v.width()) - 36.0 - art_w - 2.0 * row_gap - paste_w)
+            v.row("st_row", ui.Box { w: .Fill, h: .Fill, gap: row_gap, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+                draw_postcards(mut v, state.postcards_tex, art_w)
                 v.col("primary", ui.Box { w: .Fill, h: .Hug, gap: 9.0 }) { mut v =>
-                    let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: ui.Font.sized(16.5, FACE_SANS_SEMIBOLD) })
+                    let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: title_font })
                     if !state.config.hotkeys.is_empty() {
                         let b = state.config.hotkeys[0]
-                        v.text("action", preset_action_label(state.config, b.action), title)
+                        let action_lbl = fit_label(mut v, settings_preset_action_label(lang, state.config, b.action), title_font, title_max)
+                        v.text("action", action_lbl, title)
                         v.row("edit", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             v.on_click(.OpenEditHotkey { id: b.id })
                             draw_binding_keycaps(mut v, "prim_kc", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
                             draw_icon_tex(mut v, "edit_ic", IconAtlas.get(state.icons, .Edit, .Secondary), 18.0, 14.0)
                         }
                     } else {
-                        v.text("action", "Paste images as files", title)
-                        draw_btn_secondary(mut v, state.btn_fx, "new", "Set a shortcut", .OpenNewHotkey)
+                        let empty_lbl = fit_label(mut v, tr_settings_general_banner_empty_title(lang), title_font, title_max)
+                        v.text("action", empty_lbl, title)
+                        draw_btn_secondary(mut v, state.btn_fx, "new", tr_settings_general_banner_set_shortcut(lang), .OpenNewHotkey)
                     }
                 }
-                draw_btn_primary(mut v, state.btn_fx, "st_paste_png", "Paste PNG", .QuickPastePng)
+                draw_btn_primary(mut v, state.btn_fx, "st_paste_png", paste_lbl, .QuickPastePng)
             }
         }
     }
 
     // Behavior grouped card
-    let show_auto = matches_search(q, "launch windows startup background autostart")
-    let show_capture = !q.is_empty() && matches_search(q, "capture screenshots workflow editor history after capture recording ocr settings")
-    let show_dur = matches_search(q, "card duration time visibility seconds popup")
-    let show_menu = matches_search(q, "file explorer context menu right click view convert with picarina")
-    let show_picker = matches_search(q, "background keyboard chooser picker focus format paste active app")
-    if show_auto || show_menu || show_picker || show_dur {
+    let lang_title = tr_settings_general_language_title(lang)
+    let lang_sub = tr_settings_general_language_subtitle(lang)
+    let auto_title = tr_settings_general_autostart_title(lang)
+    let auto_sub = tr_settings_general_autostart_subtitle(lang)
+    let menu_title = tr_settings_general_explorer_menu_title(lang)
+    let menu_sub = tr_settings_general_explorer_menu_subtitle(lang)
+    let picker_title = tr_settings_general_background_chooser_title(lang)
+    let picker_sub = tr_settings_general_background_chooser_subtitle(lang)
+    let dur_title = tr_settings_general_card_duration_title(lang)
+    let dur_sub = tr_settings_general_card_duration_subtitle(lang)
+    let capture_title = tr_settings_general_screenshots_title(lang)
+    let capture_sub = tr_settings_general_screenshots_subtitle(lang)
+
+    let show_lang = settings_row_matches_search(q, lang_title, lang_sub, "${tr_settings_search_language(.En)} ${tr_settings_search_language(.Ru)}")
+    let show_auto = settings_row_matches_search(q, auto_title, auto_sub, "${tr_settings_search_autostart(.En)} ${tr_settings_search_autostart(.Ru)}")
+    let show_capture = !q.is_empty() && settings_row_matches_search(q, capture_title, capture_sub, "${tr_settings_search_capture(.En)} ${tr_settings_search_capture(.Ru)}")
+    let show_dur = settings_row_matches_search(q, dur_title, dur_sub, "${tr_settings_search_card_duration(.En)} ${tr_settings_search_card_duration(.Ru)}")
+    let show_menu = settings_row_matches_search(q, menu_title, menu_sub, "${tr_settings_search_explorer_menu(.En)} ${tr_settings_search_explorer_menu(.Ru)}")
+    let show_picker = settings_row_matches_search(q, picker_title, picker_sub, "${tr_settings_search_background_chooser(.En)} ${tr_settings_search_background_chooser(.Ru)}")
+    if show_lang || show_auto || show_menu || show_picker || show_dur {
         v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
-            draw_section_heading(mut v, "sh_behavior", "Behavior")
+            draw_section_heading(mut v, "sh_behavior", tr_settings_general_section_behavior(lang))
             draw_grouped_card(mut v, "behavior_card") { mut v =>
                 let need_sep = false
+                if show_lang {
+                    let choice = settings_language_choice(state.config.language)
+                    v.col("row_lang", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        draw_setting_row(mut v, "language", state.icons, .Globe, lang_title, lang_sub) { mut _v => () }
+                        v.row("lang_opts", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 16.0, bottom: 14.0, specified: true }, gap: 6.0, align: .Center }) { mut v =>
+                            draw_shortcut_button(mut v, state.btn_fx, "lang_auto", tr_settings_general_language_system(lang), "", choice == "auto", false, .SetLanguage { language: "auto" })
+                            draw_shortcut_button(mut v, state.btn_fx, "lang_en", tr_settings_general_language_en(lang), "", choice == "en", false, .SetLanguage { language: "en" })
+                            draw_shortcut_button(mut v, state.btn_fx, "lang_ru", tr_settings_general_language_ru(lang), "", choice == "ru", false, .SetLanguage { language: "ru" })
+                        }
+                    }
+                    need_sep = true
+                }
                 if show_auto {
+                    if need_sep { draw_hairline(mut v, "sep_auto") }
                     draw_setting_row(
                         mut v,
                         "row_auto",
                         state.icons, .Autostart,
-                        "Launch with Windows",
-                        "Start in the system tray when you sign in.",
+                        auto_title,
+                        auto_sub,
                     ) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_auto", state.config.launch_with_windows, .ToggleAutostart)
                     }
@@ -497,7 +546,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 if show_menu {
                     if need_sep { draw_hairline(mut v, "sep_explorer") }
                     draw_setting_row(mut v, "row_explorer", state.icons, .Explorer,
-                        "File Explorer menu", "Show View and Convert on images.") { mut v =>
+                        menu_title, menu_sub) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_explorer", state.explorer_menu_enabled, .ToggleExplorerMenu)
                     }
                     need_sep = true
@@ -505,7 +554,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                 if show_picker {
                     if need_sep { draw_hairline(mut v, "sep_picker") }
                     draw_setting_row(mut v, "row_picker", state.icons, .Hotkeys,
-                        "Choose format without taking focus", "Use arrows and Enter to paste into the active app.") { mut v =>
+                        picker_title, picker_sub) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_picker", state.config.background_chooser, .ToggleBackgroundChooser)
                     }
                     need_sep = true
@@ -516,8 +565,8 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         mut v,
                         "row_dur",
                         state.icons, .Timer,
-                        "Notification duration",
-                        "How long completed cards stay visible.",
+                        dur_title,
+                        dur_sub,
                     ) { mut v =>
                         draw_duration_stepper(mut v, state, "dur_step")
                     }
@@ -529,39 +578,46 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     if !q.is_empty() { draw_tab_viewer(state, mut v, q) }
 
     // Configuration grouped card
-    let show_exp = matches_search(q, "export json backup save config")
-    let show_imp = matches_search(q, "import json restore load config")
-    let show_rst = matches_search(q, "reset defaults config clear")
+    let exp_title = tr_settings_general_export_title(lang)
+    let exp_sub = tr_settings_general_export_subtitle(lang)
+    let imp_title = tr_settings_general_import_title(lang)
+    let imp_sub = tr_settings_general_import_subtitle(lang)
+    let rst_title = tr_settings_general_reset_title(lang)
+    let rst_sub = tr_settings_general_reset_subtitle(lang)
+
+    let show_exp = settings_row_matches_search(q, exp_title, exp_sub, "${tr_settings_search_export(.En)} ${tr_settings_search_export(.Ru)}")
+    let show_imp = settings_row_matches_search(q, imp_title, imp_sub, "${tr_settings_search_import(.En)} ${tr_settings_search_import(.Ru)}")
+    let show_rst = settings_row_matches_search(q, rst_title, rst_sub, "${tr_settings_search_reset(.En)} ${tr_settings_search_reset(.Ru)}")
     if show_capture || show_exp || show_imp || show_rst {
         v.col("sec_cfg", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
-            draw_section_heading(mut v, "sh_cfg", "Configuration")
+            draw_section_heading(mut v, "sh_cfg", tr_settings_general_section_configuration(lang))
             draw_grouped_card(mut v, "cfg_card") { mut v =>
                 let need_sep = false
                 if show_exp {
-                    draw_setting_row(mut v, "row_exp", state.icons, .Export, "Export settings", "Back up preferences and hotkeys to a JSON file.") { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_exp", "Export JSON", .RequestExportConfig)
+                    draw_setting_row(mut v, "row_exp", state.icons, .Export, exp_title, exp_sub) { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_exp", tr_settings_general_export_button(lang), .RequestExportConfig)
                     }
                     need_sep = true
                 }
                 if show_imp {
                     if need_sep { draw_hairline(mut v, "sep_imp") }
-                    draw_setting_row(mut v, "row_imp", state.icons, .Import, "Import settings", "Restore a saved JSON backup.") { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_imp", "Import JSON", .RequestImportConfig)
+                    draw_setting_row(mut v, "row_imp", state.icons, .Import, imp_title, imp_sub) { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_imp", tr_settings_general_import_button(lang), .RequestImportConfig)
                     }
                     need_sep = true
                 }
                 if show_capture {
                     if need_sep { draw_hairline(mut v, "sep_capture") }
                     draw_setting_row(mut v, "row_capture", state.icons, .CaptureArea,
-                        "Screenshots", "Saving, history, recording and actions after capture.") { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_capture", "Capture settings", .SelectTab { tab: .Capture })
+                        capture_title, capture_sub) { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_capture", tr_settings_general_screenshots_button(lang), .SelectTab { tab: .Capture })
                     }
                     need_sep = true
                 }
                 if show_rst {
                     if need_sep { draw_hairline(mut v, "sep_rst") }
-                    draw_setting_row(mut v, "row_rst", state.icons, .Reset, "Reset settings", "Restore default preferences and hotkeys.") { mut v =>
-                        draw_btn_danger(mut v, state.btn_fx, "btn_rst", "Reset…", .OpenResetConfirm)
+                    draw_setting_row(mut v, "row_rst", state.icons, .Reset, rst_title, rst_sub) { mut v =>
+                        draw_btn_danger(mut v, state.btn_fx, "btn_rst", tr_settings_general_reset_button(lang), .OpenResetConfirm)
                     }
                 }
             }
@@ -570,26 +626,36 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_tab_viewer(state: view AppState, mut v: ui.View<Msg>, q: str) {
-    let show_viewer = matches_search(q, "default image viewer choose defaults windows open with file associations formats jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw")
-    let show_svg = matches_search(q, "file explorer svg thumbnails previews")
-    let show_jxl = matches_search(q, "file explorer jpeg xl jxl thumbnails previews")
-    let show_pane = matches_search(q, "file explorer preview pane svg jxl jpeg xl alt p")
+    let lang = state.lang
+    let viewer_title = tr_settings_viewer_default_viewer_title(lang)
+    let viewer_sub = tr_settings_viewer_default_viewer_subtitle(lang)
+    let svg_title = tr_settings_viewer_svg_thumbnails_title(lang)
+    let svg_sub = tr_settings_viewer_svg_thumbnails_subtitle(lang)
+    let jxl_title = tr_settings_viewer_jxl_thumbnails_title(lang)
+    let jxl_sub = tr_settings_viewer_jxl_thumbnails_subtitle(lang)
+    let pane_title = tr_settings_viewer_preview_pane_title(lang)
+    let pane_sub = tr_settings_viewer_preview_pane_subtitle(lang)
+
+    let show_viewer = settings_row_matches_search(q, viewer_title, viewer_sub, "${tr_settings_search_default_viewer(.En)} ${tr_settings_search_default_viewer(.Ru)}")
+    let show_svg = settings_row_matches_search(q, svg_title, svg_sub, "${tr_settings_search_svg_thumbnails(.En)} ${tr_settings_search_svg_thumbnails(.Ru)}")
+    let show_jxl = settings_row_matches_search(q, jxl_title, jxl_sub, "${tr_settings_search_jxl_thumbnails(.En)} ${tr_settings_search_jxl_thumbnails(.Ru)}")
+    let show_pane = settings_row_matches_search(q, pane_title, pane_sub, "${tr_settings_search_preview_pane(.En)} ${tr_settings_search_preview_pane(.Ru)}")
     if show_viewer || show_svg || show_jxl || show_pane {
         v.col("sec_viewer", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-            draw_section_heading(mut v, "sh_viewer", "Windows integration")
+            draw_section_heading(mut v, "sh_viewer", tr_settings_viewer_section_windows_integration(lang))
             draw_grouped_card(mut v, "viewer_card") { mut v =>
                 let need_sep = false
                 if show_viewer {
                     draw_setting_row(mut v, "row_viewer", state.icons, .Mica,
-                        "Default image viewer", "Choose file types in Windows Settings.") { mut v =>
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_viewer", "Choose defaults", .ChooseViewerDefaults)
+                        viewer_title, viewer_sub) { mut v =>
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_viewer", tr_settings_viewer_default_viewer_button(lang), .ChooseViewerDefaults)
                     }
                     need_sep = true
                 }
                 if show_svg {
                     if need_sep { draw_hairline(mut v, "sep_svg") }
                     draw_setting_row(mut v, "row_svg", state.icons, .Explorer,
-                        "SVG thumbnails", "Show vector images in File Explorer.") { mut v =>
+                        svg_title, svg_sub) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_svg", state.svg_thumbnails, .TogglePreview { group: 1i32 })
                     }
                     need_sep = true
@@ -597,7 +663,7 @@ priv fn draw_tab_viewer(state: view AppState, mut v: ui.View<Msg>, q: str) {
                 if show_jxl {
                     if need_sep { draw_hairline(mut v, "sep_jxl") }
                     draw_setting_row(mut v, "row_jxl", state.icons, .Explorer,
-                        "JPEG XL thumbnails", "Show JXL images in File Explorer.") { mut v =>
+                        jxl_title, jxl_sub) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_jxl", state.jxl_thumbnails, .TogglePreview { group: 2i32 })
                     }
                     need_sep = true
@@ -605,7 +671,7 @@ priv fn draw_tab_viewer(state: view AppState, mut v: ui.View<Msg>, q: str) {
                 if show_pane {
                     if need_sep { draw_hairline(mut v, "sep_pane") }
                     draw_setting_row(mut v, "row_pane", state.icons, .Explorer,
-                        "File Explorer preview pane", "Preview SVG and JXL files with Alt+P.") { mut v =>
+                        pane_title, pane_sub) { mut v =>
                         draw_pill_switch(mut v, state.btn_fx, "sw_pane", state.preview_pane, .TogglePreview { group: 3i32 })
                     }
                 }
@@ -653,22 +719,22 @@ fn quick_setup_actions(cfg: view AppConfig) -> Vec<ActionKind> {
 priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
     let sub_st = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
     v.col("bindings", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-        draw_section_heading(mut v, "global", "Global shortcuts")
+        draw_section_heading(mut v, "global", tr_settings_hotkeys_section_global(state.lang))
         draw_grouped_card(mut v, "hk_list_card") { mut v =>
             let shown: u64 = 0u64
             let i: u64 = 0u64
             while i < state.config.hotkeys.len() {
                 let b = state.config.hotkeys[i]
-                let label = preset_action_label(state.config, b.action)
+                let label = settings_preset_action_label(state.lang, state.config, b.action)
                 let combo = format_binding_combo(b)
                 if matches_search(state.search_query, "$label $combo") {
                     if shown > 0u64 { draw_hairline(mut v, "hk_sep_$i") }
                     let hint = if b.action is .SelectFormatAndPaste {
-                        "Pick a format before pasting."
+                        tr_settings_hotkeys_hint_pick_format(state.lang)
                     } else if b.action is .CaptureArea | .CaptureDesktop {
-                        "Copy a screenshot to the clipboard."
+                        tr_settings_hotkeys_hint_copy_screenshot(state.lang)
                     } else {
-                        "Runs once per press."
+                        tr_settings_hotkeys_hint_runs_once(state.lang)
                     }
                     draw_setting_row(mut v, "hk_row_$i", state.icons, action_icon(b.action), label, hint) { mut v =>
                         v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -683,7 +749,7 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
             }
             if shown == 0u64 {
                 v.row("hk_empty_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
-                    v.text("hk_empty", "Use Add hotkey to create a shortcut.", sub_st)
+                    v.text("hk_empty", if state.search_query.is_empty() { tr_settings_hotkeys_empty(state.lang) } else { tr_settings_search_empty(state.lang) }, sub_st)
                 }
             }
         }
@@ -691,23 +757,23 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
     let actions = quick_setup_actions(state.config)
     if actions.is_empty() { return }
     v.col("ideas", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-        draw_section_heading(mut v, "title", "Quick setup")
+        draw_section_heading(mut v, "title", tr_settings_hotkeys_section_quick_setup(state.lang))
         draw_grouped_card(mut v, "presets") { mut v =>
             for idx in 0u64..actions.len() {
                 let kind = actions[idx]
                 let (icon, label, detail) = match kind {
-                    .CaptureArea => (UiIcon.CaptureArea, "Capture area", "Click a window or control, or drag an area.")
-                    .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop", "Capture every monitor in a single image.")
-                    .Studio { task } => (UiIcon.CaptureArea, studio_task_label(task), "Run this capture tool.")
-                    .PastePreset { id } => (UiIcon.Convert, preset_action_label(state.config, .PastePreset { id }), "Apply saved settings.")
-                    .PasteAsFormat => (UiIcon.Convert, "Paste in a fixed format", "Choose a format once and skip the picker.")
-                    .PasteAsFile => (UiIcon.Explorer, "Paste the original file", "Keep the original encoding.")
-                    .SelectFormatAndPaste => (UiIcon.Mica, "Choose a format each time", "Open the format picker before pasting.")
-                    .OpenSettings => (UiIcon.General, "Open settings", "Bring Picarina to the foreground.")
+                    .CaptureArea => (UiIcon.CaptureArea, tr_settings_actions_capture_area(state.lang), tr_settings_hotkeys_quick_capture_area_subtitle(state.lang))
+                    .CaptureDesktop => (UiIcon.Desktop, tr_settings_actions_capture_desktop(state.lang), tr_settings_hotkeys_quick_capture_desktop_subtitle(state.lang))
+                    .Studio { task } => (UiIcon.CaptureArea, studio_task_label_lang(state.lang, task), tr_settings_hotkeys_quick_studio_subtitle(state.lang))
+                    .PastePreset { id } => (UiIcon.Convert, settings_preset_action_label(state.lang, state.config, .PastePreset { id }), tr_settings_hotkeys_quick_paste_preset_subtitle(state.lang))
+                    .PasteAsFormat => (UiIcon.Convert, tr_settings_hotkeys_quick_paste_format_title(state.lang), tr_settings_hotkeys_quick_paste_format_subtitle(state.lang))
+                    .PasteAsFile => (UiIcon.Explorer, tr_settings_hotkeys_quick_paste_file_title(state.lang), tr_settings_hotkeys_quick_paste_file_subtitle(state.lang))
+                    .SelectFormatAndPaste => (UiIcon.Mica, tr_settings_hotkeys_quick_select_format_title(state.lang), tr_settings_hotkeys_quick_select_format_subtitle(state.lang))
+                    .OpenSettings => (UiIcon.General, tr_settings_actions_open_settings(state.lang), tr_settings_hotkeys_quick_open_settings_subtitle(state.lang))
                 }
                 if idx > 0u64 { draw_hairline(mut v, "line_$idx") }
                 draw_setting_row(mut v, "preset_$idx", state.icons, icon, label, detail) { mut v =>
-                    draw_btn_secondary(mut v, state.btn_fx, "set", "Set shortcut", .NewHotkeyFor { kind })
+                    draw_btn_secondary(mut v, state.btn_fx, "set", tr_settings_hotkeys_set_shortcut(state.lang), .NewHotkeyFor { kind })
                 }
             }
         }
@@ -723,11 +789,11 @@ priv fn draw_export_options(state: view AppState, mut v: ui.View<Msg>) {
     let muted = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
     let ext = OutputFormat.ext(conv.output_format)
     let custom = !conv.output_dir.is_empty()
-    let destination = if custom { conv.output_dir.clone() } else if batch { "Next to originals" } else { "Downloads" }
+    let destination = if custom { conv.output_dir.clone() } else if batch { tr_settings_converter_export_next_to_originals(state.lang) } else { tr_settings_converter_export_downloads(state.lang) }
     draw_grouped_card(mut v, "export_card") { mut v =>
         v.col("export", ui.Box { w: .Fill, h: .Hug, gap: 9.0, pad: ui.Insets.all(14.0) }) { mut v =>
             v.row("folder", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                v.text_box("label", "Save to", .Fixed { pt: 72.0 }, .Hug, label)
+                v.text_box("label", tr_settings_converter_export_save_to(state.lang), .Fixed { pt: 72.0 }, .Hug, label)
                 let available = width - if custom { 274.0 } else { 208.0 }
                 let path = fit_label(mut v, destination, font, available)
                 if path != destination {
@@ -736,14 +802,14 @@ priv fn draw_export_options(state: view AppState, mut v: ui.View<Msg>) {
                     path = fit_label(mut v, "…\\$leaf", font, available)
                 }
                 v.text_box("path", path, .Fill, .Hug, label)
-                if custom { draw_btn_secondary(mut v, state.btn_fx, "reset", "Reset", .ConverterDefaultFolder) }
-                draw_btn_secondary(mut v, state.btn_fx, "choose", "Choose folder", .ConverterChooseFolder)
+                if custom { draw_btn_secondary(mut v, state.btn_fx, "reset", tr_settings_common_reset(state.lang), .ConverterDefaultFolder) }
+                draw_btn_secondary(mut v, state.btn_fx, "choose", tr_settings_converter_export_choose_folder(state.lang), .ConverterChooseFolder)
             }
             let label_w = 72.0
             let spacing = 8.0
             v.row("name", ui.Box { w: .Fill, h: .Hug, gap: spacing, align: .Center }) { mut v =>
-                v.text_box("label", if batch { "File names" } else { "File name" }, .Fixed { pt: label_w }, .Hug, label)
-                let hint = if !batch && conv.source is .Some(src) { src.stem.clone() } else { "Keep original names" }
+                v.text_box("label", if batch { tr_settings_converter_export_file_names(state.lang) } else { tr_settings_converter_export_file_name(state.lang) }, .Fixed { pt: label_w }, .Hug, label)
+                let hint = if !batch && conv.source is .Some(src) { src.stem.clone() } else { tr_settings_converter_export_keep_original_names(state.lang) }
                 form_input(mut v, conv, "pattern", hint, .Pattern, .Fill, 32.0)
                 v.text("extension", ".$ext", label)
             }
@@ -760,9 +826,9 @@ priv fn draw_export_options(state: view AppState, mut v: ui.View<Msg>) {
                 draw_input_result(mut v, "name_result", preview, controls_w, ui.Insets.all(0.0))
             }
             if batch {
-                v.text("help", "A base name adds numbers. Use {name} for the original and {n} for 001, 002, 003.", muted)
+                v.text("help", tr_settings_converter_export_pattern_help(state.lang), muted)
             }
-            v.text("safe", "Existing files are kept. Conflicting names get a suffix.", muted)
+            v.text("safe", tr_settings_converter_export_safe_note(state.lang), muted)
         }
     }
 }
@@ -771,9 +837,9 @@ fn draw_conversion_options(state: view AppState, conv: view ManualConverterState
     // Conversion options card
     v.col("sec_conv_opts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
         v.row("output_header", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
-            draw_section_heading(mut v, "sh_conv_opts", "Output format")
+            draw_section_heading(mut v, "sh_conv_opts", tr_settings_converter_section_output_format(state.lang))
             if state.active_tab == .Convert {
-                draw_btn_secondary(mut v, state.btn_fx, "jump", "Name & folder", .SettingsScrollTo { y: state.content_body_h })
+                draw_btn_secondary(mut v, state.btn_fx, "jump", tr_settings_converter_jump_name_folder(state.lang), .SettingsScrollTo { y: state.content_body_h })
             }
         }
         draw_grouped_card(mut v, "conv_opts_card") { mut v =>
@@ -790,13 +856,13 @@ fn draw_conversion_options(state: view AppState, conv: view ManualConverterState
 
             if conv.output_format == .Webp {
                 draw_hairline(mut v, "sep_lossy")
-                draw_setting_row(mut v, "lossy", state.icons, .Sliders, "Lossy WebP", "Turn off for lossless encoding.") { mut v =>
+                draw_setting_row(mut v, "lossy", state.icons, .Sliders, tr_settings_converter_webp_lossy_title(state.lang), tr_settings_converter_webp_lossy_subtitle(state.lang)) { mut v =>
                     draw_pill_switch(mut v, state.btn_fx, "lossy_switch", conv.webp_lossy, .EditOutput { edit: .ToggleWebp })
                 }
             }
             if OutputFormat.has_quality(conv.output_format) && (conv.output_format != .Webp || conv.webp_lossy) {
                 draw_hairline(mut v, "sep_q")
-                draw_setting_row(mut v, "row_q", state.icons, .Sliders, "Quality", "Higher quality makes a larger file.") { mut v =>
+                draw_setting_row(mut v, "row_q", state.icons, .Sliders, tr_settings_converter_quality_title(state.lang), tr_settings_converter_quality_subtitle(state.lang)) { mut v =>
                     v.row("q_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                         draw_smooth_slider(
                             mut v,
@@ -811,7 +877,7 @@ fn draw_conversion_options(state: view AppState, conv: view ManualConverterState
 
             if conv.output_format == .Png {
                 draw_hairline(mut v, "sep_png")
-                draw_setting_row(mut v, "row_png", state.icons, .Sliders, "Compression", "Lossless at every level.") { mut v =>
+                draw_setting_row(mut v, "row_png", state.icons, .Sliders, tr_settings_converter_png_compression_title(state.lang), tr_settings_converter_png_compression_subtitle(state.lang)) { mut v =>
                     v.row("png_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                         draw_smooth_slider(
                             mut v,
@@ -819,14 +885,14 @@ fn draw_conversion_options(state: view AppState, conv: view ManualConverterState
                             conv.png_compression.to_f32(),
                             ui.kit.SliderSpec { min: 0.0, max: 9.0, step: 1.0, width: 180.0 },
                         ) { val => .ConverterSetPngCompression { value: val.to_u8() } }
-                        v.text("png_num", "Level ${conv.png_compression}", value_st)
+                        v.text("png_num", tr_settings_converter_png_compression_level(state.lang, "${conv.png_compression}"), value_st)
                     }
                 }
             }
 
             if OutputFormat.flattens_alpha(conv.output_format) {
                 draw_hairline(mut v, "sep_bg")
-                draw_setting_row(mut v, "row_bg", state.icons, .Mica, "Background", "Fills transparent areas.") { mut v =>
+                draw_setting_row(mut v, "row_bg", state.icons, .Mica, tr_settings_converter_background_title(state.lang), tr_settings_converter_background_subtitle(state.lang)) { mut v =>
                     v.row("bg_rhs", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                         let swatches: Vec<u32> = [0xFFFFFFu32, 0xDCE2EFu32, 0x78859Au32, 0x18181Bu32, 0x000000u32]
                         let si: u64 = 0u64
@@ -846,14 +912,14 @@ fn draw_conversion_options(state: view AppState, conv: view ManualConverterState
                             }
                             si += 1u64
                         }
-                        form_input(mut v, conv, "bg_hex", "Hex", .Hex, .Fixed { pt: 88.0 }, 28.0)
+                        form_input(mut v, conv, "bg_hex", tr_settings_converter_background_hex_placeholder(state.lang), .Hex, .Fixed { pt: 88.0 }, 28.0)
                     }
                 }
             }
 
             if conv.output_format == .Ico {
                 draw_hairline(mut v, "sep_ico")
-                draw_setting_row(mut v, "row_ico", state.icons, .About, "Icon dimensions", "Output is automatically resized to 256 x 256 (Lanczos)") { mut _v => () }
+                draw_setting_row(mut v, "row_ico", state.icons, .About, tr_settings_converter_ico_title(state.lang), tr_settings_converter_ico_subtitle(state.lang)) { mut _v => () }
             }
         }
     }
@@ -874,7 +940,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         draw_grouped_card(mut v, "batch_card") { mut v =>
             v.col("batch_body", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets.all(14.0) }) { mut v =>
                 v.row("heading", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
-                    v.text("count", if count == 1u64 { "1 file" } else { "$count files" }, title_st)
+                    v.text("count", tr_settings_converter_batch_file_count(state.lang, count.to_u32()), title_st)
                     if !conv.batch.running {
                         v.row("buttons", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             if count > BATCH_PAGE_SIZE {
@@ -882,12 +948,12 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                                 let last = (count - 1u64) / BATCH_PAGE_SIZE
                                 draw_icon_btn(mut v, state.btn_fx, "prev", IconAtlas.get(state.icons, .ChevronLeft, .Secondary), .Neutral,
                                     .BatchPage { page: if page == 0u64 { last } else { page - 1u64 } })
-                                v.text("page", "${page + 1u64} of ${last + 1u64}", sub_st)
+                                v.text("page", tr_settings_converter_batch_page(state.lang, "${page + 1u64}", "${last + 1u64}"), sub_st)
                                 draw_icon_btn(mut v, state.btn_fx, "next", IconAtlas.get(state.icons, .ChevronRight, .Secondary), .Neutral,
                                     .BatchPage { page: if page == last { 0u64 } else { page + 1u64 } })
                             }
-                            draw_btn_secondary(mut v, state.btn_fx, "add", "Add files", .ConverterAddFiles)
-                            draw_btn_secondary(mut v, state.btn_fx, "clear", "Clear", .ClearBatch)
+                            draw_btn_secondary(mut v, state.btn_fx, "add", tr_settings_converter_batch_add_files(state.lang), .ConverterAddFiles)
+                            draw_btn_secondary(mut v, state.btn_fx, "clear", tr_settings_converter_batch_clear(state.lang), .ClearBatch)
                         }
                     }
                 }
@@ -897,15 +963,15 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                     let done = conv.batch.finished
                     let label = OutputFormat.label(conv.output_format)
                     let (_, name) = split_dir_and_stem(conv.batch.paths[done])
-                    let line = fit_label(mut v, "Converting to $label    $name", font, width)
+                    let line = fit_label(mut v, tr_settings_converter_batch_converting(state.lang, label, name), font, width)
                     v.text("current", line, value_st)
                     let track = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD_DEEP)), radius: 3.0 })
                     let fill = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT)), radius: 3.0 })
                     v.stack("progress", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: track }) { mut v =>
                         v.rect("fill", ui.Box { w: .Fixed { pt: width * done.to_f32() / count.to_f32() }, h: .Fill, style: fill })
                     }
-                    v.text("counter", "$done of $count processed, ${conv.batch.failed} failed", sub_st)
-                    let dest = if conv.output_dir.is_empty() { "Next to originals" } else { conv.output_dir.clone() }
+                    v.text("counter", tr_settings_converter_batch_counter(state.lang, "$done", "${conv.batch.failed}", "$count"), sub_st)
+                    let dest = if conv.output_dir.is_empty() { tr_settings_converter_export_next_to_originals(state.lang) } else { conv.output_dir.clone() }
                     let folder = fit_label(mut v, dest, font_caption(), width)
                     v.text("destination", folder, sub_st)
                 } else {
@@ -971,21 +1037,21 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                             v.text("mb_fmt", InputFormat.label(src.input_format), format)
                         }
                         if conv.decoded_dims.0 > 0u32 && conv.decoded_dims.1 > 0u32 {
-                            v.text("mb_dim", "${conv.decoded_dims.0} x ${conv.decoded_dims.1} px", badge_st)
+                            v.text("mb_dim", tr_settings_converter_dimensions_px(state.lang, "${conv.decoded_dims.1}", "${conv.decoded_dims.0}"), badge_st)
                             let divider = v.style(ui.Style { bg: .Some(c_rgb(COL_BORDER_STRONG)) })
                             v.rect("sep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 12.0 }, style: divider })
                         }
-                        v.text("mb_sz", format_bytes_human(src.source_size), badge_st)
+                        v.text("mb_sz", format_bytes_human(src.source_size, state.lang), badge_st)
                     }
-                    v.text("mouse_hint", "Drag to crop or move. Scroll to zoom.", sub_st)
+                    v.text("mouse_hint", tr_settings_converter_preview_hint(state.lang), sub_st)
                     v.row("reload_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                         if conv.source_path.is_empty() {
-                            draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", "Open files", .ConverterOpenFile)
+                            draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", tr_settings_converter_open_files(state.lang), .ConverterOpenFile)
                         } else {
-                            draw_btn_secondary(mut v, state.btn_fx, "btn_add_more", "Add files", .ConverterAddFiles)
+                            draw_btn_secondary(mut v, state.btn_fx, "btn_add_more", tr_settings_converter_batch_add_files(state.lang), .ConverterAddFiles)
                             draw_icon_btn(mut v, state.btn_fx, "clear", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .ClearBatch)
                         }
-                        draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", "Paste image", .ConverterPasteClipboard)
+                        draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", tr_settings_converter_paste_image(state.lang), .ConverterPasteClipboard)
                     }
                 }
             }
@@ -995,9 +1061,9 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
 
     if conv.batch.running {
         if conv.batch.stopping {
-            v.text("stopping", "Stopping after the current file", sub_st)
+            v.text("stopping", tr_settings_converter_batch_stopping(state.lang), sub_st)
         } else {
-            draw_btn_secondary(mut v, state.btn_fx, "stop_batch", "Stop after this file", .StopBatch)
+            draw_btn_secondary(mut v, state.btn_fx, "stop_batch", tr_settings_converter_batch_stop(state.lang), .StopBatch)
         }
     } else if count > 0u64 || conv.source is .Some(_) {
         draw_preset_library(state, mut v, false)
@@ -1017,12 +1083,12 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
             v.row("conv_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 if count > 0u64 {
                     if can_resume_batch(conv.batch) {
-                        draw_btn_secondary(mut v, state.btn_fx, "resume", "Resume", .ResumeBatch)
+                        draw_btn_secondary(mut v, state.btn_fx, "resume", tr_settings_converter_batch_resume(state.lang), .ResumeBatch)
                     }
-                    draw_btn_primary(mut v, state.btn_fx, "convert_all", if count == 1u64 { "Convert 1 file" } else { "Convert $count files" }, .ConverterSave)
+                    draw_btn_primary(mut v, state.btn_fx, "convert_all", tr_settings_converter_batch_convert_files(state.lang, count.to_u32()), .ConverterSave)
                 } else {
-                    draw_btn_secondary(mut v, state.btn_fx, "btn_copy_file", "Copy as file", .ConverterCopy)
-                    draw_btn_primary(mut v, state.btn_fx, "btn_save_dl", "Save image", .ConverterSave)
+                    draw_btn_secondary(mut v, state.btn_fx, "btn_copy_file", tr_settings_converter_copy_as_file(state.lang), .ConverterCopy)
+                    draw_btn_primary(mut v, state.btn_fx, "btn_save_dl", tr_settings_converter_save_image(state.lang), .ConverterSave)
                 }
             }
         }
@@ -1037,12 +1103,12 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
         v.col("conv_empty", ui.Box { w: .Fill, h: .Hug, gap: 20.0, align: .Center, style: dz_st }) { mut v =>
             draw_postcards(mut v, state.postcards_tex, 176.0)
             v.col("dz_txts", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
-                v.text("dz_title", "Drop images here or open files", title_st)
-                v.text("dz_sub", "PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, JXL and SVG", sub_st)
+                v.text("dz_title", tr_settings_converter_empty_title(state.lang), title_st)
+                v.text("dz_sub", tr_settings_converter_empty_formats(state.lang), sub_st)
             }
             v.row("dz_actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                draw_btn_primary(mut v, state.btn_fx, "dz_open", "Open files", .ConverterOpenFile)
-                draw_btn_secondary(mut v, state.btn_fx, "dz_paste", "Paste image", .ConverterPasteClipboard)
+                draw_btn_primary(mut v, state.btn_fx, "dz_open", tr_settings_converter_open_files(state.lang), .ConverterOpenFile)
+                draw_btn_secondary(mut v, state.btn_fx, "dz_paste", tr_settings_converter_paste_image(state.lang), .ConverterPasteClipboard)
             }
             if !conv.status_message.is_empty() {
                 let err_st = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_caption() })
@@ -1063,41 +1129,41 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
                     v.text("ab_name", "Picarina", title_st)
                     draw_micro_keycap(mut v, "ab_ver", "v$APP_VERSION", false)
                 }
-                v.text("ab_tag", "Convert and paste images as files anywhere in Windows.", sub_st)
+                v.text("ab_tag", tr_settings_about_tagline(state.lang), sub_st)
             }
         }
         draw_hairline(mut v, "ab_s1")
-        draw_setting_row(mut v, "ab_priv", state.icons, .CheckmarkCircle, "Local processing", "Your images stay on this device.") { mut _v => () }
+        draw_setting_row(mut v, "ab_priv", state.icons, .CheckmarkCircle, tr_settings_about_privacy_title(state.lang), tr_settings_about_privacy_subtitle(state.lang)) { mut _v => () }
     }
     draw_grouped_card(mut v, "updates_card") { mut v =>
-        let caption = if state.updates.available.is_empty() { "Updates" } else { "Version ${state.updates.available} available" }
-        draw_setting_row(mut v, "update_status", state.icons, .About, caption, state.updates.status) { mut v =>
+        let caption = if state.updates.available.is_empty() { tr_settings_about_updates_title(state.lang) } else { tr_settings_about_updates_version_available(state.lang, state.updates.available) }
+        draw_setting_row(mut v, "update_status", state.icons, .About, caption, update_status_label(state.lang, state.updates.status)) { mut v =>
             if !state.updates.busy {
-                draw_btn_secondary(mut v, state.btn_fx, "check_updates", "Check for updates", .CheckUpdates)
+                draw_btn_secondary(mut v, state.btn_fx, "check_updates", tr_settings_about_updates_check(state.lang), .CheckUpdates)
             }
         }
         if !state.updates.available.is_empty() && (!state.updates.busy || (state.updates.ready && !state.updates.manual)) {
             draw_hairline(mut v, "sep_install")
-            draw_setting_row(mut v, "install_update", state.icons, .Import, "Install update", "Picarina will restart.") { mut v =>
-                draw_btn_primary(mut v, state.btn_fx, "update_now", "Update now", .InstallUpdate)
+            draw_setting_row(mut v, "install_update", state.icons, .Import, tr_settings_about_updates_install_title(state.lang), tr_settings_about_updates_install_subtitle(state.lang)) { mut v =>
+                draw_btn_primary(mut v, state.btn_fx, "update_now", tr_settings_about_updates_install_button(state.lang), .InstallUpdate)
             }
         }
         draw_hairline(mut v, "sep_update")
-        draw_setting_row(mut v, "update_auto", state.icons, .Autostart, "Automatic updates", "Install in the tray. Checks always stay on.") { mut v =>
+        draw_setting_row(mut v, "update_auto", state.icons, .Autostart, tr_settings_about_updates_auto_title(state.lang), tr_settings_about_updates_auto_subtitle(state.lang)) { mut v =>
             draw_pill_switch(mut v, state.btn_fx, "sw_updates", state.config.auto_update, .ToggleAutoUpdate)
         }
     }
     v.col("shortcuts", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-        draw_section_heading(mut v, "title", "Keyboard shortcuts")
+        draw_section_heading(mut v, "title", tr_settings_about_shortcuts_section(state.lang))
         draw_grouped_card(mut v, "list") { mut v =>
             let shortcuts: Vec<(str, str, str)> = [
-                ("Switch settings tabs", "Ctrl", "1–5"),
-                ("Open an image", "Ctrl", "O"),
-                ("Load from clipboard", "Ctrl", "V"),
-                ("Rename a file in the popup", "", "F2"),
-                ("Next format in the picker", "", "Tab"),
-                ("Paste the selected format", "", "Enter"),
-                ("Cancel or dismiss", "", "Esc"),
+                (tr_settings_about_shortcuts_switch_tabs(state.lang), "Ctrl", "1–7"),
+                (tr_settings_about_shortcuts_open_image(state.lang), "Ctrl", "O"),
+                (tr_settings_about_shortcuts_load_clipboard(state.lang), "Ctrl", "V"),
+                (tr_settings_about_shortcuts_rename_popup(state.lang), "", "F2"),
+                (tr_settings_about_shortcuts_next_format(state.lang), "", "Tab"),
+                (tr_settings_about_shortcuts_paste_selected(state.lang), "", "Enter"),
+                (tr_settings_about_shortcuts_cancel_dismiss(state.lang), "", "Esc"),
             ]
             let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
             for i in 0u64..shortcuts.len() {
@@ -1137,11 +1203,11 @@ priv fn draw_reset_modal(state: view AppState, mut v: ui.View<Msg>) {
         v.key(.Escape, ui.Mods {}, .CancelResetConfirm)
         bind_ui_scale_keys(mut v)
         v.col("reset_modal", ui.Box { w: .Fixed { pt: 380.0 }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
-            v.text("rm_title", "Reset all settings?", title_st)
-            v.text("rm_desc", "This restores default options and resets hotkeys back to Ctrl + Alt + V.", sub_st)
+            v.text("rm_title", tr_settings_reset_modal_title(state.lang), title_st)
+            v.text("rm_desc", tr_settings_reset_modal_description(state.lang), sub_st)
             v.row("rm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
-                draw_btn_secondary(mut v, state.btn_fx, "rm_cancel", "Cancel", .CancelResetConfirm)
-                draw_btn_danger_solid(mut v, state.btn_fx, "rm_confirm", "Reset settings", .ConfirmResetSettings)
+                draw_btn_secondary(mut v, state.btn_fx, "rm_cancel", tr_settings_common_cancel(state.lang), .CancelResetConfirm)
+                draw_btn_danger_solid(mut v, state.btn_fx, "rm_confirm", tr_settings_reset_modal_confirm(state.lang), .ConfirmResetSettings)
             }
         }
     }
@@ -1149,7 +1215,7 @@ priv fn draw_reset_modal(state: view AppState, mut v: ui.View<Msg>) {
 
 // Keep a spring alive for each input while the recorder is empty. Blood starts
 // new springs at their target, so mounting a spring with the key would skip its entrance.
-priv fn draw_recorded_keys(mut v: ui.View<Msg>, ed: view HotkeyEditorState) -> bool {
+priv fn draw_recorded_keys(lang: UiLang, mut v: ui.View<Msg>, ed: view HotkeyEditorState) -> bool {
     let (mods, vk, mouse) = if ed.recording {
         ed.record_live ?? (0u8, 0u16, 0u8)
     } else { (ed.mods, ed.vk, ed.mouse_mask) }
@@ -1177,8 +1243,9 @@ priv fn draw_recorded_keys(mut v: ui.View<Msg>, ed: view HotkeyEditorState) -> b
     v.row("caps", ui.Box { w: .Hug, h: .Hug, gap: if compact { 3.0 } else { 7.0 }, align: .Center }) { mut v =>
         for i in 0u64..10u64 {
             if active[i] || focus[i] > 0.02 {
-                let label = labels[i]
-                draw_recording_key(mut v, "kc_$label", label, compact, focus[i], active[i])
+                let raw = labels[i]
+                let label = settings_recorded_key_label(lang, i, raw)
+                draw_recording_key(mut v, "kc_$raw", label, compact, focus[i], active[i])
             }
         }
     }
@@ -1187,14 +1254,14 @@ priv fn draw_recorded_keys(mut v: ui.View<Msg>, ed: view HotkeyEditorState) -> b
 
 priv fn draw_hotkey_action(state: view AppState, mut v: ui.View<Msg>, key: str, kind: ActionKind, width: f32) {
     let (icon, label) = match kind {
-        .CaptureArea => (UiIcon.CaptureArea, "Capture area")
-        .CaptureDesktop => (UiIcon.Desktop, "Capture full desktop")
-        .Studio { task } => (UiIcon.CaptureArea, studio_task_label(task))
-        .SelectFormatAndPaste => (UiIcon.Mica, "Choose format on paste")
-        .PastePreset { .. } => (UiIcon.Convert, "Paste preset")
-        .PasteAsFormat => (UiIcon.Convert, "Paste as format")
-        .PasteAsFile => (UiIcon.Explorer, "Paste as file")
-        .OpenSettings => (UiIcon.General, "Open settings")
+        .CaptureArea => (UiIcon.CaptureArea, tr_settings_actions_capture_area(state.lang))
+        .CaptureDesktop => (UiIcon.Desktop, tr_settings_actions_capture_desktop(state.lang))
+        .Studio { task } => (UiIcon.CaptureArea, studio_task_label_lang(state.lang, task))
+        .SelectFormatAndPaste => (UiIcon.Mica, tr_settings_hotkeys_modal_action_choose_format(state.lang))
+        .PastePreset { .. } => (UiIcon.Convert, tr_settings_hotkeys_modal_action_paste_preset(state.lang))
+        .PasteAsFormat => (UiIcon.Convert, tr_settings_hotkeys_modal_action_paste_format(state.lang))
+        .PasteAsFile => (UiIcon.Explorer, tr_settings_actions_paste_as_file(state.lang))
+        .OpenSettings => (UiIcon.General, tr_settings_actions_open_settings(state.lang))
     }
     let selected = state.hk_editor.action_kind == kind
     let appear = v.style(ui.Style { transition: TRANS_UI, fade_enter: true, enter_dy: 5.0 })
@@ -1277,7 +1344,7 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             bind_ui_scale_keys(mut v)
         }
         v.col("hk_modal", ui.Box { w: .Fixed { pt: modal_width }, h: .Hug, gap: 14.0, style: modal_st }) { mut v =>
-            let heading = if ed.editing_id is .Some(_) { "Edit hotkey" } else { "Add hotkey" }
+            let heading = if ed.editing_id is .Some(_) { tr_settings_hotkeys_modal_edit_title(state.lang) } else { tr_settings_hotkeys_modal_add_title(state.lang) }
             let empty = shortcut_is_empty(ed)
             let duplicate = !ed.recording && !empty && shortcut_in_use(state)
             let reveal = v.style(ui.Style {
@@ -1293,11 +1360,11 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                 let control = if ed.recording { "stop" } else if empty || duplicate { "record" } else { "replace" }
                 v.row(control, ui.Box { w: .Hug, h: .Hug, style: reveal }) { mut v =>
                     if ed.recording {
-                        draw_btn_secondary(mut v, state.btn_fx, "stop", "Stop", .ToggleRecordHotkey)
+                        draw_btn_secondary(mut v, state.btn_fx, "stop", tr_settings_hotkeys_modal_stop(state.lang), .ToggleRecordHotkey)
                     } else if empty || duplicate {
-                        draw_btn_primary(mut v, state.btn_fx, "record", "Record", .ToggleRecordHotkey)
+                        draw_btn_primary(mut v, state.btn_fx, "record", tr_settings_hotkeys_modal_record(state.lang), .ToggleRecordHotkey)
                     } else {
-                        draw_btn_secondary(mut v, state.btn_fx, "replace", "Re-record", .ToggleRecordHotkey)
+                        draw_btn_secondary(mut v, state.btn_fx, "replace", tr_settings_hotkeys_modal_rerecord(state.lang), .ToggleRecordHotkey)
                     }
                 }
             }
@@ -1323,26 +1390,26 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
                 if holding { draw_hold_light(mut v, inner_width, std.num.min<f32>(hold, elapsed)) }
                 v.col("content", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
                     v.row("keys", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, gap: 7.0, align: .Center, justify: .Center }) { mut v =>
-                        if !draw_recorded_keys(mut v, ed) {
+                        if !draw_recorded_keys(state.lang, mut v, ed) {
                             // Never retain a fading copy of the prompt over a new key.
                             let prompt = v.style(ui.Style { transition: TRANS_UI, fade_enter: true })
                             if ed.recording {
                                 v.row("waiting", ui.Box { w: .Hug, h: .Hug, style: prompt }) { mut v =>
-                                    v.text("listening", "Press your shortcut", title_st)
+                                    v.text("listening", tr_settings_hotkeys_modal_listening(state.lang), title_st)
                                 }
                             } else if empty {
                                 let caption = v.style(ui.Style { color: .Some(c_rgb(COL_TINT)), font: font_medium(13.0), text_trim: .Cap })
                                 v.row("idle", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center, style: prompt }) { mut v =>
-                                    v.text("press", "Press", caption)
+                                    v.text("press", tr_settings_hotkeys_modal_press_prefix(state.lang), caption)
                                     draw_keycap(mut v, "enter", "Enter", true, 0.7)
-                                    v.text("start", "to record", caption)
+                                    v.text("start", tr_settings_hotkeys_modal_press_suffix(state.lang), caption)
                                 }
                             }
                         }
                     }
                     if duplicate {
                         let error = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font: font_medium(11.0), text_trim: .Cap })
-                        v.text("conflict", "Shortcut already in use", error)
+                        v.text("conflict", tr_settings_hotkeys_modal_conflict(state.lang), error)
                     }
                 }
             }
@@ -1350,9 +1417,9 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             let width = (inner_width - 8.0) * 0.5
             v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
                 v.row("action_heading", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                    v.text("heading", "Action", sub_st)
+                    v.text("heading", tr_settings_hotkeys_modal_action_heading(state.lang), sub_st)
                     v.spacer("space", .Fill, .Fixed { pt: 1.0 })
-                    let label = if ed.action_kind is .Studio { task } { studio_task_label(task) } else { "More capture tools..." }
+                    let label = if ed.action_kind is .Studio { task } { studio_task_label_lang(state.lang, task) } else { tr_settings_hotkeys_modal_more_capture_tools(state.lang) }
                     if ed.action_kind is .Studio { .. } {
                         draw_btn_primary(mut v, state.btn_fx, "selected_tool", label, .ChooseStudioTask)
                     } else {
@@ -1374,11 +1441,11 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             }
 
             if ed.action_kind is .PastePreset { id } {
-                v.text("preset_action", preset_action_label(state.config, .PastePreset { id }), sub_st)
+                v.text("preset_action", settings_preset_action_label(state.lang, state.config, .PastePreset { id }), sub_st)
             }
             if ed.action_kind == .PasteAsFormat {
                 v.col("hkm_fmt_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: reveal }) { mut v =>
-                    v.text("hkm_fmt_lbl", "Target format", sub_st)
+                    v.text("hkm_fmt_lbl", tr_settings_hotkeys_modal_target_format(state.lang), sub_st)
                     let rail = FormatRail {
                         owner: .Hotkey
                         width: inner_width
@@ -1391,10 +1458,10 @@ priv fn draw_hotkey_modal(state: view AppState, mut v: ui.View<Msg>) {
             }
 
             v.row("hkm_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End, style: v.style(ui.Style { transition: TRANS_UI }) }) { mut v =>
-                draw_btn_secondary(mut v, state.btn_fx, "hkm_cancel", "Cancel", .CloseHotkeyEditor)
+                draw_btn_secondary(mut v, state.btn_fx, "hkm_cancel", tr_settings_common_cancel(state.lang), .CloseHotkeyEditor)
                 if !ed.recording && !duplicate && !shortcut_is_empty(ed) {
                     v.row("save", ui.Box { w: .Hug, h: .Hug, style: reveal }) { mut v =>
-                        draw_btn_primary(mut v, state.btn_fx, "hkm_save", "Save", .SaveHotkeyEditor)
+                        draw_btn_primary(mut v, state.btn_fx, "hkm_save", tr_settings_common_save(state.lang), .SaveHotkeyEditor)
                     }
                 }
             }

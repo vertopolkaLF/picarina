@@ -1,0 +1,58 @@
+{
+  "record_audio.countdown": {
+    "en": "Start in {seconds}s",
+    "ru": "Старт через {seconds} с"
+  },
+  "record_audio.error.export_failed": {
+    "en": "Audio export failed (0x{code}). Retry or turn both sources off to save video only.",
+    "ru": "Не удалось экспортировать звук (0x{code}). Повторите попытку или отключите оба источника, чтобы сохранить только видео."
+  },
+  "record_audio.error.missing_choices": {
+    "en": "Missing audio choices.",
+    "ru": "Не переданы параметры звука."
+  },
+  "record_audio.error.temp_tracks": {
+    "en": "Cannot create the temporary audio tracks: {error}",
+    "ru": "Не удалось создать временные аудиодорожки: {error}"
+  },
+  "record_audio.error.worker": {
+    "en": "Audio export failed.",
+    "ru": "Ошибка экспорта звука."
+  },
+  "record_audio.mix.body_both_unavailable": {
+    "en": "Both audio sources were unavailable for part or all of the recording.",
+    "ru": "Оба источника звука были недоступны во время части или всей записи."
+  },
+  "record_audio.mix.body_choose": {
+    "en": "Choose audio for the entire video. Turn both off to save without sound.",
+    "ru": "Выберите звук для всего видео. Отключите оба источника, чтобы сохранить без звука."
+  },
+  "record_audio.mix.body_mic_unavailable": {
+    "en": "Microphone unavailable for part or all of the recording.",
+    "ru": "Микрофон был недоступен во время части или всей записи."
+  },
+  "record_audio.mix.body_system_unavailable": {
+    "en": "System audio unavailable for part or all of the recording.",
+    "ru": "Системный звук был недоступен во время части или всей записи."
+  },
+  "record_audio.mix.discard": {
+    "en": "Discard",
+    "ru": "Не сохранять"
+  },
+  "record_audio.mix.microphone": {
+    "en": "Microphone",
+    "ru": "Микрофон"
+  },
+  "record_audio.mix.save_mp4": {
+    "en": "Save MP4",
+    "ru": "Сохранить MP4"
+  },
+  "record_audio.mix.system_audio": {
+    "en": "System audio",
+    "ru": "Системный звук"
+  },
+  "record_audio.mix.title": {
+    "en": "Audio for this recording",
+    "ru": "Звук для этой записи"
+  }
+}

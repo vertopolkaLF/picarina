@@ -1,0 +1,302 @@
+{
+  "ocr.unavailable": {
+    "en": "Windows OCR could not read this image. Select an installed recognition language or try Automatic.",
+    "ru": "Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим."
+  },
+  "ocr.auto": {
+    "en": "Automatic",
+    "ru": "Автоматически"
+  },
+  "ocr.init": {
+    "en": "Windows OCR could not initialize COM MTA.",
+    "ru": "Не удалось запустить распознавание текста Windows (COM MTA)."
+  },
+  "ocr.scale_error": {
+    "en": "Could not scale image.",
+    "ru": "Не удалось изменить масштаб изображения."
+  },
+  "ocr.qr_error": {
+    "en": "QR decoding failed.",
+    "ru": "Не удалось прочитать QR-код."
+  },
+  "ocr.empty": {
+    "en": "Image is empty.",
+    "ru": "Изображение пустое."
+  },
+  "ocr.working": {
+    "en": "Recognizing on this computer…",
+    "ru": "Распознавание на этом компьютере…"
+  },
+  "ocr.nothing": {
+    "en": "There is no recognized text to save.",
+    "ru": "Нет распознанного текста для сохранения."
+  },
+  "ocr.not_found": {
+    "en": "No text found. Try another language or scale.",
+    "ru": "Текст не найден. Попробуйте другой язык или масштаб."
+  },
+  "ocr.review": {
+    "en": "Text copied. Edit below to correct the result.",
+    "ru": "Текст скопирован. Ниже можно исправить результат."
+  },
+  "ocr.editable": {
+    "en": "You can edit this text. Changing recognition settings replaces edits.",
+    "ru": "Текст можно исправить. Изменение настроек распознавания сбросит правки."
+  },
+  "ocr.copied": {
+    "en": "Text copied.",
+    "ru": "Текст скопирован."
+  },
+  "ocr.title": {
+    "en": "Recognized text",
+    "ru": "Распознанный текст"
+  },
+  "ocr.txt": {
+    "en": "Save recognized text as a .txt file.",
+    "ru": "Сохраните текст в файле с расширением .txt."
+  },
+  "ocr.region": {
+    "en": "Select region",
+    "ru": "Выбрать область"
+  },
+  "ocr.image": {
+    "en": "Select image",
+    "ru": "Открыть изображение"
+  },
+  "ocr.clipboard": {
+    "en": "Clipboard",
+    "ru": "Буфер обмена"
+  },
+  "ocr.language": {
+    "en": "Language",
+    "ru": "Язык"
+  },
+  "ocr.scale": {
+    "en": "Scale",
+    "ru": "Масштаб"
+  },
+  "ocr.single": {
+    "en": "Single line",
+    "ru": "Одна строка"
+  },
+  "ocr.automatic_copy": {
+    "en": "Auto-copy",
+    "ru": "Копировать автоматически"
+  },
+  "ocr.copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
+  "ocr.save": {
+    "en": "Save text",
+    "ru": "Сохранить текст"
+  },
+  "ocr.repeat": {
+    "en": "Recognize again",
+    "ru": "Распознать снова"
+  },
+  "ocr.prev": {
+    "en": "Previous lines",
+    "ru": "Предыдущие строки"
+  },
+  "ocr.next": {
+    "en": "Next lines",
+    "ru": "Следующие строки"
+  },
+  "ocr.add": {
+    "en": "Add line",
+    "ru": "Добавить строку"
+  },
+  "ocr.remove": {
+    "en": "Remove last line",
+    "ru": "Удалить последнюю строку"
+  },
+  "ocr.close": {
+    "en": "Close",
+    "ru": "Закрыть"
+  },
+  "ocr.pinned": {
+    "en": "Pinned image",
+    "ru": "Закреплённое изображение"
+  },
+  "ocr.saved": {
+    "en": "Saved {path}",
+    "ru": "Сохранено в {path}"
+  },
+  "ocr.line": {
+    "en": "Line {index}",
+    "ru": "Строка {index}"
+  },
+  "platform.busy": {
+    "en": "The clipboard is busy. Try again in a moment.",
+    "ru": "Буфер обмена занят. Повторите попытку чуть позже."
+  },
+  "platform.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "platform.oom": {
+    "en": "Out of memory allocating global clipboard buffer.",
+    "ru": "Недостаточно памяти для буфера обмена."
+  },
+  "platform.lock": {
+    "en": "Cannot lock global clipboard buffer.",
+    "ru": "Нет доступа к памяти буфера обмена."
+  },
+  "platform.owner": {
+    "en": "Cannot create a clipboard owner.",
+    "ru": "Не удалось создать окно для работы с буфером обмена."
+  },
+  "platform.dialog": {
+    "en": "Cannot create a dialog owner window.",
+    "ru": "Не удалось создать родительское окно диалога."
+  },
+  "platform.dialog_thread": {
+    "en": "Dialog thread panicked.",
+    "ru": "Ошибка при открытии диалога."
+  },
+  "platform.clear": {
+    "en": "Cannot clear the clipboard.",
+    "ru": "Не удалось очистить буфер обмена."
+  },
+  "platform.write": {
+    "en": "Cannot write to the clipboard.",
+    "ru": "Не удалось скопировать в буфер обмена."
+  },
+  "platform.files": {
+    "en": "No files to copy.",
+    "ru": "Нет файлов для копирования."
+  },
+  "platform.empty": {
+    "en": "Image is empty.",
+    "ru": "Изображение пустое."
+  },
+  "platform.encode": {
+    "en": "Cannot encode clipboard PNG.",
+    "ru": "Не удалось создать PNG для буфера обмена."
+  },
+  "platform.copy": {
+    "en": "Copy an image or an image file first.",
+    "ru": "Сначала скопируйте изображение или файл с ним."
+  },
+  "platform.corrupt": {
+    "en": "Unsupported or corrupted image data.",
+    "ru": "Формат не поддерживается или файл повреждён."
+  },
+  "platform.buffer": {
+    "en": "Decoded image buffer mismatch.",
+    "ru": "Размер полученных данных не совпадает с размером изображения."
+  },
+  "platform.limit": {
+    "en": "Choose an image file up to 256 MB.",
+    "ru": "Выберите изображение размером до 256 МБ."
+  },
+  "platform.decode": {
+    "en": "Cannot decode clipboard bitmap.",
+    "ru": "Не удалось прочитать изображение из буфера обмена."
+  },
+  "platform.overflow": {
+    "en": "Image dimensions overflow print buffer.",
+    "ru": "Размеры изображения превышают предел буфера печати."
+  },
+  "platform.large": {
+    "en": "Image is too large to print.",
+    "ru": "Изображение слишком велико для печати."
+  },
+  "platform.printer": {
+    "en": "No printer device context was returned.",
+    "ru": "Не удалось подключиться к принтеру."
+  },
+  "platform.page": {
+    "en": "Invalid printer page dimensions.",
+    "ru": "Некорректный размер страницы."
+  },
+  "platform.doc": {
+    "en": "Picarina capture",
+    "ru": "Снимок Picarina"
+  },
+  "platform.job_start": {
+    "en": "Cannot start print job.",
+    "ru": "Не удалось начать печать."
+  },
+  "platform.page_start": {
+    "en": "Cannot start print page.",
+    "ru": "Не удалось начать печать страницы."
+  },
+  "platform.render": {
+    "en": "Cannot render image to printer.",
+    "ru": "Не удалось вывести изображение на печать."
+  },
+  "platform.page_end": {
+    "en": "Cannot finish print page.",
+    "ru": "Не удалось завершить печать страницы."
+  },
+  "platform.job_end": {
+    "en": "Cannot finish print job.",
+    "ru": "Не удалось завершить печать."
+  },
+  "platform.sta": {
+    "en": "Cannot initialize COM STA ({code}).",
+    "ru": "Не удалось инициализировать COM STA ({code})."
+  },
+  "platform.com": {
+    "en": "Cannot initialize COM ({code}).",
+    "ru": "Не удалось инициализировать COM ({code})."
+  },
+  "platform.read": {
+    "en": "Cannot read selected path ({code}).",
+    "ru": "Не удалось прочитать выбранный путь ({code})."
+  },
+  "platform.filter": {
+    "en": "Cannot configure file filter ({code}).",
+    "ru": "Не удалось задать фильтр файлов ({code})."
+  },
+  "platform.get_opts": {
+    "en": "Cannot query dialog options ({code}).",
+    "ru": "Не удалось прочитать параметры окна ({code})."
+  },
+  "platform.set_opts": {
+    "en": "Cannot set dialog options ({code}).",
+    "ru": "Не удалось задать параметры окна ({code})."
+  },
+  "platform.open": {
+    "en": "Cannot create file open dialog ({code}).",
+    "ru": "Не удалось открыть окно выбора файла ({code})."
+  },
+  "platform.dialog_error": {
+    "en": "File dialog failed ({code}).",
+    "ru": "Ошибка выбора файла ({code})."
+  },
+  "platform.files_error": {
+    "en": "Cannot read selected files ({code}).",
+    "ru": "Не удалось прочитать выбранные файлы ({code})."
+  },
+  "platform.count": {
+    "en": "Cannot count selected files ({code}).",
+    "ru": "Не удалось определить число выбранных файлов ({code})."
+  },
+  "platform.access": {
+    "en": "Cannot access selected file ({code}).",
+    "ru": "Нет доступа к выбранному файлу ({code})."
+  },
+  "platform.item": {
+    "en": "Cannot read selected item ({code}).",
+    "ru": "Не удалось прочитать выбранный объект ({code})."
+  },
+  "platform.save": {
+    "en": "Cannot create file save dialog ({code}).",
+    "ru": "Не удалось открыть окно сохранения файла ({code})."
+  },
+  "platform.save_error": {
+    "en": "Save dialog failed ({code}).",
+    "ru": "Ошибка окна сохранения ({code})."
+  },
+  "platform.path": {
+    "en": "Cannot read destination path ({code}).",
+    "ru": "Не удалось прочитать путь назначения ({code})."
+  },
+  "platform.print": {
+    "en": "Print dialog failed ({code}).",
+    "ru": "Ошибка окна печати ({code})."
+  }
+}

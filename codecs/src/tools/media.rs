@@ -3,6 +3,8 @@
 //! and native Windows Media Foundation playback.
 
 use super::*;
+pub(self) use crate::localized::*;
+pub(self) use crate::ui_lang;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::process::Command;
@@ -19,8 +21,20 @@ pub(super) mod record;
 mod sheet;
 mod video_trim;
 
-pub(self) const VIDEOS: &str = "Video and animation|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.gif;*.webp;*.apng;*.m4v;*.wmv;*.mpeg;*.mpg|All files|*.*";
-pub(self) const IMAGE_FILTER: &str = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tiff;*.tif;*.webp;*.ico;*.jxl;*.avif;*.svg;*.heic|All files|*.*";
+pub(self) fn videos_filter(lang: UiLang) -> String {
+    format!(
+        "{}|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.gif;*.webp;*.apng;*.m4v;*.wmv;*.mpeg;*.mpg|{}|*.*",
+        tr_media_filter_video_and_animation(lang),
+        tr_media_filter_all_files(lang),
+    )
+}
+pub(self) fn image_filter(lang: UiLang) -> String {
+    format!(
+        "{}|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tiff;*.tif;*.webp;*.ico;*.jxl;*.avif;*.svg;*.heic|{}|*.*",
+        tr_media_filter_images(lang),
+        tr_media_filter_all_files(lang),
+    )
+}
 pub(self) const FORMATS: &[&str] = &[
     "png", "jpg", "webp", "bmp", "gif", "tiff", "avif", "jxl", "ico",
 ];
@@ -39,7 +53,7 @@ pub(super) fn run(cmd: &str, prefs: &Value) -> Res<()> {
         "video-thumbs" => sheet::video_sheet(prefs),
         "play" => player::play(prefs),
         "gif-trim" => gif_trim::open(prefs, None),
-        _ => Err(format!("Unknown media command: {cmd}")),
+        _ => Err(tr_media_error_unknown_command(ui_lang(), cmd)),
     }
 }
 
@@ -63,25 +77,29 @@ pub(super) fn encode_gif(
 }
 
 #[allow(dead_code)]
+pub(self) fn before_after_model(lang: UiLang, delay: &str, loop_anim: bool, error: &str) -> Value {
+    dialog_model(
+        tr_media_gif_before_after_title(lang),
+        error,
+        vec![
+            number_field(tr_media_gif_frame_delay_ms(lang), delay, 20..=600_000, 10, loc::tr_settings_common_unit_ms(lang)),
+            field_switch(tr_media_gif_loop_continuously(lang), loop_anim, true),
+            field_label(tr_media_gif_before_after_warning(lang)),
+        ],
+        &[tr_media_action_cancel(lang), tr_media_action_save_as(lang)],
+        486,
+        288,
+    )
+}
+
+#[allow(dead_code)]
 pub(super) fn before_after(before: &RgbaImage, after: &RgbaImage, prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
     let mut delay = String::from("800");
     let mut loop_anim = true;
     let mut error = String::new();
     let ms: u32 = loop {
-        let model = dialog_model(
-            "Before / after GIF",
-            &error,
-            vec![
-                number_field("Frame delay", &delay, 20..=600_000, 10, " ms"),
-                field_switch("Loop continuously", loop_anim, true),
-                field_label(
-                    "The first frame includes the original image. Check it for sensitive details before sharing.",
-                ),
-            ],
-            &["Cancel", "Save as"],
-            486,
-            288,
-        );
+        let model = before_after_model(lang, &delay, loop_anim, &error);
         let (code, reply) = dialog(model, None)?;
         if code != 11 {
             return Ok(());
@@ -104,40 +122,47 @@ pub(super) fn before_after(before: &RgbaImage, after: &RgbaImage, prefs: &Value)
     atomic_write(&path, &bytes)
 }
 
+fn make_gif_model(
+    lang: UiLang,
+    images: &[PathBuf],
+    selected: usize,
+    delay: &str,
+    loop_anim: bool,
+    error: &str,
+) -> Value {
+    let names: Vec<String> = images
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    dialog_model(
+        tr_media_encoder_animated_gif(lang),
+        error,
+        vec![
+            field_choice("", selected, &refs, true),
+            field_buttons(0, &[tr_media_action_up(lang), tr_media_action_down(lang)]),
+            number_field(tr_media_gif_frame_delay_ms(lang), delay, 20..=600_000, 10, loc::tr_settings_common_unit_ms(lang)),
+            field_switch(tr_media_gif_loop_continuously(lang), loop_anim, true),
+        ],
+        &[tr_media_action_cancel(lang), tr_media_action_save_as(lang)],
+        642,
+        464,
+    )
+}
+
 fn make_gif(prefs: &Value) -> Res<()> {
-    let mut images = pick_many(IMAGE_FILTER)?;
+    let lang = ui_lang();
+    let mut images = pick_many(&image_filter(lang))?;
     if images.len() < 2 {
-        return Err("Select at least two images.".into());
+        return Err(tr_media_error_select_at_least_two_images(lang).into());
     }
     let mut selected: usize = 0;
     let mut delay = String::from("250");
     let mut loop_anim = true;
     let mut error = String::new();
 
-    let build_model =
-        |images: &[PathBuf], selected: usize, delay: &str, loop_anim: bool, error: &str| {
-            let names: Vec<String> = images
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            dialog_model(
-                "Animated GIF",
-                error,
-                vec![
-                    field_choice("", selected, &refs, true),
-                    field_buttons(0, &["Up", "Down"]),
-                    number_field("Frame delay", delay, 20..=600_000, 10, " ms"),
-                    field_switch("Loop continuously", loop_anim, true),
-                ],
-                &["Cancel", "Save as"],
-                642,
-                464,
-            )
-        };
-
     let ms: u32 = loop {
-        let initial = build_model(&images, selected, &delay, loop_anim, &error);
+        let initial = make_gif_model(lang, &images, selected, &delay, loop_anim, &error);
         let (code, reply) = live(initial, None, |code, val| {
             let vals = reply_values(&val);
             if let Some(v) = vals.first() {
@@ -161,7 +186,7 @@ fn make_gif(prefs: &Value) -> Res<()> {
                 selected += 1;
             }
             Ok(Some((
-                build_model(&images, selected, &delay, loop_anim, &error),
+                make_gif_model(lang, &images, selected, &delay, loop_anim, &error),
                 None,
             )))
         })?;
@@ -189,14 +214,14 @@ fn make_gif(prefs: &Value) -> Res<()> {
         let image = load(file)?;
         total = total.saturating_add(u64::from(image.width()) * u64::from(image.height()));
         if total > 128 * 1024 * 1024 {
-            return Err("Select fewer images.".into());
+            return Err(tr_media_error_select_fewer_images(lang).into());
         }
         frames.push(image);
     }
     let refs: Vec<&RgbaImage> = frames.iter().collect();
     let bytes = gif_codec::animation(&refs, ms, loop_anim, None, 0)?;
     atomic_write(&path, &bytes)?;
-    let _ = report("GIF saved", &path.to_string_lossy());
+    let _ = report(tr_media_gif_saved(lang), &path.to_string_lossy());
     Ok(())
 }
 
@@ -462,7 +487,14 @@ pub(self) fn reply_values(val: &Value) -> Vec<String> {
 
 pub(self) fn show_message(title: &str, message: &str) {
     let height = if message.len() > 220 { 360 } else { 250 };
-    let model = dialog_model(title, message, Vec::new(), &["OK"], 520, height);
+    let model = dialog_model(
+        title,
+        message,
+        Vec::new(),
+        &[tr_media_action_ok(ui_lang())],
+        520,
+        height,
+    );
     let _ = dialog(model, None);
 }
 
@@ -470,17 +502,25 @@ pub(self) fn show_message(title: &str, message: &str) {
 // Parsing, filesystem, naming, and raster helpers
 // ---------------------------------------------------------------------------
 
-pub(self) fn parse_number(text: &str, min: i32, max: i32) -> Res<i32> {
+pub(self) fn parse_number_lang(text: &str, min: i32, max: i32, lang: UiLang) -> Res<i32> {
     match text.trim().parse::<i32>() {
         Ok(n) if n >= min && n <= max => Ok(n),
-        _ => Err(format!("Enter a number from {min} to {max}.")),
+        _ => Err(tr_media_error_enter_number_range(
+            lang,
+            &max.to_string(),
+            &min.to_string(),
+        )),
     }
+}
+
+pub(self) fn parse_number(text: &str, min: i32, max: i32) -> Res<i32> {
+    parse_number_lang(text, min, max, ui_lang())
 }
 
 pub(self) fn validate_image_size(w: u32, h: u32) -> Res<usize> {
     if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) > MAX_PIXELS
     {
-        return Err("Choose an image up to 64 megapixels and 65,535 pixels per side.".into());
+        return Err(tr_media_error_image_size_limit(ui_lang()).into());
     }
     Ok((u64::from(w) * u64::from(h) * 4) as usize)
 }
@@ -522,7 +562,7 @@ pub(self) fn atomic_write(path: &Path, data: &[u8]) -> Res<()> {
     };
     let dir = abs
         .parent()
-        .ok_or_else(|| "Invalid destination path.".to_string())?;
+        .ok_or_else(|| tr_media_error_invalid_destination_path(ui_lang()).to_string())?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let temp = dir.join(format!(".picarina-{}.tmp", unique_token()));
     let write_res = (|| -> std::io::Result<()> {
@@ -571,8 +611,9 @@ pub(self) fn replace_file(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 pub(self) fn next_unique_path(dir: &Path, stem: &str, ext: &str) -> Res<PathBuf> {
+    let lang = ui_lang();
     if dir.as_os_str().is_empty() {
-        return Err("Choose a destination folder.".into());
+        return Err(tr_media_error_choose_destination_folder(lang).into());
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     for i in 1..=10_000 {
@@ -586,7 +627,7 @@ pub(self) fn next_unique_path(dir: &Path, stem: &str, ext: &str) -> Res<PathBuf>
             return Ok(path);
         }
     }
-    Err("Choose a different filename or folder.".into())
+    Err(tr_media_error_choose_different_name_or_folder(lang).into())
 }
 
 pub(self) fn move_new(src: &Path, dir: &Path, stem: &str, ext: &str) -> Res<PathBuf> {
@@ -629,7 +670,7 @@ pub(self) fn move_new(src: &Path, dir: &Path, stem: &str, ext: &str) -> Res<Path
             }
         }
     }
-    Err("Choose another recording filename.".into())
+    Err(tr_media_error_choose_other_recording_name(ui_lang()).into())
 }
 
 pub(self) fn paths_equal(a: &Path, b: &Path) -> bool {
