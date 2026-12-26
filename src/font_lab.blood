@@ -28,8 +28,162 @@ priv fn preview_source() -> ImageSource {
     }
 }
 
+// The picker has its own font set so controls stay legible with symbol fonts.
+struct FontPanel {
+    list: Vec<str> = []
+    search: ui.TextField = ui.TextField {}
+    role: u32 = 0u32
+    sans: str = "-"
+    keys: str = "-"
+    compare: bool = false
+    popup: u64 = 0u64
+    closed: bool = false
+}
+
+enum FontAction {
+    Exit
+    Search { edit: ui.FieldChange }
+    Role { role: u32 }
+    Select { index: u64 }
+    Compare
+    Reset
+    Preview
+}
+
+fn assign_font(mut s: FontPanel, index: u64) {
+    if index >= s.list.len() { return }
+    if s.role != 1u32 { s.sans = s.list[index].clone() }
+    if s.role != 0u32 { s.keys = s.list[index].clone() }
+    s.compare = false
+}
+
+fn font_request(s: view FontPanel) -> str {
+    let popup = s.popup
+    let a = s.sans
+    let b = s.keys
+    if s.compare { "-\t-\t$popup" } else { "$a\t$b\t$popup" }
+}
+
+fn font_panel_update(mut s: FontPanel, move action: FontAction, mut cmds: ui.Cmds<FontAction>) {
+    match move action {
+        .Exit => s.closed = true
+        .Search { edit } => { let _ = s.search.apply_change(edit) }
+        .Role { role } => s.role = role
+        .Select { index } => assign_font(mut s, index)
+        .Compare => s.compare = !s.compare
+        .Reset => {
+            s.sans = "-"
+            s.keys = "-"
+            s.compare = false
+            s.search.set("")
+        }
+        .Preview => s.popup += 1u64
+    }
+}
+
+fn font_panel_shell(s: FontPanel, mut sh: ui.app.Shell<WinId, FontAction>) {
+    sh.window_with(.Settings, "Picarina Font Lab", ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size.new(366.0, 680.0), min: .Some(ui.app.Size.new(350.0, 440.0)),
+            initial_origin: .Some(ui.app.Point.new(16.0, 24.0)), close: .Hide, visible: !s.closed }
+        theme: .Dark
+        capacity: 8192u64
+    })
+    sh.on_close(.Exit)
+}
+
+fn family_button(mut v: ui.View<FontAction>, key: str, label: str, selected: bool, move action: FontAction) {
+    let style = v.style(ui.Style { bg: .Some(c_rgb(if selected { 0x2D61CEu32 } else { COL_CONTROL })),
+        hover_bg: .Some(c_rgb(if selected { 0x3471E6u32 } else { COL_CONTROL_HOVER })), radius: 14.0 })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style }) { mut v =>
+        v.text("label", label, v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT)) }))
+    }
+    v.on_click(move action)
+}
+
+fn font_panel_draw(id: WinId, s: FontPanel, mut v: ui.View<FontAction>) {
+    let bg = v.style(ui.Style { bg: .Some(c_rgb(COL_SHELL)) })
+    let hint = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_caption() })
+    v.col("panel", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(18.0), gap: 10.0, style: bg }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Exit)
+        v.text("title", "Font Lab", v.style(ui.Style { font: font_page_title(), color: .Some(c_rgb(COL_TEXT)) }))
+        let names: Vec<str> = ["Interface", "Keys", "Both"]
+        v.row("roles", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            for i in 0u64..names.len() {
+                family_button(mut v, "role_$i", names[i], s.role == i.to_u32(), .Role { role: i.to_u32() })
+            }
+        }
+        let ui_name = if s.sans == "-" { "Google Sans" } else { s.sans.clone() }
+        let key_name = if s.keys == "-" { "Google Sans Bold" } else { s.keys.clone() }
+        v.text_box("current", "Interface    $ui_name\nKeys          $key_name", .Fill, .Hug, hint)
+        let q = ascii_lower(s.search.value.trim())
+        let matches: Vec<u64> = []
+        for i in 0u64..s.list.len() {
+            if q.is_empty() || ascii_lower(s.list[i]).contains(q) { matches.push(i) }
+        }
+        let count = matches.len()
+        let search = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD_DEEP)), color: .Some(c_rgb(COL_TEXT)),
+            font: font_medium(INPUT_PT), radius: 12.0, pad: ui.Insets.xy(12.0, 6.0) })
+        v.text_field("search", "Search $count fonts", s.search, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: search }) { move change =>
+            .Search { edit: move change }
+        }
+        if count > 0u64 { v.key(.Enter, ui.Mods {}, .Select { index: matches[0] }) }
+        v.scroll("families_$q", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                for i in matches {
+                    let active = (s.role == 1u32 || s.sans == s.list[i]) && (s.role == 0u32 || s.keys == s.list[i])
+                    family_button(mut v, "font_$i", s.list[i], active, .Select { index: i })
+                }
+            }
+        }
+        family_button(mut v, "compare", if s.compare { "Return to selection" } else { "Compare with Google Sans" }, s.compare, .Compare)
+        v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            family_button(mut v, "reset", "Reset", false, .Reset)
+            family_button(mut v, "preview", "Preview popup", true, .Preview)
+        }
+    }
+}
+
+fn font_controls(path: str, inventory: str) -> u8 needs { std.sys.Fs, ui.WindowHost, Win32Sys } {
+    let contents = try { std.sys.Fs.read_text(inventory)? } catch { _ => return 1u8 }
+    let s = FontPanel {}
+    for line in contents.split("\n") {
+        let family = line.trim()
+        if !family.is_empty() && !family.contains("\t") { s.list.push(family) }
+    }
+    let runner = ui.app.Runner.open<WinId, FontAction>()
+    defer runner.close()
+    runner.set_fonts(bundled_fonts())
+    runner.set_idle_wait_ms(150u64)
+    let previous = ""
+    while runner.next(mut s, font_panel_shell, font_panel_draw, font_panel_update) {
+        if s.closed { break }
+        if !(try { std.sys.Fs.exists(inventory)? } catch { _ => false }) { break }
+        let request = font_request(s)
+        if previous != request {
+            try { std.sys.write_text(path, request)? } catch { _ => return 1u8 }
+            previous = request.clone()
+        }
+        let _ = runner.with_window(.Settings) { mut win => shape_input(mut s.search, win.host_handle()) }
+    }
+    0u8
+}
+
+test "font picker keeps independent faces and compares temporarily" {
+    let s = FontPanel { list: ["Arial", "Consolas"] }
+    assign_font(mut s, 0u64)
+    s.role = 1u32
+    assign_font(mut s, 1u64)
+    assert font_request(s) == "Arial\tConsolas\t0"
+    s.compare = true
+    assert font_request(s) == "-\t-\t0"
+    s.role = 2u32
+    assign_font(mut s, 1u64)
+    assert font_request(s) == "Consolas\tConsolas\t0"
+}
+
 pub fn font_lab() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, ui.WindowHost, Win32Sys } {
     let args = std.os.args()
+    if args.len() == 3u64 && args[0] == "--font-controls" { return font_controls(args[1], args[2]) }
     if args.len() < 2u64 { return 2u8 }
     let path = args[args.len() - 1u64].clone()
     let state = AppState.new(default_config())

@@ -1,7 +1,7 @@
 # Build Picarina against the locked Blood UI with a CPU-only Windows renderer.
 # The shared package cache remains immutable. Plain 'blood build' remains the
 # stock D3D12 reference for regression tests.
-param([string]$Output = "dist\picarina.exe")
+param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = $null
@@ -23,7 +23,38 @@ try {
     Copy-Item src,native "$work\app" -Recurse
     $app = [IO.File]::ReadAllText("$root\package.blood").Replace(', source: .Blood','')
     $app = $app.Replace(', allow_callbacks: ["blood_ui_live_relayout_cb"]','')
+    if ($ViewerTests) {
+        # Link the first-frame pixel tests to the actual Blood renderer. The
+        # test entry point never starts the tray, hooks, or normal UI session.
+        [void][IO.Directory]::CreateDirectory("$work\app\release")
+        Copy-Item release\ViewerColorTests.c,release\NativeTheme.h "$work\app\release"
+        $app = Replace-HostFragment $app '"native/viewer.c"' '"release/ViewerColorTests.c"'
+        $ffi = "$work\app\src\win32.blood"
+        $source = Replace-HostFragment ([IO.File]::ReadAllText($ffi)) '    fn viewer_theme(' '    fn viewer_tests() -> i32 = "pp_win_viewer_tests"
+    fn viewer_theme('
+        [IO.File]::WriteAllText($ffi,$source,$utf8)
+        $main = "$work\app\src\main.blood"
+        $source = Replace-HostFragment ([IO.File]::ReadAllText($main)) 'pub fn main() -> u8 {' 'pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
+        let id = start_native_paint()
+        defer stop_native_paint(id)
+        return if Win32Sys.viewer_tests() == 0i32 { 0u8 } else { 1u8 }
+    }
+}
+
+fn application_main() -> u8 {'
+        [IO.File]::WriteAllText($main,$source,$utf8)
+    }
     [IO.File]::WriteAllText("$work\app\package.blood",$app,$utf8)
+    if ($SyntheticCapture) {
+        # Inactive Windows desktops deny CAPTUREBLT. Only the test build injects
+        # a deterministic source, keeping the selector, pipe and dispatcher intact.
+        $capture = "$work\app\native\screenshot.h"
+        $frame = 'BitBlt(s->original.dc, 0, 0, s->w, s->h, screen, s->x, s->y, SRCCOPY | CAPTUREBLT)'
+        $testFrame = 'PatBlt(s->original.dc, 0, 0, s->w, s->h, WHITENESS)'
+        $source = Replace-HostFragment ([IO.File]::ReadAllText($capture)) $frame $testFrame
+        [IO.File]::WriteAllText($capture,$source,$utf8)
+    }
     $members = @('"app"')
     $lock = [IO.File]::ReadAllText("$root\package.lock")
     foreach ($dep in [regex]::Matches($lock,'(?s)LockedDep\s*\{([^}]*)\}')) {
@@ -69,11 +100,16 @@ case WM_ERASEBKGND: return 1;
 '@
     [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-    & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
-    & "$PSScriptRoot\Studio.ps1" -Destination (Split-Path -Parent $target)
+    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck) {
+        & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
+        if (!$SkipUpdater) {
+            & "$PSScriptRoot\Updater.ps1" -Destination (Split-Path -Parent $target)
+        }
+    }
     Push-Location $work
     try {
-        blood build picarina.main --release -o $target
+        $entry = if ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
+        blood build $entry --release -o $target
         if ($LASTEXITCODE) { throw 'Blood build failed' }
         & "$PSScriptRoot\CheckWindowsApp.ps1" -Exe $target
     } finally { Pop-Location }

@@ -1,0 +1,197 @@
+namespace picarina
+
+@derive(std.Json)
+struct EditorCanvas {
+    tools: Vec<str> = []
+    icons: Vec<str> = []
+    selected: i32 = -1i32
+    single: bool = false
+    tabs: Vec<str> = []
+    tab: i32 = 0i32
+    status: str = ""
+    dimensions: str = ""
+    zoom: str = ""
+    positioned: bool = false
+    left: i32 = 0i32
+    top: i32 = 0i32
+    can_undo: bool = false
+    can_redo: bool = false
+    copy_path: str = ""
+    done: bool = false
+}
+
+fn editor_tool_icon(mut win: ui.Window, path: str) -> ui.ImageId needs { ui.WindowHost } {
+    let src = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#E6EEFF\" d=\"$path\"/></svg>"
+    let bytes = std.bytes.of_str(src)
+    try {
+        let icon = svg.render(bytes.view_of(), 48u64, 48u64)?
+        win.upload_image(icon.pixels.view_of(), 48u64, 48u64)
+    } catch {
+        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => ui.ImageId.none()
+    }
+}
+
+fn editor_command(id: u64, code: u32) -> Msg {
+    .StudioDialog { id, action: .Invoke { code, hide: code == 43u32 } }
+}
+
+fn bind_editor_keys(mut v: ui.View<Msg>, d: view StudioDialog) {
+    let id = d.id
+    for editor in d.editors {
+        if editor.focused {
+            v.key(.Enter, ui.Mods {}, .StudioDialog { id, action: .Commit })
+            v.key(.Escape, ui.Mods {}, .StudioDialog { id, action: .Revert })
+            return
+        }
+    }
+    v.key(.Space, ui.Mods {}, editor_command(id, 3000032u32))
+    for combo in 0u32..4u32 {
+        let mods = ui.Mods { cmd: (combo & 1u32) != 0u32, shift: (combo & 2u32) != 0u32 }
+        let base = 3000000u32 + combo * 256u32
+        for code in 65u32..91u32 { v.key(.Char { ch: code + 32u32 }, mods, editor_command(id, base + code)) }
+        for code in 48u32..58u32 { v.key(.Char { ch: code }, mods, editor_command(id, base + code)) }
+        v.key(.Tab, mods, editor_command(id, base + 9u32))
+        v.key(.Enter, mods, editor_command(id, base + 13u32))
+        v.key(.Left, mods, editor_command(id, base + 37u32))
+        v.key(.Up, mods, editor_command(id, base + 38u32))
+        v.key(.Right, mods, editor_command(id, base + 39u32))
+        v.key(.Down, mods, editor_command(id, base + 40u32))
+        v.key(.Delete, mods, editor_command(id, base + 46u32))
+        v.key(.Char { ch: 61u32 }, mods, editor_command(id, base + 187u32))
+        v.key(.Char { ch: 45u32 }, mods, editor_command(id, base + 189u32))
+        if mods.shift {
+            v.key(.Char { ch: 123u32 }, mods, editor_command(id, base + 219u32))
+            v.key(.Char { ch: 125u32 }, mods, editor_command(id, base + 221u32))
+        }
+        v.key(.Char { ch: 91u32 }, mods, editor_command(id, base + 219u32))
+        v.key(.Char { ch: 93u32 }, mods, editor_command(id, base + 221u32))
+    }
+    v.key(.Escape, ui.Mods {}, editor_command(id, 3000027u32))
+    v.key(.F { n: 1u8 }, ui.Mods {}, editor_command(id, 61u32))
+    v.key(.Home, ui.Mods {}, editor_command(id, 3000036u32))
+    v.key(.End, ui.Mods {}, editor_command(id, 3000035u32))
+    v.key(.PageUp, ui.Mods {}, editor_command(id, 3000033u32))
+    v.key(.PageDown, ui.Mods {}, editor_command(id, 3000034u32))
+    v.key(.Left, ui.Mods { opt: true }, editor_command(id, 3001061u32))
+    v.key(.Right, ui.Mods { opt: true }, editor_command(id, 3001063u32))
+}
+
+fn editor_pointer(id: u64, ev: view ui.InputEvent, kind: i32, button: ui.Button, detail: i32) -> ui.Reply<Msg> {
+    let key = match button { .Left => 0i32, .Middle => 1i32, .Right => 2i32 }
+    let flags = 0i32
+    if ev.mods.cmd || ev.mods.ctrl { flags += 1i32 }
+    if ev.mods.shift { flags += 2i32 }
+    if ev.mods.opt { flags += 4i32 }
+    .Send(.StudioDialog { id, action: .Pointer { kind, x: ev.x.to_i32(), y: ev.y.to_i32(), w: ev.rect.w.to_i32(), h: ev.rect.h.to_i32(), button: key, flags, detail } })
+}
+
+fn draw_editor_canvas(mut v: ui.View<Msg>, d: view StudioDialog, w: f32, h: f32) {
+    let id = d.id
+    let surface = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD_DEEP)), clip_children: true, radius: 10.0 })
+    v.stack("canvas", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: surface }) { mut v =>
+        if d.preview.raw != 0u32 {
+            v.image("frame", ui.Size { w, h }, d.preview)
+            v.decorative()
+        }
+    }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Down { button, clicks } => editor_pointer(id, ev, 1i32, button, clicks.to_i32())
+            .Move => editor_pointer(id, ev, 2i32, .Left, 0i32)
+            .Up { button } => editor_pointer(id, ev, 3i32, button, 0i32)
+            .Wheel { dy, .. } => editor_pointer(id, ev, 4i32, .Left, if dy < 0.0 { 1i32 } else { -1i32 })
+            .Cancel => editor_pointer(id, ev, 5i32, .Left, 0i32)
+            _ => .Pass
+        }
+    }
+}
+
+fn draw_editor_rail(mut v: ui.View<Msg>, d: view StudioDialog, cols: u64, w: f32) {
+    let c = d.form.canvas
+    let id = d.id
+    v.scroll("tools", ui.Box { w: .Fixed { pt: w }, h: .Fill }) { mut v =>
+        v.col("items", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            for row in 0u64..((c.tools.len() + cols - 1u64) / cols) {
+                v.row("row_$row", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    for col in 0u64..cols {
+                        let j = row * cols + col
+                        if j >= c.tools.len() { break }
+                        let active = c.selected == j.to_i32()
+                        let s = v.style(ui.Style { bg: .Some(c_rgb(if active { COL_ACCENT } else { COL_CONTROL })), hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)), radius: 10.0 })
+                        v.row("tool_$j", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: s }) { mut v =>
+                            v.on_click(editor_command(id, 1000000u32 + j.to_u32()))
+                            if j < d.tool_icons.len() && d.tool_icons[j].raw != 0u32 {
+                                draw_icon_tex(mut v, "glyph", d.tool_icons[j], 22.0, 19.0)
+                            } else {
+                                let text = fit_label(mut v, c.tools[j], font_caption(), 34.0)
+                                v.text("name", text, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT)) }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_blood_editor(mut v: ui.View<Msg>, state: view AppState, d: view StudioDialog) {
+    let id = d.id
+    let c = d.form.canvas
+    bind_editor_keys(mut v, d)
+    let tabs = c.tabs.len() > 1u64
+    let cols = if c.single { 1u64 } else { 2u64 }
+    let rail = cols.to_f32() * 40.0
+    let panel = 238.0
+    let w = std.num.max<f32>(1.0, v.width() - 48.0 - rail - panel - 24.0)
+    let h = std.num.max<f32>(1.0, v.height() - 170.0 - (if tabs { 46.0 } else { 0.0 }))
+    let caption = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center }) { mut v =>
+        let names: Vec<str> = ["File", "Capture", "Undo", "Redo", "Rotate left", "Rotate right", "Resize", "Layers", "Effects", "Backdrop", "Pin", "Save", "Copy"]
+        for j in 0u64..names.len() {
+            if j == 10u64 { v.spacer("gap", .Fill, .Fill) }
+            if v.width() < 1140.0 && (j == 4u64 || j == 5u64) { continue }
+            if v.width() < 940.0 && (j == 1u64 || j == 9u64) { continue }
+            if v.width() < 790.0 && (j == 6u64 || j == 10u64) { continue }
+            if (j == 2u64 && !c.can_undo) || (j == 3u64 && !c.can_redo) {
+                v.text("disabled_$j", names[j], v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT_MUTED)) }))
+            } else {
+                draw_shortcut_button(mut v, state.btn_fx, "cmd_$j", names[j], "", j == 12u64 && !c.done, true, editor_command(id, 42u32 + j.to_u32()))
+            }
+        }
+        if c.done { draw_shortcut_button(mut v, state.btn_fx, "finish", "Done", "", true, true, editor_command(id, 55u32)) }
+    }
+    if tabs {
+        v.row("tabs", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center }) { mut v =>
+            let count = std.num.max<u64>(1u64, ((v.width() - 48.0) / 164.0).to_u64())
+            let start = c.tab.to_u64() / count * count
+            for j in start..std.num.min<u64>(start + count, c.tabs.len()) {
+                let name = fit_label(mut v, c.tabs[j], font_button(), 94.0)
+                let code = 2000000u32 + 2u32 * j.to_u32()
+                draw_shortcut_button(mut v, state.btn_fx, "tab_$j", name, "", c.tab == j.to_i32(), true, editor_command(id, code))
+                draw_icon_btn(mut v, "close_$j", d.close_icon, false, editor_command(id, code + 1u32))
+            }
+        }
+    }
+    v.row("workspace", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 12.0 }) { mut v =>
+        draw_editor_rail(mut v, d, cols, rail)
+        draw_editor_canvas(mut v, d, w, h)
+        let style = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 12.0 })
+        v.scroll("inspector", ui.Box { w: .Fixed { pt: panel }, h: .Fill, style }) { mut v =>
+            v.col("fields", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(12.0), gap: 9.0 }) { mut v =>
+                for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j) }
+            }
+        }
+    }
+    v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center }) { mut v =>
+        let actions: Vec<str> = ["Out", "In", "Fit", "100%", "Tools", "Help"]
+        for j in 0u64..actions.len() {
+            draw_shortcut_button(mut v, state.btn_fx, "zoom_$j", actions[j], "", false, true, editor_command(id, 56u32 + j.to_u32()))
+        }
+        v.text("level", c.zoom, caption)
+        v.spacer("space", .Fill, .Fill)
+        let width = std.num.max<f32>(0.0, v.width() - 555.0)
+        let info = fit_label(mut v, c.status, font_caption(), width)
+        v.text("status", info, caption)
+        v.text("size", c.dimensions, caption)
+    }
+}

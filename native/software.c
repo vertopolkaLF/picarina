@@ -324,14 +324,21 @@ static void image_rect(UiGpu *g, const ImageInst *inst) {
         memcpy(g->pixels, img->bgra, (size_t)g->w*g->h*4);
         return;
     }
+    // Pixel inspection on pins can opt out of smoothing. Only change
+    // the full-window bitmap, never the command strip or its SVG icons.
+    bool nearest = g->window && r[0] == 0 && r[1] == 0 &&
+        fabsf(r[2]-g->w) <= .5f && fabsf(r[3]-g->h) <= .5f &&
+        GetPropW(g->window, L"Picarina.Nearest");
     float du = (uv[2]-uv[0])*img->w/r[2], dv = (uv[3]-uv[1])*img->h/r[3];
     for (int j = b.t; j < b.b; j++) {
         uint32_t *row = g->pixels + (size_t)j*g->w;
         float v = low(img->h-1,high(0,uv[1]*img->h+(j+.5f-r[1])*dv-.5f));
+        if (nearest) v = floorf(v + .5f);
         int y = (int)v, y2 = y+1 < img->h ? y+1 : y;
         v -= y;
         for (int i = b.l; i < b.r; i++) {
             float u = low(img->w-1,high(0,uv[0]*img->w+(i+.5f-r[0])*du-.5f));
+            if (nearest) u = floorf(u + .5f);
             int x = (int)u, x2 = x+1 < img->w ? x+1 : x;
             u -= x;
             Color a = texel(g,img,x,y)*(1.f-u)+texel(g,img,x2,y)*u;

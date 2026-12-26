@@ -2,7 +2,7 @@
 #include "studio_launch.h"
 
 // The regular fast path stays native. Only explicit workflows and editor
-// commands start Studio. --grab is a private, redirected-stdout transaction.
+// commands launch a worker. --grab is a private, redirected-stdout transaction.
 static HANDLE shot_pipe;
 static int shot_mode;
 static bool shot_sent;

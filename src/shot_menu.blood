@@ -1,7 +1,7 @@
 namespace picarina
 
 // Card-local choices never edit the stored preferences. Only an explicit
-// action hands the retained frame to Studio, using its original card ID.
+// action hands the retained frame to a native worker, using its original card ID.
 struct ShotProfile {
     id: u32
     name: str
@@ -33,7 +33,7 @@ pub enum ShotMenuEdit {
 }
 
 const SHOT_PROFILES_PER_PAGE: u64 = 4u64
-// Frame action codes shared with screenshot_cards.h and Workflow.CardFlow.
+// Frame action codes shared with screenshot_cards.h and tools/workflow.rs.
 const SHOT_PROFILE: u32 = 1000u32
 const SHOT_CUSTOM: u32 = 65536u32
 

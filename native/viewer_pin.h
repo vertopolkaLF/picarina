@@ -64,6 +64,8 @@ static void toggle_pin(HWND hwnd, Picture *pic) {
     viewer_redraw(hwnd, pic, NULL);
 }
 
+#include "blood_menu.h"
+
 static void pin_menu(HWND hwnd, Picture *pic) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
@@ -81,7 +83,7 @@ static void pin_menu(HWND hwnd, Picture *pic) {
     AppendMenuW(menu, MF_STRING, 2, L"Close\tEsc");
     POINT cursor;
     GetCursorPos(&cursor);
-    int cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY, cursor.x, cursor.y, hwnd, NULL);
+    int cmd = blood_popup(menu, TPM_RETURNCMD | TPM_NONOTIFY, cursor.x, cursor.y, hwnd);
     DestroyMenu(menu);
     if (cmd == 1) toggle_pin(hwnd, pic);
     else if (cmd == 2) DestroyWindow(hwnd);

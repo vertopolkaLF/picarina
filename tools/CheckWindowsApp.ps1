@@ -8,6 +8,11 @@ try {
     # PE signature, COFF header, then Subsystem at offset 68 in the optional header.
     $reader.BaseStream.Position = $pe + 24 + 68
     if ($reader.ReadUInt16() -ne 2) { throw "Expected Windows GUI subsystem in $path" }
+    # PE32+ data directory 14 contains the CLR descriptor.
+    $reader.BaseStream.Position = $pe + 24
+    if ($reader.ReadUInt16() -ne 0x20b) { throw "Expected PE32+ in $path" }
+    $reader.BaseStream.Position = $pe + 24 + 112 + 14*8
+    if ($reader.ReadUInt64() -ne 0) { throw "Managed runtime dependency in $path" }
 } finally { $reader.Dispose() }
 
 if (!('PicarinaIconCheck' -as [type])) {

@@ -111,7 +111,8 @@ static ShotReadout shot_measure_readout(HDC dc, const Screenshot *s, RECT target
     out.kind_width = shot_width(dc, kind);
     int text_width = shot_width(dc, out.dims);
     SelectObject(dc, ui->meta);
-    int combined = out.kind_width + u + shot_width(dc, out.dims);
+    // Reserve one extra unit for DirectWrite advances vs. integer GDI metrics.
+    int combined = out.kind_width + 2*u + shot_width(dc, out.dims);
     if (out.text_x + combined + out.inset <= 24*u) {
         out.kind = kind;
         text_width = combined;
@@ -177,27 +178,30 @@ static void shot_readout(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT ta
     }
     int left = box.left + (box.right - box.left - width)/2;
     int top = box.bottom - panel->h;
-    shot_place(dc, panel, left, top);
+    BloodPaint paint;
+    shot_ui_begin(&paint, dc, ui, panel, left, top);
     if (!selected) {
-        shot_text(dc, ui->meta, (RECT){left, top, left+width, box.bottom},
+        shot_text(&paint, ui->meta, (RECT){left, top, left+width, box.bottom},
                   info_text.coords, p->secondary, DT_CENTER);
+        shot_ui_end(&paint, dc, ui);
         return;
     }
     if (ui->tile.w)
-        shot_place(dc, &ui->tile, left + info_text.inset, top + (panel->h - ui->tile.h)/2);
+        shot_ui_tile(&paint, ui, left + info_text.inset, top + (panel->h - ui->tile.h)/2);
 
     // Center two equally spaced baselines against the icon. The quarter-unit
     // adjustment accounts for the extra descent below the numeric text.
     int text_top = top + (panel->h - 4*u)/2 + u/4;
-    RECT row = {left + info_text.text_x, text_top, left + width - info_text.inset, text_top + 2*u};
+    RECT row = {left + info_text.text_x, text_top, left + width - info_text.inset + u/2, text_top + 2*u};
     RECT meta = row;
     OffsetRect(&meta, 0, 2*u);
     if (info_text.kind) {
-        shot_text(dc, ui->title, row, info_text.kind, p->text, DT_LEFT);
+        shot_text(&paint, ui->title, row, info_text.kind, p->text, DT_LEFT);
         row.left += info_text.kind_width + u;
-        shot_text(dc, ui->meta, row, info_text.dims, p->tint, DT_LEFT);
+        shot_text(&paint, ui->meta, row, info_text.dims, p->tint, DT_LEFT);
     } else {
-        shot_text(dc, ui->title, row, info_text.dims, p->text, DT_LEFT);
+        shot_text(&paint, ui->title, row, info_text.dims, p->text, DT_LEFT);
     }
-    shot_text(dc, ui->meta, meta, info_text.coords, p->secondary, DT_LEFT);
+    shot_text(&paint, ui->meta, meta, info_text.coords, p->secondary, DT_LEFT);
+    shot_ui_end(&paint, dc, ui);
 }

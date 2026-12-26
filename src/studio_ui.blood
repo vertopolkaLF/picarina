@@ -19,7 +19,7 @@ pub struct StudioRequest {
 fn reply_studio_ui(token: str, action: u32) -> bool needs { Win32Sys } {
     let key = std.bytes.of_str(token)
     let buf = alloc_zero_bytes(1u64)
-    Win32Sys.studio_ui(key.view_of(), action + 1u32, mut buf.items.slice_mut(0u64, 1u64)) == 1i64
+    Win32Sys.studio_ui(key.view_of(), action + 1u32, 0u64, mut buf.items.slice_mut(0u64, 1u64)) == 1i64
 }
 
 fn present_studio_card(mut state: AppState, token: str, move request: StudioRequest, move pixels: Vec<u8>) -> bool {
@@ -43,19 +43,26 @@ fn receive_studio_ui(mut state: AppState, token: str) needs { Win32Sys } {
     let key = std.bytes.of_str(token)
     if key.len() != 32u64 { return }
     for card in state.cards { if card.studio_key == token { return } }
+    for dialog in state.dialogs { if dialog.token == token { return } }
     let buf = alloc_zero_bytes(4096u64)
-    let n = Win32Sys.studio_ui(key.view_of(), 0u32, mut buf.items.slice_mut(0u64, buf.len()))
+    let n = Win32Sys.studio_ui(key.view_of(), 0u32, 0u64, mut buf.items.slice_mut(0u64, buf.len()))
     if n < 0i64 {
         buf = alloc_zero_bytes((-n).to_u64())
-        n = Win32Sys.studio_ui(key.view_of(), 0u32, mut buf.items.slice_mut(0u64, buf.len()))
+        n = Win32Sys.studio_ui(key.view_of(), 0u32, 0u64, mut buf.items.slice_mut(0u64, buf.len()))
     }
     if n <= 0i64 { return }
     let json = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
+    if json.contains("\"kind\":\"dialog\"") {
+        if (try std.json.decode<StudioForm>(json)) is .Ok(form) {
+            open_studio_dialog(mut state, token, move form)
+            return
+        }
+    }
     if (try std.json.decode<StudioRequest>(json)) is .Ok(request) {
         if request.kind == "card" && request.pw <= 96u32 && request.ph <= 96u32 {
             let size = request.pw.to_u64() * request.ph.to_u64() * 4u64
             let pixels = alloc_zero_bytes(size)
-            let read = Win32Sys.studio_ui(key.view_of(), 1u32, mut pixels.items.slice_mut(0u64, size))
+            let read = Win32Sys.studio_ui(key.view_of(), 1u32, 0u64, mut pixels.items.slice_mut(0u64, size))
             if read == size.to_i64() && present_studio_card(mut state, token, move request, move pixels) { return }
         }
     }

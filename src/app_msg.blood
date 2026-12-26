@@ -3,7 +3,10 @@ namespace picarina
 @derive(Copy, Eq, Hash, Show)
 pub enum WinId {
     Settings
+    Studio { pub id: u64 }
+    Pulse { pub id: u64, pub index: u64 }
     Card { pub id: u64 }
+    TrayMenu
 }
 
 @derive(Copy)
@@ -16,6 +19,8 @@ pub enum FormatOwner {
 
 pub enum Msg {
     Noop
+    TrayMenu { pub action: TrayMenuMsg }
+    StudioDialog { pub id: u64, pub action: StudioDialogAction }
     CaptureOption { pub action: CaptureAction }
     CommitCaptureInput
     InputEdit { pub target: InputTarget, pub event: InputEdit }
@@ -110,6 +115,8 @@ pub enum Msg {
 pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Noop => ()
+        .TrayMenu { action } => update_tray_menu(mut state, action, mut cmds)
+        .StudioDialog { id, action } => edit_studio_dialog(mut state, id, action)
         .CaptureOption { action } => update_capture_options(mut state, action, mut cmds)
         .CommitCaptureInput => commit_capture_input(mut state)
         .InputEdit { target, event } => update_text_input(mut state, target, move event)

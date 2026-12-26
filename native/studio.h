@@ -82,7 +82,7 @@ static const StudioTask studio_tasks[] = {
     {L"clipboard-ocr", L"Recognize clipboard text", L"Text and QR"}, // 75
 };
 
-enum { STUDIO_MENU_BASE = 300, STUDIO_PROFILE_BASE = 1000, STUDIO_PROFILE_MAX = 60000 };
+enum { STUDIO_PROFILE_BASE = 1000, STUDIO_PROFILE_MAX = 60000 };
 
 // Preserve the three original task IDs. User-defined IDs are never reused
 // when a workflow is deleted, so an old shortcut cannot launch a new action.
@@ -103,7 +103,68 @@ static unsigned studio_profile_id(const wchar_t *value, const wchar_t **end) {
     return id;
 }
 
-static bool studio_profile_menu(HMENU menu, const wchar_t *path) {
+// Both the tray menu and the hotkey chooser use this same tree. Task IDs
+// remain unchanged when a utility moves into or out of a submenu.
+static const wchar_t *studio_extras_title(LANGID locale) {
+    return PRIMARYLANGID(locale) == LANG_RUSSIAN ? L"Дополнительно" : L"Extras";
+}
+
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+    bool oom;
+} studio_buf_t;
+
+static void studio_buf_append(studio_buf_t *b, const char *src, size_t n) {
+    if (b->oom || !n) return;
+    if (b->len + n > b->cap) {
+        size_t next = b->cap ? b->cap * 2u : 2048u;
+        while (next < b->len + n) next *= 2u;
+        char *grown = realloc(b->data, next);
+        if (!grown) { b->oom = true; return; }
+        b->data = grown;
+        b->cap = next;
+    }
+    memcpy(b->data + b->len, src, n);
+    b->len += n;
+}
+
+static void studio_buf_append_cstr(studio_buf_t *b, const char *s) {
+    studio_buf_append(b, s, strlen(s));
+}
+
+static void studio_buf_append_wide(studio_buf_t *b, const wchar_t *w) {
+    if (b->oom || !w || !*w) return;
+    int need = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    if (need <= 1) return;
+    size_t n = (size_t)(need - 1);
+    if (b->len + n > b->cap) {
+        size_t next = b->cap ? b->cap * 2u : 2048u;
+        while (next < b->len + n) next *= 2u;
+        char *grown = realloc(b->data, next);
+        if (!grown) { b->oom = true; return; }
+        b->data = grown;
+        b->cap = next;
+    }
+    int written = WideCharToMultiByte(CP_UTF8, 0, w, -1, b->data + b->len, need, NULL, NULL);
+    if (written > 1) b->len += (size_t)(written - 1);
+}
+
+static void studio_buf_append_task(studio_buf_t *b, const wchar_t *group, unsigned task, const wchar_t *title) {
+    char id_buf[32];
+    int n = snprintf(id_buf, sizeof(id_buf), "%u", task);
+    if (n <= 0) return;
+    studio_buf_append_cstr(b, "T\t");
+    studio_buf_append_wide(b, group);
+    studio_buf_append_cstr(b, "\t");
+    studio_buf_append(b, id_buf, (size_t)n);
+    studio_buf_append_cstr(b, "\t");
+    studio_buf_append_wide(b, title);
+    studio_buf_append_cstr(b, "\n");
+}
+
+static bool studio_profile_entries_from_path(studio_buf_t *b, const wchar_t *path) {
     wchar_t *section = calloc(32768, sizeof(*section));
     if (!section) return false;
     DWORD len = GetPrivateProfileSectionW(L"Workflows", section, 32768, path);
@@ -113,86 +174,72 @@ static bool studio_profile_menu(HMENU menu, const wchar_t *path) {
             const wchar_t *name = NULL;
             unsigned id = studio_profile_id(entry, &name);
             if (!id || !name || *name++ != L'=') continue;
-            wchar_t caption[160];
+            wchar_t caption[128];
             int n = swprintf(caption, ARRAYSIZE(caption), L"%u. ", id);
             if (n <= 0) continue;
-            for (int i = 0; name[i] && i < 64; ++i) {
+            for (int i = 0; name[i] && i < 64 && n + 1 < (int)ARRAYSIZE(caption); ++i) {
                 if (name[i] < 32) continue;
-                if (name[i] == L'&') caption[n++] = L'&';
                 caption[n++] = name[i];
             }
             caption[n] = 0;
-            if (AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + studio_profile_task(id), caption))
-                found = true;
+            studio_buf_append_task(b, L"Workflows", studio_profile_task(id), caption);
+            found = true;
         }
     }
     free(section);
     return found;
 }
 
-static bool studio_named_profiles(HMENU menu) {
+static bool studio_named_profile_entries(studio_buf_t *b, const wchar_t *override_path) {
+    if (override_path) return studio_profile_entries_from_path(b, override_path);
     wchar_t path[4096];
     DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", path, ARRAYSIZE(path));
     if (!len || len + 32 >= ARRAYSIZE(path)) return false;
     wcscat_s(path, ARRAYSIZE(path), L"\\Picarina\\Workflows.ini");
-    return studio_profile_menu(menu, path);
+    return studio_profile_entries_from_path(b, path);
 }
 
-// Both the tray menu and the hotkey chooser use this same tree. Task IDs
-// remain unchanged when a utility moves into or out of a submenu.
-static const wchar_t *studio_extras_title(LANGID locale) {
-    return PRIMARYLANGID(locale) == LANG_RUSSIAN ? L"Дополнительно" : L"Extras";
-}
-
-static void studio_submenu(HMENU parent, HMENU child, const wchar_t *title) {
-    if (!child) return;
-    if (!GetMenuItemCount(child) || !AppendMenuW(parent, MF_POPUP, (UINT_PTR)child, title))
-        DestroyMenu(child);
-}
-
-static HMENU studio_group(const wchar_t *name, bool tray) {
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return NULL;
-    if (!wcscmp(name, L"Workflows") && studio_named_profiles(menu)) return menu;
+static void studio_emit_group(studio_buf_t *b, const wchar_t *name, bool tray, const wchar_t *workflows_path) {
+    if (!wcscmp(name, L"Workflows") && studio_named_profile_entries(b, workflows_path)) return;
     for (unsigned i = 1; i < ARRAYSIZE(studio_tasks); ++i) {
         const StudioTask *t = &studio_tasks[i];
         if (wcscmp(t->group, name)) continue;
         // The two native capture actions have dedicated controls in both UIs.
         if (i == 60 || i == 61) continue;
         if (tray && (i == 1 || i == 16 || i == 20 || i == 22 || i == 54)) continue;
-        AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + i, t->title);
+        studio_buf_append_task(b, name, i, t->title);
     }
-    return menu;
 }
 
-static void studio_menu(HMENU root, bool tray) {
-    HMENU capture = studio_group(L"Capture", tray);
-    if (capture) {
-        studio_submenu(capture, studio_group(L"Text and QR", tray), L"Text and QR");
-        studio_submenu(root, capture, L"Capture");
-    }
-    studio_submenu(root, studio_group(L"Images", tray), L"Images");
-    studio_submenu(root, studio_group(L"Workflows", tray), L"Workflows");
-
-    HMENU extras = CreatePopupMenu();
-    if (!extras) return;
-    const wchar_t *groups[] = {L"Video and GIF", L"Image utilities", L"Text and data", L"System"};
+static int64_t studio_menu_data_with_locale(int32_t tray, LANGID locale, const wchar_t *workflows_path,
+                                            uint8_t *buf, size_t cap) {
+    studio_buf_t out = {0};
+    studio_buf_append_cstr(&out, "E\t");
+    studio_buf_append_wide(&out, studio_extras_title(locale));
+    studio_buf_append_cstr(&out, "\n");
+    const wchar_t *groups[] = {
+        L"Capture", L"Text and QR", L"Images", L"Workflows",
+        L"Video and GIF", L"Image utilities", L"Text and data", L"System"
+    };
     for (unsigned i = 0; i < ARRAYSIZE(groups); ++i)
-        studio_submenu(extras, studio_group(groups[i], tray), groups[i]);
-    studio_submenu(root, extras, studio_extras_title(GetUserDefaultLangID()));
+        studio_emit_group(&out, groups[i], tray != 0, workflows_path);
+    if (out.oom) {
+        free(out.data);
+        return 0;
+    }
+    int64_t res = 0;
+    if (out.len > cap || (out.len > 0 && !buf)) {
+        res = -(int64_t)out.len;
+    } else {
+        if (out.len > 0) memcpy(buf, out.data, out.len);
+        res = (int64_t)out.len;
+    }
+    free(out.data);
+    return res;
 }
 
-int32_t pp_win_choose_studio_task(void) {
-    HWND owner = GetActiveWindow();
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return 0;
-    studio_menu(menu, false);
-    POINT pt;
-    GetCursorPos(&pt);
-    int result = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
-                                pt.x, pt.y, 0, owner, NULL);
-    DestroyMenu(menu);
-    return result > STUDIO_MENU_BASE ? result - STUDIO_MENU_BASE : 0;
+int64_t pp_win_studio_menu_data(int32_t tray, uint8_t *buf, size_t cap) {
+    return studio_menu_data_with_locale(tray, GetUserDefaultLangID(), NULL, buf, cap);
 }
 
 static bool studio_run(unsigned task, HWND foreground) {
@@ -208,6 +255,12 @@ static bool studio_run(unsigned task, HWND foreground) {
     return studio_launch(args, NULL);
 }
 
+int32_t pp_win_studio_for_window(uint32_t task, uint64_t foreground) {
+    HWND fg = (HWND)(uintptr_t)foreground;
+    if (!fg || !IsWindow(fg)) fg = GetForegroundWindow();
+    return studio_run(task, fg) ? 1 : 0;
+}
+
 int32_t pp_win_studio(uint32_t task) {
     return studio_run(task, GetForegroundWindow());
 }
@@ -218,10 +271,10 @@ int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, s
     wchar_t command[65] = {0};
     if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)key+2, (int)len-2,
                               command, ARRAYSIZE(command)-1)) return -1;
-    if ((!wcscmp(command,L"edit") || !wcscmp(command,L"run")) && path_len && path_len < 32760) {
+    if ((!wcscmp(command,L"edit") || !wcscmp(command,L"run") || !wcscmp(command,L"link")) && path_len && path_len < 32760) {
         wchar_t *args = calloc(path_len + 12, sizeof(wchar_t));
         if (!args) return 0;
-        wcscpy(args, !wcscmp(command,L"run") ? L"--run \"" : L"--edit \"");
+        wcscpy(args, !wcscmp(command,L"link") ? L"--link \"" : !wcscmp(command,L"run") ? L"--run \"" : L"--edit \"");
         size_t prefix=wcslen(args);
         int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path, (int)path_len,
                                     args+prefix, (int)path_len);

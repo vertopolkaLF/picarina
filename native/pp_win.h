@@ -23,6 +23,7 @@ extern "C" {
 #define PP_EV_RECORD_LIVE        7u
 #define PP_EV_RECORD_CAPTURED    8u
 #define PP_EV_RECORD_CANCELLED   9u
+#define PP_EV_TRAY_MENU         10u
 #define PP_EV_IMAGE_DROP        11u
 #define PP_EV_CHOOSER_KEY       12u
 #define PP_EV_TRAY_REGION       13u
@@ -78,10 +79,17 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
 
 int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, size_t buf_cap);
 int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len);
-int32_t pp_win_choose_studio_task(void);
+int64_t pp_win_studio_menu_data(int32_t tray, uint8_t *buf, size_t cap);
+int32_t pp_win_studio_for_window(uint32_t task, uint64_t foreground);
+int32_t pp_win_tray_monitor_area(int32_t px, int32_t py, int32_t use_cursor, int32_t *out, size_t cap);
+uint64_t pp_win_setup_tray_menu(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset);
+int32_t pp_win_reveal_tray_menu(uint64_t handle);
+uint32_t pp_win_tray_menu_state(uint64_t handle);
+void pp_win_close_tray_menu(uint64_t handle, uint64_t restore_foreground);
 int32_t pp_win_studio(uint32_t task);
-int64_t pp_win_studio_ui(const uint8_t *key, size_t len, uint32_t op, uint8_t *buf, size_t cap);
+int64_t pp_win_studio_ui(const uint8_t *key, size_t len, uint32_t op, uint64_t window, uint8_t *buf, size_t cap);
 int32_t pp_win_shot_card(uint64_t id, uint32_t action);
+int32_t pp_win_tool_worker(void);
 int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, size_t path_len);
 int32_t pp_win_grab(int32_t mode, const uint32_t *theme, size_t count, const uint8_t *icon, size_t icon_len,
                     const uint8_t *fonts, size_t fonts_len);
@@ -102,12 +110,18 @@ int32_t pp_win_get_work_area(int32_t *xywh_dpi, size_t cap);
 uint32_t pp_win_get_win_build(void);
 int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len);
 uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset);
+uint64_t pp_win_overlay_window(const uint8_t *title, size_t len, uint32_t mode, int32_t top, int32_t smooth);
+int32_t pp_win_overlay_state(uint64_t handle, int32_t *info, size_t count);
 void pp_win_reveal_card(uint64_t handle);
 uint32_t pp_win_card_input(uint64_t handle);
 int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len);
 uint64_t pp_win_foreground(void);
 int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int32_t activate);
 int32_t pp_win_chooser_keys(uint64_t handle, int32_t enabled);
+int32_t pp_win_tool_fullscreen(uint64_t handle, int32_t full);
+int32_t pp_win_canvas_modifiers(uint64_t handle);
+uint64_t pp_win_tool_window(const uint8_t *title, size_t len, uint32_t scale, int32_t drop, uint64_t owner);
+int64_t pp_win_tool_drop(uint64_t handle, uint8_t *dst, size_t cap);
 int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len);
 uint64_t pp_win_take_edit_menu(int32_t *point, size_t count);
 int32_t pp_win_show_edit_menu(uint64_t owner, int32_t selected);

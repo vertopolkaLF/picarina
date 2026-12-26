@@ -1,0 +1,32 @@
+[package]
+name = "picarina-updater"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "picarina_updater"
+path = "src/lib.rs"
+
+[[bin]]
+name = "picarina-update"
+path = "src/main.rs"
+
+[[bin]]
+name = "updater-verify"
+path = "src/bin/verify.rs"
+
+[[bin]]
+name = "updater-testfeed"
+path = "src/bin/test_feed.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

@@ -68,7 +68,7 @@ fn patch(dst: &mut Value, template: &Value, values: &Value) -> Result<()> {
     Ok(())
 }
 
-fn read(root: &Path) -> Result<Value> {
+pub(crate) fn read(root: &Path) -> Result<Value> {
     let mut data: Value = match fs::read(root.join("Capture.json")) {
         Ok(bytes) => serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
             .map_err(|_| "Invalid Capture.json")?,
@@ -159,7 +159,7 @@ fn active(f: &Value) -> bool {
         || f["Recipe"] != ""
 }
 
-fn write(root: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write(root: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     let tmp = root.join(format!(".{name}.{}.tmp", std::process::id()));
     fs::write(&tmp, bytes)
         .and_then(|_| fs::rename(&tmp, root.join(name)))

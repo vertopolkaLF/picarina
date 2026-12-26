@@ -325,85 +325,136 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
     refresh_strip(hwnd, pic);
 }
 
-static void draw_gallery(HDC dc, RECT strip, const Picture *pic) {
+// Center-crop and anti-alias rounded corners into an opaque BGRA tile buffer
+// because bp_image preserves opaque pixels.
+static bool fill_thumbnail_tile(BYTE *out, const Thumbnail *thumb, int tw, int th, int tile_r,
+                                bool has_ring, int gap, int ring_r, COLORREF base, COLORREF ring) {
+    if (!out || tw <= 0 || th <= 0 || !thumb->pixels || thumb->w <= 0 || thumb->h <= 0) return false;
+    double scale = fmax((double)tw / thumb->w, (double)th / thumb->h);
+    double src_w = tw / scale, src_h = th / scale;
+    double sx0 = (thumb->w - src_w) * 0.5, sy0 = (thumb->h - src_h) * 0.5;
+    float hx = tw * 0.5f, hy = th * 0.5f;
+    float rad = fminf((float)tile_r, fminf(hx, hy));
+    float ohx = hx + gap, ohy = hy + gap;
+    float orad = fminf((float)ring_r, fminf(ohx, ohy));
+    float base_bgr[3] = {(float)GetBValue(base), (float)GetGValue(base), (float)GetRValue(base)};
+    float ring_bgr[3] = {(float)GetBValue(ring), (float)GetGValue(ring), (float)GetRValue(ring)};
+    for (int y = 0; y < th; ++y) {
+        double fy = sy0 + (y + 0.5) * src_h / th - 0.5;
+        if (fy < 0) fy = 0;
+        if (fy > thumb->h - 1) fy = thumb->h - 1;
+        int y0 = (int)fy, y1 = y0 + 1 < thumb->h ? y0 + 1 : y0;
+        double wy = fy - y0;
+        const BYTE *r0 = thumb->pixels + (size_t)y0 * thumb->w * 4;
+        const BYTE *r1 = thumb->pixels + (size_t)y1 * thumb->w * 4;
+        float dy = fabsf((y + 0.5f) - hy);
+        float qy = dy - (hy - rad);
+        BYTE *dst = out + (size_t)y * tw * 4;
+        for (int x = 0; x < tw; ++x) {
+            float cov = 1.0f;
+            float dx = 0.0f;
+            if (qy > 0.0f) {
+                dx = fabsf((x + 0.5f) - hx);
+                float qx = dx - (hx - rad);
+                if (qx > 0.0f) {
+                    float d = sqrtf(qx * qx + qy * qy) - rad;
+                    cov = 0.5f - d;
+                    if (cov < 0.0f) cov = 0.0f;
+                    if (cov > 1.0f) cov = 1.0f;
+                }
+            }
+            float bg[3] = {base_bgr[0], base_bgr[1], base_bgr[2]};
+            if (cov < 1.0f && has_ring) {
+                float oqx = dx - (ohx - orad), oqy = dy - (ohy - orad);
+                float ocov = 1.0f;
+                if (oqx > 0.0f && oqy > 0.0f) {
+                    float od = sqrtf(oqx * oqx + oqy * oqy) - orad;
+                    ocov = 0.5f - od;
+                    if (ocov < 0.0f) ocov = 0.0f;
+                    if (ocov > 1.0f) ocov = 1.0f;
+                }
+                for (int c = 0; c < 3; ++c) bg[c] = base_bgr[c] + (ring_bgr[c] - base_bgr[c]) * ocov;
+            }
+            if (cov <= 0.0f) {
+                dst[0] = (BYTE)(bg[0] + 0.5f);
+                dst[1] = (BYTE)(bg[1] + 0.5f);
+                dst[2] = (BYTE)(bg[2] + 0.5f);
+                dst[3] = 255;
+                dst += 4;
+                continue;
+            }
+            double fx = sx0 + (x + 0.5) * src_w / tw - 0.5;
+            if (fx < 0) fx = 0;
+            if (fx > thumb->w - 1) fx = thumb->w - 1;
+            int x0 = (int)fx, x1 = x0 + 1 < thumb->w ? x0 + 1 : x0;
+            double wx = fx - x0;
+            const BYTE *p00 = r0 + x0 * 4, *p10 = r0 + x1 * 4;
+            const BYTE *p01 = r1 + x0 * 4, *p11 = r1 + x1 * 4;
+            for (int c = 0; c < 3; ++c) {
+                double top_v = p00[c] + (p10[c] - p00[c]) * wx;
+                double bot_v = p01[c] + (p11[c] - p01[c]) * wx;
+                float fg = (float)(top_v + (bot_v - top_v) * wy);
+                dst[c] = (BYTE)(bg[c] + (fg - bg[c]) * cov + 0.5f);
+            }
+            dst[3] = 255;
+            dst += 4;
+        }
+    }
+    return true;
+}
+
+static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
     const COLORREF base = native_color(viewer_theme.deep);
-    HBRUSH brush = GetStockObject(DC_BRUSH);
-    SetDCBrushColor(dc, base);
-    FillRect(dc, &strip, brush);
-    if (!gallery.total && !gallery.preview.pixels) return;
-    SelectObject(dc, GetStockObject(NULL_PEN));
-    SelectObject(dc, brush);
-    SelectObject(dc, pic->bar.font);
-    SetBkMode(dc, TRANSPARENT);
-    SetStretchBltMode(dc, HALFTONE);
-    SetBrushOrgEx(dc, 0, 0, NULL);
+    BloodPaint ui = {0};
+    bp_begin(&ui, strip, base);
+    if (!gallery.total && !gallery.preview.pixels) {
+        (void)bp_finish(&ui, dc);
+        return;
+    }
     int middle = (strip.top + strip.bottom) / 2;
     int step = dp(pic, 86), radius = strip_radius(strip, pic);
     int tw = dp(pic, 76), th = dp(pic, 58), gap = dp(pic, 2);
+    int ring_radius = dp(pic, 8), tile_radius = dp(pic, 6);
+    int font_px = viewer_font_px(pic->bar.dpi, false);
     int first = gallery.wanted - radius, last = gallery.wanted + radius;
     if (first < 0) first = 0;
     if (last >= gallery.total) last = gallery.total ? gallery.total - 1 : 0;
+    BYTE *tile_buf = tw > 0 && th > 0 ? malloc((size_t)tw * th * 4) : NULL;
     for (int index = first; index <= last; ++index) {
         Thumbnail *thumb = gallery.total ? &gallery.cache[index % THUMB_SLOTS] : &gallery.preview;
         int left = (strip.right - tw) / 2 + (index - gallery.wanted) * step;
         int top = middle - th / 2;
         RECT tile = {left, top, left + tw, top + th};
-        if (!RectVisible(dc, &tile)) continue;
-        if (index == gallery.wanted || index == gallery.hover) {
-            SetDCBrushColor(dc, native_color(index == gallery.wanted ? viewer_theme.accent : viewer_theme.muted));
-            RoundRect(dc, left - gap, top - gap, tile.right + gap, tile.bottom + gap, dp(pic, 16), dp(pic, 16));
-        }
-        int corner = dp(pic, 12);
-        HRGN mask = CreateRoundRectRgn(left, top, tile.right + 1, tile.bottom + 1, corner, corner);
-        int clip = SaveDC(dc);
-        ExtSelectClipRgn(dc, mask, RGN_AND);
-        DeleteObject(mask);
+        RECT outer = {left - gap, top - gap, tile.right + gap, tile.bottom + gap};
+        if (!RectVisible(dc, &outer)) continue;
+        bool has_ring = index == gallery.wanted || index == gallery.hover;
+        COLORREF ring_color = native_color(index == gallery.wanted ? viewer_theme.accent : viewer_theme.muted);
+        if (has_ring) bp_rect(&ui, outer, ring_color, ring_radius);
         if (thumb->item == index + 1 && thumb->pixels) {
-            double scale = fmax((double)tw / thumb->w, (double)th / thumb->h);
-            int w = (int)round(tw / scale), h = (int)round(th / scale);
-            if (!w) w = 1;
-            if (!h) h = 1;
-            BITMAPINFO info = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
-                .biWidth = thumb->w, .biHeight = -h, .biPlanes = 1, .biBitCount = 32}};
-            StretchDIBits(dc, left, top, tw, th, (thumb->w - w) / 2, 0, w, h,
-                          thumb->pixels + 4 * thumb->w * ((thumb->h - h) / 2), &info, DIB_RGB_COLORS, SRCCOPY);
+            if (fill_thumbnail_tile(tile_buf, thumb, tw, th, tile_radius, has_ring, gap, ring_radius,
+                                    base, ring_color)) {
+                bp_image(&ui, tile, tile_buf, tw, th);
+            } else {
+                bp_image(&ui, tile, thumb->pixels, thumb->w, thumb->h);
+            }
         } else {
-            SetDCBrushColor(dc, native_color(viewer_theme.card));
-            FillRect(dc, &tile, brush);
-            SetTextColor(dc, native_color(viewer_theme.muted));
-            const wchar_t *ext = wcsrchr(gallery.files[index].path, L'.');
-            if (ext) DrawTextW(dc, ext + 1, -1, &tile, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+            bp_rect(&ui, tile, native_color(viewer_theme.card), tile_radius);
+            if (gallery.total && index >= 0 && index < gallery.count && gallery.files) {
+                const wchar_t *ext = wcsrchr(gallery.files[index].path, L'.');
+                if (ext && ext[1]) {
+                    bp_text(&ui, tile, ext + 1, native_color(viewer_theme.muted), font_px, false, DT_CENTER);
+                }
+            }
         }
-        RestoreDC(dc, clip);
     }
+    free(tile_buf);
+    int arrow = dp(pic, 22);
     for (int i = 0; i < 2; ++i) {
         int x = i ? strip.right - dp(pic, 23) : dp(pic, 23);
         bool enabled = i ? gallery.wanted + 1 < gallery.total : gallery.wanted > 0;
         COLORREF color = native_color(!enabled ? viewer_theme.key_rim :
                                      gallery.hover == -2 - i ? viewer_theme.tint : viewer_theme.secondary);
-        draw_mask(dc, i ? icon_right_fill : icon_left_fill, x, middle, dp(pic, 22), color, base);
+        paint_mask(&ui, i ? icon_right_fill : icon_left_fill, x, middle, arrow, color);
     }
-}
-
-static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
-    // The fullscreen overlay is already buffered. In a normal window, never
-    // expose the intermediate empty strip while laying out the thumbnails.
-    if (!pic->fullscreen) {
-        int height = strip.bottom - strip.top;
-        HDC buffer = CreateCompatibleDC(dc);
-        HBITMAP bitmap = CreateCompatibleBitmap(dc, strip.right, height);
-        if (buffer && bitmap) {
-            HGDIOBJ old = SelectObject(buffer, bitmap);
-            RECT local = {0, 0, strip.right, height};
-            draw_gallery(buffer, local, pic);
-            BitBlt(dc, 0, strip.top, strip.right, height, buffer, 0, 0, SRCCOPY);
-            SelectObject(buffer, old);
-        }
-        if (bitmap) DeleteObject(bitmap);
-        if (buffer) DeleteDC(buffer);
-        if (buffer && bitmap) return;
-    }
-    int saved = SaveDC(dc);
-    draw_gallery(dc, strip, pic);
-    RestoreDC(dc, saved);
+    (void)bp_finish(&ui, dc);
 }

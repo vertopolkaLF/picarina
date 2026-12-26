@@ -36,17 +36,34 @@ Filename: "{app}\picarina.exe"; Parameters: "--unregister-previews"; RunOnceId: 
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-viewer"; RunOnceId: "ImageViewer"; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "{app}\picarina.exe"; Parameters: "--unregister-explorer-menu"; RunOnceId: "ExplorerMenu"; Flags: runhidden waituntilterminated skipifdoesntexist
 
-[UninstallDelete]
+[InstallDelete]
+Type: files; Name: "{app}\Picarina.Studio.exe"
 Type: files; Name: "{app}\.Picarina.Worker.exe"
 
+[UninstallDelete]
+Type: files; Name: "{app}\.Picarina.Worker.exe"
+Type: files; Name: "{app}\Picarina.Studio.exe"
+
 [Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Cmd: String;
+begin
+  if (CurStep = ssPostInstall) and
+    RegQueryStringValue(HKCU, 'Software\Classes\picarina\shell\open\command', '', Cmd) and
+    (Lowercase(Cmd) = Lowercase(ExpandConstant('"{app}\Picarina.Studio.exe" --link "%1"'))) then
+      RegWriteStringValue(HKCU, 'Software\Classes\picarina\shell\open\command', '',
+        ExpandConstant('"{app}\picarina.exe" --link "%1"'));
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Cmd: String;
 begin
   if (Step = usUninstall) and
     RegQueryStringValue(HKCU, 'Software\Classes\picarina\shell\open\command', '', Cmd) and
-    (Lowercase(Cmd) = Lowercase(ExpandConstant('"{app}\Picarina.Studio.exe" --link "%1"'))) then
+    ((Lowercase(Cmd) = Lowercase(ExpandConstant('"{app}\picarina.exe" --link "%1"'))) or
+     (Lowercase(Cmd) = Lowercase(ExpandConstant('"{app}\Picarina.Studio.exe" --link "%1"')))) then
       RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\picarina');
   if (Step = usUninstall) and RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Picarina', Cmd) then
     if Pos(Lowercase(ExpandConstant('"{app}\picarina.exe"')), Lowercase(Cmd)) = 1 then

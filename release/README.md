@@ -1,10 +1,12 @@
-# Releasing Picarina for Windows x64
+# Building Picarina for Windows x64
+
+Picarina is in development. There are no public releases. Build locally with `.\tools\Build.ps1`. The update check stays enabled. Support for older builds and data migrations is outside the current scope.
 
 Set `APP_VERSION` (for example, `1.2.3`) and `RELEASE_REPO` (`vertopolkaLF/picarina`) in `src/release.blood`. An empty repository name disables GitHub requests. Users of an offline build must install a connected build manually to start receiving updates. To move the update channel, publish a build that points to the new repository in the old repository first.
 
 ## Build and test
 
-Install Blood and the project dependencies, Windows PowerShell, .NET Framework 4.8, and Inno Setup 6 with `x64compatible` support. The test host also needs MinGW-w64 GCC on `PATH`. Building Studio requires Visual Studio with the Roslyn C# compiler (C# 9 or newer), the .NET Framework 4.8 targeting pack and the Windows 10 or 11 SDK with UnionMetadata. Studio uses the in-box WPF and Windows ML APIs. No NuGet restore is required.
+Install Blood and the project dependencies, Windows PowerShell and Inno Setup 6 with x64compatible support. The test host also needs MinGW-w64 GCC on PATH.
 
 The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools, CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
 
@@ -20,25 +22,24 @@ For a local build with an empty repository name, omit `-RequireRepo`. The packag
 
 Run `python tools/ViewerOcrTests.py dist/picarina.exe` with the English and Russian Windows OCR packs to check recognition, selection and cache recovery on an inactive desktop. It uses a temporary cache and leaves the clipboard alone.
 
-### Studio verification
+### Native tools verification
 
-Run the following after a local build. The optional environment flags exercise English and Russian Windows OCR and a self-contained test ONNX graph, respectively. The UI tests require 64-bit Python, Pillow, psutil and pywin32. Install FFmpeg with gdigrab, H.264, VP9 and WebP support for media checks.
+Use 64-bit Python with Pillow, psutil and pywin32. The optional WinML test runs a self-contained ONNX graph on the CPU. All interactive tests below use temporary profiles and inactive desktops.
 
-```powershell
-.\tools\Build.ps1
-$env:PICARINA_TEST_OCR = '1'
+~~~powershell
 $env:PICARINA_TEST_WINML = '1'
-.\tools\Studio.ps1 -Destination dist -Test
-python tools/StudioTests.py dist/picarina.exe --live
+.\tools\Build.ps1
+.\tools\Codecs.ps1 -Destination dist -Test
+python tools/NativeToolsTests.py dist/picarina.exe --live
 python tools/ViewerTests.py dist/picarina.exe
 python tools/ViewerOcrTests.py dist/picarina.exe
-```
+~~~
 
-`Studio.ps1 -Test` checks command IDs against the Blood labels and managed dispatcher, then exercises the editor, exports, workflows, layered project round trips, scrolling and GIF handling. Media integration uses synthetic FFmpeg frames when available. Run `dist\StudioTests.exe "$PWD\dist"` to render the editor and sample projects to PNGs. The scripts use a temporary profile and an inactive desktop. The live test sends wheel messages to a private fixture and records only that window by its unique title. The native selector is tested with synthetic screen pixels because Windows blocks desktop capture on inactive desktops.
+The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, OCR review, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
 
-`Picarina.Studio.exe` belongs next to `picarina.exe` in both packages. The native executable passes a frame through an inherited read-only section. The reverse handoff uses a private stdout pipe and the `--grab` entry point. The default native capture does not load WPF. The Studio icon sprite in `assets/studio.svg` uses paths from the same MingCute release as the viewer. FFmpeg and foreground segmentation weights are optional user-supplied dependencies.
+The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document. Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg and ONNX models are optional local dependencies.
 
-**Upgrade planning.** Earlier updaters accept only the previous exact ZIP file list. To move from a build without the Studio-aware updater, use Setup or extract the entire new portable archive. For an automatic channel migration, ship a compatible updater in the original archive layout first. Verify both transitions before publishing. The new updater validates Studio as a required file.
+The updater checks the latest public release. When the repository has no releases, the check reports that no updates are available.
 
 ## File Explorer integration
 
@@ -81,7 +82,7 @@ The viewer toolbar and filmstrip use unmodified SVGs from [MingCute](https://git
 
 Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and integrates `native/software.c` into the Blood UI Windows host. The shared package cache stays unchanged.
 
-For a reference build with the stock Direct3D 12 renderer, run `blood build --release`. Run `tools/Codecs.ps1 -Destination dist` and `tools/Studio.ps1 -Destination dist` separately, replacing `dist` with the directory containing the executable if needed.
+For a reference build with the stock Direct3D 12 renderer, run `blood build --release`. Run `tools/Codecs.ps1 -Destination dist` separately, replacing `dist` with the directory containing the executable if needed.
 
 Blood UI handles layout and events. DirectWrite draws text, GDI presents the settings window, and `UpdateLayeredWindow` presents translucent cards. The software renderer implements the operations Picarina uses. Check renderer support before adding glass effects, complex dashed outlines, or headless PNG export.
 
@@ -109,6 +110,6 @@ Picarina checks for updates at startup and every six hours. In **About**, you ca
 
 The installer uses the current user's local Programs folder. The helper changes `DisplayVersion` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Picarina_is1` only when `InstallLocation` matches the app directory. Portable copies need a writable folder. Updates leave AppData settings, unrelated files, and the uninstaller intact.
 
-Updates rely on GitHub and the repository's release permissions. SHA-256 verifies that the download matches GitHub's digest. There is no separate publisher signature. When renaming the product, keep the archive name, filenames, and AppId compatible or publish a transitional release. The ZIP contents are fixed in `Updater.Files`. Ship support for any new archive layout before using it.
+Updates rely on GitHub and the repository's release permissions. SHA-256 verifies that the download matches GitHub's digest. There is no separate publisher signature. When renaming the product, keep the archive name, filenames, and AppId compatible or publish a transitional release. The ZIP contents are fixed in `release/updater/src/lib.rs (FILES)`. Ship support for any new archive layout before using it.
 
 The helper creates temporary files next to the app. If replacement or launch fails, it tries to restore the files and registry version. After a crash during replacement, inspect `.update-*/previous`. Automatic rollback does not cover power loss or errors after the new version starts.

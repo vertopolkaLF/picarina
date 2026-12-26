@@ -22,8 +22,13 @@ int32_t pp_win_capture_links(int32_t mode) {
     if (!n || n >= ARRAYSIZE(exe)) return -1;
     wchar_t *slash = wcsrchr(exe, L'\\');
     if (!slash) return -1;
+    swprintf(command, ARRAYSIZE(command), L"\"%ls\" --link \"%%1\"", exe);
+    // Migrate only a handler owned by this exact install, never claim another app's scheme.
     *slash = 0;
-    swprintf(command, ARRAYSIZE(command), L"\"%ls\\Picarina.Studio.exe\" --link \"%%1\"", exe);
+    wchar_t previous[4200];
+    swprintf(previous, ARRAYSIZE(previous), L"\"%ls\\Picarina.Studio.exe\" --link \"%%1\"", exe);
+    if (viewer_matches(HKEY_CURRENT_USER, verb, NULL, previous) &&
+        !menu_string(HKEY_CURRENT_USER, verb, NULL, command)) return 0;
     bool ours = viewer_matches(HKEY_CURRENT_USER, verb, NULL, command);
     if (mode < 0) return ours;
     if (!mode) return !ours || RegDeleteTreeW(HKEY_CURRENT_USER, root) == ERROR_SUCCESS;

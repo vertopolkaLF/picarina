@@ -1,7 +1,16 @@
 namespace picarina
 
-/// Thin safe Blood wrapper over native/pp_win.c (zero std.Unsafe, zero C callbacks).
+@derive(Copy)
+@repr(C, nopad)
+pub struct PaintABI { priv tag: u8 }
+
+/// Native APIs use typed spans and a synchronous UI-thread paint callback.
 pub shareable extern service Win32Sys {
+    @c_symbol("pp_win_blood_paint")
+    fn paint_symbol() -> std.ffi.CFn<PaintABI>
+    fn paint_install(callback: std.ffi.CFn<PaintABI>, id: u64) = "pp_win_paint_install"
+    fn paint_next(index: u64, mut meta: [i32], mut data: [u8]) -> i32 = "pp_win_paint_next"
+    fn paint_finish(bgra: [u8]) -> i32 = "pp_win_paint_finish"
     fn viewer_theme(theme: [u32], fonts: [u8]) = "pp_win_viewer_theme"
     fn view_file(path: [u8]) -> i32 = "pp_win_view_file"
     fn gallery_init() -> i32 = "pp_win_gallery_init"
@@ -30,10 +39,17 @@ pub shareable extern service Win32Sys {
     fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
-    fn choose_studio_task() -> i32 = "pp_win_choose_studio_task"
-    fn studio_ui(key: [u8], op: u32, mut data: [u8]) -> i64 = "pp_win_studio_ui"
+    fn studio_menu_data(tray: i32, mut buf: [u8]) -> i64 = "pp_win_studio_menu_data"
+    fn studio_for_window(task: u32, foreground: u64) -> i32 = "pp_win_studio_for_window"
+    fn tray_monitor_area(px: i32, py: i32, use_cursor: i32, mut out: [i32]) -> i32 = "pp_win_tray_monitor_area"
+    fn setup_tray_menu(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_tray_menu"
+    fn reveal_tray_menu(handle: u64) -> i32 = "pp_win_reveal_tray_menu"
+    fn tray_menu_state(handle: u64) -> u32 = "pp_win_tray_menu_state"
+    fn close_tray_menu(handle: u64, restore_foreground: u64) = "pp_win_close_tray_menu"
+    fn studio_ui(key: [u8], op: u32, window: u64, mut data: [u8]) -> i64 = "pp_win_studio_ui"
     fn shot_card(id: u64, action: u32) -> i32 = "pp_win_shot_card"
     fn studio(task: u32) -> i32 = "pp_win_studio"
+    fn tool_worker() -> i32 = "pp_win_tool_worker"
     fn studio_cli(key: [u8], path: [u8]) -> i32 = "pp_win_studio_cli"
     fn grab(mode: i32, theme: [u32], icon: [u8], fonts: [u8]) -> i32 = "pp_win_grab"
     fn screenshot(desktop: i32, theme: [u32], icon: [u8], fonts: [u8]) -> i32 = "pp_win_screenshot"
@@ -51,12 +67,18 @@ pub shareable extern service Win32Sys {
     fn get_win_build() -> u32 = "pp_win_get_win_build"
     fn focus_window_by_title(title_utf8: [u8]) -> i32 = "pp_win_focus_window_by_title"
     fn setup_card(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_card"
+    fn overlay_window(title: [u8], mode: u32, top: i32, smooth: i32) -> u64 = "pp_win_overlay_window"
+    fn overlay_state(handle: u64, mut info: [i32]) -> i32 = "pp_win_overlay_state"
     fn reveal_card(handle: u64) = "pp_win_reveal_card"
     fn card_input(handle: u64) -> u32 = "pp_win_card_input"
     fn chooser_keys(handle: u64, enabled: i32) -> i32 = "pp_win_chooser_keys"
     fn card_file(handle: u64, path: [u8]) -> i32 = "pp_win_card_file"
     fn foreground() -> u64 = "pp_win_foreground"
     fn card_focus(title: [u8], target: u64, activate: i32) -> i32 = "pp_win_card_focus"
+    fn tool_fullscreen(handle: u64, full: i32) -> i32 = "pp_win_tool_fullscreen"
+    fn canvas_modifiers(handle: u64) -> i32 = "pp_win_canvas_modifiers"
+    fn tool_window(title: [u8], scale: u32, drop: i32, owner: u64) -> u64 = "pp_win_tool_window"
+    fn tool_drop(handle: u64, mut dst: [u8]) -> i64 = "pp_win_tool_drop"
     fn setup_frameless(title_utf8: [u8]) -> i32 = "pp_win_setup_frameless"
     fn take_edit_menu(mut point: [i32]) -> u64 = "pp_win_take_edit_menu"
     fn show_edit_menu(owner: u64, selected: i32) -> i32 = "pp_win_show_edit_menu"
@@ -106,6 +128,7 @@ pub struct WorkArea {
 
 pub enum NativeEvent {
     None
+    TrayMenu { pub x: i32, pub y: i32, pub foreground: u64, pub update_available: bool, pub title: str }
     TrayOpenSettings
     TrayPastePng
     TrayCaptureSettings
@@ -228,6 +251,17 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
         }
     }
     if kind == 9u64 { return .RecordCancelled }
+    if kind == 10u64 {
+        let n = rc.to_u64()
+        let title = if n > 0u64 { bytes_to_str_lossy(buf.view_of()[0u64..n]) } else { "" }
+        return .TrayMenu {
+            x: u32_bits_to_i32(meta[1].to_u32())
+            y: u32_bits_to_i32(meta[2].to_u32())
+            foreground: meta[3]
+            update_available: meta[4] != 0u64
+            title: move title
+        }
+    }
     if kind == 12u64 { return .ChooserKey { handle: meta[1], action: meta[2], target: meta[3] } }
     if kind == 13u64 { return .TrayCaptureArea }
     if kind == 14u64 { return .TrayCaptureDesktop }
@@ -504,4 +538,39 @@ pub fn win32_get_cwd() -> str needs { Win32Sys } {
         rc = Win32Sys.get_cwd(mut buf.items.slice_mut(0u64, buf.len()))
     }
     win32_read_path(rc, buf)
+}
+
+priv fn u32_bits_to_i32(v: u32) -> i32 {
+    if v >= 2147483648u32 { (v - 2147483648u32).to_i32() - 2147483647i32 - 1i32 }
+    else { v.to_i32() }
+}
+
+pub fn win32_studio_menu_data(tray: bool) -> str needs { Win32Sys } {
+    let buf = alloc_zero_bytes(4096u64)
+    let flag = if tray { 1i32 } else { 0i32 }
+    let rc = Win32Sys.studio_menu_data(flag, mut buf.items.slice_mut(0u64, buf.len()))
+    if rc < 0i64 {
+        let needed = (-rc).to_u64()
+        buf = alloc_zero_bytes(needed)
+        rc = Win32Sys.studio_menu_data(flag, mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if rc <= 0i64 { return "" }
+    bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])
+}
+
+pub fn win32_tray_monitor_area(px: i32, py: i32, use_cursor: bool) -> (f32, f32, WorkArea) needs { Win32Sys } {
+    let arr: Vec<i32> = [0i32, 0i32, 0i32, 0i32, 1920i32, 1040i32, 96i32]
+    let ok = Win32Sys.tray_monitor_area(px, py, if use_cursor { 1i32 } else { 0i32 }, mut arr.items.slice_mut(0u64, 7u64))
+    if ok == 0i32 {
+        let wa = win32_get_work_area()
+        return (wa.left + wa.width - 16.0, wa.top + wa.height - 16.0, wa)
+    }
+    let mon = WorkArea {
+        left: arr[2].to_f32()
+        top: arr[3].to_f32()
+        width: arr[4].to_f32()
+        height: arr[5].to_f32()
+        dpi: arr[6].to_u32()
+    }
+    (arr[0].to_f32(), arr[1].to_f32(), mon)
 }

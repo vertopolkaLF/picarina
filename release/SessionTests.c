@@ -53,36 +53,32 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
     return (HDROP)mem;
 }
 
-static unsigned count_menu_task(HMENU menu, unsigned task) {
-    unsigned result = 0;
-    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
-        HMENU child = GetSubMenu(menu, i);
-        if (child) result += count_menu_task(child, task);
-        else if (GetMenuItemID(menu, i) == STUDIO_MENU_BASE + task) ++result;
-    }
-    return result;
-}
-
 static int test_capture_menu(void) {
     CHECK(!wcscmp(studio_extras_title(0x419), L"Дополнительно"));
     CHECK(!wcscmp(studio_extras_title(0x409), L"Extras"));
     for (unsigned tray = 0; tray <= 1; ++tray) {
-        HMENU root = CreatePopupMenu();
-        CHECK(root);
-        studio_menu(root, tray);
-        CHECK(GetMenuItemCount(root) == 4);
-        HMENU extras = GetSubMenu(root, 3);
-        CHECK(extras && GetMenuItemCount(extras) == 4);
-        CHECK(count_menu_task(extras, 41) == 1 && count_menu_task(extras, 52) == 1);
-        CHECK(count_menu_task(extras, 45) == 1 && count_menu_task(extras, 69) == 1);
-        CHECK(!count_menu_task(extras, 10) && !count_menu_task(extras, 16) && !count_menu_task(extras, 20));
-        CHECK(count_menu_task(GetSubMenu(root, 0), 10) == 1 && count_menu_task(GetSubMenu(root, 1), 24) == 1);
+        // Exercise the exact UTF-8 menu payload the Blood renderer consumes.
+        uint8_t data[32768];
+        int64_t n = studio_menu_data_with_locale(tray, 0x409, L"", data, sizeof(data)-1);
+        CHECK(n > 0 && n < (int64_t)sizeof(data));
+        CHECK(studio_menu_data_with_locale(tray, 0x409, L"", NULL, 0) == -n);
+        data[n] = 0;
+        CHECK(!strncmp((char *)data, "E\tExtras\n", 9));
+        unsigned counts[ARRAYSIZE(studio_tasks)] = {0};
+        char *line = strchr((char *)data, '\n')+1;
+        while (*line) {
+            unsigned id = 0;
+            CHECK(sscanf(line, "T\t%*[^\t]\t%u\t", &id) == 1 && id && id < ARRAYSIZE(counts));
+            ++counts[id];
+            char *end = strchr(line, '\n');
+            CHECK(end);
+            line = end+1;
+        }
         for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
             bool native = task == 60 || task == 61;
             bool on_root = task == 1 || task == 16 || task == 20 || task == 22 || task == 54;
-            CHECK(count_menu_task(root, task) == (unsigned)(!native && !(tray && on_root)));
+            CHECK(counts[task] == (unsigned)(!native && !(tray && on_root)));
         }
-        DestroyMenu(root);
     }
     return 0;
 }
@@ -102,15 +98,12 @@ static int test_profile_menu(void) {
     DWORD bytes;
     CHECK(WriteFile(stream, text, sizeof(text)-sizeof(wchar_t), &bytes, NULL));
     CloseHandle(stream);
-    HMENU menu = CreatePopupMenu();
-    CHECK(menu && studio_profile_menu(menu, file));
+    studio_buf_t data = {0};
+    CHECK(studio_profile_entries_from_path(&data, file));
     CHECK(DeleteFileW(file));
-    CHECK(GetMenuItemCount(menu) == 2 && GetMenuItemID(menu, 0) == STUDIO_MENU_BASE + 55);
-    CHECK(GetMenuItemID(menu, 1) == STUDIO_MENU_BASE + 1045);
-    wchar_t label[80];
-    CHECK(GetMenuStringW(menu, 1, label, ARRAYSIZE(label), MF_BYPOSITION));
-    CHECK(!wcscmp(label, L"45. \u0424\u043e\u0442\u043e && Art"));
-    DestroyMenu(menu);
+    const char expected[] = "T\tWorkflows\t55\t1. Review\nT\tWorkflows\t1045\t45. Фото & Art\n";
+    CHECK(!data.oom && data.len == sizeof(expected)-1 && !memcmp(data.data, expected, data.len));
+    free(data.data);
     return 0;
 }
 

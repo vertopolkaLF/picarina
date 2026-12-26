@@ -1,0 +1,678 @@
+namespace picarina
+
+@derive(std.Json)
+struct StudioField {
+    kind: str
+    label: str
+    value: str
+    enabled: bool = true
+    hide: bool = false
+    min: i32 = 0i32
+    max: i32 = 100i32
+    choices: Vec<str>
+}
+
+@derive(std.Json)
+struct StudioForm {
+    kind: str
+    title: str
+    body: str
+    fields: Vec<StudioField>
+    buttons: Vec<str>
+    owner: u64 = 0u64
+    panel: u32 = 0u32
+    overlay: PanelOptions = PanelOptions {}
+    px: i32 = 0i32
+    py: i32 = 0i32
+    rw: i32 = 0i32
+    rh: i32 = 0i32
+    player: bool = false
+    video: Playback = Playback {}
+    editor: bool = false
+    canvas: EditorCanvas = EditorCanvas {}
+    allow_drop: bool = false
+    paste: bool = false
+    interval: u64 = 0u64
+    done: bool = false
+    pw: u32 = 0u32
+    ph: u32 = 0u32
+    width: u32
+    height: u32
+}
+
+pub struct StudioDialog {
+    id: u64
+    token: str
+    form: StudioForm
+    editors: Vec<InputEditor> = []
+    picker: Option<u64> = .None
+    reply: u32 = 0u32
+    panel: FloatingTool = FloatingTool {}
+    handle: u64 = 0u64
+    scale: u32 = 0u32
+    drop_path: str = ""
+    fullscreen: bool = false
+    minimize: bool = false
+    hidden: bool = false
+    close_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
+    plus_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
+    layer_icons: Vec<ui.ImageId> = []
+    viewport_w: i32 = 0i32
+    viewport_h: i32 = 0i32
+    minus_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
+    waiting: bool = false
+    next_refresh: u64 = 0u64
+    refresh_preview: bool = true
+    tool_icons: Vec<ui.ImageId> = []
+    reload_tools: bool = true
+    points: Vec<Vec<i32>> = []
+    deferred: Vec<StudioDialogAction> = []
+    gallery: Vec<ui.ImageId> = []
+    preview: ui.ImageId = ui.ImageId { raw: 0u32 }
+}
+
+@derive(Copy)
+pub enum StudioDialogAction {
+    Pointer { pub kind: i32, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub button: i32, pub flags: i32, pub detail: i32 }
+    Panel { pub action: PanelAction }
+    Minimize
+    Commit
+    Revert
+    Invoke { pub code: u32, pub hide: bool }
+    Answer { pub code: u32 }
+    Slide { pub index: u64, pub value: i32 }
+    Toggle { pub index: u64 }
+    Picker { pub index: u64 }
+    Back
+    Select { pub index: u64 }
+}
+
+fn studio_window_title(d: view StudioDialog) -> str {
+    "Picarina   ·   ${d.form.title}   [${d.id}]"
+}
+
+fn studio_dialog_index(state: view AppState, id: u64) -> Option<u64> {
+    for i in 0u64..state.dialogs.len() {
+        if state.dialogs[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+fn open_studio_dialog(mut state: AppState, token: str, move form: StudioForm) {
+    let id = state.next_card_id
+    state.next_card_id += 1u64
+    form.width = std.num.clamp(form.width, 440u32, if form.editor { 1720u32 } else { 1100u32 })
+    form.height = std.num.clamp(form.height, 240u32, if form.editor { 2160u32 } else { 780u32 })
+    let d = StudioDialog { id, token: token.clone(), form: move form }
+    for i in 0u64..d.form.fields.len() {
+        let editor = InputEditor { target: .Studio { id, index: i } }
+        if d.form.fields[i].kind == "input" { editor.text.set(d.form.fields[i].value) }
+        d.editors.push(move editor)
+    }
+    if d.form.panel != 0u32 { init_floating_tool(mut d, state.work_area) }
+    state.dialogs.push(move d)
+}
+
+fn edit_studio_dialog(mut state: AppState, id: u64, action: StudioDialogAction) {
+    let .Some(i) = studio_dialog_index(state, id) else { return }
+    // Do not overwrite an unsent field edit with a canvas stroke, or the
+    // last mouse-up with a toolbar command. Coalesce adjacent pointer events.
+    let reply = state.dialogs[i].reply
+    let pointer = action is .Pointer { .. }
+    let local = action is .Panel { .. } || action is .Minimize || action is .Back
+    if !local && (state.dialogs[i].waiting || (reply != 0u32 && !(reply == 40u32 && pointer) &&
+            !(reply == 20u32 && (action is .Slide { .. } || action is .Toggle { .. } || action is .Answer { .. })))) {
+        if state.dialogs[i].deferred.len() < 512u64 || !(action is .Pointer { kind, .. } && kind == 2i32) {
+            state.dialogs[i].deferred.push(action)
+        }
+        return
+    }
+    match action {
+        .Commit => state.dialogs[i].reply = 20u32
+        .Revert => {
+            for j in 0u64..state.dialogs[i].editors.len() {
+                if state.dialogs[i].editors[j].focused {
+                    let original = state.dialogs[i].form.fields[j].value.clone()
+                    state.dialogs[i].editors[j].text.set(original)
+                    state.dialogs[i].editors[j].focused = false
+                }
+            }
+        }
+        .Panel { action } => panel_action(mut state.dialogs[i], action)
+        .Pointer { kind, x, y, w, h, button, flags, detail } => {
+            if state.dialogs[i].points.len() < 512u64 || kind != 2i32 {
+                state.dialogs[i].points.push([kind, x, y, w, h, button, flags, detail])
+                state.dialogs[i].reply = 40u32
+            }
+        }
+        .Invoke { code, hide } => {
+            state.dialogs[i].hidden = hide
+            state.dialogs[i].reply = code
+        }
+        .Minimize => state.dialogs[i].minimize = true
+        .Answer { code } => state.dialogs[i].reply = if code == 5u32 && state.dialogs[i].form.editor { 41u32 } else { code }
+        .Back => state.dialogs[i].picker = .None
+        .Slide { index, value } => {
+            if index < state.dialogs[i].form.fields.len() {
+                state.dialogs[i].form.fields[index].value = "$value"
+                state.dialogs[i].reply = 20u32
+            }
+        }
+        .Toggle { index } => {
+            state.dialogs[i].reply = 20u32
+            if index >= state.dialogs[i].form.fields.len() { return }
+            let on = state.dialogs[i].form.fields[index].value == "true"
+            state.dialogs[i].form.fields[index].value = if on { "false" } else { "true" }
+        }
+        .Picker { index } => {
+            if index < state.dialogs[i].form.fields.len() { state.dialogs[i].picker = .Some(index) }
+        }
+        .Select { index } => {
+            let .Some(field) = state.dialogs[i].picker else { return }
+            if index < state.dialogs[i].form.fields[field].choices.len() {
+                state.dialogs[i].form.fields[field].value = "$index"
+                state.dialogs[i].reply = 20u32
+                state.dialogs[i].picker = .None
+            }
+        }
+    }
+}
+
+fn studio_form_response(d: view StudioDialog) -> str {
+    if d.reply == 40u32 { return std.json.encode(d.points) }
+    if d.reply == 30u32 { return d.drop_path.clone() }
+    let values: Vec<str> = []
+    for i in 0u64..d.form.fields.len() {
+        let f = d.form.fields[i]
+        if f.kind == "input" { values.push(d.editors[i].text.value.clone()) }
+        else { values.push(f.value.clone()) }
+    }
+    std.json.encode(values)
+}
+
+fn refresh_studio_form(mut d: StudioDialog) -> bool needs { Win32Sys } {
+    let key = std.bytes.of_str(d.token)
+    let buf = alloc_zero_bytes(4096u64)
+    let n = Win32Sys.studio_ui(key.view_of(), 4294967295u32, 0u64, mut buf.items.slice_mut(0u64, buf.len()))
+    if n < -1048576i64 {
+        d.reply = 5u32
+        d.waiting = false
+        return true
+    }
+    if n < 0i64 {
+        buf = alloc_zero_bytes((-n).to_u64())
+        n = Win32Sys.studio_ui(key.view_of(), 4294967295u32, 0u64, mut buf.items.slice_mut(0u64, buf.len()))
+    }
+    if n <= 0i64 { return false }
+    let json = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
+    let form = try { std.json.decode<StudioForm>(json)? } catch { _ => {
+        d.reply = 5u32
+        d.waiting = false
+        return true
+    } }
+    let keep = form.fields.len() == d.form.fields.len()
+    if !keep { d.editors.clear() }
+    let pending_input = false
+    for action in d.deferred { if action is .Commit { pending_input = true } }
+    for j in 0u64..form.fields.len() {
+        if !keep { d.editors.push(InputEditor { target: .Studio { id: d.id, index: j } }) }
+        let edited = keep && pending_input && d.editors[j].text.value != d.form.fields[j].value
+        if form.fields[j].kind == "input" && !edited && !d.editors[j].focused && d.editors[j].text.value != form.fields[j].value {
+            d.editors[j].text.set(form.fields[j].value)
+        }
+    }
+    if d.form.panel == 1u32 {
+        if d.form.overlay.opacity != form.overlay.opacity { d.panel.opacity = form.overlay.opacity.to_f32() / 100.0 }
+        if d.form.overlay.top != form.overlay.top || d.form.overlay.smooth != form.overlay.smooth { d.handle = 0u64 }
+        if d.form.overlay.scale != form.overlay.scale && !d.panel.mini {
+            pin_resize(mut d, form.overlay.scale.to_f32() / 100.0)
+        }
+    }
+    if d.form.editor && d.form.canvas.tools != form.canvas.tools { d.reload_tools = true }
+    d.form = move form
+    if !keep { d.picker = .None }
+    d.waiting = false
+    d.hidden = false
+    d.refresh_preview = d.form.panel == 0u32
+    true
+}
+
+fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
+    let i = 0u64
+    let dirty = false
+    while i < state.dialogs.len() {
+        let id = state.dialogs[i].id
+        let wid: WinId = .Studio { id }
+        if state.dialogs[i].form.panel != 0u32 && r.is_open(wid) {
+            if sync_floating_tool(mut state.dialogs[i], state.last_tick_ns) { dirty = true }
+        }
+        if state.dialogs[i].waiting {
+            if !refresh_studio_form(mut state.dialogs[i]) {
+                i += 1u64
+                continue
+            }
+            dirty = true
+        }
+        if state.dialogs[i].reply == 0u32 && !state.dialogs[i].deferred.is_empty() {
+            let pending = state.dialogs[i].deferred.clone()
+            state.dialogs[i].deferred = []
+            for action in pending { edit_studio_dialog(mut state, id, action) }
+        }
+        if state.dialogs[i].form.player && state.dialogs[i].handle != 0u64 && state.dialogs[i].form.video.full != state.dialogs[i].fullscreen {
+            let full = state.dialogs[i].form.video.full
+            if Win32Sys.tool_fullscreen(state.dialogs[i].handle, if full { 1i32 } else { 0i32 }) != 0i32 {
+                state.dialogs[i].fullscreen = full
+                dirty = true
+            }
+        }
+        if state.dialogs[i].minimize {
+            state.dialogs[i].minimize = false
+            let _ = win32_minimize(studio_window_title(state.dialogs[i]))
+        }
+        if state.dialogs[i].form.allow_drop && state.dialogs[i].handle != 0u64 && state.dialogs[i].reply == 0u32 {
+            let path = alloc_zero_bytes(1024u64)
+            let n = Win32Sys.tool_drop(state.dialogs[i].handle, mut path.items.slice_mut(0u64, path.len()))
+            if n < 0i64 {
+                path = alloc_zero_bytes((-n).to_u64())
+                n = Win32Sys.tool_drop(state.dialogs[i].handle, mut path.items.slice_mut(0u64, path.len()))
+            }
+            if n > 0i64 {
+                state.dialogs[i].drop_path = bytes_to_str_lossy(path.view_of()[0u64..n.to_u64()])
+                state.dialogs[i].reply = 30u32
+            }
+        }
+        if state.dialogs[i].form.editor && state.dialogs[i].reply == 0u32 && r.is_open(wid) {
+            if r.find_slot(wid) is .Some(ix) {
+                if r.take_slot(ix) is .Some(slot) {
+                    sync_input_cursor(mut slot)
+                    let rect = slot.session.scene.rect_of(ui.key("dialog_$id").child("workspace").child("canvas"))
+                    r.restore_slot(ix, move slot)
+                    if rect is .Some(bounds) {
+                        let w = bounds.w.to_i32()
+                        let h = bounds.h.to_i32()
+                        if w > 0i32 && h > 0i32 && (w != state.dialogs[i].viewport_w || h != state.dialogs[i].viewport_h) {
+                            state.dialogs[i].viewport_w = w
+                            state.dialogs[i].viewport_h = h
+                            state.dialogs[i].points.push([0i32, 0i32, 0i32, w, h, 0i32, 0i32, 0i32])
+                            state.dialogs[i].reply = 40u32
+                        }
+                    }
+                }
+            }
+        }
+        let interval = state.dialogs[i].form.interval
+        if state.dialogs[i].form.done {
+            state.dialogs[i].reply = 11u32
+        } else if interval > 0u64 && state.dialogs[i].reply == 0u32 && state.dialogs[i].picker is .None {
+            if state.dialogs[i].next_refresh == 0u64 {
+                state.dialogs[i].next_refresh = state.last_tick_ns + interval * 1000000u64
+            } else if state.last_tick_ns >= state.dialogs[i].next_refresh {
+                state.dialogs[i].reply = 20u32
+                state.dialogs[i].next_refresh = 0u64
+            }
+        }
+        if state.dialogs[i].reply == 0u32 {
+            if r.is_open(wid) {
+                if state.dialogs[i].form.panel == 0u32 && (state.dialogs[i].handle == 0u64 || state.dialogs[i].scale != state.config.ui_scale_milli) {
+                    let title = std.bytes.of_str(studio_window_title(state.dialogs[i]))
+                    state.dialogs[i].handle = Win32Sys.tool_window(title.view_of(), state.config.ui_scale_milli, if state.dialogs[i].form.allow_drop { 1i32 } else { 0i32 }, state.dialogs[i].form.owner)
+                    state.dialogs[i].scale = state.config.ui_scale_milli
+                }
+                let _ = r.with_window(wid) { mut win =>
+                    if state.dialogs[i].close_icon.raw == 0u32 {
+                        state.dialogs[i].close_icon = upload_card_icon(mut win, .Close)
+                        state.dialogs[i].minus_icon = upload_card_icon(mut win, .Minus)
+                        if state.dialogs[i].form.panel == 1u32 {
+                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .Reset))
+                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .General))
+                        }
+                        if state.dialogs[i].form.editor {
+                            state.dialogs[i].plus_icon = upload_card_icon(mut win, .Plus)
+                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowUp))
+                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowDown))
+                            state.dialogs[i].layer_icons.push(editor_tool_icon(mut win, state.dialogs[i].form.canvas.copy_path))
+                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .Trash))
+                        }
+                        dirty = true
+                    }
+                    if state.dialogs[i].form.panel == 0u32 && window_needs_ui_scale(win, state.config.ui_scale_milli) {
+                        let _ = win.set_ui_scale(state.config.ui_scale_milli.to_u64())
+                    }
+                    if state.dialogs[i].refresh_preview {
+                        if state.dialogs[i].form.editor && state.dialogs[i].reload_tools {
+                            state.dialogs[i].reload_tools = false
+                            for tex in state.dialogs[i].tool_icons { if tex.raw != 0u32 { win.release_image(tex) } }
+                            state.dialogs[i].tool_icons.clear()
+                            for path in state.dialogs[i].form.canvas.icons {
+                                let tex = editor_tool_icon(mut win, path)
+                                state.dialogs[i].tool_icons.push(tex)
+                            }
+                        }
+                        state.dialogs[i].refresh_preview = false
+                        let w = state.dialogs[i].form.pw.to_u64()
+                        let h = state.dialogs[i].form.ph.to_u64()
+                        if state.dialogs[i].preview.raw != 0u32 {
+                            win.release_image(state.dialogs[i].preview)
+                            state.dialogs[i].preview = ui.ImageId.none()
+                        }
+                        for tex in state.dialogs[i].gallery { if tex.raw != 0u32 { win.release_image(tex) } }
+                        state.dialogs[i].gallery.clear()
+                        let total = 0u64
+                        for f in state.dialogs[i].form.fields {
+                            if (f.kind == "history" || (f.kind == "image" && w == 0u64)) && f.min > 0i32 && f.max > 0i32 && f.min <= 1024i32 && f.max <= 1024i32 {
+                                total += f.min.to_u64() * f.max.to_u64() * 4u64
+                            }
+                        }
+                        if total > 0u64 && total <= 4194304u64 {
+                            let key = std.bytes.of_str(state.dialogs[i].token)
+                            let data = alloc_zero_bytes(total)
+                            if Win32Sys.studio_ui(key.view_of(), 1u32, 0u64, mut data.items.slice_mut(0u64, total)) == total.to_i64() {
+                                let offset = 0u64
+                                for j in 0u64..state.dialogs[i].form.fields.len() {
+                                    let f = state.dialogs[i].form.fields[j]
+                                    let tex = ui.ImageId.none()
+                                    if (f.kind == "history" || (f.kind == "image" && w == 0u64)) && f.min > 0i32 && f.max > 0i32 && f.min <= 1024i32 && f.max <= 1024i32 {
+                                        let end = offset + f.min.to_u64() * f.max.to_u64() * 4u64
+                                        tex = win.upload_image(data.view_of()[offset..end], f.min.to_u64(), f.max.to_u64())
+                                        offset = end
+                                    }
+                                    state.dialogs[i].gallery.push(tex)
+                                }
+                                dirty = true
+                            }
+                        }
+                        if state.dialogs[i].form.panel == 3u32 {
+                            state.dialogs[i].preview = monitor_grid(mut win, state.dialogs[i].form.rw.to_u64(), state.dialogs[i].form.rh.to_u64())
+                            dirty = true
+                        }
+                        if w > 0u64 && h > 0u64 && w <= 4096u64 && h <= 4096u64 {
+                            let key = std.bytes.of_str(state.dialogs[i].token)
+                            let size = w * h * 4u64
+                            let pixels = alloc_zero_bytes(size)
+                            if Win32Sys.studio_ui(key.view_of(), 1u32, 0u64, mut pixels.items.slice_mut(0u64, size)) == size.to_i64() {
+                                state.dialogs[i].preview = win.upload_image(pixels.view_of(), w, h)
+                                dirty = true
+                            }
+                        }
+                    }
+                    for j in 0u64..state.dialogs[i].editors.len() {
+                        if state.dialogs[i].form.fields[j].kind == "input" {
+                            shape_input(mut state.dialogs[i].editors[j].text, win.host_handle())
+                        }
+                    }
+                }
+            }
+            i += 1u64
+            continue
+        }
+        let key = std.bytes.of_str(state.dialogs[i].token)
+        let code = state.dialogs[i].reply
+        if code == 40u32 {
+            let flags = Win32Sys.canvas_modifiers(state.dialogs[i].handle)
+            for j in 0u64..state.dialogs[i].points.len() {
+                if state.dialogs[i].points[j][0] == 1i32 { state.dialogs[i].points[j][6] += flags }
+            }
+        }
+        let buf = std.bytes.of_str(studio_form_response(state.dialogs[i]))
+        if Win32Sys.studio_ui(key.view_of(), code + 1u32, state.dialogs[i].handle, mut buf.items.slice_mut(0u64, buf.len())) != 1i64 {
+            let _ = reply_studio_ui(state.dialogs[i].token, 5u32)
+        } else if code >= 20u32 {
+            if code == 40u32 { state.dialogs[i].points.clear() }
+            state.dialogs[i].waiting = true
+            state.dialogs[i].reply = 0u32
+            i += 1u64
+            continue
+        }
+        let last = state.dialogs.len() - 1u64
+        if i < last { state.dialogs.swap(i, last) }
+        let _ = try { let _ = state.dialogs.pop()?
+            true } catch { NotFound => false }
+        dirty = true
+    }
+    dirty
+}
+
+fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog, index: u64) {
+    let f = d.form.fields[index]
+    let id = d.id
+    let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
+    if f.kind == "range" {
+        draw_trim_range(mut v, d, index)
+        return
+    }
+    if f.kind == "swatches" {
+        v.row("colors_$index", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            for j in 0u64..f.choices.len() {
+                let rgb = try { std.num.parse_u64(f.choices[j])? } catch { _ => 0u64 }
+                let style = v.style(ui.Style { bg: .Some(c_rgb(rgb.to_u32())), radius: 7.0, border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0 })
+                v.rect("color_$j", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, style })
+                v.on_click(editor_command(id, 100u32 + f.min.to_u32() + j.to_u32()))
+            }
+        }
+        return
+    }
+    if f.kind == "layer" || f.kind == "color" {
+        let code = 100u32 + (try { std.num.parse_u64(f.value)? } catch { _ => return }).to_u32()
+        let active = f.kind == "layer" && f.max == 1i32
+        let ink = v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT)) })
+        let surface = v.style(ui.Style { bg: .Some(c_rgb(if active { 0x2B4267u32 } else { COL_CONTROL })),
+            hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)), radius: 8.0 })
+        v.row("item_$index", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(9.0, 0.0), style: surface }) { mut v =>
+            if f.kind == "color" {
+                let chip = v.style(ui.Style { bg: .Some(c_rgb(f.min.to_u32())), radius: 5.0 })
+                v.rect("sample", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, style: chip })
+            } else if f.min >= 0i32 && f.min.to_u64() < d.tool_icons.len() {
+                draw_icon_tex(mut v, "layer", d.tool_icons[f.min.to_u64()], 18.0, 16.0)
+            }
+            v.text("label", fit_label(mut v, f.label, font_button(), 154.0), ink)
+        }
+        v.on_click(editor_command(id, code))
+        if f.kind == "layer" {
+            v.on_input { move ev =>
+                if ev.kind is .Down { button: .Right, .. } { .Send(editor_command(id, code + 1u32)) } else { .Pass }
+            }
+        }
+        return
+    }
+    if f.kind == "layerActions" {
+        v.row("layers_$index", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            for j in 0u64..d.layer_icons.len() {
+                draw_icon_btn(mut v, "layer_$j", d.layer_icons[j], j == 3u64, editor_command(id, 100u32 + f.min.to_u32() + j.to_u32()))
+            }
+        }
+        return
+    }
+    if f.kind == "input" && f.max == -1i32 {
+        let editor = d.editors[index]
+        v.row("step_$index", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 3.0 }) { mut v =>
+            v.text_box("label", f.label, .Fill, .Hug, label)
+            draw_icon_btn(mut v, "less", d.minus_icon, false, editor_command(id, 100u32 + f.min.to_u32()))
+            draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: 58.0 }, 28.0, editor.focused)
+            draw_icon_btn(mut v, "more", d.plus_icon, false, editor_command(id, 101u32 + f.min.to_u32()))
+        }
+        return
+    }
+    if f.kind == "history" {
+        let base = try { std.num.parse_u64(f.value)? } catch { _ => return }
+        let surface = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 14.0 })
+        v.row("tile_$index", ui.Box { w: .Fill, h: .Hug, gap: 18.0, align: .Center, pad: ui.Insets.all(14.0), style: surface }) { mut v =>
+            v.row("image", ui.Box { w: .Fixed { pt: 140.0 }, h: .Fixed { pt: 90.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(.StudioDialog { id, action: .Answer { code: 100u32 + base.to_u32() } })
+                if index < d.gallery.len() && d.gallery[index].raw != 0u32 {
+                    let size = preview_fit((f.min.to_u32(), f.max.to_u32()), ui.Size { w: 140.0, h: 90.0 })
+                    v.image("thumbnail", size, d.gallery[index])
+                }
+            }
+            v.col("details", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                v.text_box("date", f.label, .Fill, .Hug, label)
+                let captions: Vec<str> = ["Open", "Copy", "Save as", "Pin", "Delete"]
+                let per_row = if v.width() < 650.0 { 2u64 } else { 5u64 }
+                for row in 0u64..((4u64 / per_row) + 1u64) {
+                    v.row("actions_$row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                        for col in 0u64..per_row {
+                            let j = row * per_row + col
+                            if j >= captions.len() { break }
+                            let msg = Msg.StudioDialog { id, action: .Answer { code: 100u32 + (base + j).to_u32() } }
+                            if j == 4u64 { draw_btn_danger(mut v, fx, "delete", "Delete", move msg) }
+                            else { draw_btn_secondary(mut v, fx, "action_$j", captions[j], move msg) }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if f.kind == "progress" {
+        let ratio = ui.clamp01(f.min.to_f32() / std.num.max<f32>(1.0, f.max.to_f32()))
+        let track = v.style(ui.Style { bg: .Some(c_rgb(COL_CONTROL)), radius: 4.0 })
+        let progress = v.style(ui.Style { bg: .Some(c_rgb(COL_ACCENT)), radius: 4.0 })
+        v.row("progress_$index", ui.Box { w: .Fill, h: .Fixed { pt: 7.0 }, style: track }) { mut v =>
+            v.rect("fill", ui.Box { w: .Fixed { pt: (v.width() - 48.0) * ratio }, h: .Fill, style: progress })
+        }
+        return
+    }
+    if f.kind == "sample" {
+        let swatch = v.style(ui.Style { bg: .Some(c_rgb(f.min.to_u32())), radius: 10.0 })
+        v.row("swatch_$index", ui.Box { w: .Fill, h: .Fixed { pt: if f.label.is_empty() { 22.0 } else { 70.0 } }, style: swatch, justify: .Center, align: .Center }) { mut v =>
+            if !f.label.is_empty() {
+                v.text("sample", f.label, v.style(ui.Style { font: font_page_title(), color: .Some(c_rgb(f.max.to_u32())) }))
+            }
+        }
+        return
+    }
+    if f.kind == "image" {
+        let height = try { std.num.parse_u64(f.value)? } catch { _ => 200u64 }
+        let size = preview_fit((f.min.to_u32(), f.max.to_u32()), ui.Size { w: v.width() - 56.0, h: height.to_f32() })
+        v.row("image_$index", ui.Box { w: .Fill, h: .Fixed { pt: height.to_f32() }, align: .Center, justify: .Center }) { mut v =>
+            if index < d.gallery.len() && d.gallery[index].raw != 0u32 { v.image("preview", size, d.gallery[index]) }
+            else if d.preview.raw != 0u32 { v.image("preview", size, d.preview) }
+        }
+        return
+    }
+    if !f.enabled {
+        let disabled = if f.kind == "input" { "${f.label}  ${f.value}" } else { f.label.clone() }
+        v.text_box("disabled_$index", disabled, .Fill, .Hug, v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_body() }))
+        return
+    }
+    if f.kind == "slider" {
+        let value = try { std.num.parse_i64(f.value)? } catch { _ => 0i64 }
+        if !f.label.is_empty() { v.text("name_$index", "${f.label}   ${f.value}", label) }
+        draw_smooth_slider(mut v, "slider_$index", value.to_f32(), ui.kit.SliderSpec {
+            min: f.min.to_f32(), max: f.max.to_f32(), step: 1.0, width: v.width() - 64.0
+        }) { val => .StudioDialog { id, action: .Slide { index, value: val.to_i32() } } }
+        return
+    }
+    if f.kind == "buttons" {
+        let base = try { std.num.parse_u64(f.value)? } catch { _ => return }
+        v.row("row_$index", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            for j in 0u64..f.choices.len() {
+                draw_btn_secondary(mut v, fx, "tool_$j", f.choices[j], .StudioDialog { id, action: .Answer { code: 100u32 + base.to_u32() + j.to_u32() } })
+            }
+        }
+        return
+    }
+    if f.kind == "button" {
+        let button = try { std.num.parse_u64(f.value)? } catch { _ => return }
+        draw_btn_secondary(mut v, fx, "tool_$index", f.label, .StudioDialog { id, action: .Invoke { code: 100u32 + button.to_u32(), hide: f.hide } })
+        return
+    }
+    if f.kind == "label" {
+        v.text_box("label_$index", f.label, .Fill, .Hug, label)
+        return
+    }
+    v.row("field_$index", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }) { mut v =>
+        if !f.label.is_empty() { v.text_box("name", f.label, .Fill, .Hug, label) }
+        let width = if d.form.editor { 200.0 } else if f.label.is_empty() { v.width() - 48.0 } else { v.width() * 0.47 }
+        if f.kind == "input" {
+            let editor = d.editors[index]
+            draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: width }, 34.0, editor.focused)
+        } else if f.kind == "switch" {
+            draw_pill_switch(mut v, fx, "switch", f.value == "true", .StudioDialog { id, action: .Toggle { index } })
+        } else if f.kind == "choice" {
+            let selected = try { std.num.parse_u64(f.value)? } catch { _ => 0u64 }
+            let caption = if selected < f.choices.len() { fit_label(mut v, f.choices[selected], font_button(), width - 34.0) } else { "Choose" }
+            draw_btn_secondary(mut v, fx, "choice", caption, .StudioDialog { id, action: .Picker { index } })
+        }
+    }
+}
+
+fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
+    let .Some(i) = studio_dialog_index(state, id) else { return }
+    let d = state.dialogs[i]
+    if d.form.panel != 0u32 {
+        draw_floating_tool(mut v, state.btn_fx, d)
+        return
+    }
+    if d.form.player && d.fullscreen {
+        v.col("dialog_$id", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_blood_player(mut v, state.btn_fx, d)
+        }
+        return
+    }
+    let bg = v.style(ui.Style { bg: .Some(c_rgb(COL_SHELL)) })
+    let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_page_title() })
+    let body = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
+    v.col("dialog_$id", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets.xy(24.0, 16.0), style: bg }) { mut v =>
+        if !d.form.editor { bind_ui_scale_keys(mut v) }
+        if d.form.paste { v.key(.Char { ch: 118u32 }, ui.Mods { cmd: true }, .StudioDialog { id, action: .Answer { code: 31u32 } }) }
+        let caption = if d.picker is .Some(ix) {
+            if d.form.fields[ix].label.is_empty() { "Choose" } else { d.form.fields[ix].label.clone() }
+        } else { d.form.title.clone() }
+        let available = v.width() - 132.0
+        let heading = fit_label(mut v, caption, font_page_title(), available)
+        v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center }) { mut v =>
+            v.text("heading", heading, title)
+            v.spacer("gap", .Fill, .Fill)
+            draw_icon_btn(mut v, "minimize", d.minus_icon, false, .StudioDialog { id, action: .Minimize })
+            draw_icon_btn(mut v, "close", d.close_icon, true, .StudioDialog { id, action: .Answer { code: 5u32 } })
+        }
+        if d.picker is .Some(field) {
+            let f = d.form.fields[field]
+            v.key(.Escape, ui.Mods {}, .StudioDialog { id, action: .Back })
+            v.scroll("choices", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("items", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                    for j in 0u64..f.choices.len() {
+                        let active = f.value == "$j"
+                        let style = v.style(ui.Style { bg: .Some(c_rgb(if active { COL_ACCENT } else { COL_CONTROL })), hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)), radius: 9.0 })
+                        v.row("item_$j", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 10.0), style }) { mut v =>
+                            v.on_click(.StudioDialog { id, action: .Select { index: j } })
+                            v.text_box("label", f.choices[j], .Fill, .Hug, v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_TEXT)) }))
+                        }
+                    }
+                }
+            }
+            draw_btn_secondary(mut v, state.btn_fx, "back", "Back", .StudioDialog { id, action: .Back })
+            return
+        }
+        if d.form.player {
+            draw_blood_player(mut v, state.btn_fx, d)
+            return
+        }
+        if d.form.editor {
+            draw_blood_editor(mut v, state, d)
+            return
+        }
+        v.key(.Escape, ui.Mods {}, .StudioDialog { id, action: .Answer { code: 5u32 } })
+        for editor in d.editors {
+            if editor.focused {
+                v.key(.Enter, ui.Mods {}, .StudioDialog { id, action: .Commit })
+                break
+            }
+        }
+        v.scroll("viewport", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("fields", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
+                if !d.form.body.is_empty() { v.text_box("body", d.form.body, .Fill, .Hug, body) }
+                for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j) }
+            }
+        }
+        v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.spacer("gap", .Fill, .Fill)
+            for j in 0u64..d.form.buttons.len() {
+                let code = j.to_u32() + 10u32
+                let msg = Msg.StudioDialog { id, action: .Answer { code } }
+                if j + 1u64 == d.form.buttons.len() { draw_btn_primary(mut v, state.btn_fx, "button_$j", d.form.buttons[j], move msg) }
+                else { draw_btn_secondary(mut v, state.btn_fx, "button_$j", d.form.buttons[j], move msg) }
+            }
+        }
+    }
+}

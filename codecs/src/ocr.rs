@@ -139,7 +139,7 @@ fn prefer_english(words: &mut [Word], english: &[Word]) {
     }
 }
 
-fn recognize(gray: &[u8], w: u32, h: u32, language: &str, requested: u32) -> Result<Vec<Word>> {
+pub(crate) fn recognize(gray: &[u8], w: u32, h: u32, language: &str, requested: u32) -> Result<Vec<Word>> {
     let languages = OcrEngine::AvailableRecognizerLanguages()?;
     let profile = if language.is_empty() {
         OcrEngine::TryCreateFromUserProfileLanguages()

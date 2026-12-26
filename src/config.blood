@@ -24,6 +24,7 @@ pub enum HotkeyAction {
     OpenSettings
     CaptureArea
     CaptureDesktop
+    // Persisted tag used by existing hotkey profiles, now dispatched to native tools.
     Studio { pub task: u32 }
 }
 

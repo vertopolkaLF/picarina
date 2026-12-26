@@ -77,6 +77,7 @@ pub struct ProgressCard {
     pub keys_unavailable: bool = false
     pub has_capture: bool = false
     pub studio_key: str = ""
+    pub studio_answered: bool = false
     pub result: StudioRequest = StudioRequest {}
     pub icon_folder: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub shot_menu: ShotMenu = ShotMenu {}
@@ -277,9 +278,11 @@ pub struct AppState {
     pub pending_open_url: Option<str> = .None
     pub pending_file_dialog: Option<FileDialogReq> = .None
     pub pending_shot_action: Option<(u64, u32)> = .None
+    pub dialogs: Vec<StudioDialog> = []
     pub pending_studio_dismiss: Vec<str> = []
     pub pending_release_shots: Vec<u64> = []
     pub pending_studio_menu: bool = false
+    pub tray_menu: TrayMenuState = TrayMenuState {}
     pub pending_recording: Option<bool> = .None
     pub pending_clipboard_read_for_converter: bool = false
     pub pending_converter_save: bool = false
@@ -758,7 +761,7 @@ priv fn release_card(mut state: AppState, card_id: u64) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
     let card = state.cards[ix]
     if !card.studio_key.is_empty() { state.pending_studio_dismiss.push(card.studio_key.clone()) }
-    else if card.has_capture { state.pending_release_shots.push(card_id) }
+    else if card.has_capture && !card.studio_answered { state.pending_release_shots.push(card_id) }
     let textures: Vec<ui.ImageId> = [card.preview_tex, card.icon_pencil, card.icon_chevron, card.icon_left, card.icon_close, card.icon_done, card.icon_delta, card.icon_warning, card.icon_folder]
     for tex in textures {
         if tex.raw != 0u32 { state.pending_release_card_tex.push(TexRelease { card_id, tex }) }
@@ -1077,7 +1080,9 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
 }
 
 pub fn has_any_animation(state: view AppState) -> bool {
+    for d in state.dialogs { if d.form.panel == 4u32 { return true } }
     if state.hk_editor.recording { return true }
+    if state.tray_menu.open && !state.tray_menu.revealed { return true }
     let i: u64 = 0u64
     while i < state.cards.len() {
         if state.cards[i].height_anim.x < 0.0 || ui.motion.moving(state.cards[i].height_anim) { return true }

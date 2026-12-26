@@ -1,5 +1,6 @@
 #pragma once
 #include "screenshot_targets.h"
+#include "blood_paint.h"
 
 // Owned by the disposable UI thread. Its regular message pump drives selection,
 // so the converter and tray keep processing events while a drag is in progress.
@@ -325,15 +326,52 @@ static int shot_width(HDC dc, const wchar_t *text) {
     return size.cx;
 }
 
-static void shot_text(HDC dc, HFONT font, RECT r, const wchar_t *text, uint32_t color, UINT align) {
-    SelectObject(dc, font);
-    SetTextColor(dc, native_color(color));
-    DrawTextW(dc, text, -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+// The cached panel carries the antialiased edge and shadow. Render the
+// interior and every control in a single offscreen Blood scene.
+static void shot_ui_begin(BloodPaint *paint, HDC dc, const ShotStyle *style, const ShotPanel *panel, int x, int y) {
+    shot_place(dc, panel, x, y);
+    const NativePalette *p = &style->palette;
+    RECT box = {x, y, x + panel->w, y + panel->h};
+    bp_begin(paint, box, native_color(p->floating));
+    bp_add(paint, 3, box, native_color(native_mix(p->card, p->accent, .034f)), 0, p->floating, 0);
 }
 
-static void shot_key(HDC dc, const ShotStyle *ui, const ShotPanel *cap, int x, int y, const wchar_t *key) {
-    shot_place(dc, cap, x, y);
-    shot_text(dc, ui->key, (RECT){x, y, x+cap->w, y+cap->h}, key, ui->palette.key_text, DT_CENTER);
+static void shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
+    int saved = SaveDC(dc);
+    RECT r = paint->bounds;
+    int d = MulDiv(style->palette.radius, style->unit, 4);
+    HRGN inside = CreateRoundRectRgn(r.left+1, r.top+1, r.right, r.bottom, d, d);
+    if (inside) {
+        ExtSelectClipRgn(dc, inside, RGN_AND);
+        DeleteObject(inside);
+    }
+    bp_finish(paint, dc);
+    RestoreDC(dc, saved);
+}
+
+static void shot_ui_tile(BloodPaint *paint, const ShotStyle *style, int x, int y) {
+    int side = style->tile.w, u = style->unit;
+    int glyph = MulDiv(17, u, 8), inset = (side-glyph)/2;
+    RECT box = {x, y, x+side, y+side};
+    bp_rect(paint, box, native_color(style->palette.tile_rim), u);
+    InflateRect(&box, -1, -1);
+    bp_add(paint, 3, box, native_color(style->palette.tile_top), u, style->palette.tile_bottom, 0);
+    bp_icon(paint, (RECT){x+inset, y+inset, x+inset+glyph, y+inset+glyph}, style->glyph, 48, native_color(style->palette.glyph));
+}
+
+static void shot_text(BloodPaint *paint, HFONT font, RECT r, const wchar_t *text, uint32_t color, UINT align) {
+    LOGFONTW face = {0};
+    GetObjectW(font, sizeof(face), &face);
+    bp_text(paint, r, text, native_color(color), face.lfHeight ? abs(face.lfHeight) : 13,
+            face.lfWeight >= FW_SEMIBOLD, (int)align);
+}
+
+static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *cap, int x, int y, const wchar_t *key) {
+    RECT r = {x, y, x+cap->w, y+cap->h};
+    bp_rect(paint, r, native_color(ui->palette.key_rim), 3*ui->unit/4);
+    InflateRect(&r, -1, -1);
+    bp_add(paint, 3, r, native_color(ui->palette.key_top), 3*ui->unit/4, ui->palette.key_bottom, 0);
+    shot_text(paint, ui->key, r, key, ui->palette.key_text, DT_CENTER);
 }
 
 static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
@@ -357,14 +395,15 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
     if (w > m.right-m.left || h + 6*u > m.bottom-m.top) return (RECT){0};
     int x = (m.left + m.right - w)/2;
     int y = s->pointer.y < m.top + h + 5*u ? m.bottom - h - 3*u : m.top + 3*u;
-    shot_place(dc, panel, x, y);
+    BloodPaint paint;
+    shot_ui_begin(&paint, dc, ui, panel, x, y);
     int left = x + 2*u;
     if (ui->tile.w) {
-        shot_place(dc, &ui->tile, left, y + 3*u/2);
+        shot_ui_tile(&paint, ui, left, y + 3*u/2);
         left += ui->tile.w + 3*u/2;
     }
     if (compact) {
-        shot_text(dc, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
+        shot_text(&paint, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
                   s->fixed ? L"Adjust area" : s->action == SHOT_EDIT ? L"Capture and edit" :
                   s->mode==1 ? L"Pick a color" : s->mode==2 ? L"Scrolling capture" :
                   s->mode==3 ? L"Record screen" : s->mode==4 ? L"Record GIF" :
@@ -372,30 +411,30 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
                   s->mode==7 ? L"Scan QR code" : s->mode==8 ? L"Pin area" :
                   s->action == SHOT_PIN ? L"Pin area" : s->action == SHOT_OCR ? L"Recognize text" :
                   s->action == SHOT_QR ? L"Scan QR code" : L"Capture area", p->text, DT_LEFT);
-        shot_text(dc, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
+        shot_text(&paint, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
                   s->fixed ? L"Drag to adjust, Enter to finish" :
                   s->mode==1 ? L"Click a pixel or drag for average" :
                   s->adjust ? L"Select an area, then press Enter" :
                   !s->auto_detect ? L"Drag to select an area" :
                   s->action || shot_pipe || s->workflow ? L"Click a target or drag to select" :
                   L"Click to copy or drag to select", p->secondary, DT_LEFT);
-        shot_key(dc, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
-        shot_text(dc, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, L"Shortcuts", p->secondary, DT_LEFT);
+        shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
+        shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, L"Shortcuts", p->secondary, DT_LEFT);
     } else {
-        shot_text(dc, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, L"Capture shortcuts", p->text, DT_LEFT);
-        SetDCBrushColor(dc, native_color(p->rim));
+        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, L"Capture shortcuts", p->text, DT_LEFT);
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
-        FillRect(dc, &divider, GetStockObject(DC_BRUSH));
+        bp_rect(&paint, divider, native_color(p->rim), 0);
         int slot = 0;
         for (int i = 0; i < (int)ARRAYSIZE(keys); ++i) {
             if (!keys[i].key) continue;
             int col = x + 2*u + (slot%2)*w/2, top = y + 8*u + (slot/2)*4*u;
             ++slot;
-            shot_key(dc, ui, &ui->keycap, col, top+u/2, keys[i].key);
-            shot_text(dc, ui->body, (RECT){col+8*u, top, col+21*u, top+4*u},
+            shot_key(&paint, ui, &ui->keycap, col, top+u/2, keys[i].key);
+            shot_text(&paint, ui->body, (RECT){col+8*u, top, col+21*u, top+4*u},
                       keys[i].action, p->secondary, DT_LEFT);
         }
     }
+    shot_ui_end(&paint, dc, ui);
     return (RECT){x, y, x+w, y+h};
 }
 

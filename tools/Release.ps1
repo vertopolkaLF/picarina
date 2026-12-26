@@ -15,18 +15,10 @@ $dist = [IO.Directory]::CreateDirectory("$PWD\dist").FullName
 $work = [IO.Directory]::CreateDirectory("$dist\package-$([Guid]::NewGuid().ToString('N'))").FullName
 $payload = "$work\payload"
 [void][IO.Directory]::CreateDirectory("$payload\assets\fonts")
-$csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$refs = @('/r:System.IO.Compression.dll','/r:System.Web.Extensions.dll')
-"internal static class Build { public const string Repo = `"$repo`"; public const string Version = `"$version`"; }" | Set-Content "$work\Build.cs" -Encoding ascii
-& $csc /nologo /platform:x64 /optimize+ @refs "/out:$payload\Picarina.Update.exe" release\Updater.cs "$work\Build.cs"
-if ($LASTEXITCODE) { throw 'Updater compilation failed' }
-& $csc /nologo /platform:x64 @refs /main:UpdaterTests "/out:$work\Tests.exe" release\Updater.cs release\UpdaterTests.cs "$work\Build.cs"
-if ($LASTEXITCODE) { throw 'Test compilation failed' }
 if ($TestOnly) {
+    & "$PSScriptRoot\Updater.ps1" -Destination $payload -Version $version -Repo $repo -Test
     & "$PSScriptRoot\Codecs.ps1" -Destination $payload -Test
-    & "$PSScriptRoot\Studio.ps1" -Destination $payload -Test
-    blood build codeccheck.main --release -o "$payload\CodecCheck.exe"
-    if ($LASTEXITCODE) { throw 'Codec integration build failed' }
+    & "$PSScriptRoot\Build.ps1" -CodecCheck -Output "$payload\CodecCheck.exe"
     $batch = [IO.Directory]::CreateDirectory("$work\batch").FullName
     $second = "$([char]0x424)$([char]0x43e)$([char]0x442)$([char]0x43e) 2"
     Copy-Item assets/app-32.png "$batch\a.png"
@@ -54,26 +46,26 @@ if ($TestOnly) {
     if ($LASTEXITCODE) { throw 'Screenshot test compilation failed' }
     & "$work\ScreenshotTests.exe"
     if ($LASTEXITCODE) { throw "Screenshot tests failed ($LASTEXITCODE)" }
-    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ViewerColorTests.c -o "$payload\ViewerColorTests.exe" -luser32 -ladvapi32 -lgdi32 -lole32 -ldwmapi -luuid -lcomctl32 -lwindowscodecs
-    if ($LASTEXITCODE) { throw 'Viewer test compilation failed' }
-    & "$payload\ViewerColorTests.exe"
-    if ($LASTEXITCODE) { throw "Viewer tests failed ($LASTEXITCODE)" }
-    & "$work\Tests.exe"
-    if ($LASTEXITCODE) { throw 'Updater tests failed' }
-    & $csc /nologo /platform:x64 @refs /main:TestFeed "/out:$payload\Picarina.Update.exe" release\Updater.cs release\TestFeed.cs "$work\Build.cs"
-    if ($LASTEXITCODE) { throw 'Test feed compilation failed' }
+    & "$PSScriptRoot\Build.ps1" -ViewerTests -Output "$payload\ViewerColorTests.exe"
+    $viewerTest = Start-Process -FilePath "$payload\ViewerColorTests.exe" -WindowStyle Hidden -Wait -PassThru
+    if ($viewerTest.ExitCode) { throw "Viewer tests failed ($($viewerTest.ExitCode))" }
+    & "$PSScriptRoot\Updater.ps1" -Destination $payload -Version $version -Repo $repo -TestFeed
     gcc -Wall -Wextra -static release/TestHost.c -o "$payload\picarina.exe"
     if ($LASTEXITCODE) { throw 'Test host compilation failed' }
+    [IO.File]::WriteAllText("$payload\Picarina.Studio.exe", 'legacy')
     & "$payload\picarina.exe"
     if ($LASTEXITCODE) { throw "Test host failed ($LASTEXITCODE)" }
     for ($i=0; $i -lt 100 -and !(Test-Path "$payload\restarted.txt"); $i++) { Start-Sleep -Milliseconds 100 }
-    if (!(Test-Path "$payload\restarted.txt") -or (Get-Content "$payload\release.txt") -ne '1.1.0') { throw 'Restart failed' }
+    if (!(Test-Path "$payload\restarted.txt") -or (Get-Content "$payload\release.txt") -ne '1.1.0' -or
+        (Test-Path "$payload\Picarina.Studio.exe")) { throw 'Restart failed' }
     Write-Output 'Offline helper handoff and restart passed'
     return
 }
 $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-& "$PSScriptRoot\Build.ps1" -Output "$payload\picarina.exe"
+& "$PSScriptRoot\Updater.ps1" -Destination $payload -Version $version -Repo $repo -VerifyOutput "$work\UpdaterVerify.exe"
+& "$PSScriptRoot\Build.ps1" -SkipUpdater -Output "$payload\picarina.exe"
+Remove-Item -LiteralPath "$payload\Picarina.Studio.exe" -Force -ErrorAction SilentlyContinue
 Copy-Item assets/fonts/GoogleSans-*.ttf,assets/fonts/GoogleSans-OFL.txt "$payload\assets\fonts"
 Set-Content "$payload\release.txt" $version -Encoding ascii
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -84,7 +76,7 @@ try {
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name)
     }
 } finally { $zip.Dispose() }
-& "$work\Tests.exe" "$work\Picarina-portable.zip" $version
+& "$work\UpdaterVerify.exe" "$work\Picarina-portable.zip" $version
 if ($LASTEXITCODE) { throw 'Release archive verification failed' }
 & $compiler /Qp "/DVersion=$version" "/DPayload=$payload" release\Setup.iss
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }

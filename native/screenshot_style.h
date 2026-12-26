@@ -10,6 +10,7 @@ typedef struct {
 
 typedef struct {
     NativePalette palette;
+    uint8_t glyph[48*48];
     int unit;
     HFONT title, body, meta, key;
     NativeFonts fonts;
@@ -94,6 +95,7 @@ static void shot_lens_rim(HDC dc, ShotStyle *ui, int x, int y, int d) {
 }
 
 static void shot_tile_icon(ShotStyle *ui, const uint8_t *icon) {
+    for (int i = 0; i < 48*48; ++i) ui->glyph[i] = icon[i*4 + 3];
     int w = ui->tile.w, glyph = MulDiv(17, ui->unit, 8), inset = (w-glyph)/2;
     for (int y = 0; y < glyph; ++y) {
         for (int x = 0; x < glyph; ++x) {

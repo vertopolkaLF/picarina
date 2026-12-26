@@ -12,7 +12,7 @@ enum CliAction {
 }
 
 fn parse_cli_args(args: [str]) -> CliAction {
-    if args.len() == 2u64 && args[0] == "--studio-ui" {
+    if args.len() == 2u64 && args[0] == "--tool-ui" {
         return .StudioUi { token: args[1].clone() }
     }
     if args.len() == 2u64 && args[0] == "--view" {
@@ -88,7 +88,7 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
     match action {
         .Studio { task } => {
             if task == 54u32 { state.pending_capture_tab = true }
-            else if Win32Sys.studio(task) == 0i32 { show_error_card(mut state, "Picarina Studio", "Could not start the capture tools") }
+            else if Win32Sys.studio(task) == 0i32 { show_error_card(mut state, "Picarina", "Could not start the capture tools") }
         }
         .CaptureArea | .CaptureDesktop => {
             state.capturing = win32_screenshot(action == .CaptureDesktop, state.config.ui_scale_milli)
@@ -172,7 +172,7 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
 }
 
 fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.sys.Fs } {
-    if payload.starts_with("studio-ui\t") {
+    if payload.starts_with("tool-ui\t") {
         let parts = payload.split("\t")
         if parts.len() == 2u64 { receive_studio_ui(mut state, parts[1]) }
         return
@@ -441,6 +441,26 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         sh.on_change { w => if w.focused { .Noop } else { .CommitCaptureInput } }
     }
 
+    for d in state.dialogs {
+        if d.form.panel != 0u32 {
+            floating_tool_spec(mut sh, d)
+            continue
+        }
+        sh.window_with(.Studio { id: d.id }, studio_window_title(d), ui.app.WindowSpec {
+            kind: .Standard {
+                initial_size: ui.app.Size.new(d.form.width.to_f32(), d.form.height.to_f32())
+                initial_origin: if d.form.editor && d.form.canvas.positioned {
+                    .Some(ui.app.Point.new(d.form.canvas.left.to_f32(), d.form.canvas.top.to_f32()))
+                } else { .None }
+                min: .Some(if d.form.editor || d.form.player { ui.app.Size.new(760.0, 500.0) } else { ui.app.Size.new(420.0, 210.0) })
+                close: .Hide
+                visible: !d.hidden
+            }
+            theme: .Dark
+            capacity: 8192u64
+        })
+        sh.on_close(.StudioDialog { id: d.id, action: .Answer { code: 5u32 } })
+    }
     let work_right = state.work_area.left + state.work_area.width
     let work_bottom = state.work_area.top + state.work_area.height
     // The host sizes a window as logical_pt * monitor_dpi * ui_scale, while the work area is in
@@ -484,6 +504,30 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         }
         target_stack_pt += card_surface_height(card) + 10.0
         i += 1u64
+    }
+
+    if state.tray_menu.open {
+        let (ox, oy, w, h) = tray_menu_window_rect(state.tray_menu, ui_sc)
+        sh.window_with(
+            .TrayMenu,
+            TRAY_MENU_TITLE,
+            ui.app.WindowSpec {
+                kind: .FloatingPanel {
+                    size: ui.app.Size.new(w, h)
+                    origin: .Some(ui.app.Point.new(ox, oy))
+                    focus: .Activating
+                    close: .Hide
+                    visible: state.tray_menu.native_handle != 0u64 && state.tray_menu.icons.loaded
+                }
+                theme: .Dark
+                capacity: 4096u64
+            },
+        )
+        sh.on_close(.TrayMenu { action: .Close })
+        sh.on_change { w =>
+            if w.focused { .TrayMenu { action: .Focused } }
+            else { .TrayMenu { action: .Blur } }
+        }
     }
 
     if has_any_animation(state) {
@@ -681,13 +725,35 @@ fn apply_ui_scale(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool
         }
         i += 1u64
     }
+    if state.tray_menu.open && r.is_open(.TrayMenu) {
+        let (_, _, tw, th) = tray_menu_window_rect(state.tray_menu, scale)
+        let applied = false
+        let _ = r.with_window(.TrayMenu) { mut win =>
+            if window_needs_ui_scale(win, milli) {
+                let _ = win.set_ui_scale(milli.to_u64())
+                let wp = tw.to_u32()
+                let hp = th.to_u32()
+                win.set_logical_size(wp, hp)
+                post_viewport_resize(win, wp, hp)
+                applied = true
+            }
+        }
+        if applied { dirty = true }
+    }
     dirty
 }
 
 fn draw_window(win_id: WinId, state: AppState, mut v: ui.View<Msg>) {
     match win_id {
         .Settings => draw_settings_window(state, mut v)
+        .Studio { id } => draw_studio_dialog(state, id, mut v)
+        .Pulse { id, index } => {
+            if studio_dialog_index(state, id) is .Some(i) && index < state.dialogs[i].panel.pulses.len() {
+                draw_pointer_ring(mut v, state.dialogs[i], .Some(index))
+            }
+        }
         .Card { id } => draw_card_window(state, id, mut v)
+        .TrayMenu => draw_tray_menu_window(state, mut v)
     }
 }
 
@@ -708,6 +774,9 @@ fn flush_side_effects(
         polled += 1u32
         match move ev {
             .None => break
+            .TrayMenu { x, y, foreground, update_available, title } => {
+                open_tray_menu_native(mut state, x, y, foreground, update_available, title)
+            }
             .TrayOpenSettings => {
                 state.settings_visible = true
                 state.pending_focus_settings = true
@@ -859,17 +928,18 @@ fn flush_side_effects(
             if !state.cards[i].studio_key.is_empty() {
                 succeeded = reply_studio_ui(state.cards[i].studio_key, action)
                 state.cards[i].studio_key = ""
-                state.cards[i].has_capture = false
+                state.cards[i].studio_answered = true
             } else {
                 succeeded = Win32Sys.shot_card(id, action) != 0i32
             }
         }
         if !succeeded {
-            show_error_card(mut state, "Screenshot", "Capture unavailable or Studio missing")
+            show_error_card(mut state, "Screenshot", "Could not start the selected capture action")
         }
         dismiss_card(mut state, id)
         dirty = true
     }
+    if sync_studio_dialogs(mut state, mut r) { dirty = true }
     for key in state.pending_studio_dismiss { let _ = reply_studio_ui(key, 5u32) }
     state.pending_studio_dismiss.clear()
     while !state.pending_release_shots.is_empty() {
@@ -878,10 +948,10 @@ fn flush_side_effects(
     }
     if state.pending_studio_menu {
         state.pending_studio_menu = false
-        let task = Win32Sys.choose_studio_task()
-        if task > 0i32 { state.hk_editor.action_kind = .Studio { task: task.to_u32() } }
+        open_studio_picker_native(mut state, Win32Sys.foreground())
         dirty = true
     }
+    if sync_tray_menu(mut state, mut r) { dirty = true }
     if state.pending_hotkey_sync {
         state.pending_hotkey_sync = false
         let _ = win32_set_hotkeys(state.config)
@@ -1303,9 +1373,9 @@ priv fn refresh_previews(mut state: AppState) needs { Win32Sys } {
 }
 
 // Service commands must reach the existing single-instance/Explorer paths
-// even if a future Studio verb happens to have a similar name.
+// even if a future tool command happens to have a similar name.
 fn is_studio_candidate(args: [str]) -> bool {
-    if args.len() == 2u64 { return args[0] == "--edit" || args[0] == "--run" }
+    if args.len() == 2u64 { return args[0] == "--edit" || args[0] == "--run" || args[0] == "--link" }
     if args.len() != 1u64 || !args[0].starts_with("--") { return false }
     match args[0] {
         "--background" | "--quit" | "--exit" | "--paste-png" | "--settings" | "--capture-settings" |
@@ -1320,6 +1390,11 @@ fn is_studio_candidate(args: [str]) -> bool {
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks, Win32Sys } {
         let args = std.os.args()
+        if args.len() >= 2u64 && args[0] == "--native-tool" {
+            return if Win32Sys.tool_worker() != 0i32 { 0u8 } else { 1u8 }
+        }
+        let paint_id = start_native_paint()
+        defer stop_native_paint(paint_id)
         if (args.len() == 1u64 || args.len() == 2u64) && args[0] == "--grab" {
             let mode = if args.len() == 2u64 {
                 try { std.num.parse_u64(args[1])? } catch { _ => return 1u8 }
@@ -1381,7 +1456,20 @@ pub fn main() -> u8 {
         let state = AppState.new(default_config())
         state.settings_visible = false
         let session_arg = args.view_of().len
-        if session_arg >= 2u64 && args[session_arg - 2u64] == "--ui-session" {
+        // When a tool is launched independently (including from Explorer)
+        // use an existing tray on this desktop, or host only this request.
+        // A standalone tool must not install hotkeys or change associations.
+        let standalone = false
+        if cli is .StudioUi { token } {
+            if win32_send_ipc("tool-ui\t$token") { return 0u8 }
+            standalone = true
+            let loaded = load_config(config_path)
+            state.config = move loaded.config
+            state.work_area = win32_get_work_area()
+            state.updates.next_check = 18446744073709551615u64
+            receive_studio_ui(mut state, token)
+            if session_idle(state) { return 1u8 }
+        } else if session_arg >= 2u64 && args[session_arg - 2u64] == "--ui-session" {
             let handle = try { std.num.parse_u64(args[session_arg - 1u64])? } catch { _ => return 1u8 }
             if Win32Sys.attach_session(handle) == 0i32 || !load_session(mut state) { return 1u8 }
         } else {
@@ -1396,6 +1484,7 @@ pub fn main() -> u8 {
 
             let loaded = load_config(config_path)
             let cfg = move loaded.config
+            let _ = Win32Sys.capture_links(-1i32)
             let _ = Win32Sys.viewer_registration(2i32)
             let _ = Win32Sys.previews(0i32, 2i32)
             let _ = sync_menu(cfg, 2i32)
@@ -1520,6 +1609,7 @@ pub fn main() -> u8 {
         std.sync.Channel.release(move results_ch)
         std.sync.Shared.release_mutex(move cancel_ids)
         if state.quit_requested { return 10u8 }
+        if standalone { return 0u8 }
         suspend_images(mut state)
         if save_session(state) { 0u8 } else { 1u8 }
     }

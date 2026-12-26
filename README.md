@@ -1,15 +1,11 @@
 <p align="center"><img src="assets/app-128.png" width="96" alt=""></p>
 <h1 align="center">Picarina</h1>
 <p align="center">Capture, annotate and save images directly into a folder on Windows.</p>
-<p align="center">
-  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-Setup.exe"><b>Download for Windows x64</b></a> ·
-  <a href="https://github.com/vertopolkaLF/picarina/releases/latest/download/Picarina-portable.zip">Portable ZIP</a> ·
-  <a href="https://github.com/vertopolkaLF/picarina/releases">Release history</a>
-</p>
+<p align="center"><strong>In development. No public releases yet.</strong></p>
 
 ## Save your first image
 
-1. Install Picarina or extract the entire portable ZIP to a writable folder. Launch `picarina.exe`.
+1. Follow the [build instructions](release/README.md) and run `dist\picarina.exe`.
 2. Copy an image or take a screenshot.
 3. Open the destination folder in File Explorer, press **Ctrl + Alt + V**, and choose a format. Picarina saves the image in that folder.
 
@@ -30,9 +26,13 @@ Choose **Capture full desktop** in the tray to copy all monitors immediately. As
 
 Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed. Open **More actions** to run a workflow on that frame or use **Choose actions** for a one-time combination. The card stays open while you choose. **Esc** goes back.
 
-## Capture tools and Studio
+## Capture and editing tools
 
-Right-click the tray icon for **Capture and edit**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras** (**Дополнительно** for Russian regional settings). Picarina loads Studio on demand. The quick capture path still works without opening the editor.
+Open **Settings** and choose **Viewer**, **Capture** or **Converter**. Switches and menus apply immediately. Press **Enter** or leave an input to save its value. Automatic element detection is off by default under **Capture** / **General**.
+
+Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
+
+Right-click the tray icon for **Capture and edit**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras** (**Дополнительно** for Russian regional settings). Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 
 | To do this | Use |
 | --- | --- |

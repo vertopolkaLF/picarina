@@ -50,20 +50,14 @@ __asm__(".section .drectve\n"
 
 #define PP_TIMER_MOD_RECORD 1u
 
-#define PP_MENU_PASTE_PNG     101u
-#define PP_MENU_OPEN_SETTINGS 102u
-#define PP_MENU_CHECK_UPDATES 103u
-#define PP_MENU_EXIT          104u
-#define PP_MENU_REGION        105u
-#define PP_MENU_DESKTOP       106u
-#define PP_EV_TRAY_MENU       10u  // handled natively in the UI session
-
 #define PP_COPYDATA_CMD 0x5050434DuLL
 
 #define PP_MAX_HOTKEYS 128u
 #define PP_EV_QUEUE_CAP 128u
 #include "studio.h"
 #include "studio_ui.h"
+#include "blood_paint_host.h"
+#include "blood_menu.h"
 #include "screenshot.h"
 
 static const wchar_t *kMutexName = L"Local\\Picarina_SingleInstance_v1";
@@ -621,63 +615,16 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 
 // ---- Hidden tray / IPC window procedure ----
 
-// TrackPopupMenu can load accessibility and shell extensions for the lifetime
-// of its process. Keep those in the disposable UI alongside the other windows.
-static uint64_t show_tray_menu(POINT pt) {
-    HWND foreground = GetForegroundWindow();
-    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"Picarina Menu", WS_POPUP,
-        0, 0, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
-    if (!hwnd) return PP_EV_NONE;
-    HMENU menu = CreatePopupMenu();
-    if (!menu) {
-        DestroyWindow(hwnd);
-        return PP_EV_NONE;
-    }
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0u, session->menu_title);
-    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
-    AppendMenuW(menu, MF_STRING, PP_MENU_PASTE_PNG, L"Paste as PNG");
-    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
-    AppendMenuW(menu, MF_STRING, PP_MENU_REGION, L"Capture area...");
-    AppendMenuW(menu, MF_STRING, PP_MENU_DESKTOP, L"Capture full desktop");
-    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 1, L"Capture and edit...");
-    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 16, L"Recognize text...");
-    studio_menu(menu, true);
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 20, L"Image editor...");
-    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 22, L"Capture history");
-    AppendMenuW(menu, MF_STRING, STUDIO_MENU_BASE + 54, L"Capture settings...");
-    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
-    AppendMenuW(menu, MF_STRING, PP_MENU_OPEN_SETTINGS, L"Open settings");
-    AppendMenuW(menu, MF_STRING, PP_MENU_CHECK_UPDATES, session->update_available ? L"Update available..." : L"Check for updates...");
-    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
-    AppendMenuW(menu, MF_STRING, PP_MENU_EXIT, L"Exit");
-
-    SetForegroundWindow(hwnd);
-    UINT cmd = (UINT)TrackPopupMenu(
-        menu,
-        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_NOANIMATION,
-        pt.x,
-        pt.y,
-        0,
-        hwnd,
-        NULL
-    );
-    PostMessageW(hwnd, WM_NULL, 0u, 0);
-    DestroyMenu(menu);
-    DestroyWindow(hwnd);
-
-    if (cmd == STUDIO_MENU_BASE + 54) return PP_EV_TRAY_CAPTURE_SETTINGS;
-    if (cmd > STUDIO_MENU_BASE && cmd <= STUDIO_MENU_BASE + STUDIO_PROFILE_BASE + STUDIO_PROFILE_MAX)
-        return studio_run(cmd - STUDIO_MENU_BASE, foreground) ? PP_EV_NONE : PP_EV_SHOT_FAILED;
-    switch (cmd) {
-        case PP_MENU_PASTE_PNG: return PP_EV_TRAY_PASTE_PNG;
-        case PP_MENU_REGION: return PP_EV_TRAY_REGION;
-        case PP_MENU_DESKTOP: return PP_EV_TRAY_DESKTOP;
-        case PP_MENU_OPEN_SETTINGS: return PP_EV_TRAY_OPEN_SETTINGS;
-        case PP_MENU_CHECK_UPDATES: return PP_EV_TRAY_CHECK_UPDATES;
-        case PP_MENU_EXIT: return PP_EV_TRAY_EXIT;
-        default: return PP_EV_NONE;
-    }
+// Deliver the tray menu click directly to Blood UI together with the prior
+// foreground window, update indicator and title from the tray session bridge.
+static int64_t prepare_tray_menu_event(uint64_t *meta, uint8_t *buf, size_t buf_cap) {
+    HWND fg = GetForegroundWindow();
+    if (fg && GetPropW(fg, L"Picarina.TrayMenu")) fg = NULL;
+    meta[3] = (uint64_t)(uintptr_t)fg;
+    meta[4] = (session && session->update_available) ? 1uLL : 0uLL;
+    if (!session || !buf || !buf_cap) return 0;
+    int64_t n = copy_wide_to_utf8_buf(session->menu_title, buf, buf_cap);
+    return n > 0 ? n : 0;
 }
 
 // A registered shortcut lets the chooser or capture overlay take focus.
@@ -885,6 +832,11 @@ int32_t pp_win_try_become_primary(void) {
     return 1;
 }
 
+int32_t pp_win_tool_worker(void) {
+    return InitOnceExecuteOnce(&codec_once, load_codecs, NULL, NULL) && tool_run
+        && tool_run(pp_win_send_ipc);
+}
+
 int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
     if (!msg || len == 0u || len > PP_SESSION_CAP) {
         return 0;
@@ -895,7 +847,7 @@ int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {
     }
     HWND target = FindWindowW(kWindowClass, NULL);
     // Explorer may start several clients before the first one creates the tray window.
-    for (int i = 0; !target && i < 50 && ((len >= 13 && !memcmp(msg, "convert-file\t", 13)) || (len >= 10 && !memcmp(msg, "studio-ui\t", 10))); ++i) {
+    for (int i = 0; !target && i < 50 && (len >= 13 && !memcmp(msg, "convert-file\t", 13)); ++i) {
         Sleep(20);
         target = FindWindowW(kWindowClass, NULL);
     }
@@ -1131,7 +1083,7 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
     if (in_session && meta && meta_cap >= 5) {
         int64_t n = session_poll(meta, buf, buf_cap);
         if (meta[0] == PP_EV_TRAY_MENU)
-            meta[0] = show_tray_menu((POINT){(LONG)meta[1], (LONG)meta[2]});
+            return prepare_tray_menu_event(meta, buf, buf_cap);
         return n;
     }
     if (!g_lock_ready || !meta || meta_cap < 5u) {
@@ -1802,8 +1754,8 @@ int32_t pp_win_show_edit_menu(uint64_t owner, int32_t selected) {
                 'v', L"Paste\tCtrl+V");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, 'a', L"Select all\tCtrl+A");
-    int cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
-                               edit_menu_pos.x, edit_menu_pos.y, hwnd, NULL);
+    int cmd = blood_popup(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                          edit_menu_pos.x, edit_menu_pos.y, hwnd);
     DestroyMenu(menu);
     return IsWindow(hwnd) ? cmd : 0;
 }
@@ -1880,11 +1832,169 @@ uint64_t pp_win_setup_card(const uint8_t *title, size_t len, uint32_t width, uin
     return (uint64_t)(uintptr_t)hwnd;
 }
 
+uint64_t pp_win_overlay_window(const uint8_t *title, size_t len, uint32_t mode, int32_t top, int32_t smooth) {
+    HWND hwnd = find_own_window_by_title(title, len);
+    if (!hwnd) return 0;
+    clear_card_backdrop(hwnd);
+    if (mode == 1) {
+        SetPropW(hwnd, L"Picarina.PinnedImage.v1", (HANDLE)(uintptr_t)1);
+        // The host shows pins with SW_SHOWNOACTIVATE. Let an explicit click
+        // focus one so that its movement, save and copy shortcuts can work.
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_NOACTIVATE);
+        if (smooth) RemovePropW(hwnd, L"Picarina.Nearest");
+        else SetPropW(hwnd, L"Picarina.Nearest", (HANDLE)(uintptr_t)1);
+        SetWindowPos(hwnd, top ? HWND_TOPMOST : HWND_NOTOPMOST, 0,0,0,0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    } else if (mode == 2) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_NOACTIVATE);
+        BOOL ok = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        if (ok) SetPropW(hwnd, L"Picarina.NoCapture", (HANDLE)(uintptr_t)1);
+    }
+    return (uint64_t)(uintptr_t)hwnd;
+}
+
+int32_t pp_win_overlay_state(uint64_t handle, int32_t *info, size_t count) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!info || count < 8 || !IsWindow(hwnd)) return 0;
+    POINT p = {0};
+    RECT r = {0};
+    GetCursorPos(&p);
+    GetWindowRect(hwnd, &r);
+    info[0] = p.x;
+    info[1] = p.y;
+    info[2] = r.left;
+    info[3] = r.top;
+    info[4] = r.right;
+    info[5] = r.bottom;
+    info[6] = (GetAsyncKeyState(VK_LBUTTON) < 0) | ((GetAsyncKeyState(VK_RBUTTON) < 0) << 1) |
+              ((GetAsyncKeyState(VK_MBUTTON) < 0) << 2);
+    info[7] = GetPropW(hwnd, L"Picarina.NoCapture") != NULL;
+    return 1;
+}
+
 void pp_win_reveal_card(uint64_t handle) {
     HWND hwnd = (HWND)(uintptr_t)handle;
     if (!hwnd || !GetPropW(hwnd, L"Picarina.Card")) return;
     BOOL cloak = FALSE;
     DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+}
+
+int32_t pp_win_tray_monitor_area(int32_t px, int32_t py, int32_t use_cursor, int32_t *out, size_t cap) {
+    if (!out || cap < 7u) return 0;
+    POINT pt = { px, py };
+    if (use_cursor) GetCursorPos(&pt);
+    RECT work = { 0, 0, 1920, 1040 };
+    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = {0};
+    mi.cbSize = sizeof(mi);
+    if (mon && GetMonitorInfoW(mon, &mi)) {
+        work = mi.rcWork;
+    } else {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0u, &work, 0u);
+    }
+    UINT dpi = GetDpiForSystem();
+    if (!dpi) dpi = 96u;
+    out[0] = MulDiv(pt.x, 96, (int)dpi);
+    out[1] = MulDiv(pt.y, 96, (int)dpi);
+    out[2] = MulDiv(work.left, 96, (int)dpi);
+    out[3] = MulDiv(work.top, 96, (int)dpi);
+    out[4] = MulDiv(work.right - work.left, 96, (int)dpi);
+    out[5] = MulDiv(work.bottom - work.top, 96, (int)dpi);
+    out[6] = (int32_t)dpi;
+    return 1;
+}
+
+static LRESULT CALLBACK tray_menu_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                       UINT_PTR width, DWORD_PTR geometry) {
+    if (msg == WM_ACTIVATE) {
+        if (LOWORD(wp) != WA_INACTIVE) {
+            SetPropW(hwnd, L"Picarina.TrayActive", (HANDLE)(uintptr_t)1);
+        } else if (GetPropW(hwnd, L"Picarina.TrayActive")) {
+            SetPropW(hwnd, L"Picarina.TrayBlur", (HANDLE)(uintptr_t)1);
+        }
+    }
+    if (msg == WM_NCHITTEST && width) {
+        RECT bounds;
+        POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        if (GetWindowRect(hwnd, &bounds)) {
+            int pad = MulDiv(bounds.right - bounds.left, HIWORD(geometry), (int)width);
+            InflateRect(&bounds, -pad, -pad);
+            if (!PtInRect(&bounds, pt)) return HTTRANSPARENT;
+        }
+    }
+    if (msg == WM_NCDESTROY) {
+        RemovePropW(hwnd, L"Picarina.TrayMenu");
+        RemovePropW(hwnd, L"Picarina.TrayActive");
+        RemovePropW(hwnd, L"Picarina.TrayBlur");
+        RemovePropW(hwnd, L"Picarina.TrayButtonsUp");
+        RemoveWindowSubclass(hwnd, tray_menu_proc, width);
+    }
+    LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+    if (msg == WM_SIZE && wp != SIZE_MINIMIZED) round_card(hwnd, width, geometry);
+    if (msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED || msg == WM_DWMCOMPOSITIONCHANGED) {
+        clear_card_backdrop(hwnd);
+    }
+    return result;
+}
+
+uint64_t pp_win_setup_tray_menu(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset) {
+    HWND hwnd = find_own_window_by_title(title, len);
+    DWORD_PTR geometry = MAKELONG(radius, inset);
+    if (!hwnd || !SetWindowSubclass(hwnd, tray_menu_proc, width, geometry)) return 0;
+    set_window_icons(hwnd);
+    SetPropW(hwnd, L"Picarina.TrayMenu", (HANDLE)(uintptr_t)1);
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    LONG_PTR next = (ex & ~(LONG_PTR)WS_EX_NOACTIVATE) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+    if (ex != next) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    clear_card_backdrop(hwnd);
+    round_card(hwnd, width, geometry);
+    return (uint64_t)(uintptr_t)hwnd;
+}
+
+int32_t pp_win_reveal_tray_menu(uint64_t handle) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd || !IsWindow(hwnd) || !GetPropW(hwnd, L"Picarina.TrayMenu")) return 0;
+    BOOL cloak = FALSE;
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
+    return GetForegroundWindow() == hwnd ? 1 : 0;
+}
+
+uint32_t pp_win_tray_menu_state(uint64_t handle) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd || !IsWindow(hwnd) || !GetPropW(hwnd, L"Picarina.TrayMenu")) return 0;
+    uint32_t flags = 0;
+    if (IsWindowVisible(hwnd)) flags |= 1u;
+    if (GetForegroundWindow() == hwnd) flags |= 2u;
+    if (GetPropW(hwnd, L"Picarina.TrayBlur")) flags |= 4u;
+    bool down = (GetAsyncKeyState(VK_LBUTTON) < 0) ||
+                (GetAsyncKeyState(VK_RBUTTON) < 0) ||
+                (GetAsyncKeyState(VK_MBUTTON) < 0);
+    if (!down) {
+        SetPropW(hwnd, L"Picarina.TrayButtonsUp", (HANDLE)(uintptr_t)1);
+    } else if (GetPropW(hwnd, L"Picarina.TrayButtonsUp")) {
+        POINT p = {0};
+        if (GetCursorPos(&p)) {
+            HWND over = WindowFromPoint(p);
+            if (over != hwnd && !IsChild(hwnd, over)) flags |= 8u;
+        }
+    }
+    return flags;
+}
+
+void pp_win_close_tray_menu(uint64_t handle, uint64_t restore_foreground) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (hwnd && IsWindow(hwnd) && GetPropW(hwnd, L"Picarina.TrayMenu")) {
+        ShowWindow(hwnd, SW_HIDE);
+    }
+    HWND prev = (HWND)(uintptr_t)restore_foreground;
+    if (prev && IsWindow(prev) && !IsIconic(prev) && prev != hwnd && !GetPropW(prev, L"Picarina.TrayMenu")) {
+        SetForegroundWindow(prev);
+    }
 }
 
 int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len) {
@@ -1945,10 +2055,17 @@ int32_t pp_win_card_focus(const uint8_t *title, size_t len, uint64_t target, int
 // ---- Frameless Settings window subclass (Win11 rounded corners, shadow, resize, drag) ----
 
 static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    WNDPROC orig = g_orig_settings_wndproc;
+    WNDPROC tool_proc = (WNDPROC)GetPropW(hwnd, L"Picarina.ToolProc");
+    WNDPROC orig = tool_proc ? tool_proc : g_orig_settings_wndproc;
     if (msg == WM_CONTEXTMENU) { request_edit_menu(hwnd, lp); return 0; }
     switch (msg) {
         case WM_DROPFILES:
+            if (tool_proc) {
+                HDROP old = (HDROP)RemovePropW(hwnd, L"Picarina.ToolDrop");
+                if (old) DragFinish(old);
+                if (!SetPropW(hwnd, L"Picarina.ToolDrop", (HANDLE)wp)) DragFinish((HDROP)wp);
+                return 0;
+            }
             if (g_image_drop) DragFinish(g_image_drop);
             g_image_drop = (HDROP)wp;
             return 0;
@@ -1977,6 +2094,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             return orig ? CallWindowProcW(orig, hwnd, msg, wp, -1) : DefWindowProcW(hwnd, msg, wp, -1);
 
         case WM_NCHITTEST: {
+            if (tool_proc && GetPropW(hwnd, L"Picarina.Fullscreen")) return HTCLIENT;
             int x = (int)(short)LOWORD(lp);
             int y = (int)(short)HIWORD(lp);
             UINT dpi = GetDpiForWindow(hwnd);
@@ -2006,6 +2124,10 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
                 float unit = 96.0f / (float)dpi;
                 float dy = pt.y * unit;
                 float dx = (pt.x - cr.right) * unit;
+                if (tool_proc) {
+                    float scale = (float)(uintptr_t)GetPropW(hwnd, L"Picarina.ToolScale") / 1000.0f;
+                    return PtInRect(&cr, pt) && dy < 55 * scale && dx < -100 * scale ? HTCAPTION : HTCLIENT;
+                }
                 if (PtInRect(&cr, pt) && dy < g_drag_bottom) {
                     for (size_t i = 0; i < g_drag_count; ++i) {
                         const float *r = g_drag_buttons[i];
@@ -2019,7 +2141,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
         }
 
         case WM_DESTROY:
-            if (in_session) {
+            if (!tool_proc && in_session) {
                 WINDOWPLACEMENT pos = {0};
                 pos.length = sizeof(pos);
                 if (GetWindowPlacement(hwnd, &pos)) {
@@ -2030,6 +2152,17 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             break;
 
         case WM_NCDESTROY:
+            if (tool_proc) {
+                HDROP drop = (HDROP)RemovePropW(hwnd, L"Picarina.ToolDrop");
+                if (drop) DragFinish(drop);
+                HWND parent = RemovePropW(hwnd, L"Picarina.ModalOwner");
+                if (parent && IsWindow(parent)) EnableWindow(parent, TRUE);
+                free(RemovePropW(hwnd, L"Picarina.Fullscreen"));
+                RemovePropW(hwnd, L"Picarina.ToolScale");
+                RemovePropW(hwnd, L"Picarina.ToolProc");
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)orig);
+                return CallWindowProcW(orig, hwnd, msg, wp, lp);
+            }
             disable_window_drop(hwnd);
             if (g_image_drop) {
                 DragFinish(g_image_drop);
@@ -2056,21 +2189,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
     return result;
 }
 
-int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
-    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
-    if (!hwnd) {
-        return 0;
-    }
-    set_window_icons(hwnd);
-    if (hwnd == g_settings_hwnd && g_orig_settings_wndproc != NULL) {
-        return 1;
-    }
-    g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
-    if (!g_orig_settings_wndproc) return 0;
-    g_settings_hwnd = hwnd;
-    SetPropW(hwnd, L"Picarina.Settings", (HANDLE)(uintptr_t)1);
-    enable_window_drop(hwnd);
-
+static void apply_frameless_style(HWND hwnd) {
     // Drop the native caption so DWM cannot paint an accent title strip over the client area.
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     style &= ~(LONG_PTR)WS_CAPTION;
@@ -2093,6 +2212,97 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
         0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
     );
+}
+
+int32_t pp_win_canvas_modifiers(uint64_t handle) {
+    if (!handle || GetActiveWindow() != (HWND)(uintptr_t)handle) return 0;
+    return (GetKeyState(VK_SPACE) < 0 ? 8 : 0) | (GetKeyState('Z') < 0 && GetKeyState(VK_CONTROL) >= 0 ? 16 : 0);
+}
+
+uint64_t pp_win_tool_window(const uint8_t *title, size_t len, uint32_t scale, int32_t drop, uint64_t owner) {
+    HWND hwnd = find_own_window_by_title(title, len);
+    if (!hwnd) return 0;
+    SetPropW(hwnd, L"Picarina.ToolScale", (HANDLE)(uintptr_t)scale);
+    if (!GetPropW(hwnd, L"Picarina.ToolProc")) {
+        WNDPROC original = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+        if (!original || !SetPropW(hwnd, L"Picarina.ToolProc", (HANDLE)original)) return 0;
+        if (!SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc)) {
+            RemovePropW(hwnd, L"Picarina.ToolProc");
+            return 0;
+        }
+        set_window_icons(hwnd);
+        apply_frameless_style(hwnd);
+        if (drop) DragAcceptFiles(hwnd, TRUE);
+        HWND parent = (HWND)(uintptr_t)owner;
+        if (parent && parent != hwnd && GetWindowThreadProcessId(parent, NULL) == GetCurrentThreadId() &&
+            GetPropW(parent, L"Picarina.ToolProc") && IsWindowEnabled(parent) &&
+            SetPropW(hwnd, L"Picarina.ModalOwner", parent)) {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)parent);
+            EnableWindow(parent, FALSE);
+        }
+    }
+    return (uint64_t)(uintptr_t)hwnd;
+}
+
+int32_t pp_win_tool_fullscreen(uint64_t handle, int32_t full) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!GetPropW(hwnd, L"Picarina.ToolProc")) return 0;
+    const wchar_t *key = L"Picarina.Fullscreen";
+    WINDOWPLACEMENT *previous = GetPropW(hwnd, key);
+    if (!!previous == !!full) return 1;
+    if (full) {
+        MONITORINFO m = {.cbSize = sizeof(m)};
+        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &m)) return 0;
+        previous = calloc(1, sizeof(*previous));
+        if (!previous) return 0;
+        previous->length = sizeof(*previous);
+        if (!GetWindowPlacement(hwnd, previous) || !SetPropW(hwnd, key, previous)) {
+            free(previous);
+            return 0;
+        }
+        if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        RECT r = m.rcMonitor;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, (GetWindowLongPtrW(hwnd, GWL_STYLE) & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
+        if (SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right-r.left, r.bottom-r.top,
+                         SWP_NOACTIVATE | SWP_FRAMECHANGED)) return 1;
+    }
+    RemovePropW(hwnd, key);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, (GetWindowLongPtrW(hwnd, GWL_STYLE) & ~WS_POPUP) | WS_SYSMENU);
+    apply_frameless_style(hwnd);
+    SetWindowPlacement(hwnd, previous);
+    free(previous);
+    return !full;
+}
+
+int64_t pp_win_tool_drop(uint64_t handle, uint8_t *dst, size_t cap) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    HDROP drop = (HDROP)GetPropW(hwnd, L"Picarina.ToolDrop");
+    if (!drop) return 0;
+    wchar_t path[32768];
+    int64_t n = DragQueryFileW(drop, 0, path, ARRAYSIZE(path)) ? copy_wide_to_utf8_buf(path, dst, cap) : 0;
+    if (n >= 0) {
+        RemovePropW(hwnd, L"Picarina.ToolDrop");
+        DragFinish(drop);
+    }
+    return n;
+}
+
+int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
+    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
+    if (!hwnd) {
+        return 0;
+    }
+    set_window_icons(hwnd);
+    if (hwnd == g_settings_hwnd && g_orig_settings_wndproc != NULL) {
+        return 1;
+    }
+    g_orig_settings_wndproc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frameless_wnd_proc);
+    if (!g_orig_settings_wndproc) return 0;
+    g_settings_hwnd = hwnd;
+    SetPropW(hwnd, L"Picarina.Settings", (HANDLE)(uintptr_t)1);
+    enable_window_drop(hwnd);
+
+    apply_frameless_style(hwnd);
     if (in_session && session->placement.length == sizeof(WINDOWPLACEMENT))
         SetWindowPlacement(hwnd, &session->placement);
     return 1;
@@ -2163,7 +2373,7 @@ void pp_win_set_drag_regions(float bottom, const float *buttons, size_t len) {
 }
 
 int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len) {
-    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
     if (!hwnd) {
         return 0;
     }
@@ -2175,7 +2385,7 @@ int32_t pp_win_start_drag(const uint8_t *title_utf8, size_t title_len) {
 }
 
 int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len) {
-    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
     if (!hwnd) {
         return 0;
     }
@@ -2184,7 +2394,7 @@ int32_t pp_win_minimize(const uint8_t *title_utf8, size_t title_len) {
 }
 
 int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len) {
-    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
     if (!hwnd) {
         return 0;
     }
@@ -2193,7 +2403,7 @@ int32_t pp_win_toggle_maximize(const uint8_t *title_utf8, size_t title_len) {
 }
 
 int32_t pp_win_is_maximized(const uint8_t *title_utf8, size_t title_len) {
-    HWND hwnd = g_settings_hwnd ? g_settings_hwnd : find_own_window_by_title(title_utf8, title_len);
+    HWND hwnd = find_own_window_by_title(title_utf8, title_len);
     if (!hwnd) {
         return 0;
     }

@@ -7,17 +7,12 @@ static bool studio_launch(const wchar_t *args, HANDLE section) {
     wchar_t exe[4096];
     DWORD n = GetModuleFileNameW(NULL, exe, ARRAYSIZE(exe));
     if (!n || n >= ARRAYSIZE(exe) || !wcsrchr(exe, L'\\')) return false;
-    wchar_t *tail = wcsrchr(exe, L'\\') + 1;
-    if (wcscpy_s(tail, ARRAYSIZE(exe) - (tail - exe), L"Picarina.Studio.exe")) return false;
-    if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
-        wchar_t *cache = wcsstr(exe, L"\\.blood\\store-main\\run\\");
-        if (!cache || wcscpy_s(cache, ARRAYSIZE(exe) - (cache-exe), L"\\dist\\Picarina.Studio.exe")) return false;
-    }
-    size_t len = wcslen(exe) + wcslen(args) + 5;
+    // A short-lived worker of the same native binary isolates heavy tool jobs.
+    size_t len = wcslen(exe) + wcslen(args) + 24;
     if (len > 32767) return false;
     wchar_t *cmd = calloc(len, sizeof(wchar_t));
     if (!cmd) return false;
-    swprintf(cmd, len, L"\"%ls\" %ls", exe, args);
+    swprintf(cmd, len, L"\"%ls\" --native-tool %ls", exe, args);
     STARTUPINFOEXW si = {0};
     si.StartupInfo.cb = section ? sizeof(si) : sizeof(STARTUPINFOW);
     SIZE_T bytes = 0;
@@ -54,8 +49,11 @@ static bool studio_frame(const wchar_t *action, const void *pixels, int stride,
     if (dst) {
         const BYTE *src = pixels;
         for (int row = 0; row < h; ++row) {
-            memcpy(dst + (size_t)row*w, src + (size_t)row*stride*4, (size_t)w*4);
-            if (opaque) for (int i = 0; i < w; ++i) dst[row*w+i] |= 0xff000000u;
+            const uint32_t *in = (const uint32_t *)(src + (size_t)row*stride*4);
+            uint32_t *out = dst + (size_t)row*w;
+            if (opaque) {
+                for (int i = 0; i < w; ++i) out[i] = in[i] | 0xff000000u;
+            } else memcpy(out, in, (size_t)w*4);
         }
         UnmapViewOfFile(dst);
         HANDLE reader, self = GetCurrentProcess();

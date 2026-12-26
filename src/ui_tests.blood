@@ -154,6 +154,106 @@ test "paged screenshot workflows use stable IDs and Back restores expiration" {
     assert st.pending_release_shots.len() == 1u64
 }
 
+test "Studio save and quick capture share the Blood result card and return one reply" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let token = "0123456789abcdef0123456789abcdef"
+    let args: Vec<str> = ["--tool-ui", token.clone()]
+    assert !is_studio_candidate(args.view_of())
+    assert cli_command(parse_cli_args(args.view_of())) == "tool-ui\t$token"
+    let saved = StudioRequest { kind: "card", title: "Result.png", verb: "Saved", folder: true, w: 768u32, h: 502u32, pw: 1u32, ph: 1u32 }
+    assert present_studio_card(mut st, token, move saved, [1u8, 2u8, 3u8, 255u8])
+    assert st.cards[0].has_capture && st.cards[0].stem == "Result.png" && !st.settings_visible
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let row = ui.key("card_1").child("surface").child("result")
+    let .Some(folder) = scene.rect_of(row.child("show_file")) else {
+        assert false
+        return
+    }
+    assert folder.x + folder.w < CARD_WIDTH_PT - CARD_INSET_PT
+    dismiss_card(mut st, 1u64)
+    let _ = tick_cards(mut st, 400u64)
+    assert st.pending_studio_dismiss.len() == 1u64 && st.pending_release_shots.is_empty()
+    let ask = StudioRequest { kind: "card", ask: true, profile: 2u64, w: 2u32, h: 2u32, pw: 1u32, ph: 1u32 }
+    assert present_studio_card(mut st, token, move ask, [0u8, 2u8, 3u8, 255u8])
+    assert st.cards[0].shot_menu.open && st.cards[0].shot_menu.base_id == 2u64
+    edit_shot_menu(mut st, 2u64, .Back)
+    assert st.cards[0].exit_ms is .Some(_) && st.pending_shot_action is .None
+}
+
+test "Studio dialog choices and inputs return values without changing global settings" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let fields: Vec<StudioField> = [
+        StudioField { kind: "input", label: "Delay", value: "3", choices: [] },
+        StudioField { kind: "choice", label: "Source", value: "0", choices: ["Area", "Window"] },
+        StudioField { kind: "switch", label: "Cursor", value: "false", choices: [] }
+    ]
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", title: "Capture", body: "", width: 520u32, height: 400u32, fields: move fields, buttons: ["Cancel", "Start"] })
+    assert !session_idle(st) && !st.settings_visible
+    let scene = ui.Scene.open<Msg>(2048u64, 520.0, 400.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    assert scene.rect_of(ui.key("dialog_1").child("buttons").child("button_1")) is .Some(_)
+    edit_studio_dialog(mut st, 1u64, .Picker { index: 1u64 })
+    edit_studio_dialog(mut st, 1u64, .Select { index: 1u64 })
+    edit_studio_dialog(mut st, 1u64, .Toggle { index: 2u64 })
+    st.dialogs[0].editors[0].text.set("5")
+    assert studio_form_response(st.dialogs[0]) == "[\"5\",\"1\",\"true\"]"
+    edit_studio_dialog(mut st, 1u64, .Answer { code: 5u32 })
+    assert st.dialogs[0].reply == 5u32
+}
+
+test "Studio queues strokes after inspector edits and before the next command" {
+    let st = AppState.new(default_config())
+    let fields: Vec<StudioField> = [StudioField { kind: "input", label: "Stroke", value: "3", choices: [] }]
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", editor: true, title: "Editor", body: "",
+        width: 1260u32, height: 840u32, fields: move fields, buttons: [] })
+    assert st.dialogs[0].form.height == 840u32
+    let field = InputTarget.Studio { id: 1u64, index: 0u64 }
+    update_text_input(mut st, field, .Focus)
+    st.dialogs[0].editors[0].text.set("25")
+    update_text_input(mut st, field, .Blur)
+    edit_studio_dialog(mut st, 1u64, .Pointer { kind: 1i32, x: 3i32, y: 2i32, w: 20i32, h: 10i32, button: 0i32, flags: 0i32, detail: 1i32 })
+    assert st.dialogs[0].reply == 20u32 && st.dialogs[0].deferred.len() == 1u64
+    assert studio_form_response(st.dialogs[0]) == "[\"25\"]"
+    st.dialogs[0].reply = 0u32
+    let next = st.dialogs[0].deferred[0]
+    st.dialogs[0].deferred.clear()
+    edit_studio_dialog(mut st, 1u64, next)
+    edit_studio_dialog(mut st, 1u64, .Invoke { code: 44u32, hide: false })
+    assert st.dialogs[0].reply == 40u32 && st.dialogs[0].deferred.len() == 1u64
+    assert studio_form_response(st.dialogs[0]) == "[[1,3,2,20,10,0,0,1]]"
+}
+
+test "Studio fullscreen player hides chrome and restores controls" {
+    let st = AppState.new(default_config())
+    open_studio_dialog(mut st, "player", StudioForm { kind: "dialog", player: true, title: "Player", body: "",
+        width: 960u32, height: 620u32, fields: [], buttons: [] })
+    let scene = ui.Scene.open<Msg>(2048u64, 960.0, 620.0)
+    let sh = ui.FakeShell {}
+    st.dialogs[0].fullscreen = true
+    st.dialogs[0].form.video.full = true
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    let root = ui.key("dialog_1")
+    let .Some(video) = scene.rect_of(root.child("video")) else {
+        assert false
+        return
+    }
+    assert video.w == 960.0 && video.h == 620.0
+    assert scene.rect_of(root.child("header")) is .None
+    st.dialogs[0].fullscreen = false
+    st.dialogs[0].form.video.full = false
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    assert scene.rect_of(root.child("timeline")) is .Some(_)
+    assert scene.rect_of(root.child("playback")) is .Some(_)
+    scene.close()
+}
+
 test "area selection keeps the UI session alive and a copied screenshot expires without a paste" {
     let st = AppState.new(default_config())
     st.settings_visible = false

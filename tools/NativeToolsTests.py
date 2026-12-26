@@ -1,0 +1,301 @@
+"""Smoke-test the native tool worker and Blood UI on an inactive desktop.
+No screen reads, user input, system hotkeys or writes to the clipboard.
+"""
+import argparse
+import ctypes
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import sleep
+
+import psutil
+import pywintypes
+import win32api
+import win32con as wc
+import win32event
+import win32gui as gui
+import win32process
+from PIL import Image, ImageDraw, ImageFont
+
+from Benchmark import Bench, wait_for
+from ViewerBench import open_once
+
+
+def check_commands():
+    root = Path(__file__).resolve().parents[1]
+    header = (root / "native/studio.h").read_text(encoding="utf-8")
+    labels = (root / "src/studio.blood").read_text(encoding="utf-8")
+    dispatcher = (root / "codecs/src/tools.rs").read_text(encoding="utf-8")
+    commands = re.findall(r'\{L"([^"]+)", L"([^"]+)", L"[^"]+"\}, // (\d+)', header)
+    assert len(commands) >= 75
+    for index, (key, caption, number) in enumerate(commands, start=1):
+        assert index == int(number)
+        assert f'{number}u32 => "{caption.rstrip(".")}"' in labels, key
+        verb = "workflow-" if key.startswith("workflow-") else key
+        assert f'"{verb}"' in dispatcher, key
+    print(f"Verified {len(commands)} stable shortcut identifiers and native dispatch commands")
+
+
+def windows(bench):
+    ctypes.windll.kernel32.SetLastError(0)
+    try:
+        return [(int(hwnd), gui.GetWindowText(hwnd)) for hwnd in bench.desktop.EnumDesktopWindows()
+                if gui.IsWindowVisible(hwnd) and gui.GetWindowText(hwnd)]
+    except pywintypes.error as e:
+        if e.winerror not in (0, 1400):
+            raise
+        return []
+
+
+def assert_native(*processes):
+    forbidden = {"mscoree", "clr", "coreclr", "presentationcore", "presentationframework",
+                 "windowsbase", "system.xaml", "wpfgfx_v0400"}
+    for process in processes:
+        loaded = {Path(entry.path).name.lower().split(".dll")[0].removesuffix(".ni")
+                  for entry in process.memory_maps()}
+        assert not loaded.intersection(forbidden), loaded.intersection(forbidden)
+
+
+@contextmanager
+def synthetic_frame(bench, image, mode):
+    kernel = ctypes.windll.kernel32
+    kernel.CreateFileMappingW.restype = kernel.MapViewOfFile.restype = ctypes.c_void_p
+    pixels = image.convert("RGBA").tobytes("raw", "BGRA")
+    handle = kernel.CreateFileMappingW(ctypes.c_void_p(-1), None, 4, 0, len(pixels), None)
+    assert handle
+    view = kernel.MapViewOfFile(ctypes.c_void_p(handle), 2, 0, 0, len(pixels))
+    assert view
+    try:
+        ctypes.memmove(view, pixels, len(pixels))
+        assert kernel.SetHandleInformation(ctypes.c_void_p(handle), 1, 1)
+        si = win32process.STARTUPINFO()
+        si.lpDesktop = bench.desktop_name
+        args = [str(bench.exe), "--native-tool", "--frame", mode, "0", "0",
+                str(image.width), str(image.height), str(handle)]
+        hp, thread, pid, _ = win32process.CreateProcess(
+            str(bench.exe), subprocess.list2cmdline(args), None, None, True,
+            subprocess.CREATE_NO_WINDOW, None, str(bench.exe.parent), si)
+        try:
+            yield psutil.Process(pid)
+        finally:
+            for hwnd, title in windows(bench):
+                if title.startswith("Picarina"):
+                    gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
+            try:
+                assert win32event.WaitForSingleObject(hp, 6000) == 0
+                assert win32process.GetExitCodeProcess(hp) == 0
+            finally:
+                hp.Close()
+                thread.Close()
+    finally:
+        kernel.UnmapViewOfFile(ctypes.c_void_p(view))
+        win32api.CloseHandle(handle)
+
+
+def check_frames(bench, image, folder):
+    profile = folder / "Picarina"
+    profile.mkdir(exist_ok=True)
+    flows = [dict(Id=i, Clipboard="None", Save=True, Notify=True) for i in range(4)]
+    settings = dict(Flows=flows, Folder=str(folder), Pattern="Test-{width}x{height}", ReviewOcr=True)
+    (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
+    for mode, title in [("area", "Picarina Card "), ("quick", "Picarina Card "),
+                        ("capture-pin", "Pinned image"), ("ocr", "Recognized text")]:
+        with synthetic_frame(bench, image, mode) as worker:
+            handle = wait_for(lambda: next((hw for hw, t in windows(bench) if title in t), None), 10)
+            time.sleep(1 if mode in ("capture-pin", "ocr") else .15)
+            assert gui.IsWindowVisible(handle)
+            client = psutil.Process(win32process.GetWindowThreadProcessId(handle)[1])
+            assert client.exe() == worker.exe()
+            assert_native(worker, client)
+            if mode == "area":
+                with Image.open(folder / f"Test-{image.width}x{image.height}.png") as result:
+                    assert result.convert("RGB").tobytes() == image.tobytes()
+            gui.PostMessage(handle, wc.WM_CLOSE, 0, 0)
+            wait_for(lambda: not gui.IsWindow(handle))
+            client.wait(6)
+    # Use the same name twice, preserve the first capture and keep clipboard
+    # publication disabled throughout the isolated workflow.
+    flows[0].update(Notify=False, Effect="Invert", Thumbnail=True, ThumbnailSize=96, History=True)
+    (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
+    with synthetic_frame(bench, image, "area") as worker:
+        worker.wait(8)
+    stem = f"Test-{image.width}x{image.height}"
+    with Image.open(folder / f"{stem} (2).png") as result:
+        from PIL import ImageChops
+        assert result.convert("RGB").tobytes() == ImageChops.invert(image).tobytes()
+    with Image.open(folder / f"{stem} (2)-thumb.png") as thumb:
+        assert max(thumb.size) == 96
+    archive, = (profile / "History").glob("*.pic")
+    assert archive.stat().st_size > 100 and b"PNG" + bytes([13, 10, 26, 10]) not in archive.read_bytes()
+    print("Native frame, exact PNG, cards, pin, OCR, unique naming, filters, thumbnail and protected history passed")
+
+
+def check_editor(bench, output=None, expected=(48, 96, 164)):
+    import win32ui
+    def ready():
+        return next((hwnd for hwnd, title in windows(bench) if "Image editor   [" in title), None)
+    try:
+        window = wait_for(ready, 12)
+        wait_for(lambda: (gui.GetClientRect(window)[2] > 650 and gui.GetClientRect(window)[3] > 380), 4)
+        sleep(.6)
+        client = psutil.Process(win32process.GetWindowThreadProcessId(window)[1])
+        controller = client.parent()
+        assert client.name().lower() == "picarina.exe", client.name()
+        assert controller and controller.exe() == client.exe()
+        assert "--native-tool" in controller.cmdline()
+        assert_native(controller, client)
+        hdc = gui.GetWindowDC(window)
+        source = win32ui.CreateDCFromHandle(hdc)
+        mem = source.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        x, y, endx, endy = gui.GetWindowRect(window)
+        w, h = endx - x, endy - y
+        bmp.CreateCompatibleBitmap(source, w, h)
+        old = mem.SelectObject(bmp)
+        try:
+            assert ctypes.windll.user32.PrintWindow(window, mem.GetSafeHdc(), 2)
+            image = Image.frombuffer("RGB", (w, h), bmp.GetBitmapBits(True), "raw", "BGRX", 0, 1)
+            # GDI is allowed to return black for off-desktop composited windows.
+            assert not gui.GetClassName(window).startswith("HwndWrapper"), "WPF editor window"
+            if len(image.crop((30,65,w-30,h-30)).getcolors(8) or []) == 0:
+                if output:
+                    image.save(output)
+                assert any(n > 100 and rgb == expected for n, rgb in image.getcolors(w*h)), "Source pixels missing"
+        finally:
+            mem.SelectObject(old)
+            gui.DeleteObject(bmp.GetHandle())
+            mem.DeleteDC()
+            gui.ReleaseDC(window, hdc)
+        gui.PostMessage(window, wc.WM_CLOSE, 0, 0)
+        wait_for(lambda: not gui.IsWindow(window), 6)
+        client.wait(6)
+    except Exception:
+        print("Isolated windows:", windows(bench))
+        raise
+    finally:
+        for hwnd, title in windows(bench):
+            if title.startswith("Picarina") and gui.GetClassName(hwnd) != "PicarinaViewer":
+                gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
+
+
+def main(exe, output, live):
+    ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    with TemporaryDirectory(prefix="picarina-studio-") as root:
+        folder = Path(root)
+        if live:
+            project = Path(__file__).resolve().parents[1]
+            fixture = folder / "picarina.exe"
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            str(project / "tools" / "Build.ps1"), "-SyntheticCapture", "-Output", str(fixture)],
+                           check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        os.environ.update(APPDATA=root, LOCALAPPDATA=root)
+        sample = folder / "Тест окна 42.png"
+        img = Image.new("RGB", (640, 350), (48, 96, 164))
+        draw = ImageDraw.Draw(img)
+        draw.rounded_rectangle((30, 36, 608, 316), 18, fill="#f5f8ff")
+        face = str(Path(os.environ["WINDIR"]) / "Fonts" / "segoeuib.ttf")
+        draw.text((65, 70), "Project notes", font=ImageFont.truetype(face, 29), fill="#1c2943")
+        draw.text((65, 130), "Review the new capture tools", font=ImageFont.truetype(face, 21), fill="#56718e")
+        draw.rounded_rectangle((65, 214, 256, 268), 12, fill="#2360bb")
+        draw.text((92, 224), "Open editor", font=ImageFont.truetype(face, 21), fill="white")
+        img.save(sample)
+        if output:
+            img.save(output.with_name('sample.png'))
+        bench = Bench(exe, folder, 0)
+        check_frames(bench, img, folder)
+        # Reopen the actual DPAPI-encrypted archive on this isolated desktop.
+        restored = bench.launch("--restore")
+        try:
+            assert win32event.WaitForSingleObject(restored.process, 10000) == 0
+            assert win32process.GetExitCodeProcess(restored.process) == 0
+            check_editor(bench, expected=(207, 159, 91))
+            print("Encrypted capture history reopened with the expected pixels")
+        finally:
+            win32api.CloseHandle(restored.process)
+        native = bench.launch("--edit", str(sample))
+        try:
+            assert win32event.WaitForSingleObject(native.process, 10000) == 0
+            assert win32process.GetExitCodeProcess(native.process) == 0
+            check_editor(bench, output)
+        finally:
+            win32api.CloseHandle(native.process)
+
+        def from_viewer(hwnd):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("E"), 0)
+            check_editor(bench)
+
+        open_once(bench, sample, True, from_viewer)
+        print("Image editor, Unicode file path, viewer handoff and clean close passed")
+        if live:
+            bench.exe = fixture
+            shutil.copy2(exe.with_name("picarina_codecs.dll"), folder)
+            native = bench.launch("--capture-edit")
+            try:
+                assert win32event.WaitForSingleObject(native.process, 10000) == 0
+                assert win32process.GetExitCodeProcess(native.process) == 0
+                overlay = wait_for(lambda: next((h for h, _ in windows(bench)
+                                   if gui.GetClassName(h) == "PicarinaScreenshot"), None), 12)
+                pid = win32process.GetWindowThreadProcessId(overlay)[1]
+                child = win32api.OpenProcess(wc.SYNCHRONIZE, False, pid)
+                try:
+                    gui.SendMessage(overlay, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(36, 46))
+                    gui.SendMessage(overlay, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(356, 246))
+                    gui.SendMessage(overlay, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(356, 246))
+                    editor = wait_for(lambda: next((h for h, t in windows(bench) if "Image editor   [" in t), None), 12)
+                    gui.PostMessage(editor, wc.WM_CLOSE, 0, 0)
+                    wait_for(lambda: not gui.IsWindow(editor), 5)
+                    last = (folder / "Picarina" / "Capture.ini").read_text(encoding="ascii")
+                    assert ",320,200" in last
+                    assert win32event.WaitForSingleObject(child, 3000) == 0, "Selector stayed alive"
+                    print("CLI, synthetic overlay selection, private frame pipe and editor handoff passed")
+                finally:
+                    win32api.CloseHandle(child)
+                    if gui.IsWindow(overlay):
+                        gui.PostMessage(overlay, wc.WM_CLOSE, 0, 0)
+            finally:
+                win32api.CloseHandle(native.process)
+            # Exercise the numeric CLI, profile lookup and actual file output
+            # without ever enabling the copy action or reading screen pixels.
+            profile = folder / "Picarina"
+            destination = folder / "Workflow output"
+            settings = {"Flows": [{"Id": i, "Clipboard": "None", "Notify": False} for i in range(4)]}
+            settings["Flows"].append(dict(Id=45, Name="Фотографии", Source="Area", Save=True,
+                Clipboard="None", Notify=False, Folder=str(destination), Pattern="Тест {width}x{height}"))
+            (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
+            native = bench.launch("--workflow-45")
+            try:
+                assert win32event.WaitForSingleObject(native.process, 10000) == 0
+                assert win32process.GetExitCodeProcess(native.process) == 0
+                overlay = wait_for(lambda: next((h for h, _ in windows(bench)
+                                   if gui.GetClassName(h) == "PicarinaScreenshot"), None), 12)
+                try:
+                    gui.SendMessage(overlay, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(36, 46))
+                    gui.SendMessage(overlay, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(356, 246))
+                    gui.SendMessage(overlay, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(356, 246))
+                    saved = destination / "Тест 320x200.png"
+                    wait_for(lambda: saved.exists() and saved.stat().st_size, 10)
+                    with Image.open(saved) as picture:
+                        assert picture.size == (320, 200)
+                        picture.verify()
+                    print("Named workflow CLI and isolated saved capture passed")
+                finally:
+                    if gui.IsWindow(overlay):
+                        gui.PostMessage(overlay, wc.WM_CLOSE, 0, 0)
+            finally:
+                win32api.CloseHandle(native.process)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--live", action="store_true", help="Build and test an inactive synthetic screen selector")
+    options = parser.parse_args()
+    check_commands()
+    main(options.exe.resolve(strict=True), options.output.resolve() if options.output else None, options.live)
