@@ -80,7 +80,9 @@ test "export controls and batch pages fit the narrow settings window" {
     let batch = body.child("batch_card").child("batch_body")
     let choose = export.child("folder").child("choose")
     let next = batch.child("heading").child("buttons").child("next")
-    for id in [choose, export.child("name").child("pattern"), export.child("help"), next,
+    let field = export.child("name").child("pattern")
+    assert_input_result(scene, field, export.child("name_result"))
+    for id in [choose, field, export.child("name_result"), export.child("help"), next,
                batch.child("file_2").child("remove")] {
         let .Some(r) = scene.rect_of(id) else { assert false; return }
         assert r.w > 0.0 && r.x >= 190.0 && r.x + r.w <= 721.0

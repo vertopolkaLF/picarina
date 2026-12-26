@@ -46,7 +46,8 @@ pub enum Msg {
     TogglePreview { pub group: i32 }
     ChooseViewerDefaults
     ToggleBackgroundChooser
-    AdjustCardDuration { pub delta: i32 }
+    StepNumber { pub target: InputTarget, pub delta: i32, pub low: i32, pub high: i32 }
+    FinishNumber { pub target: InputTarget }
     RequestExportConfig
     RequestImportConfig
     OpenResetConfirm
@@ -126,12 +127,14 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .StudioDialog { id, action } => edit_studio_dialog(mut state, id, action)
         .CaptureOption { action } => update_capture_options(mut state, action, mut cmds)
         .CommitCaptureInput => {
+            if state.duration_editor.focused { duration_input(mut state, .Blur) }
             commit_capture_input(mut state)
             state.capture_options.picker = .None
         }
         .InputEdit { target, event } => update_text_input(mut state, target, move event)
         .HideSettings => {
             state.settings_visible = false
+            if state.duration_editor.focused { duration_input(mut state, .Blur) }
             commit_capture_input(mut state)
             state.capture_options.picker = .None
             state.confirm_reset_open = false
@@ -189,6 +192,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .SelectTab { tab } => {
+            if state.duration_editor.focused { duration_input(mut state, .Blur) }
             commit_capture_input(mut state)
             state.preset_editor_open = false
             state.active_tab = tab
@@ -255,11 +259,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.pending_autostart_sync = .Some(next)
             state.pending_config_save = true
         }
-        .AdjustCardDuration { delta } => {
-            let cur = state.config.card_duration_secs.to_i32()
-            let next = std.num.clamp(cur + delta, 1i32, 15i32).to_u32()
-            state.config.card_duration_secs = next
-            state.pending_config_save = true
+        .StepNumber { target, delta, low, high } => step_number(mut state, target, delta, low, high)
+        .FinishNumber { target } => {
+            update_text_input(mut state, target, .Blur)
+            cmds.focus(ui.Id.none())
         }
         .RequestExportConfig => {
             state.pending_file_dialog = .Some(.ExportJson)

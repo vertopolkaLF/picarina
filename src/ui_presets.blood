@@ -36,8 +36,18 @@ fn draw_crop_preview(mut v: ui.View<Msg>, size: ui.Size, conv: view ManualConver
     }
 }
 
-fn frame_number(mut v: ui.View<Msg>, c: view ManualConverterState, key: str, hint: str, field: FrameField) {
-    form_input(mut v, c, key, hint, .Number { field }, .Fixed { pt: 78.0 }, 30.0)
+fn frame_stepper(field: FrameField, hint: str) -> StepperSpec {
+    let unit = match field {
+        .Width | .Height => " px"
+        .Limit => " KB"
+        _ => ""
+    }
+    StepperSpec { low: 0i32, high: 999999i32, suffix: unit, empty: hint.clone() }
+}
+
+fn frame_number(mut v: ui.View<Msg>, state: view AppState, c: view ManualConverterState, key: str, hint: str, field: FrameField) {
+    let target = InputTarget.Number { field }
+    settings_stepper(mut v, state, key, frame_stepper(field, hint), target, input_value(c, target), c.editors)
 }
 
 fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v: ui.View<Msg>) {
@@ -47,9 +57,9 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
     draw_grouped_card(mut v, "frame_options") { mut v =>
         draw_setting_row(mut v, "crop", state.icons, .Sliders, "Crop ratio", "Set both sides or leave blank.") { mut v =>
             v.row("ratio", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                frame_number(mut v, c, "rw", "Width", .RatioW)
+                frame_number(mut v, state, c, "rw", "Width", .RatioW)
                 v.text("by", "to", muted)
-                frame_number(mut v, c, "rh", "Height", .RatioH)
+                frame_number(mut v, state, c, "rh", "Height", .RatioH)
             }
         }
         v.row("ratios", ui.Box { w: .Fill, h: .Hug, justify: .End, gap: 6.0, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
@@ -98,25 +108,25 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
         }
         if c.output_format != .Ico {
             draw_hairline(mut v, "size_line")
-            let hint = "Fit inside, never enlarge."
-            if c.source is .Some(_) && c.batch.paths.is_empty() {
+            let result = if c.source is .Some(_) && c.batch.paths.is_empty() {
                 let frame = plan_frame(c.decoded_dims.0, c.decoded_dims.1, f)
-                hint = "Up to ${frame.out_w} x ${frame.out_h} px"
-            }
-            draw_setting_row(mut v, "resize", state.icons, .Sliders, "Maximum dimensions", hint) { mut v =>
-                v.row("bounds", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                    frame_number(mut v, c, "mw", "Width", .Width)
-                    frame_number(mut v, c, "mh", "Height", .Height)
-                    v.text("px", "px", muted)
+                "Up to ${frame.out_w} x ${frame.out_h} px"
+            } else { "" }
+            let hint = if result.is_empty() { "Fit inside, never enlarge." } else { "" }
+            let spacing = 6.0
+            let w = stepper_center_width(mut v, frame_stepper(.Width, "Width"), input_value(c, .Number { field: .Width }))
+            let h = stepper_center_width(mut v, frame_stepper(.Height, "Height"), input_value(c, .Number { field: .Height }))
+            let controls_w = 4.0 * STEPPER_END_WIDTH + w + h + spacing
+            draw_setting_row_with_result(mut v, "resize", state.icons, .Sliders, "Maximum dimensions", hint, result, controls_w) { mut v =>
+                v.row("bounds", ui.Box { w: .Hug, h: .Hug, gap: spacing, align: .Center }) { mut v =>
+                    frame_number(mut v, state, c, "mw", "Width", .Width)
+                    frame_number(mut v, state, c, "mh", "Height", .Height)
                 }
             }
         }
         draw_hairline(mut v, "budget_line")
-        draw_setting_row(mut v, "budget", state.icons, .Sliders, "File size limit", "May reduce dimensions. Blank for no limit.") { mut v =>
-            v.row("bound", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                frame_number(mut v, c, "kb", "No limit", .Limit)
-                v.text("unit", "KB", muted)
-            }
+        draw_setting_row(mut v, "budget", state.icons, .Sliders, "File size limit", "May resize. Leave blank for no limit.") { mut v =>
+            frame_number(mut v, state, c, "kb", "No limit", .Limit)
         }
     }
 }

@@ -194,10 +194,10 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
         "custom" => {
             let old = last_region(None).or_else(|_| pick_region(1, 0, false))?;
             let fields = vec![
-                input("Left", old.x),
-                input("Top", old.y),
-                input("Width", old.w),
-                input("Height", old.h),
+                number_field("Left", old.x, i32::MIN..=i32::MAX, 1, " px"),
+                number_field("Top", old.y, i32::MIN..=i32::MAX, 1, " px"),
+                number_field("Width", old.w, 1..=i32::MAX, 1, " px"),
+                number_field("Height", old.h, 1..=i32::MAX, 1, " px"),
             ];
             let (c, v) = dialog(
                 json!({"title":"Custom region","fields":fields,"height":412,"buttons":["Cancel","Capture"]}),
@@ -225,7 +225,7 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
         }
         "delay" => {
             let (c, v) = dialog(
-                json!({"title":"Delayed capture","body":"Switch to the target. Hold Esc to cancel.","height":338,"fields":[{"kind":"choice","value":"0","label":"Capture","choices":["Area","Active monitor","Active window","Full desktop","Last region"]},input("Seconds",prefs["Delay"].as_u64().unwrap_or(3))],"buttons":["Cancel","Start"]}),
+                json!({"title":"Delayed capture","body":"Switch to the target. Hold Esc to cancel.","height":338,"fields":[{"kind":"choice","value":"0","label":"Capture","choices":["Area","Active monitor","Active window","Full desktop","Last region"]},number_field("Seconds",prefs["Delay"].as_u64().unwrap_or(3),1..=300,1," s")],"buttons":["Cancel","Start"]}),
                 None,
             )?;
             if c != 11 {
@@ -261,7 +261,7 @@ pub(super) fn auto(prefs: &Value, fg: isize) -> Res<()> {
     }
     let mut prefs = prefs.clone();
     let (code, v) = dialog(
-        json!({"title":"Auto capture","height":416,"buttons":["Cancel","Start"],"fields":[{"kind":"choice","label":"Source","value":"0","choices":["Area","Active monitor","Full desktop","Last region","Active window"]},input("Count",prefs["AutoCount"].as_u64().unwrap_or(10)),input("Interval in seconds",prefs["Interval"].as_u64().unwrap_or(5)),input("Folder",prefs["Folder"].as_str().unwrap_or(""))]}),
+        json!({"title":"Auto capture","height":416,"buttons":["Cancel","Start"],"fields":[{"kind":"choice","label":"Source","value":"0","choices":["Area","Active monitor","Full desktop","Last region","Active window"]},number_field("Count",prefs["AutoCount"].as_u64().unwrap_or(10),1..=10000,1,""),number_field("Interval in seconds",prefs["Interval"].as_u64().unwrap_or(5),1..=86400,1," s"),input("Folder",prefs["Folder"].as_str().unwrap_or(""))]}),
         None,
     )?;
     if code != 11 {

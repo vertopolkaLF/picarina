@@ -935,10 +935,9 @@ pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, fx: view BtnFxState, key: str,
 }
 
 /// Transparent hit area. Light follows the SVG strokes and spreads inward from the active end.
-priv fn draw_stepper_end(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, key: str, increment: bool, move msg: Msg) {
-    let glyph = if increment { UiIcon.Plus } else { UiIcon.Minus }
+priv fn draw_stepper_end(mut v: ui.View<Msg>, fx: view BtnFxState, glyph: ui.ImageId, key: str, increment: bool, move msg: Msg) {
     let pal = pal_btn_secondary()
-    v.stack(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed { pt: STEPPER_END_WIDTH }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
         let (h, p, fill) = neon_interaction(mut v, fx, move msg)
         let intensity = 0.13 * h + 0.05 * p + 0.20 * fill
         if intensity > 0.002 {
@@ -953,7 +952,7 @@ priv fn draw_stepper_end(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view I
             }
         }
         v.row("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            draw_icon_tex(mut v, "icon", IconAtlas.get(icons, glyph, .Primary), 16.0, 16.0)
+            draw_icon_tex(mut v, "icon", glyph, 16.0, 16.0)
         }
     }
 }
@@ -962,17 +961,18 @@ priv fn draw_stepper_end(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view I
 pub fn draw_stepper(
     mut v: ui.View<Msg>,
     fx: view BtnFxState,
-    icons: view IconAtlas,
+    minus: ui.ImageId,
+    plus: ui.ImageId,
     key: str,
-    value_label: str,
-    move dec_msg: Msg,
-    move inc_msg: Msg,
+    spec: view StepperSpec,
+    editor: view InputEditor,
 ) {
     let pal = pal_btn_secondary()
-    let val_st = v.style(ui.Style {
-        color: .Some(c_rgb(pal.txt_idle))
-        font: font_medium(12.2)
-    })
+    let target = editor.target
+    let step = std.num.max(1i32, spec.step)
+    let dec_msg = Msg.StepNumber { target, delta: -step, low: spec.low, high: spec.high }
+    let inc_msg = Msg.StepNumber { target, delta: step, low: spec.low, high: spec.high }
+    let width = stepper_center_width(mut v, spec, editor.text.value)
     v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 } }) { mut v =>
         let h = ui.clamp01(v.spring("hov", if v.hover_within(v.scope_id()) { 1.0 } else { 0.0 }, TOKEN_UI))
         let wrap_st = v.style(ui.Style {
@@ -981,7 +981,7 @@ pub fn draw_stepper(
                 to: mix_rgb(pal.bg_bot_idle, pal.bg_bot_hov, h)
                 vertical: true
             })
-            border: .Some(mix_rgb(pal.rim_idle, pal.rim_hov, h))
+            border: .Some(if editor.focused { c_rgb(0x719FF8u32) } else { mix_rgb(pal.rim_idle, pal.rim_hov, h) })
             border_w: 1.0
             corners: .Capsule
             clip_children: true
@@ -990,11 +990,9 @@ pub fn draw_stepper(
             shadow_alpha: lerpf(0.36, 0.44, h)
         })
         v.row("body", ui.Box { w: .Hug, h: .Fill, align: .Center, style: wrap_st }) { mut v =>
-            draw_stepper_end(mut v, fx, icons, "dec", false, move dec_msg)
-            v.row("val_box", ui.Box { w: .Hug, h: .Fill, min_w: 36.0, align: .Center, justify: .Center }) { mut v =>
-                v.text("val", value_label, val_st)
-            }
-            draw_stepper_end(mut v, fx, icons, "inc", true, move inc_msg)
+            draw_stepper_end(mut v, fx, minus, "dec", false, move dec_msg)
+            draw_stepper_center(mut v, spec, editor, width)
+            draw_stepper_end(mut v, fx, plus, "inc", true, move inc_msg)
         }
     }
 }
@@ -1169,6 +1167,22 @@ pub fn draw_setting_row(
     subtitle: str,
     right: |mut ui.View<Msg>| -> (),
 ) {
+    draw_setting_row_with_result(mut v, key, atlas, icon, title, subtitle, "", 0.0) { mut v => right(mut v) }
+}
+
+/// Keep the icon and title level with the control when its result adds a second line.
+@inline
+fn draw_setting_row_with_result(
+    mut v: ui.View<Msg>,
+    key: str,
+    atlas: view IconAtlas,
+    icon: UiIcon,
+    title: str,
+    subtitle: str,
+    result: str,
+    controls_w: f32,
+    right: |mut ui.View<Msg>| -> (),
+) {
     let title_st = v.style(ui.Style {
         color: .Some(c_rgb(COL_TEXT))
         font: font_row_title()
@@ -1177,6 +1191,8 @@ pub fn draw_setting_row(
         color: .Some(c_rgb(COL_TEXT_MUTED))
         font: font_caption()
     })
+    let pad = ui.Insets.xy(16.0, 16.0)
+    if !result.is_empty() { pad.bottom = 5.0 }
     let g: ui.Group = v.open_row(
         key,
         ui.Box {
@@ -1184,11 +1200,10 @@ pub fn draw_setting_row(
             h: .Hug
             gap: 12.0
             align: .Center
-            pad: ui.Insets.xy(16.0, 16.0)
+            pad
             style: v.style(ui.Style { transition: TRANS_UI })
         },
     )
-    defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) {
         draw_icon_tile(mut v, "icon", atlas, icon)
         v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
@@ -1198,6 +1213,11 @@ pub fn draw_setting_row(
             }
         }
         right(mut v)
+    }
+    v.end(move g)
+    if !result.is_empty() {
+        let inset = ui.Insets { right: pad.right, bottom: pad.top, specified: true }
+        draw_input_result(mut v, "${key}_result", result, controls_w, inset)
     }
 }
 

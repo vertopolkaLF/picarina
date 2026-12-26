@@ -206,6 +206,8 @@ fn commit_capture_input(mut state: AppState) {
             return
         }
         value = "$n"
+        let old = capture_value(state.capture_options, f.key)
+        roll_number(mut state.capture_options.editors[i], old, value)
     } else if f.key == "Name" {
         value = value.trim()
     }
@@ -222,6 +224,9 @@ fn capture_input(mut state: AppState, index: u64, move event: InputEdit) {
     }
     let i = capture_editor(mut state.capture_options, index)
     let blur = event is .Blur
+    if event is .Focus && state.capture_options.fields[index].kind == .Number {
+        state.capture_options.editors[i].text.select_all()
+    }
     if event is .Focus || event is .Press { .. } { state.capture_options.editors[i].focused = true }
     if blur { state.capture_options.editors[i].focused = false }
     if apply_input_event(mut state.capture_options.editors[i].text, move event) {

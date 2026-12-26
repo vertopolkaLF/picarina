@@ -264,6 +264,7 @@ pub struct AppState {
     pub converter: ManualConverterState
     pub hk_editor: HotkeyEditorState
     pub btn_fx: BtnFxState
+    pub duration_editor: InputEditor = InputEditor { target: .CardDuration }
     pub updates: Updates = Updates {}
     pub quit_requested: bool = false
     pub capturing: bool = false

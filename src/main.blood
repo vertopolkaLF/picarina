@@ -1215,10 +1215,12 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             dirty = true
         }
     }
-    if r.is_open(.Settings) && (state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open) {
+    if r.is_open(.Settings) && (state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open || state.duration_editor.focused) {
         let _ = r.with_window(.Settings) { mut win =>
             let host = win.host_handle()
-            if state.active_tab == .Capture {
+            if state.duration_editor.focused {
+                shape_input(mut state.duration_editor.text, host)
+            } else if state.active_tab == .Capture {
                 for i in 0u64..state.capture_options.editors.len() {
                     shape_input(mut state.capture_options.editors[i].text, host)
                 }

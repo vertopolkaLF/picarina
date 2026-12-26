@@ -9,6 +9,11 @@ struct StudioField {
     hide: bool = false
     min: i32 = 0i32
     max: i32 = 100i32
+    numeric: bool = false
+    timecode: bool = false
+    prefix: str = ""
+    suffix: str = ""
+    step: i32 = 1i32
     choices: Vec<str>
 }
 
@@ -322,6 +327,7 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                     if state.dialogs[i].close_icon.raw == 0u32 {
                         state.dialogs[i].close_icon = upload_card_icon(mut win, .Close)
                         state.dialogs[i].minus_icon = upload_card_icon(mut win, .Minus)
+                        state.dialogs[i].plus_icon = upload_card_icon(mut win, .Plus)
                         if state.dialogs[i].form.panel == 1u32 {
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .Reset))
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .General))
@@ -340,7 +346,6 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                             state.dialogs[i].panel.discard = upload_card_icon(mut win, .Trash, 0xFFA69Eu32)
                         }
                         if state.dialogs[i].form.editor {
-                            state.dialogs[i].plus_icon = upload_card_icon(mut win, .Plus)
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowUp))
                             state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowDown))
                             state.dialogs[i].layer_icons.push(editor_tool_icon(mut win, state.dialogs[i].form.canvas.copy_path))
@@ -495,16 +500,6 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
         }
         return
     }
-    if f.kind == "input" && f.max == -1i32 {
-        let editor = d.editors[index]
-        v.row("step_$index", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 3.0 }) { mut v =>
-            v.text_box("label", f.label, .Fill, .Hug, label)
-            draw_icon_btn(mut v, fx, "less", d.minus_icon, .Neutral, editor_command(id, 100u32 + f.min.to_u32()))
-            draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: 58.0 }, 28.0, editor.focused)
-            draw_icon_btn(mut v, fx, "more", d.plus_icon, .Neutral, editor_command(id, 101u32 + f.min.to_u32()))
-        }
-        return
-    }
     if f.kind == "history" {
         let base = try { std.num.parse_u64(f.value)? } catch { _ => return }
         let surface = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 14.0 })
@@ -598,7 +593,17 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
         let width = if d.form.editor { 200.0 } else if f.label.is_empty() { v.width() - 48.0 } else { v.width() * 0.47 }
         if f.kind == "input" {
             let editor = d.editors[index]
-            draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: width }, 34.0, editor.focused)
+            if f.numeric || f.max == -1i32 {
+                let spec = StepperSpec {
+                    low: if f.numeric { f.min } else { 0i32 }
+                    high: if f.numeric { f.max } else { 999999i32 }
+                    step: f.step, prefix: f.prefix.clone(), suffix: f.suffix.clone()
+                    timecode: f.timecode
+                }
+                draw_stepper(mut v, fx, d.minus_icon, d.plus_icon, "number", spec, editor)
+            } else {
+                draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: width }, 34.0, editor.focused)
+            }
         } else if f.kind == "switch" {
             draw_pill_switch(mut v, fx, "switch", f.value == "true", .StudioDialog { id, action: .Toggle { index } })
         } else if f.kind == "choice" {
@@ -668,7 +673,9 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
         v.key(.Escape, ui.Mods {}, .StudioDialog { id, action: .Answer { code: 5u32 } })
         for editor in d.editors {
             if editor.focused {
-                v.key(.Enter, ui.Mods {}, .StudioDialog { id, action: .Commit })
+                if editor.target is .Studio { index, .. } && !d.form.fields[index].numeric && d.form.fields[index].max != -1i32 {
+                    v.key(.Enter, ui.Mods {}, .StudioDialog { id, action: .Commit })
+                }
                 break
             }
         }

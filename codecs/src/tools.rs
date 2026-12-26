@@ -24,6 +24,18 @@ use platform::*;
 use storage::*;
 use workflow::workflow;
 
+// The dialog sends back a plain string. Units and stepping are presentation only.
+fn number_field(
+    label: &str,
+    value: impl ToString,
+    range: std::ops::RangeInclusive<i32>,
+    step: i32,
+    suffix: &str,
+) -> Value {
+    json!({"kind":"input","numeric":true,"label":label,"value":value.to_string(),
+        "min":range.start(),"max":range.end(),"step":step,"suffix":suffix})
+}
+
 struct Frame {
     img: RgbaImage,
     x: i32,

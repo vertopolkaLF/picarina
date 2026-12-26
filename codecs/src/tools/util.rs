@@ -202,7 +202,7 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
                         &["Low", "Medium", "Quartile", "High"],
                         1,
                     ),
-                    entry("Module size", 10),
+                    number_field("Module size", 10, 1..=32, 1, " px"),
                 ],
                 "Create",
             )?;

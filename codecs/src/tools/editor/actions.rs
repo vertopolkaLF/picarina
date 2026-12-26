@@ -52,8 +52,8 @@ pub(super) fn blank() -> Res<RgbaImage> {
     let v = action_form(
         "New canvas",
         vec![
-            input("Width", 1280),
-            input("Height", 720),
+            number_field("Width", 1280, 1..=65535, 1, " px"),
+            number_field("Height", 720, 1..=65535, 1, " px"),
             switch("Transparent", true),
             input("Background", "#FFFFFF"),
         ],
@@ -191,7 +191,7 @@ impl Editor<'_> {
                             &EFFECTS,
                             EFFECTS.iter().position(|b| s["Effect"] == *b).unwrap_or(0),
                         ),
-                        input("Strength", num(s, "Amount", 20.)),
+                        number_field("Strength", num(s, "Amount", 20.), -100..=100, 1, ""),
                         switch("Hidden", s["Hidden"] == true),
                         switch("Locked", s["Locked"] == true),
                     ],
@@ -231,7 +231,10 @@ impl Editor<'_> {
         if cmd == 48 {
             let val = action_form(
                 "Resize image",
-                vec![input("Width", w), input("Height", h)],
+                vec![
+                    number_field("Width", w, 1..=65535, 1, " px"),
+                    number_field("Height", h, 1..=65535, 1, " px"),
+                ],
                 "Resize",
             )?;
             let (nw, nh) = dimensions(&val)?;
@@ -342,12 +345,12 @@ impl Editor<'_> {
                     &["None", "Transparent", "Solid", "Gradient", "Image"],
                     num(s, "Mode", 3.) as usize,
                 ),
-                input("Padding", num(s, "Padding", 60.)),
-                input("Radius", num(s, "Radius", 16.)),
-                input("Shadow", num(s, "Shadow", 22.)),
+                number_field("Padding", num(s, "Padding", 60.), 0..=6000, 1, " px"),
+                number_field("Radius", num(s, "Radius", 16.), 0..=6000, 1, " px"),
+                number_field("Shadow", num(s, "Shadow", 22.), 0..=160, 1, " px"),
                 input("Start color", s["Start"].as_str().unwrap_or("#7FADFF")),
                 input("End color", s["End"].as_str().unwrap_or("#6253C3")),
-                input("Angle", num(s, "Angle", 35.)),
+                number_field("Angle", num(s, "Angle", 35.), 0..=359, 1, "°"),
                 choice(
                     "Aspect ratio",
                     &["Original", "1:1", "16:9", "4:3", "9:16", "3:2"],
@@ -507,7 +510,10 @@ impl Editor<'_> {
             50 => {
                 let v = action_form(
                     "Image effects",
-                    vec![choice("Effect", &EFFECTS, 1), input("Strength", 20)],
+                    vec![
+                        choice("Effect", &EFFECTS, 1),
+                        number_field("Strength", 20, -100..=100, 1, ""),
+                    ],
                     "Apply",
                 )?;
                 let effect = EFFECTS[index_of(&v[0]).min(EFFECTS.len() - 1)];

@@ -1,5 +1,75 @@
 namespace picarina
 
+test "duration stepper stays compact and edits a bare number on click" {
+    let st = AppState.new(default_config())
+    st.config.card_duration_secs = 9u32
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let card = settings_content_body_id().child("sec_behavior").child("behavior_card")
+    let step = card.child("row_dur").child("dur_step").child("body")
+    let .Some(r) = scene.rect_of(step) else { assert false; return }
+    assert r.w == 100.0 && r.h == 32.0
+    settings_input(mut scene, mut st, .Activate { id: step.child("inc") })
+    assert st.config.card_duration_secs == 10u32
+    assert st.duration_editor.roll_from == "9" && st.duration_editor.roll_seq == 1u64
+    let x = r.x + r.w * 0.5
+    let y = r.y + r.h * 0.5
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.duration_editor.focused && st.duration_editor.text.selected() == "10"
+    settings_input(mut scene, mut st, .Commit { text: "5" })
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert !st.duration_editor.focused && st.config.card_duration_secs == 5u32
+    assert st.duration_editor.text.value == "5" && st.duration_editor.roll_from == "10"
+    settings_input(mut scene, mut st, .Activate { id: step.child("dec") })
+    assert st.config.card_duration_secs == 4u32 && st.duration_editor.roll_from == "5"
+}
+
+test "stepper limits and custom steps do not round manually entered values" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    st.capture_options.fields = [capture_field("Capture", "ScrollDelay", "Settle time", .Number, 100i32, 5000i32)]
+    capture_set(mut st.capture_options, 0u64, "123")
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 640.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let row = settings_content_body_id().child("section_0_0").child("options").child("ScrollDelay")
+    let body = row.child("number").child("body")
+    settings_input(mut scene, mut st, .Activate { id: body.child("inc") })
+    assert capture_value(st.capture_options, "ScrollDelay") == "173"
+    settings_input(mut scene, mut st, .Activate { id: body.child("dec") })
+    settings_input(mut scene, mut st, .Activate { id: body.child("dec") })
+    assert capture_value(st.capture_options, "ScrollDelay") == "100"
+    let seq = st.capture_options.editors[0].roll_seq
+    settings_input(mut scene, mut st, .Activate { id: body.child("dec") })
+    assert st.capture_options.editors[0].roll_seq == seq
+    assert next_number("-1", -5i32, -100i32, 100i32) == "-6"
+    assert step_timecode("01:59:59.250", 1i32) == "02:00:00.250"
+    assert step_timecode("00:00.200", -1i32) == "00:00"
+    assert step_timecode("2.5", -1i32) == "1.5"
+}
+
+test "studio stepper decorations stay out of the dialog response" {
+    let st = AppState.new(default_config())
+    let fields: Vec<StudioField> = [StudioField { kind: "input", numeric: true, label: "Frames", value: "9", choices: [],
+        min: 1i32, max: 999999i32, step: 5i32, prefix: "No. ", suffix: " frames" }]
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", title: "Video", body: "", width: 520u32,
+        height: 400u32, fields: move fields, buttons: ["Cancel", "Save"] })
+    let scene = ui.Scene.open<Msg>(2048u64, 520.0, 400.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    let step = ui.key("dialog_1").child("viewport").child("fields").child("field_0").child("number").child("body")
+    let .Some(r) = scene.rect_of(step) else { assert false; return }
+    assert r.w > 100.0 && r.x + r.w <= 500.0
+    scene.input_with(mut st, .Activate { id: step.child("inc") }, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    assert studio_form_response(st.dialogs[0]) == "[\"14\"]"
+}
+
 fn preset_input_scene(mut st: AppState) -> ui.Scene<Msg> {
     st.active_tab = .Presets
     let cmds = ui.Cmds.new<Msg>()
@@ -63,6 +133,39 @@ test "text input double click selects a word and triple click selects the full l
     assert st.preset_draft.editors[0].text.selected() == "Web export"
 }
 
+fn assert_input_result(scene: view ui.Scene<Msg>, field: ui.Id, preview: ui.Id) {
+    let .Some(input) = scene.rect_of(field) else { assert false; return }
+    let .Some(result) = scene.rect_of(preview.child("field").child("preview")) else { assert false; return }
+    assert result.w > 0.0 && result.w <= input.w + 1.0
+    assert std.f32.abs(result.x - input.x) < 0.6
+    assert result.y >= input.y + input.h && result.y <= input.y + input.h + 10.0
+}
+
+test "capture filename results start under the field without moving the label or token button" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.capture_options = capture_fixture()
+    for page in [0u64, 2u64] {
+        capture_page(mut st.capture_options, page)
+        st.capture_options.fields = [capture_field("Saving", "Pattern", "Filename", .Pattern)]
+        st.capture_options.example = "A long screenshot name that must fit under the field 2026-12-26 22-32-49.png"
+        for width in [740.0f32, 900.0] {
+            let scene = ui.Scene.open<Msg>(4096u64, width, 900.0)
+            let sh = ui.FakeShell {}
+            let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+            let options = settings_content_body_id().child("section_${page}_0").child("options")
+            let row = options.child("Pattern")
+            let entry = row.child("entry")
+            assert_input_result(scene, entry.child("input"), options.child("Pattern_result"))
+            let .Some(r) = scene.rect_of(entry.child("input")) else { assert false; return }
+            for id in [row.child("icon"), row.child("labels").child("title"), entry.child("browse")] {
+                let .Some(part) = scene.rect_of(id) else { assert false; return }
+                assert std.f32.abs(part.y + part.h * 0.5 - r.y - r.h * 0.5) < 0.6
+            }
+        }
+    }
+}
+
 test "text input clipboard goes to the focused filename and leaves image paste available after blur" {
     let st = AppState.new(default_config())
     st.active_tab = .Convert
@@ -70,7 +173,12 @@ test "text input clipboard goes to the focused filename and leaves image paste a
     let scene = ui.Scene.open<Msg>(2048u64, 900.0, 1800.0)
     let sh = ui.FakeShell {}
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
-    let id = settings_content_body_id().child("export_card").child("export").child("name").child("pattern")
+    let body = settings_content_body_id()
+    let export = body.child("export_card").child("export")
+    let id = export.child("name").child("pattern")
+    assert_input_result(scene, id, export.child("name_result"))
+    let frame = body.child("sec_frame").child("frame_options")
+    assert_input_result(scene, frame.child("resize").child("bounds"), frame.child("resize_result"))
     settings_input(mut scene, mut st, .Focus { id })
     assert scene.focused() == id && input_active(st.converter)
     scene.clipboard = "Résumé"

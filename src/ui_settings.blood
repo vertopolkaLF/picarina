@@ -116,11 +116,11 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             if state.active_tab == .Presets && state.preset_editor_open {
                 v.key(.Escape, ui.Mods {}, .CancelPreset)
             } else if state.active_tab == .Capture {
-                if state.capture_options.editing is .Some(_) {
+                if state.capture_options.editing is .Some(index) && state.capture_options.fields[index].kind != .Number {
                     v.key(.Enter, ui.Mods {}, .CommitCaptureInput)
                 }
             } else {
-                if state.active_tab != .Convert || !input_active(state.converter) {
+                if !state.duration_editor.focused && (state.active_tab != .Convert || !input_active(state.converter)) {
                     v.key(.Char { ch: 118u32 }, ctrl, .ConverterPasteClipboard)
                 }
                 v.key(.Char { ch: 111u32 }, ctrl, .ConverterOpenFile)
@@ -519,15 +519,7 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
                         "Notification duration",
                         "How long completed cards stay visible.",
                     ) { mut v =>
-                        draw_stepper(
-                            mut v,
-                            state.btn_fx,
-                            state.icons,
-                            "dur_step",
-                            "${state.config.card_duration_secs} s",
-                            .AdjustCardDuration { delta: -1i32 },
-                            .AdjustCardDuration { delta: 1i32 },
-                        )
+                        draw_duration_stepper(mut v, state, "dur_step")
                     }
                 }
             }
@@ -747,21 +739,28 @@ priv fn draw_export_options(state: view AppState, mut v: ui.View<Msg>) {
                 if custom { draw_btn_secondary(mut v, state.btn_fx, "reset", "Reset", .ConverterDefaultFolder) }
                 draw_btn_secondary(mut v, state.btn_fx, "choose", "Choose folder", .ConverterChooseFolder)
             }
-            v.row("name", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                v.text_box("label", if batch { "File names" } else { "File name" }, .Fixed { pt: 72.0 }, .Hug, label)
+            let label_w = 72.0
+            let spacing = 8.0
+            v.row("name", ui.Box { w: .Fill, h: .Hug, gap: spacing, align: .Center }) { mut v =>
+                v.text_box("label", if batch { "File names" } else { "File name" }, .Fixed { pt: label_w }, .Hug, label)
                 let hint = if !batch && conv.source is .Some(src) { src.stem.clone() } else { "Keep original names" }
                 form_input(mut v, conv, "pattern", hint, .Pattern, .Fill, 32.0)
                 v.text("extension", ".$ext", label)
             }
-            if batch {
-                v.text("help", "A base name adds numbers. Use {name} for the original and {n} for 001, 002, 003.", muted)
+            let name = if batch {
                 let (_, planned) = split_dir_and_stem(batch_output_path(conv, 0u64))
-                let preview = fit_label(mut v, "Preview: $planned.$ext", font, width)
-                v.text("preview", preview, label)
+                "$planned.$ext"
             } else if conv.source is .Some(src) {
                 let stem = export_stem(conv.name_pattern, src.stem, 0u64, false)
-                let preview = fit_label(mut v, "Preview: $stem.$ext", font_caption(), width)
-                v.text("preview", preview, muted)
+                "$stem.$ext"
+            } else { "" }
+            if !name.is_empty() {
+                let controls_w = width - label_w - spacing
+                let preview = fit_filename_preview(mut v, name, controls_w - spacing - v.measure_text(".$ext", font))
+                draw_input_result(mut v, "name_result", preview, controls_w, ui.Insets.all(0.0))
+            }
+            if batch {
+                v.text("help", "A base name adds numbers. Use {name} for the original and {n} for 001, 002, 003.", muted)
             }
             v.text("safe", "Existing files are kept. Conflicting names get a suffix.", muted)
         }

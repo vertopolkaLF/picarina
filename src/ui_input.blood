@@ -2,6 +2,7 @@ namespace picarina
 
 @derive(Copy, Eq)
 pub enum InputTarget {
+    CardDuration
     Studio { pub id: u64, pub index: u64 }
     Capture { pub index: u64 }
     PresetName
@@ -15,6 +16,8 @@ pub struct InputEditor {
     pub target: InputTarget
     pub text: ui.TextField = ui.TextField {}
     pub focused: bool = false
+    pub roll_from: str = ""
+    pub roll_seq: u64 = 0u64
 }
 
 pub enum InputEdit {
@@ -41,7 +44,7 @@ fn input_value(c: view ManualConverterState, target: InputTarget) -> str {
             }
             if n == 0u32 { "" } else { "$n" }
         }
-        .Studio { .. } | .Capture { .. } | .Rename { .. } => ""
+        .CardDuration | .Studio { .. } | .Capture { .. } | .Rename { .. } => ""
     }
 }
 
@@ -67,6 +70,15 @@ fn update_form_input(mut c: ManualConverterState, target: InputTarget, move even
         c.editors[i].text = ui.TextField {}
         c.editors[i].text.set(raw)
     }
+    if target is .Number { .. } {
+        if event is .Focus {
+            c.editors[i].text.select_all()
+            c.editors[i].roll_from = raw.clone()
+        }
+        if event is .Blur && c.editors[i].focused && c.editors[i].roll_from != raw {
+            c.editors[i].roll_seq += 1u64
+        }
+    }
     if event is .Focus || event is .Press { .. } { c.editors[i].focused = true }
     if event is .Blur { c.editors[i].focused = false }
     if !apply_input_event(mut c.editors[i].text, move event) { return }
@@ -81,16 +93,29 @@ fn update_form_input(mut c: ManualConverterState, target: InputTarget, move even
         }
         .Hex => edit_parameters(mut c, .SetBgHex { hex: move value })
         .Number { field } => edit_parameters(mut c, .Number { field, text: move value })
-        .Studio { .. } | .Capture { .. } | .Rename { .. } => ()
+        .CardDuration | .Studio { .. } | .Capture { .. } | .Rename { .. } => ()
     }
 }
 
 fn update_text_input(mut state: AppState, target: InputTarget, move event: InputEdit) {
-    if target is .Studio { id, index } {
+    if target is .CardDuration {
+        duration_input(mut state, move event)
+    } else if target is .Studio { id, index } {
         if studio_dialog_index(state, id) is .Some(i) && index < state.dialogs[i].editors.len() {
             let focused = event is .Focus || event is .Press { .. }
+            if state.dialogs[i].form.fields[index].numeric {
+                if event is .Focus {
+                    state.dialogs[i].editors[index].text.select_all()
+                }
+                if event is .Blur && state.dialogs[i].editors[index].focused {
+                    let before = state.dialogs[i].form.fields[index].value.clone()
+                    let after = state.dialogs[i].editors[index].text.value.clone()
+                    roll_number(mut state.dialogs[i].editors[index], before, after)
+                }
+            }
             if focused { state.dialogs[i].editors[index].focused = true }
             if event is .Blur {
+                if !state.dialogs[i].editors[index].focused { return }
                 state.dialogs[i].editors[index].focused = false
                 if state.dialogs[i].editors[index].text.value != state.dialogs[i].form.fields[index].value {
                     edit_studio_dialog(mut state, id, .Commit)
@@ -165,15 +190,23 @@ fn input_hit(mut v: ui.View<Msg>, text: view ui.TextField, font: ui.Font, x: f32
 }
 
 fn draw_text_input(mut v: ui.View<Msg>, key: str, hint: str, target: InputTarget, text: view ui.TextField,
-    width: ui.Sizing, height: f32, focused: bool, opacity: f32 = 1.0) {
-    let pad = input_padding(height)
+    width: ui.Sizing, height: f32, focused: bool, opacity: f32 = 1.0, numeric: bool = false) {
+    let pad = if numeric { ui.Insets.xy(3.0, (height - 16.0) * 0.5) } else { input_padding(height) }
     let base = input_style(text)
-    let style = v.style(ui.Style {
+    if numeric && focused && width is .Fixed { pt } {
+        pad.left = std.num.max(3.0, (pt - v.measure_text(text.value, base.font)) * 0.5)
+    }
+    let style = if numeric { v.style(ui.Style {
+        bg: .Some(c_rgb(0u32, 0.0))
+        color: .Some(c_rgb(COL_TEXT, if focused { 1.0 } else { 0.0 }))
+        caret_ink: .Some(c_rgb(COL_TEXT))
+        font: base.font, pad
+    }) } else { v.style(ui.Style {
         corners: .Capsule
         border: .Some(c_rgb(if focused { 0x719FF8u32 } else { COL_BORDER_STRONG }))
         border_w: 1.0
         pad, opacity, ..base
-    })
+    }) }
     v.text_field(key, hint, text, ui.FieldSpec { w: width, h: .Fixed { pt: height }, style }) { move change =>
         .InputEdit { target, event: .Change { change: move change } }
     }
@@ -185,12 +218,31 @@ fn draw_text_input(mut v: ui.View<Msg>, key: str, hint: str, target: InputTarget
     }
     v.on_input { move ev =>
         match ev.kind {
-            .Down { button: .Left, .. } => .Send(.InputEdit { target, event: .Press { at, x: ev.x, extend: ev.mods.shift, time: ev.time_ns } })
+            .Down { button: .Left, .. } => if numeric && !focused {
+                .Send(.InputEdit { target, event: .Focus })
+            } else { .Send(.InputEdit { target, event: .Press { at, x: ev.x, extend: ev.mods.shift, time: ev.time_ns } }) }
             .Move => if text.pointer.down { .Send(.InputEdit { target, event: .Drag { at } }) } else { .Pass }
             .Up { button: .Left } | .Cancel => .Send(.InputEdit { target, event: .Release })
             .Focus => .Send(.InputEdit { target, event: .Focus })
             .Blur => .Send(.InputEdit { target, event: .Blur })
             _ => .Pass
+        }
+    }
+}
+
+fn fit_filename_preview(mut v: ui.View<Msg>, name: str, width: f32) -> str {
+    let font = font_caption()
+    let ext = path_extension(name)
+    if ext.is_empty() { return fit_label(mut v, name, font, width) }
+    let stem = slice_str(name, 0u64, name.len() - ext.len() - 1u64)
+    let fitted = fit_label(mut v, stem, font, width - v.measure_text(".$ext", font))
+    "$fitted.$ext"
+}
+
+fn draw_input_result(mut v: ui.View<Msg>, key: str, result: str, controls_w: f32, pad: ui.Insets) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, justify: .End, pad }) { mut v =>
+        v.row("field", ui.Box { w: .Fixed { pt: controls_w }, h: .Hug }) { mut v =>
+            v.text("preview", result, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TINT)) }))
         }
     }
 }

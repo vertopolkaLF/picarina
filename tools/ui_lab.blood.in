@@ -105,7 +105,7 @@ fn lab_controls(s: view AppState, mut v: ui.View<Msg>) {
         }
     }
     lab_row(mut v, s, "draw_stepper", "Stepper") { mut v =>
-        draw_stepper(mut v, fx, s.icons, "step", "${s.config.card_duration_secs} s", .AdjustCardDuration { delta: -1i32 }, .AdjustCardDuration { delta: 1i32 })
+        draw_duration_stepper(mut v, s, "step")
     }
     lab_row(mut v, s, "draw_smooth_slider", "Slider") { mut v =>
         v.row("range", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>

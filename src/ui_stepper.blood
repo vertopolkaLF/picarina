@@ -1,0 +1,279 @@
+namespace picarina
+
+// Only the bare value goes through the editor and into persisted settings.
+struct StepperSpec {
+    low: i32
+    high: i32
+    step: i32 = 1i32
+    prefix: str = ""
+    suffix: str = ""
+    empty: str = ""
+    timecode: bool = false
+}
+
+const STEPPER_END_WIDTH: f32 = 32.0
+
+fn stepper_center_width(mut v: ui.View<Msg>, spec: view StepperSpec, value: str) -> f32 {
+    let font = font_medium(12.2)
+    if value.is_empty() { return std.num.max(36.0, v.measure_text(spec.empty, font) + 4.0) }
+    let units = v.measure_text(spec.prefix, font) + v.measure_text(spec.suffix, font)
+    // Size to the visible digits, never the largest possible value in the range.
+    let digits = std.num.min(value.len(), if spec.timecode { 16u64 } else { 11u64 })
+    std.num.max(36.0, units + digits.to_f32() * v.measure_text("0", font) + 4.0)
+}
+
+fn capture_stepper(f: view CaptureField) -> StepperSpec {
+    let unit = match f.key {
+        "Delay" | "Interval" | "PreRoll" => " s"
+        "Pointer.Duration" | "ScrollDelay" => " ms"
+        "PinScale" | "PinStep" | "PinOpacity" | "PinFade" | "Pointer.Opacity" | "Quality" => "%"
+        "ThumbnailSize" | "Frame.Padding" | "Frame.Radius" | "Frame.Shadow" | "Pointer.Radius" | "PinMini" | "ScrollLimit" => " px"
+        "Fps" | "GifFps" => " fps"
+        _ => ""
+    }
+    let step = match f.key {
+        "Pointer.Duration" | "ScrollDelay" => 50i32
+        "ScrollLimit" => 256i32
+        _ => 1i32
+    }
+    StepperSpec { low: f.low, high: f.high, step, suffix: unit }
+}
+
+fn next_number(raw: str, delta: i32, low: i32, high: i32) -> str {
+    let current = try { std.num.parse_i64(raw.trim())? } catch { _ => 0i64 }
+    let base = std.num.clamp(current, low.to_i64(), high.to_i64())
+    let next = std.num.clamp(base + delta.to_i64(), low.to_i64(), high.to_i64())
+    "$next"
+}
+
+// Tool dialogs accept either seconds or [hh:]mm:ss with optional fractional seconds.
+fn clock_parts(value: str) -> Option<(i64, str, u64)> {
+    let raw = value.trim()
+    let end = raw.len()
+    for i in 0u64..raw.len() {
+        let b = raw.byte(i)
+        if (b == 46u8 || b == 44u8) && end == raw.len() { end = i }
+        else if b == 58u8 && i < end { continue }
+        else if b < 48u8 || b > 57u8 { return .None }
+    }
+    let parts = slice_str(raw, 0u64, end).split(":")
+    if parts.len() > 3u64 { return .None }
+    let seconds = 0i64
+    for part in parts {
+        let n = try { std.num.parse_i64(part)? } catch { _ => return .None }
+        if n > 2147483647i64 { return .None }
+        seconds = seconds * 60i64 + n
+    }
+    .Some((seconds, slice_str(raw, end, raw.len()), parts.len()))
+}
+
+fn clock_pair(n: i64) -> str {
+    if n < 10i64 { "0$n" } else { "$n" }
+}
+
+fn step_timecode(raw: str, delta: i32) -> str {
+    let .Some((seconds, fraction, parts)) = clock_parts(raw) else { return raw.clone() }
+    let next = std.num.max(0i64, seconds + delta.to_i64())
+    let tail = if seconds + delta.to_i64() < 0i64 { "" } else { fraction }
+    if parts == 1u64 { return "$next$tail" }
+    let ss = clock_pair(next % 60i64)
+    if parts == 2u64 { return "${clock_pair(next / 60i64)}:$ss$tail" }
+    let mm = clock_pair(next / 60i64 % 60i64)
+    "${clock_pair(next / 3600i64)}:$mm:$ss$tail"
+}
+
+fn roll_number(mut editor: InputEditor, before: str, after: str) {
+    if before == after { return }
+    editor.roll_from = before.clone()
+    editor.roll_seq += 1u64
+}
+
+fn set_number(mut editor: InputEditor, raw: str, next: str) {
+    roll_number(mut editor, raw, next)
+    editor.text.set(next)
+    editor.focused = false
+}
+
+fn duration_input(mut state: AppState, move event: InputEdit) {
+    let raw = "${state.config.card_duration_secs}"
+    if !state.duration_editor.focused && state.duration_editor.text.value != raw {
+        state.duration_editor.text.set(raw)
+    }
+    if event is .Focus { state.duration_editor.text.select_all() }
+    if event is .Focus || event is .Press { .. } { state.duration_editor.focused = true }
+    let blur = event is .Blur
+    let _ = apply_input_event(mut state.duration_editor.text, move event)
+    if !blur || !state.duration_editor.focused { return }
+    let n = try { std.num.parse_i64(state.duration_editor.text.value.trim())? } catch { _ => 0i64 }
+    if n < 1i64 || n > 15i64 {
+        set_number(mut state.duration_editor, raw, raw)
+        push_toast(mut state, "Notification duration must be between 1 and 15 seconds.", true)
+        return
+    }
+    set_number(mut state.duration_editor, raw, "$n")
+    if state.config.card_duration_secs != n.to_u32() {
+        state.config.card_duration_secs = n.to_u32()
+        state.pending_config_save = true
+    }
+}
+
+fn step_frame(mut c: ManualConverterState, field: FrameField, delta: i32) {
+    if c.batch.running { return }
+    let target = InputTarget.Number { field }
+    let raw = input_value(c, target)
+    let next = next_number(raw, delta, 0i32, 999999i32)
+    if next == "0" { next = "" }
+    if next == raw { return }
+    let i = 0u64
+    while i < c.editors.len() && c.editors[i].target != target { i += 1u64 }
+    if i == c.editors.len() { c.editors.push(InputEditor { target }) }
+    set_number(mut c.editors[i], raw, next)
+    edit_parameters(mut c, .Number { field, text: move next })
+}
+
+fn step_number(mut state: AppState, target: InputTarget, delta: i32, low: i32, high: i32) {
+    match target {
+        .CardDuration => {
+            let raw = "${state.config.card_duration_secs}"
+            let next = std.num.clamp(state.config.card_duration_secs.to_i32() + delta, 1i32, 15i32).to_u32()
+            if next == state.config.card_duration_secs { return }
+            set_number(mut state.duration_editor, raw, "$next")
+            state.config.card_duration_secs = next
+            state.pending_config_save = true
+        }
+        .Capture { index } => {
+            if !state.capture_options.ready || index >= state.capture_options.fields.len() { return }
+            if state.capture_options.fields[index].kind != .Number { return }
+            commit_capture_input(mut state)
+            let raw = capture_value(state.capture_options, state.capture_options.fields[index].key)
+            let next = next_number(raw, delta, low, high)
+            if next == raw { return }
+            let i = capture_editor(mut state.capture_options, index)
+            set_number(mut state.capture_options.editors[i], raw, next)
+            capture_set(mut state.capture_options, index, next)
+        }
+        .Number { field } => {
+            if state.preset_editor_open { step_frame(mut state.preset_draft, field, delta) }
+            else { step_frame(mut state.converter, field, delta) }
+        }
+        .Studio { id, index } => {
+            let .Some(i) = studio_dialog_index(state, id) else { return }
+            if index >= state.dialogs[i].editors.len() { return }
+            let raw = state.dialogs[i].editors[index].text.value.clone()
+            let f = state.dialogs[i].form.fields[index]
+            if f.max == -1i32 && !f.numeric {
+                let code = 100u32 + f.min.to_u32() + if delta > 0i32 { 1u32 } else { 0u32 }
+                edit_studio_dialog(mut state, id, .Answer { code })
+                return
+            }
+            let next = if f.timecode { step_timecode(raw, delta) } else { next_number(raw, delta, low, high) }
+            if next == raw { return }
+            set_number(mut state.dialogs[i].editors[index], raw, next)
+            edit_studio_dialog(mut state, id, .Commit)
+        }
+        _ => ()
+    }
+}
+
+fn stepper_glyph(mut v: ui.View<Msg>, text: str, x: f32, w: f32, y: f32, opacity: f32) {
+    if text.is_empty() || opacity <= 0.0 { return }
+    let _ = v.paint_text(text, ui.PaintText {
+        at: ui.Rect.new(x, 0.0, w, 24.0)
+        font: font_medium(12.2), color: c_rgb(COL_TEXT, opacity)
+        pin_x: .Center, pin_y: .Center, shift_y: y, fade_y: 3.0
+    })
+}
+
+// Compare from the units place so a carry never sends unchanged digits spinning.
+fn paint_stepper_value(mut v: ui.View<Msg>, spec: view StepperSpec, value: str, previous: str, remaining: f32, width: f32) {
+    let font = font_medium(12.2)
+    if value.is_empty() {
+        stepper_glyph(mut v, spec.empty, 0.0, width, 0.0, 0.67)
+        return
+    }
+    let .Some(last) = numeric_position(value, spec.timecode) else {
+        stepper_glyph(mut v, value, 0.0, width, 0.0, 1.0)
+        return
+    }
+    let first: Option<i64> = .None
+    if remaining > 0.001 { first = numeric_position(previous, spec.timecode) }
+    let before = if first is .Some(_) { previous } else { value }
+    let n = value.len()
+    let m = before.len()
+    let digit = v.measure_text("0", font)
+    let prefix = v.measure_text(spec.prefix, font)
+    let suffix = v.measure_text(spec.suffix, font)
+    let count = lerpf(n.to_f32(), m.to_f32(), remaining)
+    // PaintText pins each run's center to the capsule center before applying x.
+    let left = -(count * digit + prefix + suffix) * 0.5
+    let right = left + prefix + count * digit
+    stepper_glyph(mut v, spec.prefix, left + prefix * 0.5, prefix, 0.0, 1.0)
+    stepper_glyph(mut v, spec.suffix, right + suffix * 0.5, suffix, 0.0, 1.0)
+    let distance = if last >= (first ?? 0i64) { 19.0 } else { -19.0 }
+    for i in 0u64..std.num.max(n, m) {
+        let x = right - (i.to_f32() + 0.5) * digit
+        let old = if i < m { slice_str(before, m - i - 1u64, m - i) } else { "" }
+        let new = if i < n { slice_str(value, n - i - 1u64, n - i) } else { "" }
+        if old == new {
+            stepper_glyph(mut v, new, x, digit, 0.0, 1.0)
+        } else {
+            stepper_glyph(mut v, old, x, digit, -distance * (1.0 - remaining), remaining)
+            stepper_glyph(mut v, new, x, digit, distance * remaining, 1.0 - remaining)
+        }
+    }
+}
+
+fn numeric_position(value: str, timecode: bool) -> Option<i64> {
+    // Only split ASCII numbers into individual glyphs, including pasted timecodes.
+    if value.len() > 24u64 || value.trim() != value { return .None }
+    if timecode {
+        let .Some((seconds, _, _)) = clock_parts(value) else { return .None }
+        return .Some(seconds)
+    }
+    let n = try { std.num.parse_i64(value)? } catch { _ => return .None }
+    .Some(n)
+}
+
+fn draw_stepper_center(mut v: ui.View<Msg>, spec: view StepperSpec, editor: view InputEditor, width: f32) {
+    let face = v.style(ui.Style { clip_children: true })
+    v.stack("val_box", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 24.0 }, style: face }) { mut v =>
+        let seq = editor.roll_seq.to_f32()
+        let left = ui.clamp01(seq - v.spring("digits", seq, TOKEN_UI))
+        if editor.focused {
+            v.key(.Enter, ui.Mods {}, .FinishNumber { target: editor.target })
+        } else {
+            paint_stepper_value(mut v, spec, editor.text.value, editor.roll_from, left, width)
+        }
+        draw_text_input(mut v, "input", "", editor.target, editor.text, .Fixed { pt: width }, 24.0, editor.focused, 1.0, true)
+    }
+}
+
+fn settings_stepper(mut v: ui.View<Msg>, state: view AppState, key: str, spec: view StepperSpec,
+    target: InputTarget, value: str, editors: view Vec<InputEditor>) {
+    let minus = IconAtlas.get(state.icons, .Minus, .Primary)
+    let plus = IconAtlas.get(state.icons, .Plus, .Primary)
+    for i in 0u64..editors.len() {
+        let ed = editors[i]
+        if ed.target == target && (ed.focused || ed.text.value == value) {
+            draw_stepper(mut v, state.btn_fx, minus, plus, key, spec, ed)
+            return
+        }
+    }
+    let ed = InputEditor { target }
+    if !value.is_empty() { ed.text.set(value) }
+    draw_stepper(mut v, state.btn_fx, minus, plus, key, spec, ed)
+}
+
+fn draw_duration_stepper(mut v: ui.View<Msg>, state: view AppState, key: str) {
+    let minus = IconAtlas.get(state.icons, .Minus, .Primary)
+    let plus = IconAtlas.get(state.icons, .Plus, .Primary)
+    let spec = StepperSpec { low: 1i32, high: 15i32, suffix: " s" }
+    let value = "${state.config.card_duration_secs}"
+    if state.duration_editor.focused || state.duration_editor.text.value == value {
+        draw_stepper(mut v, state.btn_fx, minus, plus, key, spec, state.duration_editor)
+    } else {
+        let ed = InputEditor { target: .CardDuration }
+        ed.text.set(value)
+        draw_stepper(mut v, state.btn_fx, minus, plus, key, spec, ed)
+    }
+}

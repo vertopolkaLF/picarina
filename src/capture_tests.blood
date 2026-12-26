@@ -68,14 +68,16 @@ test "Capture controls save immediately and inputs only commit on Enter or blur"
     let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
     let sh = ui.FakeShell {}
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
-    let id = settings_content_body_id().child("section_0_0").child("options").child("Delay").child("input")
+    let id = settings_content_body_id().child("section_0_0").child("options").child("Delay").child("number").child("body").child("val_box").child("input")
     settings_input(mut scene, mut st, .Focus { id })
+    assert scene.focused() == id && st.capture_options.editors[0].focused
     settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
     settings_input(mut scene, mut st, .Commit { text: "17" })
     assert capture_value(st.capture_options, "Delay") == "1" && !st.capture_options.pending_write
     settings_input(mut scene, mut st, .Key { key: .Enter })
     assert capture_value(st.capture_options, "Delay") == "17" && st.capture_options.pending_write
     st.capture_options.pending_write = false
+    settings_input(mut scene, mut st, .Focus { id })
     settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
     settings_input(mut scene, mut st, .Commit { text: "18" })
     assert !st.capture_options.pending_write
@@ -90,6 +92,7 @@ test "Capture controls save immediately and inputs only commit on Enter or blur"
     assert !st.capture_options.pending_write && st.status_toast_error
     assert capture_value(st.capture_options, "Delay") == "18"
     assert st.capture_options.editors[0].text.value == "18"
+    settings_input(mut scene, mut st, .Focus { id })
     settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })
     settings_input(mut scene, mut st, .Commit { text: "20" })
     update_app(mut st, .SelectTab { tab: .Viewer }, mut cmds)

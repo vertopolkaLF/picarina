@@ -97,10 +97,15 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
     let hint = if f.key == "SeparateAudio" { "Both are recorded. Choose audio before saving." }
         else if f.key == "AudioMode" && capture_value(c, "SeparateAudio") == "true" { "Default mix for export" }
         else if f.kind == .Number { capture_hint(f, c.page) } else { "" }
-    draw_setting_row(mut v, f.key, state.icons, capture_icon(f), f.label, hint) { mut v =>
+    let button = if f.kind == .Pattern { "Tokens" } else if f.kind == .Audio { "Find inputs" } else { "Browse" }
+    let input_w = if f.kind == .Pattern || f.kind == .Audio || f.kind == .Folder || f.kind == .Exe || f.kind == .Model {
+        width - std.f32.ceil(v.measure_text(button, font_button())) - 42.0
+    } else { width }
+    let result = if f.kind == .Pattern { fit_filename_preview(mut v, c.example, input_w) } else { "" }
+    draw_setting_row_with_result(mut v, f.key, state.icons, capture_icon(f), f.label, hint, result, width) { mut v =>
         match f.kind {
             .Switch => draw_pill_switch(mut v, state.btn_fx, "switch", value == "true", .CaptureOption { action })
-            .Number => capture_text_box(mut v, c, index, value, 94.0)
+            .Number => settings_stepper(mut v, state, "number", capture_stepper(f), .Capture { index }, value, c.editors)
             .Choice => capture_dropdown(state, mut v, capture_choice_label(f.key, capture_display(f.key, value)), std.num.min<f32>(width, 198.0), .Some(index))
             .Color => {
                 let color = parse_hex_rgb(value) ?? 0u32
@@ -114,8 +119,6 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
             }
             .Text => capture_text_box(mut v, c, index, value, width)
             _ => {
-                let button = if f.kind == .Pattern { "Tokens" } else if f.kind == .Audio { "Find inputs" } else { "Browse" }
-                let input_w = width - v.measure_text(button, font_button()) - 42.0
                 v.row("entry", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     capture_text_box(mut v, c, index, value, input_w)
                     let click = if f.kind == .Pattern || f.kind == .Audio {
@@ -124,14 +127,6 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
                     draw_btn_secondary(mut v, state.btn_fx, "browse", button, .CaptureOption { action: click })
                 }
             }
-        }
-    }
-    if f.kind == .Pattern {
-        let room = settings_group_width(v.width()) - 78.0
-        let example = fit_label(mut v, c.example, font_caption(), room)
-        let pad = ui.Insets { left: 60.0, right: 16.0, top: 0.0, bottom: 12.0, specified: true }
-        v.row("example", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
-            v.text("name", example, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TINT)) }))
         }
     }
 }

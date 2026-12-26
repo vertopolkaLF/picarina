@@ -72,7 +72,7 @@ pub(super) fn before_after(before: &RgbaImage, after: &RgbaImage, prefs: &Value)
             "Before / after GIF",
             &error,
             vec![
-                field_input("Frame delay (ms)", &delay, true),
+                number_field("Frame delay", &delay, 20..=600_000, 10, " ms"),
                 field_switch("Loop continuously", loop_anim, true),
                 field_label(
                     "The first frame includes the original image. Check it for sensitive details before sharing.",
@@ -127,7 +127,7 @@ fn make_gif(prefs: &Value) -> Res<()> {
                 vec![
                     field_choice("", selected, &refs, true),
                     field_buttons(0, &["Up", "Down"]),
-                    field_input("Frame delay (ms)", delay, true),
+                    number_field("Frame delay", delay, 20..=600_000, 10, " ms"),
                     field_switch("Loop continuously", loop_anim, true),
                 ],
                 &["Cancel", "Save as"],
@@ -300,6 +300,18 @@ pub(self) fn field_label(text: &str) -> Value {
         "max": 100,
         "choices": []
     })
+}
+
+fn media_number(label: &str, value: &str, min: i32, max: i32, unit: &str, enabled: bool) -> Value {
+    let mut field = number_field(label, value, min..=max, 1, unit);
+    field["enabled"] = json!(enabled);
+    field
+}
+
+fn time_field(label: &str, value: &str) -> Value {
+    let mut field = number_field(label, value, 0..=i32::MAX, 1, "");
+    field["timecode"] = json!(true);
+    field
 }
 
 pub(self) fn field_input(label: &str, value: &str, enabled: bool) -> Value {

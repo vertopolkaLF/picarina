@@ -31,15 +31,15 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
             fields.extend([
                 choose("Preset", &recipes, 0),
                 choose("Effect", FILTER_NAMES, 1),
-                entry("Strength", 20),
+                number_field("Strength", 20, -100..=100, 1, ""),
             ]);
             "Batch effects"
         }
         "watermark" => {
             fields.extend([
                 entry("Watermark", ""),
-                entry("Opacity (%)", 80),
-                entry("Font size", 22),
+                number_field("Opacity", 80, 0..=100, 1, "%"),
+                number_field("Font size", 22, 1..=512, 1, " px"),
             ]);
             "Watermark images"
         }
@@ -49,13 +49,13 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
         }
         "remove-meta" => "Remove metadata",
         "thumbnails" => {
-            fields.push(entry("Longest side", 320));
+            fields.push(number_field("Longest side", 320, 1..=16384, 1, " px"));
             "Make thumbnails"
         }
         _ => {
             fields.extend([
-                entry("Maximum width", 1920),
-                entry("Maximum height", 1080),
+                number_field("Maximum width", 1920, 1..=65535, 1, " px"),
+                number_field("Maximum height", 1080, 1..=65535, 1, " px"),
                 json!({"kind":"switch","label":"Keep aspect ratio","value":"true"}),
             ]);
             "Resize and convert"
@@ -148,9 +148,9 @@ fn join(paths: &[PathBuf], sheet: bool) -> Res<RgbaImage> {
         let v = ask(
             "Contact sheet",
             vec![
-                entry("Columns", 4),
-                entry("Tile size", 280),
-                entry("Gap", 12),
+                number_field("Columns", 4, 1..=60, 1, ""),
+                number_field("Tile size", 280, 32..=2048, 1, " px"),
+                number_field("Gap", 12, 0..=512, 1, " px"),
                 json!({"kind":"switch","label":"File names","value":"true"}),
             ],
             "Create",
@@ -167,7 +167,7 @@ fn join(paths: &[PathBuf], sheet: bool) -> Res<RgbaImage> {
             "Combine images",
             vec![
                 choose("Direction", &["Vertical", "Horizontal"], 0),
-                entry("Gap", 0),
+                number_field("Gap", 0, 0..=1024, 1, " px"),
             ],
             "Combine",
         )?;
@@ -249,7 +249,11 @@ fn split(prefs: &Value) -> Res<()> {
     let img = load(&path)?;
     let v = ask(
         "Split image",
-        vec![entry("Columns", 2), entry("Rows", 2), select_format(prefs)],
+        vec![
+            number_field("Columns", 2, 1..=img.width().min(100) as i32, 1, ""),
+            number_field("Rows", 2, 1..=img.height().min(100) as i32, 1, ""),
+            select_format(prefs),
+        ],
         "Choose destination",
     )?;
     let cols = number(&v[0], 1, 100.min(img.width() as usize))? as u32;
