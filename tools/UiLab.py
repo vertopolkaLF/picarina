@@ -127,7 +127,7 @@ def build():
             shutil.copytree(ROOT / ".blood/pkgs", stage / ".blood/pkgs")
         (stage / "src/lab_sites.blood").write_text(index(stage), encoding="utf8")
         shutil.copy2(LAB, stage / "src/ui_lab.blood")
-        # Use the same DirectWrite and software renderer as the installed app.
+        # Use the same DirectWrite and D3D12 renderer as the installed app.
         (stage / "tools").mkdir()
         for script in build_scripts:
             shutil.copy2(script, stage / "tools")

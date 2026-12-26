@@ -319,55 +319,35 @@ static void set_window_icons(HWND hwnd) {
 
 // ---- Hotkey & recording logic (runs on hook thread) ----
 
-static uint8_t vk_to_mod_bit(DWORD vk) {
-    switch (vk) {
-        case VK_LCONTROL:
-        case VK_RCONTROL:
-        case VK_CONTROL:
-            return PP_MOD_CTRL;
-        case VK_LMENU:
-        case VK_RMENU:
-        case VK_MENU:
-            return PP_MOD_ALT;
-        case VK_LSHIFT:
-        case VK_RSHIFT:
-        case VK_SHIFT:
-            return PP_MOD_SHIFT;
-        case VK_LWIN:
-        case VK_RWIN:
-            return PP_MOD_WIN;
-        default:
-            return 0u;
-    }
-}
-
+// Only real hook presses add modifiers. Recheck held keys to recover from
+// missed releases, including while recording with no new keyboard events.
+// The current hook event precedes the GetAsyncKeyState update for its key.
 static uint8_t refresh_mods_with_event(DWORD vk, bool is_down) {
-    uint8_t bit = vk_to_mod_bit(vk);
-    if (bit != 0u) {
-        if (is_down) {
-            g_mods |= bit;
-        } else {
-            // Only clear if neither left nor right side remains pressed.
-            bool still_down = false;
-            if (bit == PP_MOD_CTRL) {
-                still_down = ((GetAsyncKeyState(VK_LCONTROL) & 0x8000) && vk != VK_LCONTROL) ||
-                             ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) && vk != VK_RCONTROL);
-            } else if (bit == PP_MOD_ALT) {
-                still_down = ((GetAsyncKeyState(VK_LMENU) & 0x8000) && vk != VK_LMENU) ||
-                             ((GetAsyncKeyState(VK_RMENU) & 0x8000) && vk != VK_RMENU);
-            } else if (bit == PP_MOD_SHIFT) {
-                still_down = ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) && vk != VK_LSHIFT) ||
-                             ((GetAsyncKeyState(VK_RSHIFT) & 0x8000) && vk != VK_RSHIFT);
-            } else if (bit == PP_MOD_WIN) {
-                still_down = ((GetAsyncKeyState(VK_LWIN) & 0x8000) && vk != VK_LWIN) ||
-                             ((GetAsyncKeyState(VK_RWIN) & 0x8000) && vk != VK_RWIN);
-            }
-            if (!still_down) {
-                g_mods &= (uint8_t)(~bit);
+    static const struct { uint8_t bit, left, right, generic; } keys[] = {
+        {PP_MOD_CTRL, VK_LCONTROL, VK_RCONTROL, VK_CONTROL},
+        {PP_MOD_ALT, VK_LMENU, VK_RMENU, VK_MENU},
+        {PP_MOD_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_SHIFT},
+        {PP_MOD_WIN, VK_LWIN, VK_RWIN, 0},
+    };
+    uint8_t event_bit = 0;
+    for (size_t i = 0; i < ARRAYSIZE(keys); ++i) {
+        uint8_t bit = keys[i].bit;
+        DWORD left = keys[i].left, right = keys[i].right;
+        bool current = vk == left || vk == right || (vk && vk == keys[i].generic);
+        if (current) {
+            event_bit = bit;
+            if (is_down) {
+                g_mods |= bit;
+                continue;
             }
         }
+        if (!(g_mods & bit)) continue;
+        if (vk != left && GetAsyncKeyState(left) < 0) continue;
+        if (vk != right && GetAsyncKeyState(right) < 0) continue;
+        g_mods &= (uint8_t)~bit;
+        if (!current) g_mod_only_candidate = 0;
     }
-    return bit;
+    return event_bit;
 }
 
 static void stop_mod_timer(void) {
@@ -546,6 +526,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
         return CallNextHookEx(g_mouse_hook, nCode, wParam, lParam);
     }
 
+    refresh_mods_with_event(0, false);
     if (is_down) {
         g_mouse_mask |= bit;
     } else {
@@ -678,6 +659,11 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 
         case WM_TIMER:
             if (wParam == PP_TIMER_MOD_RECORD && g_recording && g_mod_timer_running) {
+                refresh_mods_with_event(0, false);
+                if (g_mods != g_mod_hold_mods) {
+                    update_mod_record_timer();
+                    return 0;
+                }
                 ULONGLONG elapsed = GetTickCount64() - g_mod_hold_start_tick;
                 if (elapsed >= 1000uLL) {
                     uint8_t captured_mods = g_mod_hold_mods;
@@ -715,6 +701,7 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 
         case PP_WM_SET_RECORD: {
             bool en = (wParam != 0u);
+            if (en) refresh_mods_with_event(0, false);
             g_recording = en;
             g_record_mouse_peak = 0u;
             g_record_mouse_mods = 0u;

@@ -84,11 +84,9 @@ g++ -D_WIN32_WINNT=0x0A00 -Wall -Wextra -municode -static release/PreviewTests.c
 
 The viewer toolbar and filmstrip use unmodified SVGs from [MingCute](https://github.com/Richard9394/MingCute) (mingcute_icon 2.9.72, Apache 2.0) in `assets/viewer`. After updating these assets, run `python tools/BuildViewerIcons.py` with Pillow and resvg-py to regenerate the embedded masks. The regular build uses the checked-in header and bundles the license with the third-party notices.
 
-Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and integrates `native/software.c` into the Blood UI Windows host. The shared package cache stays unchanged.
+Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and adjusts DirectWrite clipping to preserve glyph overhang. The shared package cache stays unchanged.
 
-For a reference build with the stock Direct3D 12 renderer, run `blood build --release`. Run `tools/Codecs.ps1 -Destination dist` separately, replacing `dist` with the directory containing the executable if needed.
-
-Blood UI handles layout and events. DirectWrite draws text, GDI presents the settings window, and `UpdateLayeredWindow` presents translucent cards. The software renderer implements the operations Picarina uses. Check renderer support before adding glass effects, complex dashed outlines, or headless PNG export.
+Blood UI renders settings, dialogs and translucent cards with Direct3D 12 and presents them through DirectComposition when available. The renderer prefers hardware and falls back to WARP if it cannot create a hardware device. Native viewer and capture controls use the same renderer offscreen. Only standalone tests use `native/software.c`.
 
 The tray process owns the system hooks and command queue. A separate instance of the same executable opens windows and converts images. It exits once the last window closes and all jobs finish. When needed, Picarina keeps the original images for repeat pastes and manual conversion in two temporary files with exclusive access and `CryptProtectMemory` protection. Windows deletes the files when their handles close.
 

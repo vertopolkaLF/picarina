@@ -1,6 +1,4 @@
-# Build Picarina against the locked Blood UI with a CPU-only Windows renderer.
-# The shared package cache remains immutable. Plain 'blood build' remains the
-# stock D3D12 reference for regression tests.
+# Use the locked Blood UI D3D12 host. Apply the DirectWrite fix in a private workspace.
 param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater, [switch]$RecordGapTest, [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab)
 if ($RecordGapTest -and ($TextTests -or $Lab -or $ViewerTests -or $SyntheticCapture -or $CodecCheck -or !$PSBoundParameters.ContainsKey('Output'))) {
     throw 'RecordGapTest requires its own explicit test output path and no other test mode'
@@ -25,7 +23,7 @@ try {
     blood pkg fetch --frozen
     if ($LASTEXITCODE) { throw 'Unable to verify locked packages' }
     $parent = [IO.Directory]::CreateDirectory("$root\dist").FullName
-    $work = [IO.Directory]::CreateDirectory("$parent\cpu-$([Guid]::NewGuid().ToString('N'))").FullName
+    $work = [IO.Directory]::CreateDirectory("$parent\ui-$([Guid]::NewGuid().ToString('N'))").FullName
     [void][IO.Directory]::CreateDirectory("$work\app")
     Copy-Item src,native "$work\app" -Recurse
     if ($RecordGapTest) { Copy-Item "$PSScriptRoot\record_gap.blood.in" "$work\app\src\gap.blood" }
@@ -101,36 +99,16 @@ float em_size = fmaxf(6.0f, (float)tr->size_milli / 16.0f);
         if ($LASTEXITCODE) { throw 'DirectWrite clipped a glyph or escaped its viewport' }
         if ($TextTests) { return }
     }
-    Copy-Item native\software.c "$ui\win\software.c"
     $pkg = [IO.File]::ReadAllText("$ui\package.blood")
-    $pkg = Replace-HostFragment $pkg 'win/d3d12_win.c' 'win/software.c'
-    $pkg = Replace-HostFragment $pkg '"d3d12", "dxgi", "dwrite", "dcomp",' '"dwrite",'
     $pkg = Replace-HostFragment $pkg '"-DCOBJMACROS"' '"-DCOBJMACROS", "-O3"'
     [IO.File]::WriteAllText("$ui\package.blood",$pkg,$utf8)
 
-    # The host must give the renderer an HWND, preserve per-pixel alpha on
-    # panels and repaint exposed settings from the last DIB on WM_PAINT.
-    $shell = [IO.File]::ReadAllText("$ui\win\shell_win.c")
-    $shell = Replace-HostFragment $shell 'bool try_dcomp = SUCCEEDED(DCompositionCreateDevice(NULL, &DCOMP_IID_Device, (void **)&dcomp_dev)) && dcomp_dev != NULL;' 'bool try_dcomp = false;'
-    $shell = Replace-HostFragment $shell 'ex_base |= WS_EX_TOPMOST | WS_EX_TOOLWINDOW;' 'ex_base |= WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED;'
-    $shell = Replace-HostFragment $shell 'if (!use_dcomp && s->ignores_mouse)' 'if (!use_dcomp && !s->is_panel && !s->is_overlay && s->ignores_mouse)'
-    $shell = Replace-HostFragment $shell 'case WM_APP_WAKE:' @'
-case WM_ERASEBKGND: return 1;
-        case WM_PAINT: {
-            PAINTSTRUCT ps;
-            HDC dc = BeginPaint(hwnd, &ps);
-            extern void pp_software_paint(UiGpu *, HDC, const RECT *);
-            if (dc && s->gpu) pp_software_paint(s->gpu, dc, &ps.rcPaint);
-            EndPaint(hwnd, &ps);
-            return 0;
-        }
-        case WM_APP_WAKE:
-'@
     if ($RecordGapTest) {
+        $shell = [IO.File]::ReadAllText("$ui\win\shell_win.c")
         # Blood exposes only 1x/2x for headless surfaces. Use the Windows 120 DPI scale.
         $shell = Replace-HostFragment $shell 's->scale = (kind & UI_WINDOW_SCALE_1X) != 0uLL ? 1.0f : 2.0f;' 's->scale = 1.25f;'
+        [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     }
-    [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
     if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$RecordGapTest -and !$Lab) {
         & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
@@ -148,7 +126,7 @@ case WM_ERASEBKGND: return 1;
 } finally {
     Pop-Location
     if ($work -and $parent -and (Split-Path -Parent $work) -eq $parent -and
-        (Split-Path -Leaf $work) -match '^cpu-[0-9a-f]{32}$') {
+        (Split-Path -Leaf $work) -match '^ui-[0-9a-f]{32}$') {
         Remove-Item -LiteralPath $work -Recurse -Force
     }
 }

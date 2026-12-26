@@ -1,10 +1,10 @@
-"""Build the real panel on a 120 DPI headless CPU surface and check glyph spacing."""
+"""Build the real panel on a 120 DPI offscreen D3D12 surface and check glyph spacing."""
 from pathlib import Path
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-WIDTH, HEIGHT = 448, 60  # 358 x 48 points at 125%, rounded by software.c
+WIDTH, HEIGHT = 448, 60  # 358 x 48 points at 125%, rounded to physical pixels
 
 
 def measure(path):

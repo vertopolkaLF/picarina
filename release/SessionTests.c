@@ -1,4 +1,10 @@
 // Exercise the real inherited-handle bridge with no system hooks or clipboard.
+#include <windows.h>
+static SHORT key_state[256];
+static HWND mouse_target;
+#define GetAsyncKeyState(vk) key_state[(vk)]
+#define CallNextHookEx(hook, code, wp, lp) 0
+#define WindowFromPoint(pt) mouse_target
 #define PP_SESSION_TEST
 #include "../native/pp_win.c"
 #include <stdio.h>
@@ -117,6 +123,86 @@ static int test_profile_menu(void) {
     const char expected[] = "T\tWorkflows\t55\t1. Review\nT\tWorkflows\t1045\t45. Фото & Art\n";
     CHECK(!data.oom && data.len == sizeof(expected)-1 && !memcmp(data.data, expected, data.len));
     free(data.data);
+    return 0;
+}
+
+static void key_event(DWORD vk, bool down) {
+    // Low-level hooks see the previous async state for the current key.
+    KBDLLHOOKSTRUCT key = {.vkCode = vk};
+    kbd_hook_proc(HC_ACTION, down ? WM_KEYDOWN : WM_KEYUP, (LPARAM)&key);
+    key_state[vk] = down ? (SHORT)0x8000 : 0;
+}
+
+static bool record_event(uint64_t kind, uint8_t mods, uint16_t vk, uint8_t mouse) {
+    uint64_t event[5] = {0};
+    return !pp_win_poll_event(event, 5, NULL, 0) && event[0] == kind &&
+           event[1] == mods && event[2] == vk && event[3] == mouse;
+}
+
+static int test_hotkey_recording(void) {
+    g_hwnd = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(g_hwnd);
+
+    // A missed Win release must not leak into a fresh recording.
+    key_event(VK_LWIN, true);
+    key_state[VK_LWIN] = 0;
+    tray_wnd_proc(g_hwnd, PP_WM_SET_RECORD, 1, 0);
+    CHECK(!g_mods);
+    key_event(VK_LCONTROL, true);
+    key_event(VK_RSHIFT, true);
+    key_event('A', true);
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_CTRL, 0, 0));
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_CTRL | PP_MOD_SHIFT, 0, 0));
+    CHECK(record_event(PP_EV_RECORD_CAPTURED, PP_MOD_CTRL | PP_MOD_SHIFT, 'A', 0));
+    key_event('A', false);
+    key_event(VK_RSHIFT, false);
+    key_event(VK_LCONTROL, false);
+
+    // A real Win chord still works when one side is released.
+    key_event(VK_RWIN, true);
+    tray_wnd_proc(g_hwnd, PP_WM_SET_RECORD, 1, 0);
+    key_event(VK_LWIN, true);
+    key_event(VK_LWIN, false);
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, 0));
+    CHECK(g_mod_timer_running && g_mods == PP_MOD_WIN);
+    key_state[VK_RWIN] = 0;
+    g_mod_hold_start_tick -= 1000;
+    tray_wnd_proc(g_hwnd, WM_TIMER, PP_TIMER_MOD_RECORD, 0);
+    CHECK(record_event(PP_EV_RECORD_LIVE, 0, 0, 0));
+    CHECK(!g_mod_timer_running && g_recording);
+
+    // Ignore a plain settings click even if Win was released between events.
+    mouse_target = g_hwnd;
+    CHECK(SetPropW(mouse_target, L"Picarina.Settings", (HANDLE)1));
+    key_event(VK_LWIN, true);
+    key_state[VK_LWIN] = 0;
+    MSLLHOOKSTRUCT mouse = {0};
+    mouse_hook_proc(HC_ACTION, WM_LBUTTONDOWN, (LPARAM)&mouse);
+    mouse_hook_proc(HC_ACTION, WM_LBUTTONUP, (LPARAM)&mouse);
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, 0));
+    CHECK(g_recording && !g_record_mouse_peak && !g_mods);
+    RemovePropW(mouse_target, L"Picarina.Settings");
+    mouse_target = NULL;
+
+    // Losing a release right before capture must also leave Escape usable.
+    tray_wnd_proc(g_hwnd, PP_WM_SET_RECORD, 1, 0);
+    key_event(VK_RWIN, true);
+    key_state[VK_RWIN] = 0;
+    key_event(VK_ESCAPE, true);
+    key_event(VK_ESCAPE, false);
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, 0));
+    CHECK(record_event(PP_EV_RECORD_CANCELLED, 0, 0, 0));
+
+    tray_wnd_proc(g_hwnd, PP_WM_SET_RECORD, 1, 0);
+    key_event(VK_LWIN, true);
+    mouse_hook_proc(HC_ACTION, WM_LBUTTONDOWN, (LPARAM)&mouse);
+    key_event(VK_LWIN, false);
+    mouse_hook_proc(HC_ACTION, WM_LBUTTONUP, (LPARAM)&mouse);
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, 0));
+    CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, PP_MOUSE_L));
+    CHECK(record_event(PP_EV_RECORD_CAPTURED, PP_MOD_WIN, 0, PP_MOUSE_L));
+    CHECK(DestroyWindow(g_hwnd));
+    g_hwnd = NULL;
     return 0;
 }
 
@@ -401,6 +487,7 @@ int main(int argc, char **argv) {
     CHECK(pp_win_set_ui_lang(0));
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;
+    CHECK(test_hotkey_recording() == 0);
     for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
         uint8_t mode[2] = {(uint8_t)i, 'w'}, message[7000] = {0};
         message[22] = (uint8_t)i;
