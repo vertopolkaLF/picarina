@@ -34,10 +34,20 @@ fn preset_index(cfg: view AppConfig, id: u64) -> Option<u64> {
 }
 
 fn preset_action_label(cfg: view AppConfig, action: HotkeyAction) -> str {
-    if action is .PastePreset { id } {
-        if preset_index(cfg, id) is .Some(i) { return "Paste: ${cfg.presets[i].name}" }
+    settings_preset_action_label(.En, cfg, action)
+}
+
+// Display only. Edited presets, serialized names and export paths stay verbatim.
+fn preset_display_name(lang: UiLang, p: view ExportPreset) -> str {
+    if lang == .Ru && p.id >= 1u64 && p.id <= 3u64 {
+        let original = starter_presets()[p.id - 1u64]
+        if p.name == original.name && p.format == original.format && p.options == original.options {
+            if p.id == 1u64 { return tr_settings_presets_starter_web(lang) }
+            if p.id == 2u64 { return tr_settings_presets_starter_avatar(lang) }
+            return tr_settings_presets_starter_under_500_kb(lang)
+        }
     }
-    action_label(action)
+    p.name.clone()
 }
 
 fn starter_presets() -> Vec<ExportPreset> {
@@ -96,7 +106,7 @@ fn apply_options(mut conv: ManualConverterState, format: OutputFormat, opts: Con
 fn save_preset(mut state: AppState) -> bool {
     let name = state.preset_draft.preset_name.trim()
     if name.is_empty() || name.len() > 48u64 {
-        push_toast(mut state, "Enter a preset name (up to 48 bytes)", true)
+        push_toast(mut state, tr_settings_presets_toast_invalid_name(state.lang), true)
         return false
     }
     let format = state.preset_draft.output_format
@@ -104,7 +114,7 @@ fn save_preset(mut state: AppState) -> bool {
     let id = 1u64
     for p in state.config.presets {
         if p.name == name && state.preset_edit_id != .Some(p.id) {
-            push_toast(mut state, "A preset with this name already exists", true)
+            push_toast(mut state, tr_settings_presets_toast_duplicate_name(state.lang), true)
             return false
         }
         id = std.num.max(id, p.id + 1u64)
@@ -130,7 +140,7 @@ fn edit_output(mut state: AppState, move edit: OutputEdit) {
         .MenuFormat { bit } => {
             let mask = state.config.menu_formats ^ bit
             if mask == 0u32 && menu_count(state.config) == 0u64 {
-                push_toast(mut state, "Keep at least one menu item", true)
+                push_toast(mut state, tr_settings_presets_toast_keep_one_menu_item(state.lang), true)
                 return
             }
             state.config.menu_formats = mask
@@ -140,7 +150,7 @@ fn edit_output(mut state: AppState, move edit: OutputEdit) {
         .MenuPreset { id } => {
             let .Some(i) = preset_index(state.config, id) else { return }
             if last_menu_item(state.config, i) {
-                push_toast(mut state, "Keep at least one menu item", true)
+                push_toast(mut state, tr_settings_presets_toast_keep_one_menu_item(state.lang), true)
                 return
             }
             state.config.presets[i].in_menu = !state.config.presets[i].in_menu
@@ -150,12 +160,12 @@ fn edit_output(mut state: AppState, move edit: OutputEdit) {
         .Delete { id } => {
             let .Some(i) = preset_index(state.config, id) else { return }
             if last_menu_item(state.config, i) {
-                push_toast(mut state, "Select another Explorer item first", true)
+                push_toast(mut state, tr_settings_presets_toast_select_another_explorer_item(state.lang), true)
                 return
             }
             for binding in state.config.hotkeys {
                 if binding.action == (HotkeyAction.PastePreset { id }) {
-                    push_toast(mut state, "Remove the linked shortcut in Hotkeys first", true)
+                    push_toast(mut state, tr_settings_presets_toast_remove_linked_shortcut(state.lang), true)
                     return
                 }
             }

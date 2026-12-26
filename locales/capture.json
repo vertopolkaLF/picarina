@@ -1,0 +1,1378 @@
+{
+  "capture.field.adjust_selection_before_capturing": {
+    "en": "Adjust selection before capturing",
+    "ru": "Уточнять область перед снимком"
+  },
+  "capture.field.snap_to_controls_inside_windows": {
+    "en": "Snap to controls inside windows",
+    "ru": "Привязка к элементам окна"
+  },
+  "capture.field.include_the_mouse_pointer": {
+    "en": "Include the mouse pointer",
+    "ru": "Показывать курсор на снимке"
+  },
+  "capture.field.hide_the_magnifier_by_default": {
+    "en": "Hide the magnifier by default",
+    "ru": "Скрывать лупу по умолчанию"
+  },
+  "capture.field.copy_colors_as": {
+    "en": "Copy colors as",
+    "ru": "Формат цвета"
+  },
+  "capture.field.delay_in_seconds": {
+    "en": "Delay in seconds",
+    "ru": "Задержка в секундах"
+  },
+  "capture.field.allow_local_picarina_links_with_confirmation": {
+    "en": "Allow local picarina:// links with confirmation",
+    "ru": "Ссылки picarina:// с подтверждением"
+  },
+  "capture.field.ocr_language": {
+    "en": "OCR language",
+    "ru": "Язык распознавания"
+  },
+  "capture.field.text_scale": {
+    "en": "Text scale",
+    "ru": "Масштаб текста"
+  },
+  "capture.field.join_ocr_lines_with_spaces": {
+    "en": "Join OCR lines with spaces",
+    "ru": "Соединять строки пробелами"
+  },
+  "capture.field.review_text_after_area_ocr": {
+    "en": "Review text after area OCR",
+    "ru": "Проверять распознанный текст"
+  },
+  "capture.field.automatically_copy_text_in_the_review_window": {
+    "en": "Automatically copy text in the review window",
+    "ru": "Копировать текст при проверке"
+  },
+  "capture.field.folder": {
+    "en": "Folder",
+    "ru": "Папка"
+  },
+  "capture.field.file_type": {
+    "en": "File type",
+    "ru": "Тип файла"
+  },
+  "capture.field.quality": {
+    "en": "Quality",
+    "ru": "Качество"
+  },
+  "capture.field.filename": {
+    "en": "Filename",
+    "ru": "Имя файла"
+  },
+  "capture.field.history_limit": {
+    "en": "History limit",
+    "ru": "Лимит истории"
+  },
+  "capture.field.name": {
+    "en": "Name",
+    "ru": "Название"
+  },
+  "capture.field.source": {
+    "en": "Source",
+    "ru": "Источник"
+  },
+  "capture.field.ask_what_to_do_after_each_capture": {
+    "en": "Ask what to do after each capture",
+    "ru": "Спрашивать после снимка"
+  },
+  "capture.field.review_in_the_editor_first": {
+    "en": "Review in the editor first",
+    "ru": "Сначала открыть редактор"
+  },
+  "capture.field.clipboard": {
+    "en": "Clipboard",
+    "ru": "Буфер обмена"
+  },
+  "capture.field.save_to_the_capture_folder": {
+    "en": "Save to the capture folder",
+    "ru": "Сохранять в папку снимков"
+  },
+  "capture.field.ask_for_a_filename": {
+    "en": "Ask for a filename",
+    "ru": "Спрашивать имя файла"
+  },
+  "capture.field.save_a_separate_thumbnail": {
+    "en": "Save a separate thumbnail",
+    "ru": "Сохранять миниатюру отдельно"
+  },
+  "capture.field.thumbnail_edge": {
+    "en": "Thumbnail edge",
+    "ru": "Сторона миниатюры"
+  },
+  "capture.field.show_saved_file_in_explorer": {
+    "en": "Show saved file in Explorer",
+    "ru": "Показать файл в Проводнике"
+  },
+  "capture.field.pin_to_screen": {
+    "en": "Pin to screen",
+    "ru": "Закрепить на экране"
+  },
+  "capture.field.print": {
+    "en": "Print",
+    "ru": "Печать"
+  },
+  "capture.field.keep_editable_history_including_originals": {
+    "en": "Keep editable history including originals",
+    "ru": "Хранить оригиналы для правки"
+  },
+  "capture.field.show_completion_preview": {
+    "en": "Show completion preview",
+    "ru": "Показывать результат"
+  },
+  "capture.field.show_color_analysis": {
+    "en": "Show color analysis",
+    "ru": "Показать анализ цветов"
+  },
+  "capture.field.show_recognized_text": {
+    "en": "Show recognized text",
+    "ru": "Показать распознанный текст"
+  },
+  "capture.field.show_qr_contents": {
+    "en": "Show QR contents",
+    "ru": "Показать данные QR-кода"
+  },
+  "capture.field.effect": {
+    "en": "Effect",
+    "ru": "Эффект"
+  },
+  "capture.field.strength": {
+    "en": "Strength",
+    "ru": "Интенсивность"
+  },
+  "capture.field.effects_preset": {
+    "en": "Effects preset",
+    "ru": "Пресет эффектов"
+  },
+  "capture.field.apply_gradient_backdrop": {
+    "en": "Apply gradient backdrop",
+    "ru": "Градиентный фон"
+  },
+  "capture.field.start": {
+    "en": "Start",
+    "ru": "Начало"
+  },
+  "capture.field.end": {
+    "en": "End",
+    "ru": "Конец"
+  },
+  "capture.field.padding": {
+    "en": "Padding",
+    "ru": "Отступ"
+  },
+  "capture.field.corners": {
+    "en": "Corners",
+    "ru": "Скругление"
+  },
+  "capture.field.shadow": {
+    "en": "Shadow",
+    "ru": "Тень"
+  },
+  "capture.field.add_a_text_watermark": {
+    "en": "Add a text watermark",
+    "ru": "Текстовый водяной знак"
+  },
+  "capture.field.run_a_program_with_the_saved_file": {
+    "en": "Run a program with the saved file",
+    "ru": "Передать файл программе"
+  },
+  "capture.field.program": {
+    "en": "Program",
+    "ru": "Программа"
+  },
+  "capture.field.arguments": {
+    "en": "Arguments",
+    "ru": "Аргументы"
+  },
+  "capture.field.snap_layer_centers": {
+    "en": "Snap layer centers",
+    "ru": "Привязывать центры слоёв"
+  },
+  "capture.field.open_at_100_zoom": {
+    "en": "Open at 100% zoom",
+    "ru": "Открывать в масштабе 100%"
+  },
+  "capture.field.confirm_before_discarding_changes": {
+    "en": "Confirm before discarding changes",
+    "ru": "Подтверждать отмену изменений"
+  },
+  "capture.field.close_after_copying": {
+    "en": "Close after copying",
+    "ru": "Закрывать после копирования"
+  },
+  "capture.field.remember_window_size_and_position": {
+    "en": "Remember window size and position",
+    "ru": "Запоминать размер и место окна"
+  },
+  "capture.field.drawing_color": {
+    "en": "Drawing color",
+    "ru": "Цвет рисования"
+  },
+  "capture.field.onnx_model": {
+    "en": "ONNX model",
+    "ru": "Модель ONNX"
+  },
+  "capture.field.scale": {
+    "en": "Scale (%)",
+    "ru": "Масштаб (%)"
+  },
+  "capture.field.scale_step": {
+    "en": "Scale step",
+    "ru": "Шаг масштаба"
+  },
+  "capture.field.opacity": {
+    "en": "Opacity (%)",
+    "ru": "Непрозрачность (%)"
+  },
+  "capture.field.opacity_step": {
+    "en": "Opacity step",
+    "ru": "Шаг непрозрачности"
+  },
+  "capture.field.preview_size": {
+    "en": "Preview size",
+    "ru": "Размер превью"
+  },
+  "capture.field.always_on_top": {
+    "en": "Always on top",
+    "ru": "Поверх всех окон"
+  },
+  "capture.field.smooth_scaling": {
+    "en": "Smooth scaling",
+    "ru": "Плавное масштабирование"
+  },
+  "capture.field.show_border": {
+    "en": "Show border",
+    "ru": "Показывать рамку"
+  },
+  "capture.field.border": {
+    "en": "Border",
+    "ru": "Рамка"
+  },
+  "capture.field.background": {
+    "en": "Background",
+    "ru": "Фон"
+  },
+  "capture.field.scroll_manually": {
+    "en": "Scroll manually",
+    "ru": "Прокручивать вручную"
+  },
+  "capture.field.capture_upwards": {
+    "en": "Capture upwards",
+    "ru": "Снимать вверх"
+  },
+  "capture.field.settle_time_ms": {
+    "en": "Settle time (ms)",
+    "ru": "Ожидание (мс)"
+  },
+  "capture.field.wheel_steps": {
+    "en": "Wheel steps",
+    "ru": "Шаги колеса"
+  },
+  "capture.field.maximum_height": {
+    "en": "Maximum height",
+    "ru": "Максимальная высота"
+  },
+  "capture.field.interval_seconds": {
+    "en": "Interval (seconds)",
+    "ru": "Интервал (с)"
+  },
+  "capture.field.image_count": {
+    "en": "Image count",
+    "ru": "Число снимков"
+  },
+  "capture.field.always_show_a_halo": {
+    "en": "Always show a halo",
+    "ru": "Всегда показывать ореол"
+  },
+  "capture.field.primary_click": {
+    "en": "Primary click",
+    "ru": "Основная кнопка"
+  },
+  "capture.field.secondary_click": {
+    "en": "Secondary click",
+    "ru": "Правая кнопка"
+  },
+  "capture.field.middle_click": {
+    "en": "Middle click",
+    "ru": "Средняя кнопка"
+  },
+  "capture.field.expand_and_fade_on_press": {
+    "en": "Expand and fade on press",
+    "ru": "Вспышка при нажатии"
+  },
+  "capture.field.crosshair_on_release": {
+    "en": "Crosshair on release",
+    "ru": "Перекрестие при отпускании"
+  },
+  "capture.field.radius": {
+    "en": "Radius",
+    "ru": "Радиус"
+  },
+  "capture.field.duration_ms": {
+    "en": "Duration (ms)",
+    "ru": "Длительность (мс)"
+  },
+  "capture.field.halo": {
+    "en": "Halo",
+    "ru": "Ореол"
+  },
+  "capture.field.primary": {
+    "en": "Primary",
+    "ru": "Основная"
+  },
+  "capture.field.secondary": {
+    "en": "Secondary",
+    "ru": "Правая"
+  },
+  "capture.field.middle_button": {
+    "en": "Middle button",
+    "ru": "Средняя кнопка"
+  },
+  "capture.field.countdown": {
+    "en": "Countdown",
+    "ru": "Обратный отсчёт"
+  },
+  "capture.field.record_the_pointer": {
+    "en": "Record the pointer",
+    "ru": "Записывать курсор"
+  },
+  "capture.field.highlight_clicks_during_recording": {
+    "en": "Highlight clicks during recording",
+    "ru": "Подсвечивать нажатия при записи"
+  },
+  "capture.field.capture_source": {
+    "en": "Capture source",
+    "ru": "Источник записи"
+  },
+  "capture.field.video_fps": {
+    "en": "Video FPS",
+    "ru": "Кадров/с для видео"
+  },
+  "capture.field.video_codec": {
+    "en": "Video codec",
+    "ru": "Видеокодек"
+  },
+  "capture.field.resolution": {
+    "en": "Resolution",
+    "ru": "Разрешение"
+  },
+  "capture.field.zoom_on_click": {
+    "en": "Zoom on click",
+    "ru": "Приближать при нажатии"
+  },
+  "capture.field.audio_source": {
+    "en": "Audio source",
+    "ru": "Источник звука"
+  },
+  "capture.field.microphone": {
+    "en": "Microphone",
+    "ru": "Микрофон"
+  },
+  "capture.field.gif_fps": {
+    "en": "GIF FPS",
+    "ru": "Кадров/с для GIF"
+  },
+  "capture.field.ffmpeg": {
+    "en": "FFmpeg",
+    "ru": "FFmpeg"
+  },
+  "capture.field.h_264_preset": {
+    "en": "H.264 preset",
+    "ru": "Пресет H.264"
+  },
+  "capture.group.selection": {
+    "en": "Selection",
+    "ru": "Выделение"
+  },
+  "capture.group.text_recognition": {
+    "en": "Text recognition",
+    "ru": "Распознавание текста"
+  },
+  "capture.group.saving": {
+    "en": "Saving",
+    "ru": "Сохранение"
+  },
+  "capture.group.actions": {
+    "en": "Actions",
+    "ru": "Действия"
+  },
+  "capture.group.output": {
+    "en": "Output",
+    "ru": "Результат"
+  },
+  "capture.group.inspection": {
+    "en": "Inspection",
+    "ru": "Анализ"
+  },
+  "capture.group.processing": {
+    "en": "Processing",
+    "ru": "Обработка"
+  },
+  "capture.group.backdrop": {
+    "en": "Backdrop",
+    "ru": "Подложка"
+  },
+  "capture.group.watermark": {
+    "en": "Watermark",
+    "ru": "Водяной знак"
+  },
+  "capture.group.local_action": {
+    "en": "Local action",
+    "ru": "Запуск программы"
+  },
+  "capture.group.editor": {
+    "en": "Editor",
+    "ru": "Редактор"
+  },
+  "capture.group.pins": {
+    "en": "Pins",
+    "ru": "Закреплённые снимки"
+  },
+  "capture.group.scrolling_capture": {
+    "en": "Scrolling capture",
+    "ru": "Снимок с прокруткой"
+  },
+  "capture.group.auto_capture": {
+    "en": "Auto capture",
+    "ru": "Автозахват"
+  },
+  "capture.group.mouse_highlight": {
+    "en": "Mouse highlight",
+    "ru": "Подсветка курсора"
+  },
+  "capture.group.appearance": {
+    "en": "Appearance",
+    "ru": "Оформление"
+  },
+  "capture.group.recording": {
+    "en": "Recording",
+    "ru": "Запись"
+  },
+  "capture.group.mp4": {
+    "en": "MP4",
+    "ru": "MP4"
+  },
+  "capture.group.gif_and_video_tools": {
+    "en": "GIF and video tools",
+    "ru": "Инструменты GIF и видео"
+  },
+  "capture.other.general": {
+    "en": "General",
+    "ru": "Общие"
+  },
+  "capture.other.after_capture": {
+    "en": "After capture",
+    "ru": "После снимка"
+  },
+  "capture.other.workflows": {
+    "en": "Workflows",
+    "ru": "Сценарии"
+  },
+  "capture.other.editor_and_pins": {
+    "en": "Editor and pins",
+    "ru": "Редактор и закрепление"
+  },
+  "capture.other.scrolling": {
+    "en": "Scrolling",
+    "ru": "Прокрутка"
+  },
+  "capture.other.editor_pins": {
+    "en": "Editor & pins",
+    "ru": "Редактор"
+  },
+  "capture.other.scroll": {
+    "en": "Scroll",
+    "ru": "Прокрутка"
+  },
+  "capture.other.pointer": {
+    "en": "Pointer",
+    "ru": "Курсор"
+  },
+  "capture.other.record": {
+    "en": "Record",
+    "ru": "Запись"
+  },
+  "capture.other.insert_filename_token": {
+    "en": "Insert filename token",
+    "ru": "Вставить шаблон имени"
+  },
+  "capture.other.use_default": {
+    "en": "Use default",
+    "ru": "По умолчанию"
+  },
+  "capture.other.auto_detect_ffmpeg_exe": {
+    "en": "Auto-detect ffmpeg.exe",
+    "ru": "Найти ffmpeg.exe автоматически"
+  },
+  "capture.other.default_microphone": {
+    "en": "Default microphone",
+    "ru": "Основной микрофон"
+  },
+  "capture.other.select_an_onnx_model": {
+    "en": "Select an ONNX model",
+    "ru": "Выберите модель ONNX"
+  },
+  "capture.other.choose_an_application": {
+    "en": "Choose an application",
+    "ru": "Выберите программу"
+  },
+  "capture.other.tokens": {
+    "en": "Tokens",
+    "ru": "Шаблоны"
+  },
+  "capture.other.find_inputs": {
+    "en": "Find inputs",
+    "ru": "Входы"
+  },
+  "capture.other.browse": {
+    "en": "Browse",
+    "ru": "Обзор"
+  },
+  "capture.other.retry": {
+    "en": "Retry",
+    "ru": "Повторить"
+  },
+  "capture.other.new": {
+    "en": "New",
+    "ru": "Создать"
+  },
+  "capture.other.duplicate": {
+    "en": "Duplicate",
+    "ru": "Копия"
+  },
+  "capture.other.workflow_limit_reached": {
+    "en": "Workflow limit reached",
+    "ru": "Достигнут лимит сценариев"
+  },
+  "capture.value.image": {
+    "en": "Image",
+    "ru": "Изображение"
+  },
+  "capture.value.none": {
+    "en": "None",
+    "ru": "Нет"
+  },
+  "capture.value.file": {
+    "en": "File",
+    "ru": "Файл"
+  },
+  "capture.value.file_path": {
+    "en": "File path",
+    "ru": "Путь к файлу"
+  },
+  "capture.value.folder_path": {
+    "en": "Folder path",
+    "ru": "Путь к папке"
+  },
+  "capture.value.ocr_text": {
+    "en": "OCR text",
+    "ru": "Текст OCR"
+  },
+  "capture.value.qr_contents": {
+    "en": "QR contents",
+    "ru": "Данные QR"
+  },
+  "capture.value.automatic": {
+    "en": "Automatic",
+    "ru": "Автоматически"
+  },
+  "capture.value.area": {
+    "en": "Area",
+    "ru": "Область"
+  },
+  "capture.value.window": {
+    "en": "Window",
+    "ru": "Окно"
+  },
+  "capture.value.native": {
+    "en": "Native",
+    "ru": "Исходное"
+  },
+  "capture.value.no_audio": {
+    "en": "No audio",
+    "ru": "Без звука"
+  },
+  "capture.value.system_audio": {
+    "en": "System audio",
+    "ru": "Звук системы"
+  },
+  "capture.value.system_and_mic": {
+    "en": "System and mic",
+    "ru": "Система и микрофон"
+  },
+  "capture.value.ultrafast": {
+    "en": "ultrafast",
+    "ru": "Максимальная скорость"
+  },
+  "capture.value.superfast": {
+    "en": "superfast",
+    "ru": "Сверхбыстро"
+  },
+  "capture.value.veryfast": {
+    "en": "veryfast",
+    "ru": "Очень быстро"
+  },
+  "capture.value.faster": {
+    "en": "faster",
+    "ru": "Ускоренный"
+  },
+  "capture.value.fast": {
+    "en": "fast",
+    "ru": "Быстро"
+  },
+  "capture.value.medium": {
+    "en": "medium",
+    "ru": "Средне"
+  },
+  "capture.value.slow": {
+    "en": "slow",
+    "ru": "Медленно"
+  },
+  "capture.value.active_window": {
+    "en": "Active window",
+    "ru": "Активное окно"
+  },
+  "capture.value.active_monitor": {
+    "en": "Active monitor",
+    "ru": "Текущий монитор"
+  },
+  "capture.value.full_desktop": {
+    "en": "Full desktop",
+    "ru": "Рабочий стол"
+  },
+  "capture.value.last_region": {
+    "en": "Last region",
+    "ru": "Последняя область"
+  },
+  "capture.value.custom_region": {
+    "en": "Custom region",
+    "ru": "Заданная область"
+  },
+  "capture.value.choose_window": {
+    "en": "Choose window",
+    "ru": "Выбрать окно"
+  },
+  "capture.value.choose_monitor": {
+    "en": "Choose monitor",
+    "ru": "Выбрать монитор"
+  },
+  "capture.value.delayed_capture": {
+    "en": "Delayed capture",
+    "ru": "С задержкой"
+  },
+  "capture.value.scrolling_area": {
+    "en": "Scrolling area",
+    "ru": "С прокруткой"
+  },
+  "capture.value.scrolling_upwards": {
+    "en": "Scrolling upwards",
+    "ru": "С прокруткой вверх"
+  },
+  "capture.value.clipboard_image": {
+    "en": "Clipboard image",
+    "ru": "Изображение из буфера"
+  },
+  "capture.value.image_file": {
+    "en": "Image file",
+    "ru": "Файл изображения"
+  },
+  "capture.value.original": {
+    "en": "Original",
+    "ru": "Оригинал"
+  },
+  "capture.value.grayscale": {
+    "en": "Grayscale",
+    "ru": "Оттенки серого"
+  },
+  "capture.value.invert": {
+    "en": "Invert",
+    "ru": "Инверсия"
+  },
+  "capture.value.sepia": {
+    "en": "Sepia",
+    "ru": "Сепия"
+  },
+  "capture.value.brightness": {
+    "en": "Brightness",
+    "ru": "Яркость"
+  },
+  "capture.value.contrast": {
+    "en": "Contrast",
+    "ru": "Контраст"
+  },
+  "capture.value.saturation": {
+    "en": "Saturation",
+    "ru": "Насыщенность"
+  },
+  "capture.value.gamma": {
+    "en": "Gamma",
+    "ru": "Гамма"
+  },
+  "capture.value.threshold": {
+    "en": "Threshold",
+    "ru": "Порог"
+  },
+  "capture.value.sharpen": {
+    "en": "Sharpen",
+    "ru": "Резкость"
+  },
+  "capture.value.blur": {
+    "en": "Blur",
+    "ru": "Размытие"
+  },
+  "capture.value.pixelate": {
+    "en": "Pixelate",
+    "ru": "Пикселизация"
+  },
+  "capture.value.vignette": {
+    "en": "Vignette",
+    "ru": "Виньетка"
+  },
+  "capture.value.warmth": {
+    "en": "Warmth",
+    "ru": "Теплота"
+  },
+  "capture.value.noise": {
+    "en": "Noise",
+    "ru": "Шум"
+  },
+  "capture.value.posterize": {
+    "en": "Posterize",
+    "ru": "Постеризация"
+  },
+  "capture.value.edge_detection": {
+    "en": "Edge detection",
+    "ru": "Выделение краёв"
+  },
+  "capture.value.emboss": {
+    "en": "Emboss",
+    "ru": "Тиснение"
+  },
+  "capture.value.opacity": {
+    "en": "Opacity",
+    "ru": "Непрозрачность"
+  },
+  "capture.value.remove_edge_color": {
+    "en": "Remove edge color",
+    "ru": "Убрать цвет края"
+  },
+  "capture.value.exposure": {
+    "en": "Exposure",
+    "ru": "Экспозиция"
+  },
+  "capture.value.vibrance": {
+    "en": "Vibrance",
+    "ru": "Красочность"
+  },
+  "capture.value.hue": {
+    "en": "Hue",
+    "ru": "Оттенок"
+  },
+  "capture.value.shadows": {
+    "en": "Shadows",
+    "ru": "Тени"
+  },
+  "capture.value.highlights": {
+    "en": "Highlights",
+    "ru": "Светлые участки"
+  },
+  "capture.value.solarize": {
+    "en": "Solarize",
+    "ru": "Соляризация"
+  },
+  "capture.value.duotone": {
+    "en": "Duotone",
+    "ru": "Два тона"
+  },
+  "capture.value.trim_borders": {
+    "en": "Trim borders",
+    "ru": "Обрезать поля"
+  },
+  "capture.error.capture_settings_are_unavailable_check_picarina_codecs_dll": {
+    "en": "Capture settings are unavailable. Check picarina_codecs.dll.",
+    "ru": "Настройки захвата недоступны. Проверьте picarina_codecs.dll."
+  },
+  "capture.error.could_not_read_capture_settings": {
+    "en": "Could not read capture settings.",
+    "ru": "Не удалось прочитать настройки захвата."
+  },
+  "capture.error.invalid_capture_preferences": {
+    "en": "Invalid capture preferences.",
+    "ru": "Некорректные настройки захвата."
+  },
+  "capture.error.incomplete_capture_workflows": {
+    "en": "Incomplete capture workflows.",
+    "ru": "Не все сценарии захвата загружены."
+  },
+  "capture.error.windows_could_not_change_the_link_handler": {
+    "en": "Windows could not change the link handler.",
+    "ru": "Windows не смогла изменить обработчик ссылок."
+  },
+  "capture.error.could_not_list_windows_microphones": {
+    "en": "Could not list Windows microphones.",
+    "ru": "Не удалось получить список микрофонов Windows."
+  },
+  "capture.note.saving": {
+    "en": "Editable history keeps original pixels, including areas covered by annotations.",
+    "ru": "История хранит исходные пиксели, даже под пометками."
+  },
+  "capture.note.program": {
+    "en": "Use a trusted program. Quote {{file}} or {{folder}} in its arguments and enable saving.",
+    "ru": "Выбирайте надёжную программу. Заключите {{file}} или {{folder}} в кавычки и включите сохранение."
+  },
+  "capture.note.ffmpeg": {
+    "en": "Leave the path empty to look for ffmpeg.exe next to Picarina or on PATH.",
+    "ru": "Оставьте путь пустым для поиска ffmpeg.exe рядом с Picarina или в PATH."
+  },
+  "capture.note.audio": {
+    "en": "System audio includes all apps on the default playback device. HEVC requires a compatible encoder.",
+    "ru": "Системный звук включает все приложения на основном устройстве. Для HEVC нужен совместимый кодировщик."
+  },
+  "capture.note.pointer": {
+    "en": "Start or stop Mouse highlighter from the tray or with its global shortcut.",
+    "ru": "Включайте подсветку курсора через трей или глобальной комбинацией клавиш."
+  },
+  "capture.range": {
+    "en": "{low} to {high}",
+    "ru": "от {low} до {high}"
+  },
+  "capture.page_range": {
+    "en": "{first}–{last} of {total}",
+    "ru": "{first}–{last} из {total}"
+  },
+  "capture.duplicate_name": {
+    "en": "{name} copy",
+    "ru": "{name} — копия"
+  },
+  "capture.new_name": {
+    "en": "Workflow {id}",
+    "ru": "Сценарий {id}"
+  },
+  "capture.invalid_number": {
+    "en": "{label} must be between {low} and {high}.",
+    "ru": "«{label}» должно быть от {low} до {high}."
+  },
+  "capture.shot.copy": {
+    "en": "Copy",
+    "ru": "Копия"
+  },
+  "capture.shot.edit": {
+    "en": "Edit",
+    "ru": "Правка"
+  },
+  "capture.shot.save": {
+    "en": "Save",
+    "ru": "Сохранить"
+  },
+  "capture.shot.save_as": {
+    "en": "Save as",
+    "ru": "Сохр. как"
+  },
+  "capture.shot.pin": {
+    "en": "Pin",
+    "ru": "Закрепить"
+  },
+  "capture.shot.print": {
+    "en": "Print",
+    "ru": "Печать"
+  },
+  "capture.shot.could_not_load_capture_workflows": {
+    "en": "Could not load capture workflows.",
+    "ru": "Не удалось загрузить сценарии захвата."
+  },
+  "capture.shot.back": {
+    "en": "Back",
+    "ru": "Назад"
+  },
+  "capture.shot.workflows": {
+    "en": "Workflows",
+    "ru": "Сценарии"
+  },
+  "capture.shot.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "capture.shot.choose_actions": {
+    "en": "Choose actions",
+    "ru": "Действия"
+  },
+  "capture.shot.continue": {
+    "en": "Continue",
+    "ru": "Далее"
+  },
+  "capture.shot.no_extra_file": {
+    "en": "No extra file",
+    "ru": "Без файла"
+  },
+  "capture.shot.save_automatically": {
+    "en": "Save automatically",
+    "ru": "Автосохранение"
+  },
+  "capture.shot.ask_for_filename": {
+    "en": "Ask for filename",
+    "ru": "Спросить имя"
+  },
+  "capture.shot.clipboard": {
+    "en": "Clipboard",
+    "ru": "Буфер обмена"
+  },
+  "capture.shot.edit_first": {
+    "en": "Edit first",
+    "ru": "Редактор"
+  },
+  "capture.shot.save_thumbnail": {
+    "en": "Save thumbnail",
+    "ru": "Миниатюра"
+  },
+  "capture.shot.pin_to_screen": {
+    "en": "Pin to screen",
+    "ru": "Закрепить"
+  },
+  "capture.shot.editable_history": {
+    "en": "Editable history",
+    "ru": "История"
+  },
+  "capture.shot.show_in_explorer": {
+    "en": "Show in Explorer",
+    "ru": "В Проводнике"
+  },
+  "capture.shot.analyze_colors": {
+    "en": "Analyze colors",
+    "ru": "Анализ цветов"
+  },
+  "capture.shot.show_preview": {
+    "en": "Show preview",
+    "ru": "Превью"
+  },
+  "capture.shot.show_ocr_text": {
+    "en": "Show OCR text",
+    "ru": "Текст OCR"
+  },
+  "capture.shot.show_qr_contents": {
+    "en": "Show QR contents",
+    "ru": "Данные QR"
+  },
+  "capture.shot.run_local_app": {
+    "en": "Run local app",
+    "ru": "Программа"
+  },
+  "capture.shot.history_retains_original_pixels_including_covered_areas": {
+    "en": "History retains original pixels, including covered areas.",
+    "ru": "В истории остаётся оригинал, даже под пометками."
+  },
+  "capture.shot.file_and_path_actions_save_a_copy": {
+    "en": "File and path actions save a copy.",
+    "ru": "Для файла или пути будет сохранена копия."
+  },
+  "capture.shot.these_choices_apply_to_this_screenshot_only": {
+    "en": "These choices apply to this screenshot only.",
+    "ru": "Эти настройки действуют только для этого снимка."
+  },
+  "capture.shot.run_actions": {
+    "en": "Run actions",
+    "ru": "Выполнить"
+  },
+  "capture.overlay.pixel": {
+    "en": "Pixel",
+    "ru": "Пиксель"
+  },
+  "capture.overlay.area": {
+    "en": "Area",
+    "ru": "Область"
+  },
+  "capture.overlay.monitor": {
+    "en": "Monitor",
+    "ru": "Монитор"
+  },
+  "capture.overlay.window": {
+    "en": "Window",
+    "ru": "Окно"
+  },
+  "capture.overlay.button": {
+    "en": "Button",
+    "ru": "Кнопка"
+  },
+  "capture.overlay.text_field": {
+    "en": "Text field",
+    "ru": "Поле ввода"
+  },
+  "capture.overlay.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "capture.overlay.image": {
+    "en": "Image",
+    "ru": "Изображение"
+  },
+  "capture.overlay.link": {
+    "en": "Link",
+    "ru": "Ссылка"
+  },
+  "capture.overlay.tab": {
+    "en": "Tab",
+    "ru": "Вкладка"
+  },
+  "capture.overlay.toolbar": {
+    "en": "Toolbar",
+    "ru": "Панель"
+  },
+  "capture.overlay.menu_item": {
+    "en": "Menu item",
+    "ru": "Пункт меню"
+  },
+  "capture.overlay.item": {
+    "en": "Item",
+    "ru": "Элемент"
+  },
+  "capture.overlay.panel": {
+    "en": "Panel",
+    "ru": "Панель"
+  },
+  "capture.overlay.element": {
+    "en": "Element",
+    "ru": "Элемент"
+  },
+  "capture.overlay.click": {
+    "en": "Click",
+    "ru": "Клик"
+  },
+  "capture.overlay.pick_color": {
+    "en": "Pick color",
+    "ru": "Взять цвет"
+  },
+  "capture.overlay.select_target": {
+    "en": "Select target",
+    "ru": "Выбор цели"
+  },
+  "capture.overlay.select_window": {
+    "en": "Select window",
+    "ru": "Выбор окна"
+  },
+  "capture.overlay.space": {
+    "en": "Space",
+    "ru": "Пробел"
+  },
+  "capture.overlay.this_monitor": {
+    "en": "This monitor",
+    "ru": "Этот экран"
+  },
+  "capture.overlay.drag": {
+    "en": "Drag",
+    "ru": "Тянуть"
+  },
+  "capture.overlay.select_area": {
+    "en": "Select area",
+    "ru": "Область"
+  },
+  "capture.overlay.all_screens": {
+    "en": "All screens",
+    "ru": "Все экраны"
+  },
+  "capture.overlay.wheel": {
+    "en": "Wheel",
+    "ru": "Колесо"
+  },
+  "capture.overlay.change_level": {
+    "en": "Change level",
+    "ru": "Уровень"
+  },
+  "capture.overlay.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "capture.overlay.window_square": {
+    "en": "Window / square",
+    "ru": "Окно / квадрат"
+  },
+  "capture.overlay.hide_shortcuts": {
+    "en": "Hide shortcuts",
+    "ru": "Скрыть подсказки"
+  },
+  "capture.overlay.adjust_area": {
+    "en": "Adjust area",
+    "ru": "Настройка"
+  },
+  "capture.overlay.arrows": {
+    "en": "Arrows",
+    "ru": "Стрелки"
+  },
+  "capture.overlay.move_by_1_px": {
+    "en": "Move by 1 px",
+    "ru": "Сдвиг на 1 пиксель"
+  },
+  "capture.overlay.edit": {
+    "en": "Edit",
+    "ru": "Правка"
+  },
+  "capture.overlay.pin": {
+    "en": "Pin",
+    "ru": "Закрепить"
+  },
+  "capture.overlay.copy_text": {
+    "en": "Copy text",
+    "ru": "Копировать текст"
+  },
+  "capture.overlay.read_qr": {
+    "en": "Read QR",
+    "ru": "Читать QR"
+  },
+  "capture.overlay.lens_zoom": {
+    "en": "Lens / zoom",
+    "ru": "Лупа / зум"
+  },
+  "capture.overlay.copy_color": {
+    "en": "Copy color",
+    "ru": "Копировать цвет"
+  },
+  "capture.overlay.annotate_first": {
+    "en": "Annotate first",
+    "ru": "Разметка"
+  },
+  "capture.overlay.slow_move": {
+    "en": "Slow / move",
+    "ru": "Шаг / сдвиг"
+  },
+  "capture.overlay.capture_and_edit": {
+    "en": "Capture and edit",
+    "ru": "Снимок и правка"
+  },
+  "capture.overlay.pick_a_color": {
+    "en": "Pick a color",
+    "ru": "Выбрать цвет"
+  },
+  "capture.overlay.scrolling_capture": {
+    "en": "Scrolling capture",
+    "ru": "Снимок с прокруткой"
+  },
+  "capture.overlay.record_screen": {
+    "en": "Record screen",
+    "ru": "Запись экрана"
+  },
+  "capture.overlay.record_gif": {
+    "en": "Record GIF",
+    "ru": "Запись GIF"
+  },
+  "capture.overlay.recognize_text": {
+    "en": "Recognize text",
+    "ru": "Распознать текст"
+  },
+  "capture.overlay.scan_qr_code": {
+    "en": "Scan QR code",
+    "ru": "Сканировать QR-код"
+  },
+  "capture.overlay.pin_area": {
+    "en": "Pin area",
+    "ru": "Закрепить область"
+  },
+  "capture.overlay.capture_area": {
+    "en": "Capture area",
+    "ru": "Снимок области"
+  },
+  "capture.overlay.drag_to_adjust_enter_to_finish": {
+    "en": "Drag to adjust, Enter to finish",
+    "ru": "Измените границы и нажмите Enter"
+  },
+  "capture.overlay.click_a_pixel_or_drag_for_average": {
+    "en": "Click a pixel or drag for average",
+    "ru": "Пиксель или средний цвет области"
+  },
+  "capture.overlay.select_an_area_then_press_enter": {
+    "en": "Select an area, then press Enter",
+    "ru": "Выделите область и нажмите Enter"
+  },
+  "capture.overlay.click_window_or_screen_or_drag": {
+    "en": "Click window or screen, or drag",
+    "ru": "Выберите окно, экран или область"
+  },
+  "capture.overlay.click_a_window_or_drag_an_area": {
+    "en": "Click a window or drag an area",
+    "ru": "Выберите окно или область"
+  },
+  "capture.overlay.click_a_target_or_drag_to_select": {
+    "en": "Click a target or drag to select",
+    "ru": "Выберите объект или область"
+  },
+  "capture.overlay.click_to_copy_or_drag_to_select": {
+    "en": "Click to copy or drag to select",
+    "ru": "Щёлкните или выделите область"
+  },
+  "capture.overlay.shortcuts": {
+    "en": "Shortcuts",
+    "ru": "Клавиши"
+  },
+  "capture.overlay.capture_shortcuts": {
+    "en": "Capture shortcuts",
+    "ru": "Клавиши захвата"
+  },
+  "capture.card.more_actions": {
+    "en": "More actions",
+    "ru": "Ещё"
+  },
+  "capture.card.copied_to_clipboard": {
+    "en": "Copied to clipboard",
+    "ru": "В буфере обмена"
+  },
+  "capture.card.open": {
+    "en": "Open",
+    "ru": "Открыть"
+  },
+  "capture.card.retry_copy": {
+    "en": "Retry copy",
+    "ru": "Повторить"
+  },
+  "capture.card.edit": {
+    "en": "Edit",
+    "ru": "Правка"
+  },
+  "capture.card.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "capture.card.pin": {
+    "en": "Pin",
+    "ru": "Закрепить"
+  },
+  "capture.card.save_as": {
+    "en": "Save as",
+    "ru": "Сохр. как"
+  },
+  "capture.card.save": {
+    "en": "Save",
+    "ru": "Сохранить"
+  },
+  "capture.card.failed": {
+    "en": "Failed",
+    "ru": "Ошибка"
+  },
+  "capture.card.no_result": {
+    "en": "No result",
+    "ru": "Нет данных"
+  },
+  "capture.card.copied": {
+    "en": "Copied",
+    "ru": "В буфере"
+  },
+  "capture.card.saved": {
+    "en": "Saved",
+    "ru": "Сохранено"
+  },
+  "capture.card.done": {
+    "en": "Done",
+    "ru": "Готово"
+  },
+  "capture.card.could_not_copy": {
+    "en": "Could not copy",
+    "ru": "Не удалось скопировать"
+  },
+  "capture.card.nothing_recognized_clipboard_unchanged": {
+    "en": "Nothing recognized. Clipboard unchanged.",
+    "ru": "Ничего не найдено. Буфер без изменений."
+  },
+  "capture.card.screenshot": {
+    "en": "Screenshot",
+    "ru": "Снимок"
+  },
+  "capture.card.screenshot_copied": {
+    "en": "Screenshot copied",
+    "ru": "Снимок скопирован"
+  },
+  "capture.card.capture_complete": {
+    "en": "Capture complete",
+    "ru": "Снимок готов"
+  },
+  "capture.card.after_capture": {
+    "en": "After capture",
+    "ru": "После снимка"
+  },
+  "capture.validation.missing_settings": {
+    "en": "Missing settings",
+    "ru": "Нет настроек"
+  },
+  "capture.validation.missing_key": {
+    "en": "Missing key",
+    "ru": "Нет ключа"
+  },
+  "capture.validation.missing_value": {
+    "en": "Missing value",
+    "ru": "Нет значения"
+  },
+  "capture.validation.invalid_capture_json": {
+    "en": "Invalid Capture.json",
+    "ru": "Ошибка в Capture.json"
+  },
+  "capture.validation.invalid_capture_preferences": {
+    "en": "Invalid capture preferences",
+    "ru": "Некорректные параметры захвата"
+  },
+  "capture.validation.incomplete_capture_workflows": {
+    "en": "Incomplete capture workflows",
+    "ru": "Неполный список сценариев"
+  },
+  "capture.validation.invalid_workflow": {
+    "en": "Invalid workflow",
+    "ru": "Некорректный сценарий"
+  },
+  "capture.validation.missing_workflow_id": {
+    "en": "Missing workflow ID",
+    "ru": "Нет номера сценария"
+  },
+  "capture.validation.invalid_workflow_id": {
+    "en": "Invalid workflow ID",
+    "ru": "Некорректный номер сценария"
+  },
+  "capture.validation.enter_a_full_capture_folder_and_filename_pattern": {
+    "en": "Enter a full capture folder and filename pattern.",
+    "ru": "Укажите полный путь к папке снимков и шаблон имени файла."
+  },
+  "capture.validation.invalid_workflows": {
+    "en": "Invalid workflows",
+    "ru": "Некорректные сценарии"
+  },
+  "capture.validation.could_not_update_quick_capture_settings": {
+    "en": "Could not update quick capture settings",
+    "ru": "Не удалось обновить настройки быстрого захвата"
+  },
+  "capture.validation.invalid_settings_text": {
+    "en": "Invalid settings text",
+    "ru": "Ошибка в тексте настроек"
+  },
+  "capture.validation.no_local_profile": {
+    "en": "No local profile",
+    "ru": "Нет локального профиля"
+  },
+  "capture.validation.invalid_capture_draft": {
+    "en": "Invalid capture draft",
+    "ru": "Некорректные изменения настроек захвата"
+  },
+  "capture.validation.invalid_capture_settings": {
+    "en": "Invalid capture settings",
+    "ru": "Некорректные настройки захвата"
+  },
+  "capture.validation.invalid": {
+    "en": "Invalid {key}",
+    "ru": "Некорректное значение {key}"
+  },
+  "capture.validation.unknown": {
+    "en": "Unknown option {key}",
+    "ru": "Неизвестный параметр {key}"
+  },
+  "capture.validation.name": {
+    "en": "Workflow {id} needs a name (1 to 64 characters).",
+    "ru": "Задайте имя сценария {id} длиной от 1 до 64 символов."
+  },
+  "capture.validation.folder": {
+    "en": "Choose a full folder path for {name}.",
+    "ru": "Укажите полный путь к папке для «{name}»."
+  },
+  "capture.validation.app": {
+    "en": "Choose an executable for {name}.",
+    "ru": "Выберите программу для «{name}»."
+  },
+  "capture.validation.watermark": {
+    "en": "Enter watermark text for {name}.",
+    "ru": "Введите текст водяного знака для «{name}»."
+  }
+}

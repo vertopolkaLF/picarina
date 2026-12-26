@@ -67,20 +67,22 @@ static void toggle_pin(HWND hwnd, Picture *pic) {
 #include "blood_menu.h"
 
 static void pin_menu(HWND hwnd, Picture *pic) {
+    const PpLang lang = pp_ui_lang();
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
-    AppendMenuW(menu, MF_STRING, 1, L"Unpin\tP");
-    AppendMenuW(menu, MF_STRING, 3, L"Edit image\tE");
-    AppendMenuW(menu, MF_STRING, 4, L"Copy image\tCtrl+C");
-    AppendMenuW(menu, MF_STRING, 5, L"Save as...\tCtrl+S");
+    append_menu_shortcut(menu, MF_STRING, 1, tr_viewer_pin_unpin(lang), L"P");
+    append_menu_shortcut(menu, MF_STRING, 3, tr_viewer_menu_edit_image(lang), L"E");
+    append_menu_shortcut(menu, MF_STRING, 4, tr_viewer_pin_copy_image(lang), L"Ctrl+C");
+    append_menu_shortcut(menu, MF_STRING, 5, tr_viewer_pin_save_as(lang), L"Ctrl+S");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     for (int i = 100; i >= 20; i -= 20) {
-        wchar_t label[48];
-        swprintf(label, 48, L"Opacity %d%%", i);
+        wchar_t pct[16], label[64];
+        swprintf(pct, ARRAYSIZE(pct), L"%d", i);
+        tr_viewer_pin_opacity(lang, pct, label, ARRAYSIZE(label));
         AppendMenuW(menu, MF_STRING | (pic->pin.opacity == i ? MF_CHECKED : 0), i, label);
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, 2, L"Close\tEsc");
+    append_menu_shortcut(menu, MF_STRING, 2, tr_viewer_menu_close(lang), L"Esc");
     POINT cursor;
     GetCursorPos(&cursor);
     int cmd = blood_popup(menu, TPM_RETURNCMD | TPM_NONOTIFY, cursor.x, cursor.y, hwnd);

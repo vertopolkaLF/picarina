@@ -47,11 +47,12 @@ pub(super) fn settings() -> Res<Value> {
 }
 pub(super) fn load(path: &Path) -> Res<RgbaImage> {
     if fs::metadata(path).map_err(|e| e.to_string())?.len() > 512 * 1024 * 1024 {
-        return Err("Image file exceeds 512 MiB".into());
+        return Err(loc::tr_tools_limit(crate::ui_lang()).into());
     }
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let (w, h, pixels) = crate::decode(crate::AUTO, &bytes).ok_or("Cannot decode this image")?;
-    RgbaImage::from_raw(w, h, pixels).ok_or("Invalid pixels".into())
+    let (w, h, pixels) =
+        crate::decode(crate::AUTO, &bytes).ok_or(loc::tr_tools_decode(crate::ui_lang()))?;
+    RgbaImage::from_raw(w, h, pixels).ok_or(loc::tr_tools_pixels(crate::ui_lang()).into())
 }
 pub(super) fn encode(img: &RgbaImage, ext: &str, q: i32) -> Res<Vec<u8>> {
     let format = match ext.to_ascii_lowercase().as_str() {
@@ -64,7 +65,7 @@ pub(super) fn encode(img: &RgbaImage, ext: &str, q: i32) -> Res<Vec<u8>> {
         "avif" => crate::AVIF,
         "jxl" => crate::JXL,
         "ico" => crate::ICO,
-        _ => return Err("Unsupported image format".into()),
+        _ => return Err(loc::tr_tools_format(crate::ui_lang()).into()),
     };
     crate::encode(
         format,
@@ -73,7 +74,7 @@ pub(super) fn encode(img: &RgbaImage, ext: &str, q: i32) -> Res<Vec<u8>> {
         q.clamp(1, 100) as u32,
         img,
     )
-    .ok_or("Image encoding failed".into())
+    .ok_or(loc::tr_tools_image_failed(crate::ui_lang()).into())
 }
 pub(super) fn write_image(img: &RgbaImage, path: &Path, quality: i32) -> Res<()> {
     let bytes = encode(
@@ -169,7 +170,7 @@ pub(super) fn unique(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Res<Pat
         }
         return Ok(path);
     }
-    Err("Choose another file name".into())
+    Err(loc::tr_tools_another(crate::ui_lang()).into())
 }
 pub(super) fn save(img: &RgbaImage, prefs: &Value) -> Res<PathBuf> {
     let ext = prefs["Format"].as_str().unwrap_or("png");
@@ -184,7 +185,11 @@ pub(super) fn save_encoded(
     bytes: &[u8],
 ) -> Res<PathBuf> {
     unique(
-        Path::new(prefs["Folder"].as_str().ok_or("Choose an output folder")?),
+        Path::new(
+            prefs["Folder"]
+                .as_str()
+                .ok_or(loc::tr_tools_output(crate::ui_lang()))?,
+        ),
         &name(img, prefs),
         ext,
         bytes,
@@ -236,7 +241,7 @@ pub(super) fn unprotect_project(mut bytes: Vec<u8>) -> Res<Vec<u8>> {
     };
     unsafe {
         if CryptUnprotectData(&blob, 0, 0, 0, 0, 1, &mut result) == 0 {
-            return Err("Cannot decrypt this history entry.".into());
+            return Err(loc::tr_tools_decrypt(crate::ui_lang()).into());
         }
         let data = std::slice::from_raw_parts(result.p, result.n as usize).to_vec();
         LocalFree(result.p);
@@ -280,7 +285,7 @@ pub(super) fn protect_project(mut bytes: Vec<u8>, prefs: &Value) -> Res<()> {
     let dir = data_dir().join("History");
     unsafe {
         if CryptProtectData(&input, 0, 0, 0, 0, 1, &mut protected) == 0 {
-            return Err("Cannot protect capture history".into());
+            return Err(loc::tr_tools_protect(crate::ui_lang()).into());
         }
         let res = unique(
             &dir,

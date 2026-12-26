@@ -37,28 +37,30 @@ fn draw_crop_preview(mut v: ui.View<Msg>, size: ui.Size, conv: view ManualConver
 }
 
 fn frame_number(mut v: ui.View<Msg>, c: view ManualConverterState, key: str, hint: str, field: FrameField) {
-    form_input(mut v, c, key, hint, .Number { field }, .Fixed { pt: 78.0 }, 30.0)
+    let width = if field == .Limit { 96.0 } else { 78.0 }
+    form_input(mut v, c, key, hint, .Number { field }, .Fixed { pt: width }, 30.0)
 }
 
 fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v: ui.View<Msg>) {
+    let lang = state.lang
     let f = c.frame
     let muted = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
-    draw_section_heading(mut v, "frame_heading", "Crop & resize")
+    draw_section_heading(mut v, "frame_heading", tr_settings_frame_section(lang))
     draw_grouped_card(mut v, "frame_options") { mut v =>
-        draw_setting_row(mut v, "crop", state.icons, .Sliders, "Crop ratio", "Set both sides or leave blank.") { mut v =>
+        draw_setting_row(mut v, "crop", state.icons, .Sliders, tr_settings_frame_crop_ratio_title(lang), tr_settings_frame_crop_ratio_subtitle(lang)) { mut v =>
             v.row("ratio", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                frame_number(mut v, c, "rw", "Width", .RatioW)
-                v.text("by", "to", muted)
-                frame_number(mut v, c, "rh", "Height", .RatioH)
+                frame_number(mut v, c, "rw", tr_settings_frame_width(lang), .RatioW)
+                v.text("by", tr_settings_frame_ratio_separator(lang), muted)
+                frame_number(mut v, c, "rh", tr_settings_frame_height(lang), .RatioH)
             }
         }
         v.row("ratios", ui.Box { w: .Fill, h: .Hug, justify: .End, gap: 6.0, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
-            draw_btn_secondary(mut v, state.btn_fx, "original", "Original", .EditOutput { edit: .Ratio { w: 0u32, h: 0u32 } })
+            draw_btn_secondary(mut v, state.btn_fx, "original", tr_settings_frame_ratio_original(lang), .EditOutput { edit: .Ratio { w: 0u32, h: 0u32 } })
             draw_btn_secondary(mut v, state.btn_fx, "square", "1:1", .EditOutput { edit: .Ratio { w: 1u32, h: 1u32 } })
             draw_btn_secondary(mut v, state.btn_fx, "wide", "16:9", .EditOutput { edit: .Ratio { w: 16u32, h: 9u32 } })
             draw_btn_secondary(mut v, state.btn_fx, "portrait", "4:5", .EditOutput { edit: .Ratio { w: 4u32, h: 5u32 } })
         }
-        draw_setting_row(mut v, "coverage", state.icons, .Sliders, "Crop size", "Keep ${f.crop_percent}% of each side.") { mut v =>
+        draw_setting_row(mut v, "coverage", state.icons, .Sliders, tr_settings_frame_crop_size_title(lang), tr_settings_frame_crop_size_subtitle(lang, "${f.crop_percent}")) { mut v =>
             draw_smooth_slider(mut v, "retain", f.crop_percent.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 100.0, step: 1.0, width: 180.0 }) { val =>
                 .EditOutput { edit: .Retain { value: val.to_u32() } }
             }
@@ -67,7 +69,7 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
             v.col("crop_workspace", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.all(14.0) }) { mut v =>
                 let bounds = ui.Size { w: converter_row_width(v.width()), h: 300.0 }
                 draw_crop_preview(mut v, preview_fit(c.decoded_dims, bounds), c)
-                v.text("guide", "Drag a rectangle to crop. Drag inside to move. Scroll to zoom.", muted)
+                v.text_box("guide", tr_settings_frame_crop_guide(lang), .Fill, .Hug, muted)
             }
         }
         if (f.ratio_w > 0u32 && f.ratio_h > 0u32) || f.crop_percent < 100u32 {
@@ -80,15 +82,15 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
                     v.image("zoom", preview_fit((frame.w, frame.h), bounds), c.zoom_tex)
                 }
                 v.col("pan", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .End }) { mut v =>
-                    if single { v.text("pixels", "${frame.w} x ${frame.h} px", muted) }
+                    if single { v.text("pixels", tr_settings_converter_dimensions_px(lang, "${frame.h}", "${frame.w}"), muted) }
                     if !single || frame.w < w {
-                        v.text("x", "Horizontal position   ${f.anchor_x}%", muted)
+                        v.text("x", tr_settings_frame_anchor_horizontal(lang, "${f.anchor_x}"), muted)
                         draw_smooth_slider(mut v, "pan_x", f.anchor_x.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 180.0 }) { val =>
                             .EditOutput { edit: .AnchorX { value: val.to_u32() } }
                         }
                     }
                     if !single || frame.h < h {
-                        v.text("y", "Vertical position   ${f.anchor_y}%", muted)
+                        v.text("y", tr_settings_frame_anchor_vertical(lang, "${f.anchor_y}"), muted)
                         draw_smooth_slider(mut v, "pan_y", f.anchor_y.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 180.0 }) { val =>
                             .EditOutput { edit: .AnchorY { value: val.to_u32() } }
                         }
@@ -98,33 +100,34 @@ fn draw_frame_options(state: view AppState, c: view ManualConverterState, mut v:
         }
         if c.output_format != .Ico {
             draw_hairline(mut v, "size_line")
-            let hint = "Fit inside, never enlarge."
+            let hint = tr_settings_frame_resize_subtitle_default(lang)
             if c.source is .Some(_) && c.batch.paths.is_empty() {
                 let frame = plan_frame(c.decoded_dims.0, c.decoded_dims.1, f)
-                hint = "Up to ${frame.out_w} x ${frame.out_h} px"
+                hint = tr_settings_frame_resize_subtitle_dims(lang, "${frame.out_h}", "${frame.out_w}")
             }
-            draw_setting_row(mut v, "resize", state.icons, .Sliders, "Maximum dimensions", hint) { mut v =>
+            draw_setting_row(mut v, "resize", state.icons, .Sliders, tr_settings_frame_resize_title(lang), hint) { mut v =>
                 v.row("bounds", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                    frame_number(mut v, c, "mw", "Width", .Width)
-                    frame_number(mut v, c, "mh", "Height", .Height)
-                    v.text("px", "px", muted)
+                    frame_number(mut v, c, "mw", tr_settings_frame_width(lang), .Width)
+                    frame_number(mut v, c, "mh", tr_settings_frame_height(lang), .Height)
+                    v.text("px", tr_settings_common_unit_px(lang), muted)
                 }
             }
         }
         draw_hairline(mut v, "budget_line")
-        draw_setting_row(mut v, "budget", state.icons, .Sliders, "File size limit", "May reduce dimensions. Blank for no limit.") { mut v =>
+        draw_setting_row(mut v, "budget", state.icons, .Sliders, tr_settings_frame_size_limit_title(lang), tr_settings_frame_size_limit_subtitle(lang)) { mut v =>
             v.row("bound", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                frame_number(mut v, c, "kb", "No limit", .Limit)
-                v.text("unit", "KB", muted)
+                frame_number(mut v, c, "kb", tr_settings_frame_size_limit_placeholder(lang), .Limit)
+                v.text("unit", tr_settings_common_unit_kb(lang), muted)
             }
         }
     }
 }
 
 fn draw_tab_presets(state: view AppState, mut v: ui.View<Msg>) {
+    let lang = state.lang
     if !state.preset_editor_open {
         v.col("sec_saved", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-            draw_section_heading(mut v, "saved_heading", "Saved presets")
+            draw_section_heading(mut v, "saved_heading", tr_settings_presets_section_saved(lang))
             draw_preset_library(state, mut v, true)
         }
         v.col("sec_explorer", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
@@ -135,44 +138,63 @@ fn draw_tab_presets(state: view AppState, mut v: ui.View<Msg>) {
     let value = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })
     draw_grouped_card(mut v, "preset_identity") { mut v =>
         v.row("name_row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 16.0, pad: ui.Insets.all(14.0) }) { mut v =>
-            v.text("label", "Preset name", value)
-            form_input(mut v, state.preset_draft, "name", "Enter a name", .PresetName, .Fill, 34.0)
+            v.text("label", tr_settings_presets_editor_name_label(lang), value)
+            form_input(mut v, state.preset_draft, "name", tr_settings_presets_editor_name_placeholder(lang), .PresetName, .Fill, 34.0)
         }
     }
     draw_conversion_options(state, state.preset_draft, mut v, value)
 }
 
+priv fn secondary_btn_width(mut v: ui.View<Msg>, label: str) -> f32 {
+    std.num.max<f32>(52.0, std.f32.ceil(v.measure_text(label, font_button())) + 34.0)
+}
+
 fn draw_preset_library(state: view AppState, mut v: ui.View<Msg>, manage: bool) {
+    let lang = state.lang
     let c = state.converter
     let muted = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_caption() })
+    let row_w = converter_row_width(v.width())
     draw_grouped_card(mut v, "library") { mut v =>
         if !manage {
             v.row("preset_tools", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.all(14.0) }) { mut v =>
-                draw_btn_secondary(mut v, state.btn_fx, "choose", if c.presets_open { "Close list" } else { "Apply preset" }, .EditOutput { edit: .ToggleList })
-                let label = fit_label(mut v, c.preset_name, font_caption(), converter_row_width(v.width()) - 280.0)
+                let choose_lbl = if c.presets_open { tr_settings_presets_library_close_list(lang) } else { tr_settings_presets_library_apply_preset(lang) }
+                let manage_lbl = tr_settings_presets_library_manage(lang)
+                let reset_lbl = tr_settings_common_reset(lang)
+                let buttons_w = secondary_btn_width(mut v, choose_lbl) + secondary_btn_width(mut v, manage_lbl) + secondary_btn_width(mut v, reset_lbl) + 24.0
+                draw_btn_secondary(mut v, state.btn_fx, "choose", choose_lbl, .EditOutput { edit: .ToggleList })
+                let label = fit_label(mut v, c.preset_name, font_caption(), std.num.max<f32>(40.0, row_w - buttons_w))
                 v.text_box("current", label, .Fill, .Hug, muted)
-                draw_btn_secondary(mut v, state.btn_fx, "edit", "Manage", .SelectTab { tab: .Presets })
-                draw_btn_secondary(mut v, state.btn_fx, "reset", "Reset", .EditOutput { edit: .Reset })
+                draw_btn_secondary(mut v, state.btn_fx, "edit", manage_lbl, .SelectTab { tab: .Presets })
+                draw_btn_secondary(mut v, state.btn_fx, "reset", reset_lbl, .EditOutput { edit: .Reset })
             }
         }
         if manage || c.presets_open {
             if state.config.presets.is_empty() {
                 v.row("empty", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(16.0) }) { mut v =>
-                    v.text("hint", "No saved presets yet.", muted)
+                    v.text("hint", tr_settings_presets_library_empty(lang), muted)
                 }
             }
+            let apply_lbl = tr_settings_common_apply(lang)
+            let edit_lbl = tr_settings_common_edit(lang)
+            let bind_lbl = tr_settings_hotkeys_set_shortcut(lang)
+            let rhs_w = if manage {
+                secondary_btn_width(mut v, edit_lbl) + secondary_btn_width(mut v, bind_lbl) + 32.0 + 16.0 + 68.0
+            } else {
+                secondary_btn_width(mut v, apply_lbl) + 68.0
+            }
+            let title_max = std.num.max<f32>(60.0, row_w - rhs_w)
             for index in 0u64..state.config.presets.len() {
                 let p = state.config.presets[index]
                 let id = p.id
-                let title = fit_label(mut v, p.name, font_row_title(), converter_row_width(v.width()) - 260.0)
+                let title = fit_label(mut v, preset_display_name(lang, p), font_row_title(), title_max)
                 if !manage || index > 0u64 { draw_hairline(mut v, "sep_p_$id") }
                 draw_setting_row(mut v, "p_$id", state.icons, .Convert, title, OutputFormat.label(p.format)) { mut v =>
                     v.row("manage", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
                         if !manage {
-                            draw_btn_secondary(mut v, state.btn_fx, "apply", "Apply", .EditOutput { edit: .Load { id } })
+                            draw_btn_secondary(mut v, state.btn_fx, "apply", apply_lbl, .EditOutput { edit: .Load { id } })
                         } else {
-                            draw_btn_secondary(mut v, state.btn_fx, "edit", "Edit", .OpenPreset { id: .Some(id) })
-                            draw_btn_secondary(mut v, state.btn_fx, "bind", "Set shortcut", .NewHotkeyFor { kind: .PastePreset { id } })
+                            draw_btn_secondary(mut v, state.btn_fx, "edit", edit_lbl, .OpenPreset { id: .Some(id) })
+                            draw_btn_secondary(mut v, state.btn_fx, "bind", bind_lbl, .NewHotkeyFor { kind: .PastePreset { id } })
                             draw_delete_button(mut v, state, "delete", 32.0, .EditOutput { edit: .Delete { id } })
                         }
                     }
@@ -183,12 +205,15 @@ fn draw_preset_library(state: view AppState, mut v: ui.View<Msg>, manage: bool) 
 }
 
 fn draw_explorer_options(state: view AppState, mut v: ui.View<Msg>) {
-    draw_section_heading(mut v, "menu_title", "File Explorer")
+    let lang = state.lang
+    let row_w = converter_row_width(v.width())
+    draw_section_heading(mut v, "menu_title", tr_settings_presets_explorer_section(lang))
     draw_grouped_card(mut v, "menu") { mut v =>
-        draw_setting_row(mut v, "menu_master", state.icons, .Explorer, "Convert with Picarina", "Choose which items appear when you right-click an image.") { mut v =>
+        draw_setting_row(mut v, "menu_master", state.icons, .Explorer, tr_settings_presets_explorer_master_title(lang), tr_settings_presets_explorer_master_subtitle(lang)) { mut v =>
             draw_pill_switch(mut v, state.btn_fx, "master", state.explorer_menu_enabled, .ToggleExplorerMenu)
         }
-        let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_medium(12.0) })
+        let item_font = font_medium(12.0)
+        let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: item_font })
         let formats = all_output_formats()
         for row in 0u64..3u64 {
             draw_hairline(mut v, "line_$row")
@@ -203,12 +228,14 @@ fn draw_explorer_options(state: view AppState, mut v: ui.View<Msg>) {
                 }
             }
         }
+        let prefix_w = std.f32.ceil(v.measure_text(tr_settings_presets_explorer_preset_item(lang, ""), item_font))
+        let name_max = std.num.max<f32>(60.0, row_w - prefix_w - 76.0)
         for p in state.config.presets {
             let id = p.id
             draw_hairline(mut v, "preset_sep_$id")
             v.row("preset_$id", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
-                let name = fit_label(mut v, p.name, font_medium(12.0), converter_row_width(v.width()) - 150.0)
-                v.text_box("label", "Preset: $name", .Fill, .Hug, label)
+                let name = fit_label(mut v, preset_display_name(lang, p), item_font, name_max)
+                v.text_box("label", tr_settings_presets_explorer_preset_item(lang, name), .Fill, .Hug, label)
                 draw_pill_switch(mut v, state.btn_fx, "show", p.in_menu, .EditOutput { edit: .MenuPreset { id } })
             }
         }

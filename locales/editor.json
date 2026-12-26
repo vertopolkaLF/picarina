@@ -1,0 +1,870 @@
+{
+  "editor.action.apply": {
+    "en": "Apply",
+    "ru": "Применить"
+  },
+  "editor.action.apply_selection": {
+    "en": "Apply selection",
+    "ru": "Применить выделение"
+  },
+  "editor.action.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "editor.action.close": {
+    "en": "Close",
+    "ru": "Закрыть"
+  },
+  "editor.action.create": {
+    "en": "Create",
+    "ru": "Создать"
+  },
+  "editor.action.discard": {
+    "en": "Discard",
+    "ru": "Не сохранять"
+  },
+  "editor.action.insert": {
+    "en": "Insert",
+    "ru": "Вставить"
+  },
+  "editor.action.ok": {
+    "en": "OK",
+    "ru": "ОК"
+  },
+  "editor.action.open": {
+    "en": "Open",
+    "ru": "Открыть"
+  },
+  "editor.action.resize": {
+    "en": "Resize",
+    "ru": "Изменить"
+  },
+  "editor.backdrop.ratio_original": {
+    "en": "Original",
+    "ru": "Исходное"
+  },
+  "editor.backdrop.style_gradient": {
+    "en": "Gradient",
+    "ru": "Градиент"
+  },
+  "editor.backdrop.style_image": {
+    "en": "Image",
+    "ru": "Изображение"
+  },
+  "editor.backdrop.style_none": {
+    "en": "None",
+    "ru": "Нет"
+  },
+  "editor.backdrop.style_solid": {
+    "en": "Solid",
+    "ru": "Сплошной"
+  },
+  "editor.backdrop.style_transparent": {
+    "en": "Transparent",
+    "ru": "Прозрачный"
+  },
+  "editor.bar.backdrop": {
+    "en": "Backdrop",
+    "ru": "Подложка"
+  },
+  "editor.bar.capture": {
+    "en": "Capture",
+    "ru": "Снимок"
+  },
+  "editor.bar.copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
+  "editor.bar.done": {
+    "en": "Done",
+    "ru": "Готово"
+  },
+  "editor.bar.effects": {
+    "en": "Effects",
+    "ru": "Эффекты"
+  },
+  "editor.bar.file": {
+    "en": "File",
+    "ru": "Файл"
+  },
+  "editor.bar.layers": {
+    "en": "Layers",
+    "ru": "Слои"
+  },
+  "editor.bar.pin": {
+    "en": "Pin",
+    "ru": "Закрепить"
+  },
+  "editor.bar.redo": {
+    "en": "Redo",
+    "ru": "Повторить"
+  },
+  "editor.bar.resize": {
+    "en": "Resize",
+    "ru": "Размер"
+  },
+  "editor.bar.rotate_left": {
+    "en": "Rotate left",
+    "ru": "90° влево"
+  },
+  "editor.bar.rotate_right": {
+    "en": "Rotate right",
+    "ru": "90° вправо"
+  },
+  "editor.bar.save": {
+    "en": "Save",
+    "ru": "Сохранить"
+  },
+  "editor.bar.undo": {
+    "en": "Undo",
+    "ru": "Отменить"
+  },
+  "editor.blend.add": {
+    "en": "Add",
+    "ru": "Сложение"
+  },
+  "editor.blend.darken": {
+    "en": "Darken",
+    "ru": "Затемнение"
+  },
+  "editor.blend.difference": {
+    "en": "Difference",
+    "ru": "Разница"
+  },
+  "editor.blend.exclusion": {
+    "en": "Exclusion",
+    "ru": "Исключение"
+  },
+  "editor.blend.lighten": {
+    "en": "Lighten",
+    "ru": "Осветление"
+  },
+  "editor.blend.multiply": {
+    "en": "Multiply",
+    "ru": "Умножение"
+  },
+  "editor.blend.normal": {
+    "en": "Normal",
+    "ru": "Обычный"
+  },
+  "editor.blend.overlay": {
+    "en": "Overlay",
+    "ru": "Перекрытие"
+  },
+  "editor.blend.screen": {
+    "en": "Screen",
+    "ru": "Экран"
+  },
+  "editor.blend.subtract": {
+    "en": "Subtract",
+    "ru": "Вычитание"
+  },
+  "editor.confirm.delete_capture_body": {
+    "en": "Permanently delete this capture?",
+    "ru": "Удалить этот снимок безвозвратно?"
+  },
+  "editor.confirm.delete_capture_title": {
+    "en": "Delete capture",
+    "ru": "Удалить снимок"
+  },
+  "editor.confirm.discard_all": {
+    "en": "One or more images have unsaved changes.",
+    "ru": "На одном или нескольких изображениях есть несохранённые изменения."
+  },
+  "editor.confirm.discard_tab": {
+    "en": "This image has unsaved changes.",
+    "ru": "В этом изображении есть несохранённые изменения."
+  },
+  "editor.confirm.discard_title": {
+    "en": "Discard edits?",
+    "ru": "Отменить изменения?"
+  },
+  "editor.dimensions_px": {
+    "en": "{width} x {height} px",
+    "ru": "{width} × {height} пикс."
+  },
+  "editor.effect.blur": {
+    "en": "Blur",
+    "ru": "Размытие"
+  },
+  "editor.effect.brightness": {
+    "en": "Brightness",
+    "ru": "Яркость"
+  },
+  "editor.effect.contrast": {
+    "en": "Contrast",
+    "ru": "Контраст"
+  },
+  "editor.effect.duotone": {
+    "en": "Duotone",
+    "ru": "Два тона"
+  },
+  "editor.effect.edge_detection": {
+    "en": "Edge detection",
+    "ru": "Выделение краёв"
+  },
+  "editor.effect.emboss": {
+    "en": "Emboss",
+    "ru": "Тиснение"
+  },
+  "editor.effect.exposure": {
+    "en": "Exposure",
+    "ru": "Экспозиция"
+  },
+  "editor.effect.gamma": {
+    "en": "Gamma",
+    "ru": "Гамма"
+  },
+  "editor.effect.grayscale": {
+    "en": "Grayscale",
+    "ru": "Оттенки серого"
+  },
+  "editor.effect.highlights": {
+    "en": "Highlights",
+    "ru": "Светлые участки"
+  },
+  "editor.effect.hue": {
+    "en": "Hue",
+    "ru": "Оттенок"
+  },
+  "editor.effect.invert": {
+    "en": "Invert",
+    "ru": "Инверсия"
+  },
+  "editor.effect.noise": {
+    "en": "Noise",
+    "ru": "Шум"
+  },
+  "editor.effect.opacity": {
+    "en": "Opacity",
+    "ru": "Непрозрачность"
+  },
+  "editor.effect.original": {
+    "en": "Original",
+    "ru": "Оригинал"
+  },
+  "editor.effect.pixelate": {
+    "en": "Pixelate",
+    "ru": "Пикселизация"
+  },
+  "editor.effect.posterize": {
+    "en": "Posterize",
+    "ru": "Постеризация"
+  },
+  "editor.effect.remove_edge_color": {
+    "en": "Remove edge color",
+    "ru": "Убрать цвет края"
+  },
+  "editor.effect.saturation": {
+    "en": "Saturation",
+    "ru": "Насыщенность"
+  },
+  "editor.effect.sepia": {
+    "en": "Sepia",
+    "ru": "Сепия"
+  },
+  "editor.effect.shadows": {
+    "en": "Shadows",
+    "ru": "Тени"
+  },
+  "editor.effect.sharpen": {
+    "en": "Sharpen",
+    "ru": "Резкость"
+  },
+  "editor.effect.solarize": {
+    "en": "Solarize",
+    "ru": "Соляризация"
+  },
+  "editor.effect.threshold": {
+    "en": "Threshold",
+    "ru": "Порог"
+  },
+  "editor.effect.trim_borders": {
+    "en": "Trim borders",
+    "ru": "Обрезать поля"
+  },
+  "editor.effect.vibrance": {
+    "en": "Vibrance",
+    "ru": "Красочность"
+  },
+  "editor.effect.vignette": {
+    "en": "Vignette",
+    "ru": "Виньетка"
+  },
+  "editor.effect.warmth": {
+    "en": "Warmth",
+    "ru": "Теплота"
+  },
+  "editor.effects.title": {
+    "en": "Image effects",
+    "ru": "Эффекты изображения"
+  },
+  "editor.error.canvas_limit": {
+    "en": "Choose a canvas up to 64 megapixels.",
+    "ru": "Выберите холст размером до 64 мегапикселей."
+  },
+  "editor.error.invalid_number": {
+    "en": "Invalid number",
+    "ru": "Некорректное число"
+  },
+  "editor.error.layer_dimensions_too_large": {
+    "en": "Layer dimensions are too large",
+    "ru": "Размеры слоя слишком велики"
+  },
+  "editor.error.layer_locked": {
+    "en": "Unlock this layer first.",
+    "ru": "Сначала разблокируйте этот слой."
+  },
+  "editor.error.layer_too_large": {
+    "en": "Layer too large",
+    "ru": "Слой слишком велик"
+  },
+  "editor.error.no_layer": {
+    "en": "Draw or insert a layer first.",
+    "ru": "Сначала нарисуйте или вставьте слой."
+  },
+  "editor.error.project_decode_image": {
+    "en": "Cannot decode a project image",
+    "ru": "Не удалось декодировать изображение проекта"
+  },
+  "editor.error.project_encode_image": {
+    "en": "Project image encoding failed",
+    "ru": "Не удалось закодировать изображение проекта"
+  },
+  "editor.error.project_images_limit": {
+    "en": "Project images exceed 512 MiB",
+    "ru": "Размер изображений проекта превышает 512 МиБ"
+  },
+  "editor.error.project_incomplete": {
+    "en": "Incomplete project",
+    "ru": "Неполный файл проекта"
+  },
+  "editor.error.project_invalid_description": {
+    "en": "Invalid project description",
+    "ru": "Некорректное описание проекта"
+  },
+  "editor.error.project_invalid_image_size": {
+    "en": "Invalid image size",
+    "ru": "Недопустимый размер изображения"
+  },
+  "editor.error.project_invalid_layer": {
+    "en": "Invalid project layer",
+    "ru": "Некорректный слой проекта"
+  },
+  "editor.error.project_invalid_layer_bounds": {
+    "en": "Invalid layer bounds",
+    "ru": "Некорректные границы слоя"
+  },
+  "editor.error.project_invalid_layer_data": {
+    "en": "Invalid layer data",
+    "ru": "Некорректные данные слоёв"
+  },
+  "editor.error.project_missing_image": {
+    "en": "Missing project image",
+    "ru": "Отсутствует изображение проекта"
+  },
+  "editor.error.project_missing_layers": {
+    "en": "Missing layer list",
+    "ru": "Отсутствует список слоёв"
+  },
+  "editor.error.project_size_limit": {
+    "en": "Project exceeds 192 MiB",
+    "ru": "Размер проекта превышает 192 МиБ"
+  },
+  "editor.error.project_too_large": {
+    "en": "Project is too large",
+    "ru": "Файл проекта слишком велик"
+  },
+  "editor.error.project_too_many_layers": {
+    "en": "Too many layers or points.",
+    "ru": "Слишком много слоёв или точек."
+  },
+  "editor.error.project_trailing_data": {
+    "en": "Trailing project data",
+    "ru": "Лишние данные в конце файла проекта"
+  },
+  "editor.error.project_truncated": {
+    "en": "Truncated project",
+    "ru": "Файл проекта обрезан"
+  },
+  "editor.error.project_unsupported_format": {
+    "en": "Unsupported project format",
+    "ru": "Неподдерживаемый формат проекта"
+  },
+  "editor.error.resize_failed": {
+    "en": "Resize failed",
+    "ru": "Не удалось изменить размер"
+  },
+  "editor.error.select_area": {
+    "en": "Select an area on the image.",
+    "ru": "Выделите область на изображении."
+  },
+  "editor.error.smaller_strip": {
+    "en": "Select a smaller strip.",
+    "ru": "Выберите полосу поменьше."
+  },
+  "editor.error.unsupported_layer": {
+    "en": "Unsupported layer type",
+    "ru": "Неподдерживаемый тип слоя"
+  },
+  "editor.field.angle": {
+    "en": "Angle",
+    "ru": "Угол"
+  },
+  "editor.field.aspect_ratio": {
+    "en": "Aspect ratio",
+    "ru": "Соотношение сторон"
+  },
+  "editor.field.background": {
+    "en": "Background",
+    "ru": "Фон"
+  },
+  "editor.field.bend": {
+    "en": "Bend",
+    "ru": "Изгиб"
+  },
+  "editor.field.blend": {
+    "en": "Blend",
+    "ru": "Наложение"
+  },
+  "editor.field.bold": {
+    "en": "Bold",
+    "ru": "Полужирный"
+  },
+  "editor.field.capture": {
+    "en": "Capture",
+    "ru": "Снимок"
+  },
+  "editor.field.color": {
+    "en": "Color",
+    "ru": "Цвет"
+  },
+  "editor.field.double_arrow": {
+    "en": "Double arrow",
+    "ru": "Двойная стрелка"
+  },
+  "editor.field.effect": {
+    "en": "Effect",
+    "ru": "Эффект"
+  },
+  "editor.field.end_color": {
+    "en": "End color",
+    "ru": "Конечный цвет"
+  },
+  "editor.field.fill": {
+    "en": "Fill",
+    "ru": "Цвет заливки"
+  },
+  "editor.field.filled": {
+    "en": "Filled",
+    "ru": "Заливка"
+  },
+  "editor.field.height": {
+    "en": "Height",
+    "ru": "Высота"
+  },
+  "editor.field.hidden": {
+    "en": "Hidden",
+    "ru": "Скрыт"
+  },
+  "editor.field.locked": {
+    "en": "Locked",
+    "ru": "Заблокирован"
+  },
+  "editor.field.name": {
+    "en": "Name",
+    "ru": "Название"
+  },
+  "editor.field.opacity": {
+    "en": "Opacity",
+    "ru": "Непрозрачность"
+  },
+  "editor.field.padding": {
+    "en": "Padding",
+    "ru": "Отступ"
+  },
+  "editor.field.radius": {
+    "en": "Radius",
+    "ru": "Скругление"
+  },
+  "editor.field.shadow": {
+    "en": "Shadow",
+    "ru": "Тень"
+  },
+  "editor.field.single_column": {
+    "en": "Single column",
+    "ru": "В один столбец"
+  },
+  "editor.field.size": {
+    "en": "Size",
+    "ru": "Размер"
+  },
+  "editor.field.start_color": {
+    "en": "Start color",
+    "ru": "Начальный цвет"
+  },
+  "editor.field.strength": {
+    "en": "Strength",
+    "ru": "Интенсивность"
+  },
+  "editor.field.style": {
+    "en": "Style",
+    "ru": "Стиль"
+  },
+  "editor.field.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "editor.field.transparent": {
+    "en": "Transparent",
+    "ru": "Прозрачный фон"
+  },
+  "editor.field.width": {
+    "en": "Width",
+    "ru": "Ширина"
+  },
+  "editor.field.zoom": {
+    "en": "Zoom",
+    "ru": "Увеличение"
+  },
+  "editor.file.analyze_colors": {
+    "en": "Analyze colors",
+    "ru": "Анализ цветов"
+  },
+  "editor.file.close_tab": {
+    "en": "Close tab",
+    "ru": "Закрыть вкладку"
+  },
+  "editor.file.open_project": {
+    "en": "Open project",
+    "ru": "Открыть проект"
+  },
+  "editor.file.print": {
+    "en": "Print",
+    "ru": "Печать"
+  },
+  "editor.file.recognize_text": {
+    "en": "Recognize text",
+    "ru": "Распознать текст"
+  },
+  "editor.file.remove_background": {
+    "en": "Remove background",
+    "ru": "Удалить фон"
+  },
+  "editor.file.save_as": {
+    "en": "Save as",
+    "ru": "Сохранить как"
+  },
+  "editor.file.save_history": {
+    "en": "Save to history",
+    "ru": "Сохранить в историю"
+  },
+  "editor.file.save_project": {
+    "en": "Save project",
+    "ru": "Сохранить проект"
+  },
+  "editor.filter.all_files": {
+    "en": "All files",
+    "ru": "Все файлы"
+  },
+  "editor.filter.images": {
+    "en": "Images",
+    "ru": "Изображения"
+  },
+  "editor.filter.project": {
+    "en": "Picarina project",
+    "ru": "Проект Picarina"
+  },
+  "editor.footer.help": {
+    "en": "Help",
+    "ru": "Справка"
+  },
+  "editor.footer.tools": {
+    "en": "Tools",
+    "ru": "Инструменты"
+  },
+  "editor.footer.zoom_actual": {
+    "en": "100%",
+    "ru": "100%"
+  },
+  "editor.footer.zoom_fit": {
+    "en": "Fit",
+    "ru": "Вписать"
+  },
+  "editor.footer.zoom_in": {
+    "en": "In",
+    "ru": "Больше"
+  },
+  "editor.footer.zoom_out": {
+    "en": "Out",
+    "ru": "Меньше"
+  },
+  "editor.help.body": {
+    "en": "V selects a layer. A draws an arrow. F draws freehand. T adds text. C crops. Press Enter to apply a selection. Use Ctrl+Z to undo and Ctrl+Shift+Z to redo. Ctrl+S saves the image. Ctrl+Shift+S opens Save as.",
+    "ru": "V — выбор слоя. A — стрелка. F — карандаш. T — текст. C — обрезка. Нажмите Enter, чтобы применить выделение. Ctrl+Z — отменить, Ctrl+Shift+Z — повторить. Ctrl+S — сохранить изображение, Ctrl+Shift+S — «Сохранить как»."
+  },
+  "editor.help.title": {
+    "en": "Editor shortcuts",
+    "ru": "Горячие клавиши редактора"
+  },
+  "editor.hint.clone": {
+    "en": "Click a source, then drag the destination. Ctrl-click to change source.",
+    "ru": "Укажите исходную точку, затем выделите область назначения. Ctrl+клик меняет источник."
+  },
+  "editor.hint.layers_empty": {
+    "en": "Draw on the image to add a layer.",
+    "ru": "Нарисуйте на изображении, чтобы добавить слой."
+  },
+  "editor.hint.pan": {
+    "en": "Drag the canvas to pan. Scroll to zoom.",
+    "ru": "Перетаскивайте холст для смещения. Колесо мыши — масштаб."
+  },
+  "editor.hint.pick": {
+    "en": "Click a pixel to copy its color.",
+    "ru": "Нажмите на пиксель, чтобы скопировать его цвет."
+  },
+  "editor.hint.region": {
+    "en": "Select a region, then press Enter.",
+    "ru": "Выделите область и нажмите Enter."
+  },
+  "editor.hint.select": {
+    "en": "Click a layer to select it. Drag it to reposition.",
+    "ru": "Нажмите на слой, чтобы выбрать его. Перетащите для перемещения."
+  },
+  "editor.history.empty": {
+    "en": "No saved captures yet.",
+    "ru": "Сохранённых снимков пока нет."
+  },
+  "editor.layer.delete": {
+    "en": "Delete",
+    "ru": "Удалить"
+  },
+  "editor.layer.duplicate": {
+    "en": "Duplicate",
+    "ru": "Дублировать"
+  },
+  "editor.layer.flatten": {
+    "en": "Flatten layers",
+    "ru": "Свести слои"
+  },
+  "editor.layer.hidden_label": {
+    "en": "{name} (hidden)",
+    "ru": "{name} (скрыт)"
+  },
+  "editor.layer.locked_label": {
+    "en": "{name} (locked)",
+    "ru": "{name} (заблокирован)"
+  },
+  "editor.layer.move_down": {
+    "en": "Move down",
+    "ru": "Опустить ниже"
+  },
+  "editor.layer.move_up": {
+    "en": "Move up",
+    "ru": "Поднять выше"
+  },
+  "editor.layer.properties_title": {
+    "en": "Layer properties",
+    "ru": "Свойства слоя"
+  },
+  "editor.layer.toggle_lock": {
+    "en": "Toggle lock",
+    "ru": "Заблокировать / разблокировать"
+  },
+  "editor.layer.toggle_visibility": {
+    "en": "Toggle visibility",
+    "ru": "Показать / скрыть"
+  },
+  "editor.open.body": {
+    "en": "Drop an image here, open a file or take a screenshot.",
+    "ru": "Перетащите изображение сюда, откройте файл или сделайте снимок."
+  },
+  "editor.open.capture_area": {
+    "en": "Capture area",
+    "ru": "Снять область"
+  },
+  "editor.open.capture_history": {
+    "en": "Capture history",
+    "ru": "История снимков"
+  },
+  "editor.open.image": {
+    "en": "Open image",
+    "ru": "Открыть изображение"
+  },
+  "editor.open.new_canvas": {
+    "en": "New canvas",
+    "ru": "Новый холст"
+  },
+  "editor.open.paste_clipboard": {
+    "en": "Paste from clipboard",
+    "ru": "Вставить из буфера обмена"
+  },
+  "editor.open.project": {
+    "en": "Open a layered project",
+    "ru": "Открыть проект со слоями"
+  },
+  "editor.resize.title": {
+    "en": "Resize image",
+    "ru": "Изменить размер"
+  },
+  "editor.status.clone_destination": {
+    "en": "Drag the destination area",
+    "ru": "Выделите область назначения"
+  },
+  "editor.status.copied": {
+    "en": "Image copied",
+    "ru": "Изображение скопировано"
+  },
+  "editor.status.copied_value": {
+    "en": "Copied {value}",
+    "ru": "Скопировано: {value}"
+  },
+  "editor.status.project_saved": {
+    "en": "Project saved",
+    "ru": "Проект сохранён"
+  },
+  "editor.status.saved_history": {
+    "en": "Saved to history",
+    "ru": "Сохранено в историю"
+  },
+  "editor.status.saved_path": {
+    "en": "Saved {path}",
+    "ru": "Сохранено: {path}"
+  },
+  "editor.status.selection_apply": {
+    "en": "{width} x {height} px    Enter to apply",
+    "ru": "{width} × {height} пикс.    Enter — применить"
+  },
+  "editor.tab.capture": {
+    "en": "Capture",
+    "ru": "Снимок"
+  },
+  "editor.tab.clipboard": {
+    "en": "Clipboard",
+    "ru": "Буфер обмена"
+  },
+  "editor.tab.edited": {
+    "en": "{name} (edited)",
+    "ru": "{name} (изменён)"
+  },
+  "editor.tab.image_default": {
+    "en": "Image 1",
+    "ru": "Изображение 1"
+  },
+  "editor.tab.previous_capture": {
+    "en": "Previous capture",
+    "ru": "Предыдущий снимок"
+  },
+  "editor.tab.untitled": {
+    "en": "Untitled",
+    "ru": "Без имени"
+  },
+  "editor.title": {
+    "en": "Image editor",
+    "ru": "Редактор изображений"
+  },
+  "editor.tool.arrow": {
+    "en": "Arrow",
+    "ru": "Стрелка"
+  },
+  "editor.tool.balloon": {
+    "en": "Speech balloon",
+    "ru": "Выноска"
+  },
+  "editor.tool.blur": {
+    "en": "Blur",
+    "ru": "Размытие"
+  },
+  "editor.tool.clone": {
+    "en": "Clone",
+    "ru": "Клонирование"
+  },
+  "editor.tool.crop": {
+    "en": "Crop",
+    "ru": "Обрезка"
+  },
+  "editor.tool.cursor": {
+    "en": "Cursor",
+    "ru": "Курсор"
+  },
+  "editor.tool.cut": {
+    "en": "Cut out",
+    "ru": "Вырезать полосу"
+  },
+  "editor.tool.ellipse": {
+    "en": "Ellipse",
+    "ru": "Эллипс"
+  },
+  "editor.tool.emoji": {
+    "en": "Emoji annotation",
+    "ru": "Эмодзи"
+  },
+  "editor.tool.erase": {
+    "en": "Smart eraser",
+    "ru": "Умный ластик"
+  },
+  "editor.tool.freehand": {
+    "en": "Freehand",
+    "ru": "Карандаш"
+  },
+  "editor.tool.highlight": {
+    "en": "Highlight",
+    "ru": "Маркер"
+  },
+  "editor.tool.image": {
+    "en": "Insert image",
+    "ru": "Вставить изображение"
+  },
+  "editor.tool.line": {
+    "en": "Line",
+    "ru": "Линия"
+  },
+  "editor.tool.magnify": {
+    "en": "Magnify",
+    "ru": "Лупа"
+  },
+  "editor.tool.measure": {
+    "en": "Measure",
+    "ru": "Линейка"
+  },
+  "editor.tool.pan": {
+    "en": "Pan",
+    "ru": "Панорамирование"
+  },
+  "editor.tool.pick": {
+    "en": "Sample color",
+    "ru": "Пипетка"
+  },
+  "editor.tool.pixelate": {
+    "en": "Pixelate",
+    "ru": "Пикселизация"
+  },
+  "editor.tool.rectangle": {
+    "en": "Rectangle",
+    "ru": "Прямоугольник"
+  },
+  "editor.tool.redact": {
+    "en": "Solid redaction",
+    "ru": "Скрытие заливкой"
+  },
+  "editor.tool.select": {
+    "en": "Select",
+    "ru": "Выбор"
+  },
+  "editor.tool.spotlight": {
+    "en": "Spotlight",
+    "ru": "Прожектор"
+  },
+  "editor.tool.step": {
+    "en": "Step",
+    "ru": "Шаг"
+  },
+  "editor.tool.text": {
+    "en": "Text",
+    "ru": "Текст"
+  },
+  "editor.toolbar.title": {
+    "en": "Toolbar",
+    "ru": "Панель инструментов"
+  }
+}

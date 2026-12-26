@@ -44,11 +44,30 @@ fn bind_editor_keys(mut v: ui.View<Msg>, d: view StudioDialog) {
             return
         }
     }
+    // Physical QWERTY A..Z mapped to Russian JCUKEN lowercase scalars so tool and
+    // command shortcuts work regardless of active keyboard layout.
+    let ru_letters: [u32; 26] = [
+        0x0444u32, 0x0438u32, 0x0441u32, 0x0432u32, 0x0443u32, 0x0430u32,
+        0x043Fu32, 0x0440u32, 0x0448u32, 0x043Eu32, 0x043Bu32, 0x0434u32,
+        0x044Cu32, 0x0442u32, 0x0449u32, 0x0437u32, 0x0439u32, 0x043Au32,
+        0x044Bu32, 0x0435u32, 0x0433u32, 0x043Cu32, 0x0446u32, 0x0447u32,
+        0x043Du32, 0x044Fu32
+    ]
     v.key(.Space, ui.Mods {}, editor_command(id, 3000032u32))
     for combo in 0u32..4u32 {
         let mods = ui.Mods { cmd: (combo & 1u32) != 0u32, shift: (combo & 2u32) != 0u32 }
         let base = 3000000u32 + combo * 256u32
-        for code in 65u32..91u32 { v.key(.Char { ch: code + 32u32 }, mods, editor_command(id, base + code)) }
+        for idx in 0u64..26u64 {
+            let code = 65u32 + idx.to_u32()
+            let ru = ru_letters[idx]
+            let msg = editor_command(id, base + code)
+            v.key(.Char { ch: code + 32u32 }, mods, msg.clone())
+            v.key(.Char { ch: ru }, mods, msg.clone())
+            if mods.shift {
+                v.key(.Char { ch: code }, mods, msg.clone())
+                v.key(.Char { ch: ru - 32u32 }, mods, msg)
+            }
+        }
         for code in 48u32..58u32 { v.key(.Char { ch: code }, mods, editor_command(id, base + code)) }
         v.key(.Tab, mods, editor_command(id, base + 9u32))
         v.key(.Enter, mods, editor_command(id, base + 13u32))
@@ -60,11 +79,16 @@ fn bind_editor_keys(mut v: ui.View<Msg>, d: view StudioDialog) {
         v.key(.Char { ch: 61u32 }, mods, editor_command(id, base + 187u32))
         v.key(.Char { ch: 45u32 }, mods, editor_command(id, base + 189u32))
         if mods.shift {
+            v.key(.Char { ch: 43u32 }, mods, editor_command(id, base + 187u32))
             v.key(.Char { ch: 123u32 }, mods, editor_command(id, base + 219u32))
             v.key(.Char { ch: 125u32 }, mods, editor_command(id, base + 221u32))
+            v.key(.Char { ch: 0x0425u32 }, mods, editor_command(id, base + 219u32))
+            v.key(.Char { ch: 0x042Au32 }, mods, editor_command(id, base + 221u32))
         }
         v.key(.Char { ch: 91u32 }, mods, editor_command(id, base + 219u32))
         v.key(.Char { ch: 93u32 }, mods, editor_command(id, base + 221u32))
+        v.key(.Char { ch: 0x0445u32 }, mods, editor_command(id, base + 219u32))
+        v.key(.Char { ch: 0x044Au32 }, mods, editor_command(id, base + 221u32))
     }
     v.key(.Escape, ui.Mods {}, editor_command(id, 3000027u32))
     v.key(.F { n: 1u8 }, ui.Mods {}, editor_command(id, 61u32))
@@ -134,7 +158,40 @@ fn draw_editor_rail(mut v: ui.View<Msg>, d: view StudioDialog, cols: u64, w: f32
     }
 }
 
+fn editor_bar_labels(lang: UiLang) -> Vec<str> {
+    [
+        tr_editor_bar_file(lang),
+        tr_editor_bar_capture(lang),
+        tr_editor_bar_undo(lang),
+        tr_editor_bar_redo(lang),
+        tr_editor_bar_rotate_left(lang),
+        tr_editor_bar_rotate_right(lang),
+        tr_editor_bar_resize(lang),
+        tr_editor_bar_layers(lang),
+        tr_editor_bar_effects(lang),
+        tr_editor_bar_backdrop(lang),
+        tr_editor_bar_pin(lang),
+        tr_editor_bar_save(lang),
+        tr_editor_bar_copy(lang)
+    ]
+}
+
+fn editor_footer_labels(lang: UiLang) -> Vec<str> {
+    [
+        tr_editor_footer_zoom_out(lang),
+        tr_editor_footer_zoom_in(lang),
+        tr_editor_footer_zoom_fit(lang),
+        tr_editor_footer_zoom_actual(lang),
+        tr_editor_footer_tools(lang),
+        tr_editor_footer_help(lang)
+    ]
+}
+
 fn draw_blood_editor(mut v: ui.View<Msg>, state: view AppState, d: view StudioDialog) {
+    draw_blood_editor_lang(mut v, state, d, state.lang)
+}
+
+fn draw_blood_editor_lang(mut v: ui.View<Msg>, state: view AppState, d: view StudioDialog, lang: UiLang) {
     let id = d.id
     let c = d.form.canvas
     bind_editor_keys(mut v, d)
@@ -146,19 +203,22 @@ fn draw_blood_editor(mut v: ui.View<Msg>, state: view AppState, d: view StudioDi
     let h = std.num.max<f32>(1.0, v.height() - 170.0 - (if tabs { 46.0 } else { 0.0 }))
     let caption = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
     v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center }) { mut v =>
-        let names: Vec<str> = ["File", "Capture", "Undo", "Redo", "Rotate left", "Rotate right", "Resize", "Layers", "Effects", "Backdrop", "Pin", "Save", "Copy"]
+        let names = editor_bar_labels(lang)
+        let hide_rotate = if lang == .Ru { 1220.0 } else { 1140.0 }
+        let hide_capture = if lang == .Ru { 1040.0 } else { 940.0 }
+        let hide_resize = if lang == .Ru { 880.0 } else { 790.0 }
         for j in 0u64..names.len() {
             if j == 10u64 { v.spacer("gap", .Fill, .Fill) }
-            if v.width() < 1140.0 && (j == 4u64 || j == 5u64) { continue }
-            if v.width() < 940.0 && (j == 1u64 || j == 9u64) { continue }
-            if v.width() < 790.0 && (j == 6u64 || j == 10u64) { continue }
+            if v.width() < hide_rotate && (j == 4u64 || j == 5u64) { continue }
+            if v.width() < hide_capture && (j == 1u64 || j == 9u64) { continue }
+            if v.width() < hide_resize && (j == 6u64 || j == 10u64) { continue }
             if (j == 2u64 && !c.can_undo) || (j == 3u64 && !c.can_redo) {
                 v.text("disabled_$j", names[j], v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT_MUTED)) }))
             } else {
                 draw_shortcut_button(mut v, state.btn_fx, "cmd_$j", names[j], "", j == 12u64 && !c.done, true, editor_command(id, 42u32 + j.to_u32()))
             }
         }
-        if c.done { draw_shortcut_button(mut v, state.btn_fx, "finish", "Done", "", true, true, editor_command(id, 55u32)) }
+        if c.done { draw_shortcut_button(mut v, state.btn_fx, "finish", tr_editor_bar_done(lang), "", true, true, editor_command(id, 55u32)) }
     }
     if tabs {
         v.row("tabs", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center }) { mut v =>
@@ -178,20 +238,148 @@ fn draw_blood_editor(mut v: ui.View<Msg>, state: view AppState, d: view StudioDi
         let style = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 12.0 })
         v.scroll("inspector", ui.Box { w: .Fixed { pt: panel }, h: .Fill, style }) { mut v =>
             v.col("fields", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(12.0), gap: 9.0 }) { mut v =>
-                for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j) }
+                for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j, lang) }
             }
         }
     }
     v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center }) { mut v =>
-        let actions: Vec<str> = ["Out", "In", "Fit", "100%", "Tools", "Help"]
+        let actions = editor_footer_labels(lang)
         for j in 0u64..actions.len() {
             draw_shortcut_button(mut v, state.btn_fx, "zoom_$j", actions[j], "", false, true, editor_command(id, 56u32 + j.to_u32()))
         }
         v.text("level", c.zoom, caption)
         v.spacer("space", .Fill, .Fill)
-        let width = std.num.max<f32>(0.0, v.width() - 555.0)
+        let reserve = if lang == .Ru { 680.0 } else { 555.0 }
+        let width = std.num.max<f32>(0.0, v.width() - reserve)
         let info = fit_label(mut v, c.status, font_caption(), width)
         v.text("status", info, caption)
         v.text("size", c.dimensions, caption)
     }
+}
+
+test "blood editor renders in EN and RU with localized labels" {
+    let en_bar = editor_bar_labels(.En)
+    let ru_bar = editor_bar_labels(.Ru)
+    assert en_bar.len() == 13u64 && ru_bar.len() == 13u64
+    assert en_bar[0] == "File" && ru_bar[0] == "Файл"
+    assert en_bar[2] == "Undo" && ru_bar[2] == "Отменить"
+    assert en_bar[3] == "Redo" && ru_bar[3] == "Повторить"
+    assert en_bar[12] == "Copy" && ru_bar[12] == "Копировать"
+    assert tr_editor_bar_done(.En) == "Done" && tr_editor_bar_done(.Ru) == "Готово"
+
+    let en_footer = editor_footer_labels(.En)
+    let ru_footer = editor_footer_labels(.Ru)
+    assert en_footer.len() == 6u64 && ru_footer.len() == 6u64
+    assert en_footer[0] == "Out" && ru_footer[0] == "Меньше"
+    assert en_footer[5] == "Help" && ru_footer[5] == "Справка"
+
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    let fields: Vec<StudioField> = [
+        StudioField { kind: "label", label: tr_editor_tool_arrow(.Ru), value: "", choices: [] },
+        StudioField { kind: "input", label: tr_editor_field_color(.Ru), value: "#FF535F", choices: [] },
+        StudioField { kind: "switch", label: tr_editor_field_double_arrow(.Ru), value: "false", choices: [] }
+    ]
+    let canvas = EditorCanvas {
+        tools: [tr_editor_tool_select(.Ru), tr_editor_tool_arrow(.Ru)],
+        icons: ["", ""],
+        selected: 1i32,
+        tabs: ["Снимок", "Изображение 1 (изменён)"],
+        tab: 0i32,
+        status: tr_editor_tool_arrow(.Ru),
+        dimensions: tr_editor_dimensions_px(.Ru, "720", "1280"),
+        zoom: "100%",
+        can_undo: true,
+        can_redo: false,
+        done: true
+    }
+    open_studio_dialog(mut st, "ed", StudioForm {
+        kind: "dialog", title: tr_editor_title(.Ru), body: "",
+        fields: move fields, buttons: [], editor: true, canvas: move canvas,
+        width: 1260u32, height: 840u32
+    })
+    let scene = ui.Scene.open<Msg>(8192u64, 1260.0, 840.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_studio_dialog(s, 1u64, mut v)
+    }
+    let root = ui.key("dialog_1")
+    let .Some(finish) = scene.rect_of(root.child("bar").child("finish")) else {
+        assert false
+        return
+    }
+    assert finish.x + finish.w <= 1260.0
+    let .Some(size_r) = scene.rect_of(root.child("footer").child("size")) else {
+        assert false
+        return
+    }
+    assert size_r.x + size_r.w <= 1260.0
+    st.lang = .En
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_studio_dialog(s, 1u64, mut v)
+    }
+    assert scene.rect_of(root.child("bar").child("cmd_0")) is .Some(_)
+    scene.close()
+}
+
+priv fn editor_key_reply(mut scene: ui.Scene<Msg>, mut st: AppState, key: ui.KeyIn, mods: ui.Mods) -> u32 {
+    st.dialogs[0].reply = 0u32
+    st.dialogs[0].deferred.clear()
+    scene.input_with(mut st, .Key { key, mods }, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    st.dialogs[0].reply
+}
+
+test "blood editor shortcuts support JCUKEN without Ctrl and preserve focused text inputs" {
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    let fields: Vec<StudioField> = [
+        StudioField { kind: "input", label: tr_editor_field_text(.Ru), value: "Привет", choices: [] }
+    ]
+    open_studio_dialog(mut st, "ed_keys", StudioForm {
+        kind: "dialog", title: tr_editor_title(.Ru), body: "",
+        fields: move fields, buttons: [], editor: true,
+        width: 1260u32, height: 840u32
+    })
+    let scene = ui.Scene.open<Msg>(8192u64, 1260.0, 840.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_studio_dialog(s, 1u64, mut v)
+    }
+    // Unmodified EN and RU JCUKEN keys produce identical VK codes:
+    // A / ф -> 65, V / м -> 86, F / а -> 70, C / с -> 67, [ / х -> 219, ] / ъ -> 221
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 97u32 }, ui.Mods {}) == 3000065u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0444u32 }, ui.Mods {}) == 3000065u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 118u32 }, ui.Mods {}) == 3000086u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x043Cu32 }, ui.Mods {}) == 3000086u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 102u32 }, ui.Mods {}) == 3000070u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0430u32 }, ui.Mods {}) == 3000070u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 99u32 }, ui.Mods {}) == 3000067u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0441u32 }, ui.Mods {}) == 3000067u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 91u32 }, ui.Mods {}) == 3000219u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0445u32 }, ui.Mods {}) == 3000219u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 93u32 }, ui.Mods {}) == 3000221u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x044Au32 }, ui.Mods {}) == 3000221u32
+    // Shift + bracket in RU (Х / Ъ) and Ctrl+Z / Ctrl+я (Undo / Redo)
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0425u32 }, ui.Mods { shift: true }) == 3000731u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x042Au32 }, ui.Mods { shift: true }) == 3000733u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 122u32 }, ui.Mods { cmd: true }) == 3000346u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x044Fu32 }, ui.Mods { cmd: true }) == 3000346u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x044Fu32 }, ui.Mods { cmd: true, shift: true }) == 3000858u32
+
+    // When a text input is focused, letter and bracket keys must NOT be intercepted
+    // so Russian typing in inspector text fields keeps working.
+    st.dialogs[0].editors[0].focused = true
+    scene.invalidate()
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+        draw_studio_dialog(s, 1u64, mut v)
+    }
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0444u32 }, ui.Mods {}) == 0u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 0x0445u32 }, ui.Mods {}) == 0u32
+    assert editor_key_reply(mut scene, mut st, .Char { ch: 97u32 }, ui.Mods {}) == 0u32
+    assert editor_key_reply(mut scene, mut st, .Enter, ui.Mods {}) == 20u32
+    scene.close()
 }

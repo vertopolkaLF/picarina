@@ -143,7 +143,7 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
                 r#"<path fill-rule="evenodd" fill="black" stroke="none" d="M0 0H{w}V{h}H0Z M{l} {t}H{r}V{b}H{l}Z"/>"#
             );
         }
-        _ => return Err("Unsupported layer type".into()),
+        _ => return Err(tr_editor_error_unsupported_layer(ui_lang()).into()),
     }
     let left = (l - extra).floor().clamp(0., w as f64) as i64;
     let top = (t - extra).floor().clamp(0., h as f64) as i64;
@@ -158,7 +158,8 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
     }
     opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree = usvg::Tree::from_str(&svg, &opts).map_err(|e| e.to_string())?;
-    let mut pix = tiny_skia::Pixmap::new(sw, sh).ok_or("Layer too large")?;
+    let mut pix =
+        tiny_skia::Pixmap::new(sw, sh).ok_or_else(|| tr_editor_error_layer_too_large(ui_lang()))?;
     resvg::render(&tree, tiny_skia::Transform::identity(), &mut pix.as_mut());
     let mut raw = pix.take();
     for px in raw.chunks_exact_mut(4) {
@@ -259,7 +260,7 @@ pub(super) fn draw(dst: &mut RgbaImage, layer: &Layer) -> Res<()> {
             (b - t).round().max(1.) as u32,
         );
         let scaled = crate::raster::scale(img, img.width(), img.height(), nw, nh)
-            .ok_or("Layer dimensions are too large")?;
+            .ok_or_else(|| tr_editor_error_layer_dimensions_too_large(ui_lang()))?;
         (
             RgbaImage::from_raw(nw, nh, scaled).unwrap(),
             l as i64,

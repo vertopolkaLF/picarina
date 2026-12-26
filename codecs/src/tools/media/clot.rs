@@ -58,6 +58,9 @@ unsafe extern "C" fn control(ctx: *mut c_void, event: u32, progress: *const Prog
             c.state.audio.fetch_and(!failed, Ordering::SeqCst);
         }
     }
+    if (*progress).frames > 0 && !c.state.started.load(Ordering::Relaxed) {
+        c.state.started.store(true, Ordering::SeqCst);
+    }
     let paused = c.state.is_paused();
     let seconds = (*progress).ticks / c.fps;
     if c.label != Some(seconds) {
@@ -68,13 +71,13 @@ unsafe extern "C" fn control(ctx: *mut c_void, event: u32, progress: *const Prog
     i32::from(paused) | ((c.state.sources() as i32) << 2)
 }
 
-pub(super) fn modes(prefs: &Value) -> Res<(u32, u32)> {
+pub(super) fn modes(prefs: &Value, lang: UiLang) -> Res<(u32, u32)> {
     let audio = match prefs["AudioMode"].as_str() {
         Some("system") => 1,
         Some("mic") => 2,
         Some("both") => 3,
         Some("none") | None => 0,
-        _ => return Err("Unknown recording audio mode.".into()),
+        _ => return Err(tr_media_record_error_unknown_audio_mode(lang).into()),
     };
     let mut flags = match prefs["Resolution"].as_str() {
         Some("1080p") => 0,
@@ -96,6 +99,30 @@ pub(super) fn modes(prefs: &Value) -> Res<(u32, u32)> {
     Ok((audio, flags))
 }
 
+pub(in crate::tools::media) fn format_failure(
+    lang: UiLang,
+    hr: i32,
+    audio: u32,
+    flags: u32,
+    is_window: bool,
+) -> String {
+    let code = format!("{hr:08X}");
+    let mut message = tr_media_record_error_mp4_failed(lang, &code);
+    if audio & 2 != 0 {
+        message.push(' ');
+        message.push_str(tr_media_record_error_check_microphone(lang));
+    }
+    if flags & 32 != 0 {
+        message.push(' ');
+        message.push_str(tr_media_record_error_hevc_encoder(lang));
+    }
+    if is_window {
+        message.push(' ');
+        message.push_str(tr_media_record_error_window_capture(lang));
+    }
+    message
+}
+
 pub(super) fn record(
     prefs: &Value,
     output: &Path,
@@ -103,7 +130,8 @@ pub(super) fn record(
     state: &SessionState,
     tracks: Option<&fs::File>,
 ) -> Res<()> {
-    let (audio, mut flags) = modes(prefs)?;
+    let lang = state.lang;
+    let (audio, mut flags) = modes(prefs, lang)?;
     // A manually enabled desktop overlay is already visible to GDI, but not WGC.
     if target.window == 0
         && flags & 64 != 0
@@ -145,20 +173,15 @@ pub(super) fn record(
     if hr == 0 || state.is_cancelled() || (hr == 1 && state.is_stopped()) {
         return Ok(());
     }
-    let mut message = format!("MP4 recording failed (0x{hr:08X}).");
-    if audio & 2 != 0 {
-        message.push_str(" Check microphone access and the selected input.");
-    }
-    if flags & 32 != 0 {
-        message.push_str(" HEVC needs a compatible encoder. Try H.264.");
-    }
-    if target.window != 0 {
-        message.push_str(" The selected window must support Windows Graphics Capture.");
-    }
-    Err(message)
+    Err(format_failure(lang, hr, audio, flags, target.window != 0))
 }
 
+#[cfg(test)]
 pub(super) fn temporary_tracks(folder: &Path) -> Res<fs::File> {
+    temporary_tracks_lang(folder, ui_lang())
+}
+
+pub(super) fn temporary_tracks_lang(folder: &Path, lang: UiLang) -> Res<fs::File> {
     // No share access. Windows removes the scratch audio on last close, even
     // if the worker crashes while the review dialog is open.
     fs::OpenOptions::new()
@@ -168,20 +191,52 @@ pub(super) fn temporary_tracks(folder: &Path) -> Res<fs::File> {
         .share_mode(0)
         .custom_flags(0x0400_0000) // FILE_FLAG_DELETE_ON_CLOSE
         .open(folder.join("sources.pcm"))
-        .map_err(|e| format!("Cannot create the temporary audio tracks: {e}"))
+        .map_err(|e| tr_record_audio_error_temp_tracks(lang, &e.to_string()))
 }
 
-fn write_mix(video: &Path, file: &fs::File, output: &Path, selected: u32) -> Res<()> {
+pub(super) fn format_export_failure(lang: UiLang, hr: i32) -> String {
+    tr_record_audio_error_export_failed(lang, &format!("{hr:08X}"))
+}
+
+fn write_mix(video: &Path, file: &fs::File, output: &Path, selected: u32, lang: UiLang) -> Res<()> {
     let src: Vec<_> = video.as_os_str().encode_wide().chain([0]).collect();
     let dst: Vec<_> = output.as_os_str().encode_wide().chain([0]).collect();
     let hr = unsafe { clot_mix(src.as_ptr(), file.as_raw_handle(), dst.as_ptr(), selected) };
     if hr < 0 {
         let _ = fs::remove_file(output);
-        return Err(format!(
-            "Audio export failed (0x{hr:08X}). Retry or turn both sources off to save video only."
-        ));
+        return Err(format_export_failure(lang, hr));
     }
     Ok(())
+}
+
+pub(super) fn mix_dialog_body(lang: UiLang, failed: u32) -> &'static str {
+    match failed {
+        MIC => tr_record_audio_mix_body_mic_unavailable(lang),
+        SYSTEM => tr_record_audio_mix_body_system_unavailable(lang),
+        3 => tr_record_audio_mix_body_both_unavailable(lang),
+        _ => tr_record_audio_mix_body_choose(lang),
+    }
+}
+
+pub(super) fn mix_dialog_model(lang: UiLang, body: &str, selected: u32) -> Value {
+    dialog_model(
+        tr_record_audio_mix_title(lang),
+        body,
+        vec![
+            field_switch(tr_record_audio_mix_microphone(lang), selected & MIC != 0, true),
+            field_switch(
+                tr_record_audio_mix_system_audio(lang),
+                selected & SYSTEM != 0,
+                true,
+            ),
+        ],
+        &[
+            tr_record_audio_mix_discard(lang),
+            tr_record_audio_mix_save_mp4(lang),
+        ],
+        490,
+        320,
+    )
 }
 
 pub(super) fn choose_mix(
@@ -191,32 +246,17 @@ pub(super) fn choose_mix(
     mut selected: u32,
     failed: u32,
 ) -> Res<Option<PathBuf>> {
-    let mut body = match failed {
-        MIC => "Microphone unavailable for part or all of the recording.",
-        SYSTEM => "System audio unavailable for part or all of the recording.",
-        3 => "Both audio sources were unavailable for part or all of the recording.",
-        _ => "Choose audio for the entire video. Turn both off to save without sound.",
-    }
-    .to_owned();
+    let lang = ui_lang();
+    let mut body = mix_dialog_body(lang, failed).to_owned();
     loop {
-        let model = dialog_model(
-            "Audio for this recording",
-            &body,
-            vec![
-                field_switch("Microphone", selected & MIC != 0, true),
-                field_switch("System audio", selected & SYSTEM != 0, true),
-            ],
-            &["Discard", "Save MP4"],
-            490,
-            320,
-        );
+        let model = mix_dialog_model(lang, &body, selected);
         let (code, reply) = dialog(model, None)?;
         if code != 11 {
             return Ok(None);
         }
         let values = reply_values(&reply);
         if values.len() != 2 {
-            return Err("Missing audio choices.".into());
+            return Err(tr_record_audio_error_missing_choices(lang).into());
         }
         selected = u32::from(values[0] == "true") * MIC | u32::from(values[1] == "true") * SYSTEM;
         if selected == 0 {
@@ -225,10 +265,10 @@ pub(super) fn choose_mix(
         // The UI caller may use an STA. Media Foundation runs on a fresh MTA.
         let result = thread::scope(|scope| {
             scope
-                .spawn(|| write_mix(video, file, output, selected))
+                .spawn(|| write_mix(video, file, output, selected, lang))
                 .join()
         })
-        .map_err(|_| "Audio export failed.")?;
+        .map_err(|_| tr_record_audio_error_worker(lang))?;
         match result {
             Ok(()) => return Ok(Some(output.to_owned())),
             Err(message) => body = message,
@@ -237,19 +277,49 @@ pub(super) fn choose_mix(
 }
 
 #[test]
+fn recording_starts_on_first_frame() {
+    let state = SessionState::new_with_lang(UiLang::En);
+    let mut ctx = Control {
+        state: &state,
+        fps: 30,
+        label: None,
+    };
+    let ptr = (&mut ctx as *mut Control).cast();
+    let mut progress = Progress::default();
+    unsafe { control(ptr, 0, &progress) };
+    assert!(!state.started.load(Ordering::SeqCst));
+    progress.frames = 1;
+    unsafe { control(ptr, 0, &progress) };
+    assert!(state.started.load(Ordering::SeqCst));
+}
+
+#[test]
 fn recording_modes() {
-    assert_eq!(modes(&json!({})).unwrap(), (0, 128));
+    assert_eq!(modes(&json!({}), UiLang::En).unwrap(), (0, 128));
     assert_eq!(
-        modes(&json!({"Audio":"USB","AudioMode":"none","Resolution":"1080p"})).unwrap(),
+        modes(
+            &json!({"Audio":"USB","AudioMode":"none","Resolution":"1080p"}),
+            UiLang::En
+        )
+        .unwrap(),
         (0, 0)
     );
     assert_eq!(
         modes(
             &json!({"AudioMode":"both","Resolution":"4k","CaptureMouse":false,
-        "ZoomOnClick":true,"HighlightWhileRecording":true,"VideoCodec":"hevc"})
+        "ZoomOnClick":true,"HighlightWhileRecording":true,"VideoCodec":"hevc"}),
+            UiLang::Ru
         )
         .unwrap(),
         (3, 115)
+    );
+    assert_eq!(
+        modes(&json!({"AudioMode":"invalid"}), UiLang::En).unwrap_err(),
+        "Unknown recording audio mode."
+    );
+    assert_eq!(
+        modes(&json!({"AudioMode":"invalid"}), UiLang::Ru).unwrap_err(),
+        "Неизвестный режим записи звука."
     );
 }
 
@@ -287,6 +357,7 @@ fn synthetic_session_abi() {
         (1920, 1080, 6)
     );
     assert!(progress.frames > 0);
+    assert_eq!(state.label_text(), "00:00:00");
     let data = fs::read(&output).unwrap();
     fs::remove_file(output).unwrap();
     assert_eq!(&data[4..8], b"ftyp");
@@ -320,6 +391,7 @@ fn both_audio_modes_and_failures() {
         )
     };
     assert_eq!(request, (SYSTEM << 2) as i32);
+    assert_eq!(state.label_text(), "00:00:00");
     state.finish();
     state.toggle_audio(26);
     assert_eq!(state.audio.load(Ordering::SeqCst), 0);
@@ -371,7 +443,7 @@ fn review_remuxes_compressed_video_and_removes_scratch_audio() {
     tracks.write_all(&samples).unwrap();
     for source in 1..=3 {
         let out = dir.join(format!("selected{source}.mp4"));
-        write_mix(&video, &tracks, &out, source).unwrap();
+        write_mix(&video, &tracks, &out, source, UiLang::Ru).unwrap();
         let data = fs::read(&out).unwrap();
         assert!(data.windows(4).any(|w| w == b"soun"));
         assert!(data.windows(4).any(|w| w == b"vide"));
@@ -415,4 +487,55 @@ fn review_remuxes_compressed_video_and_removes_scratch_audio() {
     drop(tracks);
     assert!(!dir.join("sources.pcm").exists());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn mix_dialog_and_audio_errors_en_and_ru() {
+    let en = mix_dialog_model(UiLang::En, mix_dialog_body(UiLang::En, 0), MIC);
+    assert_eq!(en["title"], "Audio for this recording");
+    assert_eq!(
+        en["body"],
+        "Choose audio for the entire video. Turn both off to save without sound."
+    );
+    assert_eq!(en["fields"][0]["label"], "Microphone");
+    assert_eq!(en["fields"][0]["value"], "true");
+    assert_eq!(en["fields"][1]["label"], "System audio");
+    assert_eq!(en["fields"][1]["value"], "false");
+    assert_eq!(en["buttons"], json!(["Discard", "Save MP4"]));
+
+    let ru = mix_dialog_model(UiLang::Ru, mix_dialog_body(UiLang::Ru, MIC), SYSTEM);
+    assert_eq!(ru["title"], "Звук для этой записи");
+    assert_eq!(
+        ru["body"],
+        "Микрофон был недоступен во время части или всей записи."
+    );
+    assert_eq!(ru["fields"][0]["label"], "Микрофон");
+    assert_eq!(ru["fields"][0]["value"], "false");
+    assert_eq!(ru["fields"][1]["label"], "Системный звук");
+    assert_eq!(ru["fields"][1]["value"], "true");
+    assert_eq!(ru["buttons"], json!(["Не сохранять", "Сохранить MP4"]));
+
+    assert_eq!(
+        mix_dialog_body(UiLang::Ru, SYSTEM),
+        "Системный звук был недоступен во время части или всей записи."
+    );
+    assert_eq!(
+        mix_dialog_body(UiLang::Ru, 3),
+        "Оба источника звука были недоступны во время части или всей записи."
+    );
+    assert_eq!(
+        format_export_failure(UiLang::En, -2147467259),
+        "Audio export failed (0x80004005). Retry or turn both sources off to save video only."
+    );
+    assert_eq!(
+        format_export_failure(UiLang::Ru, -2147467259),
+        "Не удалось экспортировать звук (0x80004005). Повторите попытку или отключите оба источника, чтобы сохранить только видео."
+    );
+    let missing_dir = std::env::temp_dir().join(format!("no-such-dir-{}", unique_token()));
+    assert!(temporary_tracks_lang(&missing_dir, UiLang::En)
+        .unwrap_err()
+        .starts_with("Cannot create the temporary audio tracks: "));
+    assert!(temporary_tracks_lang(&missing_dir, UiLang::Ru)
+        .unwrap_err()
+        .starts_with("Не удалось создать временные аудиодорожки: "));
 }

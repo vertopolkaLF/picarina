@@ -9,11 +9,11 @@ extern "system" {
 fn parse(url: &str) -> Res<(String, u32, Option<Value>)> {
     let s = url.to_ascii_lowercase();
     if s.len() > 512 || !s.is_ascii() || s.chars().any(|c| c.is_control()) {
-        return Err("Invalid Picarina link".into());
+        return Err(loc::tr_tools_link(crate::ui_lang()).into());
     }
     let tail = s
         .strip_prefix("picarina://")
-        .ok_or("Expected a picarina:// URL")?;
+        .ok_or(loc::tr_tools_link_scheme(crate::ui_lang()))?;
     let (path, then) = tail
         .split_once('?')
         .map_or((tail, None), |(k, v)| (k, Some(v)));
@@ -38,22 +38,22 @@ fn parse(url: &str) -> Res<(String, u32, Option<Value>)> {
                 .split_once('=')
                 .map_or(Some(3), |(_, v)| v.parse().ok())
                 .filter(|n| (1..=300).contains(n))
-                .ok_or("Use a delay from 1 to 300 seconds.")?;
+                .ok_or(loc::tr_tools_delay_range(crate::ui_lang()))?;
             "area"
         }
-        _ => return Err("Unknown Picarina link".into()),
+        _ => return Err(loc::tr_tools_unknown_link(crate::ui_lang()).into()),
     };
     let selected = if let Some(then) = then {
         if matches!(
             cmd,
             "editor" | "capture-settings" | "history" | "ocr" | "append"
         ) {
-            return Err("This action takes no parameters".into());
+            return Err(loc::tr_tools_no_args(crate::ui_lang()).into());
         }
         let mut flow = json!({"Clipboard":"None","Notify":false});
         for verb in then
             .strip_prefix("then=")
-            .ok_or("Expected a then list")?
+            .ok_or(loc::tr_tools_then(crate::ui_lang()))?
             .replace("%2c", ",")
             .split(',')
         {
@@ -63,7 +63,7 @@ fn parse(url: &str) -> Res<(String, u32, Option<Value>)> {
                 "edit" => flow["Editor"] = json!(true),
                 "thumbnail" => flow["Notify"] = json!(true),
                 "pin" => flow["Pin"] = json!(true),
-                _ => return Err("Use copy, save, pin, edit or thumbnail.".into()),
+                _ => return Err(loc::tr_tools_allowed(crate::ui_lang()).into()),
             }
         }
         Some(flow)
@@ -76,7 +76,7 @@ pub(super) fn open(url: &str, external: bool, prefs: &Value) -> Res<()> {
     let (cmd, delay, mut flow) = parse(url)?;
     let fg = unsafe { GetForegroundWindow() } as isize;
     if external {
-        if dialog(json!({"title":"Picarina","body":format!("Run this local Picarina action?\n\n{url}"),"buttons":["Cancel","Run"],"height":300}),None)?.0!=11{return Ok(())}
+        if dialog(json!({"title":"Picarina","body":loc::tr_tools_confirm(crate::ui_lang(), url),"buttons":[loc::tr_tools_cancel(crate::ui_lang()),loc::tr_tools_run(crate::ui_lang())],"height":300}),None)?.0!=11{return Ok(())}
         if flow.is_none()
             && !matches!(
                 cmd.as_str(),
@@ -107,7 +107,7 @@ pub(super) fn open(url: &str, external: bool, prefs: &Value) -> Res<()> {
             let second = grab(0)?.img;
             let w = first.width().max(second.width());
             let h = first.height() + second.height();
-            crate::rgba_len(w, h).ok_or("Combined image is too large")?;
+            crate::rgba_len(w, h).ok_or(loc::tr_tools_combined(crate::ui_lang()))?;
             let mut img = RgbaImage::new(w, h);
             image::imageops::replace(&mut img, &first, 0, 0);
             image::imageops::replace(&mut img, &second, 0, first.height() as i64);

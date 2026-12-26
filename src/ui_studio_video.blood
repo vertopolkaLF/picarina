@@ -54,6 +54,10 @@ fn draw_trim_range(mut v: ui.View<Msg>, d: view StudioDialog, index: u64) {
 }
 
 fn draw_blood_player(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog) {
+    draw_blood_player_lang(mut v, fx, d, .En)
+}
+
+fn draw_blood_player_lang(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog, lang: UiLang) {
     let id = d.id
     let video = d.form.video
     let width = if d.fullscreen { v.width() } else { v.width() - 48.0 }
@@ -64,6 +68,10 @@ fn draw_blood_player(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
     v.key(.Enter, ui.Mods { opt: true }, editor_command(id, 55u32))
     v.key(.Space, ui.Mods {}, editor_command(id, 50u32))
     v.key(.Char { ch: 109u32 }, ui.Mods {}, editor_command(id, 54u32))
+    // Unmodified characters follow the keyboard layout, independently of UI language.
+    v.key(.Char { ch: 0x044Cu32 }, ui.Mods {}, editor_command(id, 54u32))
+    v.key(.Char { ch: 0x0431u32 }, ui.Mods {}, editor_command(id, 52u32))
+    v.key(.Char { ch: 0x044Eu32 }, ui.Mods {}, editor_command(id, 53u32))
     v.key(.Char { ch: 111u32 }, ui.Mods { cmd: true }, editor_command(id, 56u32))
     v.key(.Char { ch: 44u32 }, ui.Mods {}, editor_command(id, 52u32))
     v.key(.Char { ch: 46u32 }, ui.Mods {}, editor_command(id, 53u32))
@@ -92,18 +100,61 @@ fn draw_blood_player(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
         }
         v.text("clock", video.clock, text)
     }
+    let compact = width < 840.0
     v.row("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 7.0 }) { mut v =>
-        draw_shortcut_button(mut v, fx, "open", "Open", "", false, true, editor_command(id, 56u32))
-        draw_shortcut_button(mut v, fx, "previous", "Previous", "", false, true, editor_command(id, 52u32))
-        draw_shortcut_button(mut v, fx, "toggle", if video.playing { "Pause" } else { "Play" }, "", true, true, editor_command(id, 50u32))
-        draw_shortcut_button(mut v, fx, "next", "Next", "", false, true, editor_command(id, 53u32))
-        draw_shortcut_button(mut v, fx, "stop", "Stop", "", false, true, editor_command(id, 51u32))
+        draw_shortcut_button(mut v, fx, "open", tr_media_player_open(lang), "", false, true, editor_command(id, 56u32))
+        draw_shortcut_button(mut v, fx, "previous", tr_media_player_previous(lang), "", false, true, editor_command(id, 52u32))
+        draw_shortcut_button(mut v, fx, "toggle", if video.playing { tr_media_player_pause(lang) } else if compact { tr_media_player_compact_play(lang) } else { tr_media_player_play(lang) }, "", true, true, editor_command(id, 50u32))
+        draw_shortcut_button(mut v, fx, "next", tr_media_player_next(lang), "", false, true, editor_command(id, 53u32))
+        draw_shortcut_button(mut v, fx, "stop", tr_media_player_stop(lang), "", false, true, editor_command(id, 51u32))
         v.spacer("gap", .Fill, .Fill)
-        draw_shortcut_button(mut v, fx, "mute", if video.muted { "Unmute" } else { "Mute" }, "", false, true, editor_command(id, 54u32))
-        draw_smooth_slider(mut v, "volume", video.volume.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 100.0 }) { val =>
+        draw_shortcut_button(mut v, fx, "mute", if compact && video.muted { tr_media_player_compact_unmute(lang) } else if compact { tr_media_player_compact_mute(lang) } else if video.muted { tr_media_player_unmute(lang) } else { tr_media_player_mute(lang) }, "", false, true, editor_command(id, 54u32))
+        draw_smooth_slider(mut v, "volume", video.volume.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: if compact { 72.0 } else { 100.0 } }) { val =>
             editor_command(id, 12000u32 + val.to_u32())
         }
-        draw_shortcut_button(mut v, fx, "full", if video.full { "Restore" } else { "Full screen" }, "", false, true, editor_command(id, 55u32))
+        draw_shortcut_button(mut v, fx, "full", if video.full { tr_media_player_restore(lang) } else if compact { tr_media_player_compact_full(lang) } else { tr_media_player_full_screen(lang) }, "", false, true, editor_command(id, 55u32))
     }
     v.text("info", video.info, text)
+}
+
+test "blood video player renders in EN and RU" {
+    assert tr_media_player_open(.En) == "Open" && tr_media_player_open(.Ru) == "Открыть"
+    assert tr_media_player_play(.En) == "Play" && tr_media_player_play(.Ru) == "Воспроизвести"
+    assert tr_media_player_pause(.En) == "Pause" && tr_media_player_pause(.Ru) == "Пауза"
+    assert tr_media_player_mute(.En) == "Mute" && tr_media_player_mute(.Ru) == "Выключить звук"
+    assert tr_media_player_unmute(.En) == "Unmute" && tr_media_player_unmute(.Ru) == "Включить звук"
+    assert tr_media_player_full_screen(.En) == "Full screen" && tr_media_player_full_screen(.Ru) == "Во весь экран"
+    assert tr_media_player_restore(.En) == "Restore" && tr_media_player_restore(.Ru) == "Восстановить"
+
+    let form = StudioForm {
+        kind: "dialog", title: tr_media_player_title(.Ru), body: "", fields: [], buttons: [],
+        player: true, width: 960u32, height: 620u32,
+        video: Playback { playing: false, muted: true, full: false, clock: "00:00:01.000   /   00:00:10.000", info: "1920 x 1080 пикс.     30 кадр/с", position: 1000i32, volume: 65i32 }
+    }
+    let d = StudioDialog { id: 1u64, token: "t", form: move form }
+    let fx = BtnFxState {}
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 960.0, 620.0)
+    let _ = scene.step_with(d, mut sh, ui.OutlineText {}) { dlg, mut v =>
+        draw_blood_player_lang(mut v, fx, dlg, .En)
+    }
+    scene.invalidate()
+    let _ = scene.step_with(d, mut sh, ui.OutlineText {}) { dlg, mut v =>
+        draw_blood_player_lang(mut v, fx, dlg, .Ru)
+    }
+    scene.close()
+}
+
+test "Russian player controls stay within minimum dialog width" {
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    open_studio_dialog(mut st, "player", StudioForm { kind: "dialog", player: true, title: "Видео", body: "",
+        width: 760u32, height: 500u32, fields: [], buttons: [] })
+    let scene = ui.Scene.open<Msg>(2048u64, 760.0, 500.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    let row = ui.key("dialog_1").child("playback")
+    let .Some(last) = scene.rect_of(row.child("full")) else { assert false; return }
+    assert last.x + last.w <= 736.5
+    scene.close()
 }

@@ -54,6 +54,8 @@ static BOOL test_monitor_info(HMONITOR monitor, MONITORINFO *info) {
 #define MonitorFromPoint test_monitor_from_point
 #define GetMonitorInfoW test_monitor_info
 #define PP_SHOT_TEST
+static PpLang test_lang = PP_LANG_EN;
+PpLang pp_ui_lang(void) { return test_lang; }
 #include "../native/screenshot.h"
 
 #include "NativeTheme.h"
@@ -103,8 +105,8 @@ static int test_style(void) {
         wchar_t face[64];
         CHECK(GetTextFaceW(dc, ARRAYSIZE(face), face) && !wcscmp(face, L"Google Sans SemiBold"));
         SelectObject(dc, ui.body);
-        CHECK(shot_width(dc, L"Click to copy or drag to select") <= ui.hint.w - 23*ui.unit);
-        CHECK(shot_width(dc, L"Shortcuts") <= 8*ui.unit);
+        CHECK(shot_width(dc, tr_capture_overlay_click_window_or_screen_or_drag(test_lang)) <= ui.hint.w - 23*ui.unit);
+        CHECK(shot_width(dc, tr_capture_overlay_shortcuts(test_lang)) <= 8*ui.unit);
         SelectObject(dc, ui.meta);
         CHECK(shot_width(dc, L"X  -32767    Y  -32767") <= 14*ui.unit);
         Screenshot shot = {.ui = ui, .x = -1920, .w = 6400, .h = 1440, .pointer = {2929, 717}};
@@ -322,6 +324,9 @@ static int test_window_selection(bool targets_only) {
         RECT monitor = shot_monitor(s);
         r = shot_selection(s);
         CHECK(EqualRect(&r, &monitor) && !wcscmp(shot_label(s), L"Monitor"));
+        test_lang = PP_LANG_RU;
+        CHECK(!wcscmp(shot_label(s), L"Монитор"));
+        test_lang = PP_LANG_EN;
         SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, desktop_point);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, desktop_point);
         CHECK(copied && shot_poll(meta, preview, sizeof(preview)) > 0);
@@ -547,6 +552,9 @@ int main(int argc, char **argv) {
         return test_window_selection(true);
     }
     CHECK(!test_style());
+    test_lang = PP_LANG_RU;
+    CHECK(!test_style());
+    test_lang = PP_LANG_EN;
     CHECK(!test_loupe());
     CHECK(!test_window_selection(false));
     CHECK(!test_precision());

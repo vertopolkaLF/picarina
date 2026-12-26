@@ -1,0 +1,30 @@
+{
+  "dialog.open": {
+    "en": "Open",
+    "ru": "Открыть"
+  },
+  "dialog.copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
+  "dialog.save_as": {
+    "en": "Save as",
+    "ru": "Сохранить как"
+  },
+  "dialog.pin": {
+    "en": "Pin",
+    "ru": "Закрепить"
+  },
+  "dialog.delete": {
+    "en": "Delete",
+    "ru": "Удалить"
+  },
+  "dialog.choose": {
+    "en": "Choose",
+    "ru": "Выбрать"
+  },
+  "dialog.back": {
+    "en": "Back",
+    "ru": "Назад"
+  }
+}

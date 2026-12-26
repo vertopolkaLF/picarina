@@ -19,6 +19,7 @@ struct PanelOptions {
     audio: u32 = 0u32
     audio_failed: u32 = 0u32
     separate: bool = false
+    started: bool = false
     countdown: bool = false
     target_window: u64 = 0u64
     can_pause: bool = false
@@ -371,6 +372,10 @@ fn monitor_grid(mut win: ui.Window, w: u64, h: u64) -> ui.ImageId needs { ui.Win
 }
 
 fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog) {
+    draw_floating_tool_lang(mut v, fx, d, .En)
+}
+
+fn draw_floating_tool_lang(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog, lang: UiLang) {
     let id = d.id
     let p = d.panel
     let cfg = d.form.overlay
@@ -400,25 +405,25 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
                 draw_status_dot(mut v, "light", c_rgb(color))
                 if cfg.recording {
                     let warning = cfg.countdown && cfg.has_audio && !cfg.separate && !mic_on
-                    let detail = if cfg.stopped { "Saving" } else if discard { "Discard" } else if pause { if cfg.paused { "Resume" } else { "Pause" } }
+                    let detail = if cfg.stopped { tr_record_panel_saving(lang) } else if discard { tr_record_panel_discard(lang) } else if pause { if cfg.paused { tr_record_panel_resume(lang) } else { tr_record_panel_pause(lang) } }
                         else if mic_hover {
-                            if cfg.separate { if mic_on { "Omit mic" } else { "Include mic" } }
-                            else if mic_on { "Mute mic" } else { "Enable mic" }
+                            if cfg.separate { if mic_on { tr_record_panel_omit_mic(lang) } else { tr_record_panel_include_mic(lang) } }
+                            else if mic_on { tr_record_panel_mute_mic(lang) } else { tr_record_panel_enable_mic(lang) }
                         } else if system_hover {
-                            if cfg.separate { if system_on { "Omit system" } else { "Add system" } }
-                            else if system_on { "Mute system" } else { "Enable system" }
-                        } else if cfg.paused { "Paused" }
-                        else if cfg.audio_failed == 3u32 { "Audio lost" }
-                        else if cfg.audio_failed == 2u32 { "Mic unavailable" }
-                        else if cfg.audio_failed == 1u32 { "System lost" }
-                        else if cfg.separate { if cfg.countdown || cfg.label == "Preparing" { "Mic + system" } else { "Both recording" } }
-                        else if warning { "Mic off" }
-                        else if cfg.target_window != 0u64 { "Window" }
+                            if cfg.separate { if system_on { tr_record_panel_omit_system(lang) } else { tr_record_panel_add_system(lang) } }
+                            else if system_on { tr_record_panel_mute_system(lang) } else { tr_record_panel_enable_system(lang) }
+                        } else if cfg.paused { tr_record_panel_paused(lang) }
+                        else if cfg.audio_failed == 3u32 { tr_record_panel_audio_lost(lang) }
+                        else if cfg.audio_failed == 2u32 { tr_record_panel_mic_unavailable(lang) }
+                        else if cfg.audio_failed == 1u32 { tr_record_panel_system_lost(lang) }
+                        else if cfg.separate { if cfg.started && !cfg.countdown { tr_record_panel_both_recording(lang) } else { tr_record_panel_mic_and_system(lang) } }
+                        else if warning { tr_record_panel_mic_off(lang) }
+                        else if cfg.target_window != 0u64 { tr_record_panel_window(lang) }
                         else { "${d.form.rw} × ${d.form.rh}" }
                     let ink = if discard || cfg.audio_failed != 0u32 { COL_ERR_TEXT }
                         else if cfg.paused || warning { COL_WARN_TEXT }
                         else if cfg.separate { COL_TINT } else { COL_TEXT_SECONDARY }
-                    // Natural leading alone leaves 7 px between digits at 125% DPI.
+                    // Natural leading accommodates descenders in the localized countdown.
                     v.col("info", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                         v.text("time", cfg.label, v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() }))
                         v.text("detail", detail, v.style(ui.Style { color: .Some(c_rgb(ink)), font: font_micro() }))
@@ -445,7 +450,7 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
                 if cfg.can_pause {
                     draw_icon_btn(mut v, fx, "pause", if cfg.paused { p.play } else { p.pause }, .Neutral, editor_command(id, 21u32), 30.0)
                 }
-                draw_icon_btn(mut v, fx, "finish", p.stop, .Primary, editor_command(id, 22u32), 30.0, "Finish")
+                draw_icon_btn(mut v, fx, "finish", p.stop, .Primary, editor_command(id, 22u32), 30.0, if cfg.countdown { "" } else { tr_record_panel_finish(lang) })
                 draw_icon_btn(mut v, fx, "discard", if cfg.recording { p.discard } else { d.close_icon }, .Danger, editor_command(id, 23u32), 30.0)
             }
         }
@@ -457,6 +462,7 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
         v.key(.Char { ch: 99u32 }, ui.Mods { cmd: true }, editor_command(id, 21u32))
         v.key(.Char { ch: 115u32 }, ui.Mods { cmd: true }, editor_command(id, 23u32))
         v.key(.Char { ch: 101u32 }, ui.Mods {}, editor_command(id, 22u32))
+        v.key(.Char { ch: 0x0443u32 }, ui.Mods {}, editor_command(id, 22u32)) // physical E on ЙЦУКЕН
         v.key(.Char { ch: 48u32 }, ui.Mods {}, panel_msg(id, .Reset))
         for i in 0u32..2u32 {
             let by = if i == 0u32 { 1.0 } else { 10.0 }
@@ -489,8 +495,9 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
             v.row("strip", ui.Box { w: .Fill, h: .Hug, justify: .Center, pad: ui.Insets.all(5.0) }) { mut v =>
                 let surface = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD, 0.94)), radius: 10.0 })
                 v.row("commands", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, pad: ui.Insets.all(4.0), style: surface }) { mut v =>
-                    draw_shortcut_button(mut v, fx, "copy", "Copy", "", false, true, editor_command(id, 21u32))
-                    draw_shortcut_button(mut v, fx, "edit", "Edit", "", false, true, editor_command(id, 22u32))
+                    let compact = v.width() < 320.0
+                    draw_shortcut_button(mut v, fx, "copy", if compact { tr_media_panel_compact_copy(lang) } else { tr_media_panel_pin_copy(lang) }, "", false, true, editor_command(id, 21u32))
+                    draw_shortcut_button(mut v, fx, "edit", if compact { tr_media_panel_compact_edit(lang) } else { tr_media_panel_pin_edit(lang) }, "", false, true, editor_command(id, 22u32))
                     draw_icon_btn(mut v, fx, "reset", d.layer_icons[0], .Neutral, panel_msg(id, .Reset))
                     draw_icon_btn(mut v, fx, "prefs", d.layer_icons[1], .Neutral, editor_command(id, 24u32))
                     draw_icon_btn(mut v, fx, "close", d.close_icon, .Danger, editor_command(id, 5u32))
@@ -498,4 +505,31 @@ fn draw_floating_tool(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDi
             }
         }
     }
+}
+
+test "floating studio panels render in EN and RU" {
+    assert tr_media_panel_resume(.En) == "Resume" && tr_media_panel_resume(.Ru) == "Продолжить"
+    assert tr_media_panel_finish(.En) == "Finish" && tr_media_panel_finish(.Ru) == "Завершить"
+    assert tr_media_panel_pin_copy(.En) == "Copy" && tr_media_panel_pin_copy(.Ru) == "Копировать"
+    assert tr_media_panel_pin_edit(.En) == "Edit" && tr_media_panel_pin_edit(.Ru) == "Изменить"
+
+    let form = StudioForm {
+        kind: "dialog", title: tr_media_record_session_title(.Ru), body: "", fields: [], buttons: [],
+        panel: 2u32, width: 450u32, height: 58u32,
+        overlay: PanelOptions { label: "Запись   00:00:12", can_pause: true, paused: true, stopped: false }
+    }
+    let d = StudioDialog { id: 2u64, token: "t", form: move form }
+    let fx = BtnFxState {}
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 450.0, 58.0)
+    let _ = scene.step_with(d, mut sh, ui.OutlineText {}) { dlg, mut v =>
+        draw_floating_tool_lang(mut v, fx, dlg, .En)
+    }
+    scene.invalidate()
+    let _ = scene.step_with(d, mut sh, ui.OutlineText {}) { dlg, mut v =>
+        draw_floating_tool_lang(mut v, fx, dlg, .Ru)
+    }
+    let .Some(discard) = scene.rect_of(ui.key("bar").child("discard")) else { assert false; return }
+    assert discard.x + discard.w <= 450.0
+    scene.close()
 }

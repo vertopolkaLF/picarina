@@ -1,0 +1,398 @@
+{
+  "tray.task_1": {
+    "en": "Capture and edit",
+    "ru": "Снять и редактировать"
+  },
+  "tray.task_2": {
+    "en": "Active window",
+    "ru": "Активное окно"
+  },
+  "tray.task_3": {
+    "en": "Active monitor",
+    "ru": "Текущий монитор"
+  },
+  "tray.task_4": {
+    "en": "Choose window",
+    "ru": "Выбрать окно"
+  },
+  "tray.task_5": {
+    "en": "Choose monitor",
+    "ru": "Выбрать монитор"
+  },
+  "tray.task_6": {
+    "en": "Last region",
+    "ru": "Последняя область"
+  },
+  "tray.task_7": {
+    "en": "Custom region",
+    "ru": "Задать область"
+  },
+  "tray.task_8": {
+    "en": "Delayed capture",
+    "ru": "Снимок с задержкой"
+  },
+  "tray.task_9": {
+    "en": "Auto capture",
+    "ru": "Автозахват"
+  },
+  "tray.task_10": {
+    "en": "Scrolling capture",
+    "ru": "Снимок с прокруткой"
+  },
+  "tray.task_11": {
+    "en": "Record screen",
+    "ru": "Запись экрана"
+  },
+  "tray.task_12": {
+    "en": "Record GIF",
+    "ru": "Запись GIF"
+  },
+  "tray.task_13": {
+    "en": "Quick task menu",
+    "ru": "Быстрое меню"
+  },
+  "tray.task_14": {
+    "en": "Save area to file",
+    "ru": "Сохранить область в файл"
+  },
+  "tray.task_15": {
+    "en": "Pin area",
+    "ru": "Закрепить область"
+  },
+  "tray.task_16": {
+    "en": "Recognize text",
+    "ru": "Распознать текст"
+  },
+  "tray.task_17": {
+    "en": "Scan QR code",
+    "ru": "Сканировать QR-код"
+  },
+  "tray.task_18": {
+    "en": "Screen color picker",
+    "ru": "Пипетка экрана"
+  },
+  "tray.task_19": {
+    "en": "Screen ruler",
+    "ru": "Экранная линейка"
+  },
+  "tray.task_20": {
+    "en": "Image editor",
+    "ru": "Редактор изображений"
+  },
+  "tray.task_21": {
+    "en": "Edit clipboard",
+    "ru": "Изменить из буфера"
+  },
+  "tray.task_22": {
+    "en": "Capture history",
+    "ru": "История снимков"
+  },
+  "tray.task_23": {
+    "en": "Restore previous",
+    "ru": "Восстановить предыдущий"
+  },
+  "tray.task_24": {
+    "en": "Pin clipboard",
+    "ru": "Закрепить из буфера"
+  },
+  "tray.task_25": {
+    "en": "Pin image file",
+    "ru": "Закрепить изображение"
+  },
+  "tray.task_26": {
+    "en": "Close all pins",
+    "ru": "Открепить всё"
+  },
+  "tray.task_27": {
+    "en": "Combine images",
+    "ru": "Объединить изображения"
+  },
+  "tray.task_28": {
+    "en": "Compare images",
+    "ru": "Сравнить изображения"
+  },
+  "tray.task_29": {
+    "en": "Split image",
+    "ru": "Разделить изображение"
+  },
+  "tray.task_30": {
+    "en": "Resize and convert",
+    "ru": "Размер и формат"
+  },
+  "tray.task_31": {
+    "en": "Make thumbnails",
+    "ru": "Создать миниатюры"
+  },
+  "tray.task_32": {
+    "en": "Watermark images",
+    "ru": "Нанести водяной знак"
+  },
+  "tray.task_33": {
+    "en": "Remove background",
+    "ru": "Удалить фон"
+  },
+  "tray.task_34": {
+    "en": "Beautify image",
+    "ru": "Оформить изображение"
+  },
+  "tray.task_35": {
+    "en": "Create icon",
+    "ru": "Создать значок"
+  },
+  "tray.task_36": {
+    "en": "Image effects",
+    "ru": "Эффекты изображения"
+  },
+  "tray.task_37": {
+    "en": "Convert video",
+    "ru": "Конвертировать видео"
+  },
+  "tray.task_38": {
+    "en": "Trim video or GIF",
+    "ru": "Обрезать видео или GIF"
+  },
+  "tray.task_39": {
+    "en": "Make animated GIF",
+    "ru": "Создать GIF"
+  },
+  "tray.task_40": {
+    "en": "Video thumbnails",
+    "ru": "Миниатюры видео"
+  },
+  "tray.task_41": {
+    "en": "Play video",
+    "ru": "Воспроизвести видео"
+  },
+  "tray.task_42": {
+    "en": "Generate QR code",
+    "ru": "Создать QR-код"
+  },
+  "tray.task_43": {
+    "en": "Color picker",
+    "ru": "Выбрать цвет"
+  },
+  "tray.task_44": {
+    "en": "Mouse highlighter",
+    "ru": "Подсветка курсора"
+  },
+  "tray.task_45": {
+    "en": "Check file hashes",
+    "ru": "Проверить хеши файлов"
+  },
+  "tray.task_46": {
+    "en": "Index folder",
+    "ru": "Индексировать папку"
+  },
+  "tray.task_47": {
+    "en": "Read metadata",
+    "ru": "Показать метаданные"
+  },
+  "tray.task_48": {
+    "en": "Clipboard viewer",
+    "ru": "Просмотр буфера обмена"
+  },
+  "tray.task_49": {
+    "en": "Inspect window",
+    "ru": "Сведения об окне"
+  },
+  "tray.task_50": {
+    "en": "Borderless window",
+    "ru": "Окно без рамки"
+  },
+  "tray.task_51": {
+    "en": "Monitor test",
+    "ru": "Проверка монитора"
+  },
+  "tray.task_52": {
+    "en": "Network monitor",
+    "ru": "Мониторинг сети"
+  },
+  "tray.task_53": {
+    "en": "Watch folder",
+    "ru": "Следить за папкой"
+  },
+  "tray.task_54": {
+    "en": "Capture settings",
+    "ru": "Настройки захвата"
+  },
+  "tray.task_55": {
+    "en": "Capture workflow 1",
+    "ru": "Сценарий захвата 1"
+  },
+  "tray.task_56": {
+    "en": "Capture workflow 2",
+    "ru": "Сценарий захвата 2"
+  },
+  "tray.task_57": {
+    "en": "Capture workflow 3",
+    "ru": "Сценарий захвата 3"
+  },
+  "tray.task_58": {
+    "en": "Annotate full screen",
+    "ru": "Разметка всего экрана"
+  },
+  "tray.task_59": {
+    "en": "Read text from file",
+    "ru": "Распознать текст из файла"
+  },
+  "tray.task_60": {
+    "en": "Capture area",
+    "ru": "Снимок области"
+  },
+  "tray.task_61": {
+    "en": "Capture full desktop",
+    "ru": "Снимок рабочего стола"
+  },
+  "tray.task_62": {
+    "en": "Open editable project",
+    "ru": "Открыть проект"
+  },
+  "tray.task_63": {
+    "en": "Scan QR from file",
+    "ru": "Сканировать QR из файла"
+  },
+  "tray.task_64": {
+    "en": "Scan QR on desktop",
+    "ru": "Сканировать QR с экрана"
+  },
+  "tray.task_65": {
+    "en": "Scrolling capture upwards",
+    "ru": "Снимок с прокруткой вверх"
+  },
+  "tray.task_66": {
+    "en": "Capture area in 3 seconds",
+    "ru": "Снять область через 3 с"
+  },
+  "tray.task_67": {
+    "en": "Pin to screen",
+    "ru": "Закрепить на экране"
+  },
+  "tray.task_68": {
+    "en": "Analyze colors",
+    "ru": "Анализ цветов"
+  },
+  "tray.task_69": {
+    "en": "Image contact sheet",
+    "ru": "Лист миниатюр"
+  },
+  "tray.task_70": {
+    "en": "Trim animated GIF",
+    "ru": "Обрезать GIF"
+  },
+  "tray.task_71": {
+    "en": "Image effects preset",
+    "ru": "Пресет эффектов"
+  },
+  "tray.task_72": {
+    "en": "Remove image metadata",
+    "ru": "Удалить метаданные"
+  },
+  "tray.task_73": {
+    "en": "Save clipboard image",
+    "ru": "Сохранить из буфера"
+  },
+  "tray.task_74": {
+    "en": "Recognize desktop text",
+    "ru": "Распознать текст с экрана"
+  },
+  "tray.task_75": {
+    "en": "Recognize clipboard text",
+    "ru": "Распознать текст из буфера"
+  },
+  "tray.workflow": {
+    "en": "Capture workflow {count}",
+    "ru": "Сценарий захвата {count}"
+  },
+  "tray.tools": {
+    "en": "Capture tools",
+    "ru": "Инструменты захвата"
+  },
+  "tray.capture": {
+    "en": "Capture",
+    "ru": "Захват"
+  },
+  "tray.text_qr": {
+    "en": "Text and QR",
+    "ru": "Текст и QR"
+  },
+  "tray.images": {
+    "en": "Images",
+    "ru": "Изображения"
+  },
+  "tray.workflows": {
+    "en": "Workflows",
+    "ru": "Сценарии"
+  },
+  "tray.extras": {
+    "en": "Extras",
+    "ru": "Дополнительно"
+  },
+  "tray.paste": {
+    "en": "Paste as PNG",
+    "ru": "Вставить как PNG"
+  },
+  "tray.area": {
+    "en": "Capture area...",
+    "ru": "Снимок области…"
+  },
+  "tray.desktop": {
+    "en": "Capture full desktop",
+    "ru": "Снимок рабочего стола"
+  },
+  "tray.edit": {
+    "en": "Capture and edit...",
+    "ru": "Снять и редактировать…"
+  },
+  "tray.record": {
+    "en": "Record screen...",
+    "ru": "Запись экрана…"
+  },
+  "tray.ocr": {
+    "en": "Recognize text...",
+    "ru": "Распознать текст…"
+  },
+  "tray.editor": {
+    "en": "Image editor...",
+    "ru": "Редактор изображений…"
+  },
+  "tray.history": {
+    "en": "Capture history",
+    "ru": "История снимков"
+  },
+  "tray.capture_settings": {
+    "en": "Capture settings...",
+    "ru": "Настройки захвата…"
+  },
+  "tray.settings": {
+    "en": "Open settings",
+    "ru": "Открыть настройки"
+  },
+  "tray.update": {
+    "en": "Update available...",
+    "ru": "Доступно обновление…"
+  },
+  "tray.check": {
+    "en": "Check for updates...",
+    "ru": "Проверить обновления…"
+  },
+  "tray.quit": {
+    "en": "Exit",
+    "ru": "Выход"
+  },
+  "tray.video": {
+    "en": "Video and GIF",
+    "ru": "Видео и GIF"
+  },
+  "tray.image_tools": {
+    "en": "Image utilities",
+    "ru": "Обработка изображений"
+  },
+  "tray.data": {
+    "en": "Text and data",
+    "ru": "Текст и данные"
+  },
+  "tray.system": {
+    "en": "System",
+    "ru": "Система"
+  }
+}

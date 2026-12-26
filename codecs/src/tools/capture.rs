@@ -16,7 +16,15 @@ pub(super) struct Rect {
     pub window: isize,
 }
 extern "C" {
-    fn tool_targets(kind: i32, active: isize, items: *mut Rect, labels: *mut u16, cap: u32) -> u32;
+    fn tool_targets(
+        kind: i32,
+        active: isize,
+        items: *mut Rect,
+        labels: *mut u16,
+        cap: u32,
+        display: *const u16,
+        primary: *const u16,
+    ) -> u32;
     fn tool_grab(r: *const Rect, cursor: i32, dst: *mut u8) -> i32;
     fn tool_scroll_target(x: i32, y: i32) -> isize;
     fn tool_scroll(hwnd: isize, x: i32, y: i32, steps: i32) -> i32;
@@ -77,9 +85,9 @@ fn last_region(save: Option<Rect>) -> Res<Rect> {
         .split(',')
         .map(|s| s.parse::<i32>())
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "Capture an area first.")?;
+        .map_err(|_| loc::tr_tools_area_first(crate::ui_lang()))?;
     if v.len() != 4 || v[2] <= 0 || v[3] <= 0 {
-        return Err("Capture an area first.".into());
+        return Err(loc::tr_tools_area_first(crate::ui_lang()).into());
     }
     Ok(Rect {
         x: v[0],
@@ -99,9 +107,9 @@ fn rect(frame: &Frame) -> Rect {
     }
 }
 fn pixels(r: Rect, cursor: bool) -> Res<Frame> {
-    let mut buf = vec![0; crate::rgba_len(r.w, r.h).ok_or("Invalid capture size")?];
+    let mut buf = vec![0; crate::rgba_len(r.w, r.h).ok_or(loc::tr_tools_size(crate::ui_lang()))?];
     if unsafe { tool_grab(&r, cursor as i32, buf.as_mut_ptr()) } == 0 {
-        return Err("The selected region is outside the desktop or no longer available.".into());
+        return Err(loc::tr_tools_outside(crate::ui_lang()).into());
     }
     Ok(Frame {
         x: r.x,
@@ -111,33 +119,36 @@ fn pixels(r: Rect, cursor: bool) -> Res<Frame> {
     })
 }
 pub(super) fn pick_region(kind: i32, fg: isize, choose: bool) -> Res<Rect> {
-    select_target(
-        kind,
-        fg,
-        choose,
-        "Covered parts of the screen remain covered.",
-    )
+    select_target(kind, fg, choose, loc::tr_tools_covered(crate::ui_lang()))
 }
 
 pub(super) fn recording_window() -> Res<Rect> {
-    let r = select_target(
-        2,
-        0,
-        true,
-        "Record only this window. Minimizing it ends the recording.",
-    )?;
+    let r = select_target(2, 0, true, loc::tr_tools_window_hint(crate::ui_lang()))?;
     if r.window == 0 {
-        return Err("The selected window is unavailable.".into());
+        return Err(loc::tr_tools_closed(crate::ui_lang()).into());
     }
     Ok(r)
 }
 
 fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
+    let lang = crate::ui_lang();
     let mut rects = vec![Rect::default(); 512];
     let mut names = vec![0u16; 512 * 256];
-    let n = unsafe { tool_targets(kind, fg, rects.as_mut_ptr(), names.as_mut_ptr(), 512) } as usize;
+    let display = wide(loc::tr_tools_display(lang));
+    let primary = wide(loc::tr_tools_primary(lang));
+    let n = unsafe {
+        tool_targets(
+            kind,
+            fg,
+            rects.as_mut_ptr(),
+            names.as_mut_ptr(),
+            512,
+            display.as_ptr(),
+            primary.as_ptr(),
+        )
+    } as usize;
     if n == 0 {
-        return Err("No visible capture target.".into());
+        return Err(loc::tr_tools_no_target(lang).into());
     }
     if !choose {
         return Ok(rects[0]);
@@ -148,12 +159,12 @@ fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
         .map(|s| String::from_utf16_lossy(&s[..s.iter().position(|v| *v == 0).unwrap_or(256)]))
         .collect::<Vec<_>>();
     let title = if kind == 1 {
-        "Choose monitor"
+        loc::tr_tools_monitor(lang)
     } else {
-        "Choose window"
+        loc::tr_tools_window(lang)
     };
     let (code, val) = dialog(
-        json!({"title":title,"height":285,"body":body,"fields":[{"kind":"choice","choices":names,"value":"0"}],"buttons":["Cancel","Capture"]}),
+        json!({"title":title,"height":285,"body":body,"fields":[{"kind":"choice","choices":names,"value":"0"}],"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_capture(lang)]}),
         None,
     )?;
     if code != 11 {
@@ -163,7 +174,7 @@ fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
         .as_str()
         .and_then(|s| s.parse::<usize>().ok())
         .filter(|i| *i < n)
-        .ok_or("Select a target.")?;
+        .ok_or(loc::tr_tools_target(lang))?;
     Ok(rects[i])
 }
 fn input(key: &str, n: impl ToString) -> Value {
@@ -173,7 +184,7 @@ fn number<T: std::str::FromStr>(v: &Value) -> Res<T> {
     v.as_str()
         .unwrap_or("")
         .parse()
-        .map_err(|_| "Enter a valid number.".into())
+        .map_err(|_| loc::tr_tools_number(crate::ui_lang()).into())
 }
 fn countdown(s: u64) -> Res<()> {
     let start = Instant::now();
@@ -186,6 +197,7 @@ fn countdown(s: u64) -> Res<()> {
     Ok(())
 }
 pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
+    let lang = crate::ui_lang();
     let r = match cmd {
         "windows" | "window" => pick_region(2, foreground, cmd == "windows")?,
         "monitors" | "monitor" => pick_region(1, 0, cmd == "monitors")?,
@@ -194,13 +206,13 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
         "custom" => {
             let old = last_region(None).or_else(|_| pick_region(1, 0, false))?;
             let fields = vec![
-                input("Left", old.x),
-                input("Top", old.y),
-                input("Width", old.w),
-                input("Height", old.h),
+                input(loc::tr_tools_left(lang), old.x),
+                input(loc::tr_tools_top(lang), old.y),
+                input(loc::tr_tools_width(lang), old.w),
+                input(loc::tr_tools_height(lang), old.h),
             ];
             let (c, v) = dialog(
-                json!({"title":"Custom region","fields":fields,"height":412,"buttons":["Cancel","Capture"]}),
+                json!({"title":loc::tr_tools_custom(lang),"fields":fields,"height":412,"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_capture(lang)]}),
                 None,
             )?;
             if c != 11 {
@@ -225,7 +237,7 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
         }
         "delay" => {
             let (c, v) = dialog(
-                json!({"title":"Delayed capture","body":"Switch to the target. Hold Esc to cancel.","height":338,"fields":[{"kind":"choice","value":"0","label":"Capture","choices":["Area","Active monitor","Active window","Full desktop","Last region"]},input("Seconds",prefs["Delay"].as_u64().unwrap_or(3))],"buttons":["Cancel","Start"]}),
+                json!({"title":loc::tr_tools_delayed(lang),"body":loc::tr_tools_switch(lang),"height":338,"fields":[{"kind":"choice","value":"0","label":loc::tr_tools_capture(lang),"choices":[loc::tr_tools_area(lang),loc::tr_tools_active_monitor(lang),loc::tr_tools_active_window(lang),loc::tr_tools_all(lang),loc::tr_tools_last(lang)]},input(loc::tr_tools_seconds(lang),prefs["Delay"].as_u64().unwrap_or(3))],"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_start(lang)]}),
                 None,
             )?;
             if c != 11 {
@@ -233,7 +245,7 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
             }
             let command = ["area", "monitor", "window", "desktop", "last"]
                 .get(number::<usize>(&v[0])?)
-                .ok_or("Invalid capture source")?;
+                .ok_or(loc::tr_tools_bad_source(lang))?;
             countdown(number(&v[1])?)?;
             return get(command, 0, prefs);
         }
@@ -255,13 +267,14 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
     Ok(frame)
 }
 pub(super) fn auto(prefs: &Value, fg: isize) -> Res<()> {
+    let lang = crate::ui_lang();
     let bar = SessionBar::new("auto");
     if bar.existing() {
         return Ok(());
     }
     let mut prefs = prefs.clone();
     let (code, v) = dialog(
-        json!({"title":"Auto capture","height":416,"buttons":["Cancel","Start"],"fields":[{"kind":"choice","label":"Source","value":"0","choices":["Area","Active monitor","Full desktop","Last region","Active window"]},input("Count",prefs["AutoCount"].as_u64().unwrap_or(10)),input("Interval in seconds",prefs["Interval"].as_u64().unwrap_or(5)),input("Folder",prefs["Folder"].as_str().unwrap_or(""))]}),
+        json!({"title":loc::tr_tools_auto(lang),"height":416,"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_start(lang)],"fields":[{"kind":"choice","label":loc::tr_tools_source(lang),"value":"0","choices":[loc::tr_tools_area(lang),loc::tr_tools_active_monitor(lang),loc::tr_tools_all(lang),loc::tr_tools_last(lang),loc::tr_tools_active_window(lang)]},input(loc::tr_tools_count_label(lang),prefs["AutoCount"].as_u64().unwrap_or(10)),input(loc::tr_tools_interval(lang),prefs["Interval"].as_u64().unwrap_or(5)),input(loc::tr_tools_folder(lang),prefs["Folder"].as_str().unwrap_or(""))]}),
         None,
     )?;
     if code != 11 {
@@ -270,13 +283,13 @@ pub(super) fn auto(prefs: &Value, fg: isize) -> Res<()> {
     let n = number::<usize>(&v[1])?.clamp(1, 10000);
     let interval = number::<u64>(&v[2])?.clamp(1, 86400) * 1000;
     if !Path::new(v[3].as_str().unwrap_or("")).is_absolute() {
-        return Err("Choose a full folder path".into());
+        return Err(loc::tr_tools_full_path(lang).into());
     }
     prefs["Folder"] = v[3].clone();
     let first = get(
         ["area", "monitor", "desktop", "last", "window"]
             .get(number::<usize>(&v[0])?)
-            .ok_or("Invalid source")?,
+            .ok_or(loc::tr_tools_source_invalid(lang))?,
         fg,
         &prefs,
     )?;
@@ -302,7 +315,7 @@ pub(super) fn auto(prefs: &Value, fg: isize) -> Res<()> {
             };
             prefs["Pattern"] = json!(pattern.replace("{n}", &format!("{i:03}")));
             save(img, &prefs)?;
-            state.say(format!("Saved {i} of {n}"));
+            state.say(loc::tr_tools_progress(lang, &i.to_string(), &n.to_string()));
             if i < n {
                 state.wait_ms(interval)
             }
@@ -316,7 +329,7 @@ pub(super) fn auto(prefs: &Value, fg: isize) -> Res<()> {
 fn overlap(old: &RgbaImage, new: &RgbaImage) -> Res<(usize, usize)> {
     let (w, h) = (old.width() as usize, old.height() as usize);
     if old.dimensions() != new.dimensions() || w < 12 || h < 24 {
-        return Err("Select a larger scrolling area.".into());
+        return Err(loc::tr_tools_larger(crate::ui_lang()).into());
     }
     let diff = |i: usize, j: usize| -> u32 {
         (0..3)
@@ -377,7 +390,7 @@ fn overlap(old: &RgbaImage, new: &RgbaImage) -> Res<(usize, usize)> {
             }
         }
     }
-    best.ok_or("Could not match the next frame. Select a smaller scroll step.".into())
+    best.ok_or(loc::tr_tools_mismatch(crate::ui_lang()).into())
 }
 fn scroll(prefs: &Value, reverse: bool) -> Res<Frame> {
     let bar = SessionBar::new("scroll");
@@ -404,7 +417,7 @@ fn scroll(prefs: &Value, reverse: bool) -> Res<Frame> {
         .min(65535)
         .min(64 * 1024 * 1024 / r.w as u64) as usize;
     if max <= r.h as usize || r.w < 12 || r.h < 24 {
-        return Err("Select a scrolling area within the configured height limit.".into());
+        return Err(loc::tr_tools_scroll_limit(crate::ui_lang()).into());
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let ok = bar.run(r, false, move |state| {
@@ -420,14 +433,14 @@ fn scroll(prefs: &Value, reverse: bool) -> Res<Frame> {
             state.say(format!(
                 "{}   {} px",
                 if manual {
-                    "Scroll manually"
+                    loc::tr_tools_manual(crate::ui_lang())
                 } else {
-                    "Scrolling"
+                    loc::tr_tools_scrolling(crate::ui_lang())
                 },
                 out.len() / stride
             ));
             if !manual && !missed && unsafe { tool_scroll(target, x, y, step) } == 0 {
-                return Err("Scrolling was blocked. Try manual scrolling.".into());
+                return Err(loc::tr_tools_blocked(crate::ui_lang()).into());
             }
             state.wait_ms(delay);
             if state.is_stopped() {
@@ -464,7 +477,7 @@ fn scroll(prefs: &Value, reverse: bool) -> Res<Frame> {
             }
         }
         if out.len() == r.h as usize * stride {
-            return Err("No scrolling detected. Try manual scrolling.".into());
+            return Err(loc::tr_tools_no_scroll(crate::ui_lang()).into());
         }
         let mut img = RgbaImage::from_raw(r.w, (out.len() / stride) as u32, out).unwrap();
         if reverse {

@@ -30,7 +30,7 @@ pub(super) fn profile(prefs: &Value, id: u32) -> Res<Value> {
         .flatten()
         .find(|f| f["Id"] == id)
         .cloned()
-        .ok_or("This workflow has been removed. Choose another workflow.".into())
+        .ok_or(loc::tr_tools_removed(crate::ui_lang()).into())
 }
 // One-shot choices share the stable bit layout of src/shot_menu.blood.
 pub(super) fn choice(id: u32, prefs: &Value, source: &Value) -> Res<Value> {
@@ -53,10 +53,10 @@ pub(super) fn choice(id: u32, prefs: &Value, source: &Value) -> Res<Value> {
             let mut f = source.clone();
             let copy = COPY
                 .get(((id >> 11) & 7) as usize)
-                .ok_or("Invalid clipboard action")?;
+                .ok_or(loc::tr_tools_bad_clipboard(crate::ui_lang()))?;
             let file = (id >> 14) & 3;
             if file > 2 {
-                return Err("Invalid save mode".into());
+                return Err(loc::tr_tools_save_mode(crate::ui_lang()).into());
             }
             f["Clipboard"] = json!(copy);
             f["Save"] = json!(file == 1);
@@ -82,7 +82,7 @@ pub(super) fn choice(id: u32, prefs: &Value, source: &Value) -> Res<Value> {
             }
             f
         }
-        _ => return Err("Unknown action".into()),
+        _ => return Err(loc::tr_tools_action(crate::ui_lang()).into()),
     };
     f["Quick"] = json!(false);
     if f["Clipboard"].is_null() {
@@ -122,7 +122,7 @@ fn reveal(file: &Path) -> Res<()> {
     show_file(file, true)
 }
 pub(super) fn show_file(file: &Path, select: bool) -> Res<()> {
-    let dir = std::env::var_os("WINDIR").ok_or("Windows directory unavailable")?;
+    let dir = std::env::var_os("WINDIR").ok_or(loc::tr_tools_windir(crate::ui_lang()))?;
     Command::new(PathBuf::from(dir).join("explorer.exe"))
         .args(select.then_some("/select,"))
         .arg(file)
@@ -138,7 +138,7 @@ fn run_external(flow: &Value, file: &Path) -> Res<()> {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
     {
-        return Err("Select an installed application in Capture settings.".into());
+        return Err(loc::tr_tools_program(crate::ui_lang()).into());
     }
     let arg = flow["ExternalArgs"]
         .as_str()
@@ -163,7 +163,7 @@ pub(super) fn workflow(
     } else {
         ACTIONS
             .get(frame.action as usize)
-            .ok_or("Invalid capture mode")?
+            .ok_or(loc::tr_tools_bad_mode(crate::ui_lang()))?
     };
     let mut flow = selected.unwrap_or_else(|| prefs["Flows"][0].clone());
     let mut direct = None;
@@ -190,7 +190,7 @@ pub(super) fn workflow(
                 s = recognition::ocr(&frame.img, prefs)?;
             }
             if s.trim().is_empty() {
-                return Err("No text or QR code found.".into());
+                return Err(loc::tr_tools_no_text(crate::ui_lang()).into());
             }
             direct = Some(s);
             flow = json!({"Notify":true,"Clipboard":"Text"});
@@ -240,7 +240,10 @@ pub(super) fn workflow(
     // Encoding a full-size screenshot dominates CPU time. Share exactly one
     // lossless stream between autosave, clipboard retries and history.
     let png = if copy == "Image" || (flow["History"] == true && layered_project.is_none()) {
-        Some(crate::encode_png(img.width(), img.height(), img).ok_or("Cannot encode capture")?)
+        Some(
+            crate::encode_png(img.width(), img.height(), img)
+                .ok_or(loc::tr_tools_encode(crate::ui_lang()))?,
+        )
     } else {
         None
     };
@@ -273,7 +276,7 @@ pub(super) fn workflow(
     let missing = text.as_ref().is_some_and(|v| v.trim().is_empty());
     let publish = |data: Option<&[u8]>| -> Res<()> {
         match copy {
-            "Image" => copy_png(img, data.ok_or("Missing PNG")?),
+            "Image" => copy_png(img, data.ok_or(loc::tr_tools_png(crate::ui_lang()))?),
             "File" => copy_files(std::slice::from_ref(file.as_ref().unwrap())),
             "File path" => copy_text(&file.as_ref().unwrap().to_string_lossy()),
             "Folder path" => copy_text(
@@ -281,7 +284,7 @@ pub(super) fn workflow(
                     .as_ref()
                     .unwrap()
                     .parent()
-                    .ok_or("Missing folder")?
+                    .ok_or(loc::tr_tools_no_folder(crate::ui_lang()))?
                     .to_string_lossy(),
             ),
             _ => {
@@ -314,13 +317,16 @@ pub(super) fn workflow(
             &format!("{stem}-thumb"),
             "png",
             &crate::encode_png(thumb.width(), thumb.height(), &thumb)
-                .ok_or("Thumbnail encoding failed")?,
+                .ok_or(loc::tr_tools_thumb(crate::ui_lang()))?,
         )?;
     }
     if let Some(project) = layered_project {
         storage::protect_project(project, prefs)?;
     } else if flow["History"] == true {
-        history(png.as_deref().ok_or("Missing PNG")?, prefs)?
+        history(
+            png.as_deref().ok_or(loc::tr_tools_png(crate::ui_lang()))?,
+            prefs,
+        )?
     }
     // Keep the compressed data only if a retry actually needs it.
     let mut retry = png.filter(|_| error.is_some());
@@ -343,10 +349,10 @@ pub(super) fn workflow(
     }
     if flow["ShowQR"] == true {
         report(
-            "QR contents",
+            loc::tr_tools_qr(crate::ui_lang()),
             qr.as_deref()
                 .filter(|v| !v.is_empty())
-                .unwrap_or("No QR code detected."),
+                .unwrap_or(loc::tr_tools_no_qr(crate::ui_lang())),
         )?
     }
     let mut result = || -> Res<u32> {
@@ -380,7 +386,7 @@ pub(super) fn workflow(
             };
             let response = card(
                 img,
-                json!({"title":title,"verb":verb,"folder":file.is_some(),"text":text.is_some()&&!missing,"retry":error.is_some()}),
+                json!({"title":title,"verb":verb,"folder":file.is_some(),"text":text.is_some()&&!missing,"retry":error.is_some(),"missing":missing}),
             )?;
             if response != 14 || error.is_none() {
                 return Ok(response);
@@ -405,7 +411,8 @@ pub(super) fn workflow(
                 };
                 handle_result(id, other, prefs, file.as_deref(), text.as_deref())?;
             }
-            pin.join().map_err(|_| "Pin failed")?
+            pin.join()
+                .map_err(|_| loc::tr_tools_pin_failed(crate::ui_lang()))?
         });
     }
     let id = result()?;
@@ -428,7 +435,7 @@ fn handle_result(
                 Ok(())
             }
         }
-        16 => report("Copied text", text.unwrap_or("")),
+        16 => report(loc::tr_tools_copied(crate::ui_lang()), text.unwrap_or("")),
         _ => {
             frame.action = 0;
             let cmd = match id {

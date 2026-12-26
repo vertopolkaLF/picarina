@@ -1,0 +1,282 @@
+{
+  "feedback.capture_tools": {
+    "en": "Could not start the capture tools",
+    "ru": "Не удалось запустить инструменты захвата"
+  },
+  "feedback.screenshot": {
+    "en": "Screenshot",
+    "ru": "Снимок экрана"
+  },
+  "feedback.screen": {
+    "en": "Could not capture the screen",
+    "ru": "Не удалось сделать снимок экрана"
+  },
+  "feedback.convert": {
+    "en": "Convert file",
+    "ru": "Конвертация файла"
+  },
+  "feedback.unknown": {
+    "en": "Unknown format: {format_ext}",
+    "ru": "Неизвестный формат: {format_ext}"
+  },
+  "feedback.read_source": {
+    "en": "Cannot read source file",
+    "ru": "Не удалось прочитать исходный файл"
+  },
+  "feedback.unsupported_file": {
+    "en": "Unsupported image file",
+    "ru": "Формат файла не поддерживается"
+  },
+  "feedback.drop": {
+    "en": "Could not read dropped files",
+    "ru": "Не удалось прочитать перетащенные файлы"
+  },
+  "feedback.selected": {
+    "en": "Could not read selected file",
+    "ru": "Не удалось прочитать выбранный файл"
+  },
+  "feedback.unsupported_format": {
+    "en": "Unsupported image format",
+    "ru": "Формат изображения не поддерживается"
+  },
+  "feedback.decode_image": {
+    "en": "Could not decode this image",
+    "ru": "Не удалось декодировать изображение"
+  },
+  "feedback.load": {
+    "en": "Load an image first",
+    "ru": "Сначала откройте изображение"
+  },
+  "feedback.decode": {
+    "en": "Decode failed: {detail}",
+    "ru": "Ошибка декодирования: {detail}"
+  },
+  "feedback.encode": {
+    "en": "Encode failed: {detail}",
+    "ru": "Ошибка кодирования: {detail}"
+  },
+  "feedback.temp_dir": {
+    "en": "Failed to create temp directory",
+    "ru": "Не удалось создать временную папку"
+  },
+  "feedback.temp_file": {
+    "en": "Failed to write temp file",
+    "ru": "Не удалось записать временный файл"
+  },
+  "feedback.copied": {
+    "en": "Copied as file: {stem}.{ext}",
+    "ru": "Скопировано как файл: {stem}.{ext}"
+  },
+  "feedback.clipboard": {
+    "en": "Clipboard write failed",
+    "ru": "Не удалось записать данные в буфер обмена"
+  },
+  "feedback.saved": {
+    "en": "Saved to {out_path}",
+    "ru": "Сохранено в {out_path}"
+  },
+  "feedback.save": {
+    "en": "Cannot save file. Choose a writable folder or a shorter name.",
+    "ru": "Не удалось сохранить файл. Выберите папку с доступом на запись или сократите имя."
+  },
+  "feedback.read": {
+    "en": "Cannot read file",
+    "ru": "Не удалось прочитать файл"
+  },
+  "feedback.unsupported": {
+    "en": "Unsupported image",
+    "ru": "Изображение не поддерживается"
+  },
+  "feedback.copy_capture": {
+    "en": "Could not copy or open the capture",
+    "ru": "Не удалось скопировать или открыть снимок"
+  },
+  "feedback.worker": {
+    "en": "Worker unavailable",
+    "ru": "Обработчик недоступен"
+  },
+  "feedback.refresh_explorer": {
+    "en": "Could not refresh the File Explorer menu",
+    "ru": "Не удалось обновить меню Проводника"
+  },
+  "feedback.save_config": {
+    "en": "Failed to save config file",
+    "ru": "Не удалось сохранить настройки"
+  },
+  "feedback.action": {
+    "en": "Could not start the selected capture action",
+    "ru": "Не удалось выполнить выбранное действие"
+  },
+  "feedback.open_default": {
+    "en": "Could not open Windows Default apps",
+    "ru": "Не удалось открыть настройки приложений по умолчанию в Windows"
+  },
+  "feedback.previews": {
+    "en": "Could not update File Explorer previews",
+    "ru": "Не удалось обновить миниатюры Проводника"
+  },
+  "feedback.explorer": {
+    "en": "Could not update the File Explorer menu",
+    "ru": "Не удалось обновить меню Проводника"
+  },
+  "feedback.rename": {
+    "en": "Rename failed",
+    "ru": "Ошибка переименования"
+  },
+  "feedback.rename_file": {
+    "en": "Could not rename the file",
+    "ru": "Не удалось переименовать файл"
+  },
+  "feedback.exported": {
+    "en": "Settings exported",
+    "ru": "Настройки экспортированы"
+  },
+  "feedback.export": {
+    "en": "Failed to export settings",
+    "ru": "Не удалось экспортировать настройки"
+  },
+  "feedback.imported": {
+    "en": "Settings imported",
+    "ru": "Настройки импортированы"
+  },
+  "feedback.import": {
+    "en": "Imported, but failed to save config",
+    "ru": "Настройки импортированы, но сохранить их не удалось"
+  },
+  "feedback.invalid": {
+    "en": "Invalid config JSON",
+    "ru": "Некорректный JSON настроек"
+  },
+  "feedback.read_config": {
+    "en": "Failed to read config file",
+    "ru": "Не удалось прочитать файл настроек"
+  },
+  "feedback.empty": {
+    "en": "No image in clipboard",
+    "ru": "В буфере нет изображения"
+  },
+  "feedback.reset": {
+    "en": "Settings reset to defaults",
+    "ru": "Настройки сброшены"
+  },
+  "feedback.retain_list": {
+    "en": "Could not retain the file list. Open the files again.",
+    "ru": "Не удалось сохранить список файлов. Откройте их снова."
+  },
+  "feedback.retain_image": {
+    "en": "Could not retain image. Open it again.",
+    "ru": "Не удалось сохранить изображение. Откройте его снова."
+  },
+  "feedback.restore_list": {
+    "en": "Could not restore the file list. Open the files again.",
+    "ru": "Не удалось восстановить список файлов. Откройте их снова."
+  },
+  "feedback.restore_image": {
+    "en": "Could not restore image. Open it again.",
+    "ru": "Не удалось восстановить изображение. Откройте его снова."
+  },
+  "feedback.missing": {
+    "en": "Source missing",
+    "ru": "Нет исходного файла"
+  },
+  "feedback.format": {
+    "en": "Missing target format",
+    "ru": "Не указан формат результата"
+  },
+  "feedback.output_dir": {
+    "en": "Cannot write to the output folder",
+    "ru": "Нет доступа на запись в папку назначения"
+  },
+  "feedback.output": {
+    "en": "Failed to write output file",
+    "ru": "Не удалось записать итоговый файл"
+  },
+  "feedback.paste": {
+    "en": "Could not paste into the target window",
+    "ru": "Не удалось вставить файл в выбранное окно"
+  },
+  "feedback.shortcut_saved": {
+    "en": "Hotkey saved",
+    "ru": "Сочетание клавиш сохранено"
+  },
+  "feedback.shortcut_deleted": {
+    "en": "Hotkey deleted",
+    "ru": "Сочетание клавиш удалено"
+  },
+  "feedback.batch_failed": {
+    "en": "Saved {saved}, failed {failed}. {error}",
+    "ru": "Сохранено: {saved}, ошибок: {failed}. {error}"
+  },
+  "feedback.batch_originals": {
+    "en": "Saved {saved} of {total} beside the originals",
+    "ru": "Сохранено рядом с оригиналами: {saved} из {total}"
+  },
+  "feedback.batch_folder": {
+    "en": "Saved {saved} of {total} to {folder}",
+    "ru": "Сохранено {saved} из {total} в {folder}"
+  },
+  "feedback.stopped": {
+    "en": "Stopped. {summary}",
+    "ru": "Остановлено. {summary}"
+  },
+  "feedback.ico_short": {
+    "en": "ICO header truncated",
+    "ru": "Заголовок ICO обрезан"
+  },
+  "feedback.ico_signature": {
+    "en": "Invalid ICO signature",
+    "ru": "Неверная сигнатура ICO"
+  },
+  "feedback.ico_directory": {
+    "en": "Invalid ICO directory",
+    "ru": "Повреждён каталог ICO"
+  },
+  "feedback.ico_entry": {
+    "en": "No valid ICO entry",
+    "ru": "Нет пригодных изображений в ICO"
+  },
+  "feedback.dib_short": {
+    "en": "ICO DIB header truncated",
+    "ru": "Обрезан заголовок DIB в ICO"
+  },
+  "feedback.dib_format": {
+    "en": "Unsupported ICO DIB header",
+    "ru": "Заголовок DIB в ICO не поддерживается"
+  },
+  "feedback.codec_dll": {
+    "en": "Could not load picarina_codecs.dll",
+    "ru": "Не удалось загрузить picarina_codecs.dll"
+  },
+  "feedback.conversion": {
+    "en": "Image conversion failed",
+    "ru": "Не удалось преобразовать изображение"
+  },
+  "feedback.empty_image": {
+    "en": "Empty image",
+    "ru": "Пустое изображение"
+  },
+  "feedback.rgba": {
+    "en": "Invalid RGBA buffer size",
+    "ru": "Неверный размер буфера RGBA"
+  },
+  "feedback.jxl": {
+    "en": "JXL requires at least 2 pixels on each side",
+    "ru": "Для JXL ширина и высота должны быть не меньше 2 пикселей"
+  },
+  "feedback.size_limit": {
+    "en": "Cannot fit this format within the file size limit",
+    "ru": "Не удалось уложиться в заданный размер файла для этого формата"
+  },
+  "feedback.invalid_svg": {
+    "en": "Invalid SVG",
+    "ru": "Некорректное изображение SVG"
+  },
+  "feedback.unsupported_type": {
+    "en": "Unsupported format: {format}",
+    "ru": "Формат не поддерживается: {format}"
+  },
+  "feedback.resize": {
+    "en": "Resize failed",
+    "ru": "Не удалось изменить размер"
+  }
+}

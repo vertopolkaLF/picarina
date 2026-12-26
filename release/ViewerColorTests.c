@@ -401,9 +401,97 @@ static int test_overlay_input(void) {
     return 0;
 }
 
+static int test_viewer_localization(void) {
+    int32_t prev = pp_ui_lang() == PP_LANG_RU ? 1 : 0;
+    CHECK(pp_win_set_ui_lang(0));
+    CHECK(pp_ui_lang() == PP_LANG_EN);
+
+    // Distinct multi-argument formatting checks in EN and RU.
+    wchar_t buf[128];
+    CHECK(tr_viewer_status_dimensions_px(PP_LANG_EN, L"1080", L"1920", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"1920 \u00d7 1080 px"));
+    CHECK(tr_viewer_status_dimensions_px(PP_LANG_RU, L"1080", L"1920", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"1920 \u00d7 1080 \u043f\u0438\u043a\u0441."));
+    CHECK(tr_viewer_inspect_pill_size(PP_LANG_RU, L"480", L"640", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"640 x 480 \u043f\u0438\u043a\u0441."));
+    CHECK(tr_viewer_inspect_sensitivity(PP_LANG_EN, L"5", L"10", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"Sensitivity 5/10"));
+    CHECK(tr_viewer_inspect_sensitivity(PP_LANG_RU, L"5", L"10", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"\u0427\u0443\u0432\u0441\u0442\u0432\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u044c 5/10"));
+    CHECK(tr_viewer_inspect_qr_copy_of(PP_LANG_RU, L"2", L"5", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c QR 2 \u0438\u0437 5"));
+    CHECK(tr_viewer_pin_opacity(PP_LANG_EN, L"80", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"Opacity 80%"));
+    CHECK(tr_viewer_pin_opacity(PP_LANG_RU, L"80", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"\u041d\u0435\u043f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u043e\u0441\u0442\u044c 80%"));
+    CHECK(tr_viewer_status_size_mb(PP_LANG_RU, L"2.5", buf, ARRAYSIZE(buf)) > 0);
+    CHECK(!wcscmp(buf, L"2.5 \u041c\u0411"));
+
+    // All toolbar tooltips exist and differ between EN and RU.
+    for (Tool t = TOOL_OUT; t < TOOL_COUNT; ++t) {
+        const wchar_t *en = tool_name(t, PP_LANG_EN);
+        const wchar_t *ru = tool_name(t, PP_LANG_RU);
+        CHECK(en && *en && ru && *ru && wcscmp(en, ru) != 0);
+    }
+
+    // Menu shortcut helper preserves shortcut suffix across languages.
+    HMENU menu = CreatePopupMenu();
+    CHECK(menu);
+    append_menu_shortcut(menu, MF_STRING, 1, tr_viewer_pin_unpin(PP_LANG_RU), L"P");
+    append_menu_shortcut(menu, MF_STRING, 2, tr_viewer_pin_save_as(PP_LANG_RU), L"Ctrl+S");
+    wchar_t item[128] = {0};
+    CHECK(GetMenuStringW(menu, 1, item, ARRAYSIZE(item), MF_BYCOMMAND) > 0);
+    CHECK(!wcscmp(item, L"\u041e\u0442\u043a\u0440\u0435\u043f\u0438\u0442\u044c\tP"));
+    CHECK(GetMenuStringW(menu, 2, item, ARRAYSIZE(item), MF_BYCOMMAND) > 0);
+    CHECK(!wcscmp(item, L"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u043a\u0430\u043a...\tCtrl+S"));
+    DestroyMenu(menu);
+
+    // Exercise read_stats, update_dimensions, sample_prompt and full toolbar layout in RU.
+    CHECK(pp_win_set_ui_lang(1));
+    CHECK(pp_ui_lang() == PP_LANG_RU);
+    Picture pic = {.w = 640, .h = 480, .bar.dpi = 96, .ruler_level = 5};
+    read_stats(&pic, L"nonexistent-viewer-test.png", L"photo.png");
+    CHECK(!wcscmp(pic.bar.dimensions, L"640 \u00d7 480 \u043f\u0438\u043a\u0441."));
+    CHECK(!wcscmp(pic.bar.format, L"PNG"));
+    CHECK(!wcscmp(sample_prompt(&pic), tr_viewer_toolbar_hover_over_image(PP_LANG_RU)));
+    pic.inspect.mode = RULER;
+    pic.inspect.span = (RECT){10, 20, 120, 150};
+    pic.inspect.valid = true;
+    CHECK(!wcscmp(sample_prompt(&pic), tr_viewer_toolbar_click_to_copy(PP_LANG_RU)));
+    update_dimensions(&pic.inspect);
+    CHECK(!wcscmp(pic.inspect.result, L"\u0428\u0438\u0440\u0438\u043d\u0430 110 \u043f\u0438\u043a\u0441.      \u0412\u044b\u0441\u043e\u0442\u0430 130 \u043f\u0438\u043a\u0441."));
+
+    // Verify Russian toolbar layout across all widths and DPIs.
+    CHECK(test_toolbar_layout() == 0);
+
+    // Verify offscreen inspector rendering across all modes and DPIs in RU.
+    HDC dc = CreateCompatibleDC(NULL);
+    HBITMAP bmp = CreateBitmap(960, 160, 1, 32, NULL);
+    CHECK(dc && bmp);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    const UINT dpis[] = {96, 144, 192};
+    const InspectMode modes[] = {PICK_PIXEL, PICK_TEXT, PICK_MEAN, CONTRAST, RULER, SCAN_QR};
+    for (unsigned d = 0; d < ARRAYSIZE(dpis); ++d) {
+        status_dpi(&pic.bar, dpis[d]);
+        for (unsigned m = 0; m < ARRAYSIZE(modes); ++m) {
+            pic.inspect.mode = modes[m];
+            paint_inspector(dc, (RECT){0, 0, dp(&pic, 370), dp(&pic, 82)}, &pic);
+            paint_inspector(dc, (RECT){0, 0, dp(&pic, 960), dp(&pic, 82)}, &pic);
+        }
+    }
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    release_status_fonts(&pic.bar);
+
+    CHECK(pp_win_set_ui_lang(prev));
+    return 0;
+}
+
 int32_t pp_win_viewer_tests(void) {
     pp_win_viewer_theme(theme, ARRAYSIZE(theme), (const uint8_t *)"assets\\fonts", 12);
     CHECK(test_toolbar_layout() == 0);
+    CHECK(test_viewer_localization() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x"};
     CHECK(layout_word(&(OcrJob){0}, &joined, NULL));
     CHECK(joined.letters == 3 && joined.cuts[1].offset == 2 && joined.cuts[2].offset == 4);

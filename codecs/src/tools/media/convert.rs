@@ -1,11 +1,71 @@
 //! Video conversion (`video`) and trim dispatch (`trim`).
 
-use super::ffmpeg::{convert_args, encoder, export_with_progress, read_time, ENCODERS};
+use super::ffmpeg::{
+    convert_args, encoder, encoder_label, export_with_progress, read_time, ENCODERS,
+};
 use super::*;
 use super::{gif_trim, video_trim};
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn convert_model(
+    lang: UiLang,
+    fname: &str,
+    enc_idx: usize,
+    rate_idx: usize,
+    quality: &str,
+    kbps: &str,
+    fps: &str,
+    start: &str,
+    duration: &str,
+    width: &str,
+    mute: bool,
+    reveal: bool,
+    error: &str,
+) -> Value {
+    let encoder_names: Vec<&str> = ENCODERS.iter().map(|e| encoder_label(e, lang)).collect();
+    let rate_names: &[&str] = &[
+        tr_media_convert_rate_constant_quality(lang),
+        tr_media_convert_rate_target_bitrate(lang),
+    ];
+    let ext = ENCODERS[enc_idx].ext;
+    let animated = matches!(ext, "apng" | "webp" | "gif");
+    let rate_enabled = !animated;
+    let kbps_enabled = !animated && rate_idx == 1;
+    let quality_enabled = !animated && rate_idx == 0;
+    let fps_enabled = animated;
+    let help = if animated {
+        tr_media_convert_help_animation(lang)
+    } else if enc_idx >= 10 {
+        tr_media_convert_help_hardware(lang)
+    } else {
+        tr_media_convert_help_quality(lang)
+    };
+    dialog_model(
+        tr_media_convert_title(lang),
+        error,
+        vec![
+            field_label(fname),
+            field_choice(tr_media_convert_video_encoder(lang), enc_idx, &encoder_names, true),
+            field_choice(tr_media_convert_rate_control(lang), rate_idx, rate_names, rate_enabled),
+            field_input(tr_media_convert_quality_range(lang), quality, quality_enabled),
+            field_input(tr_media_convert_bitrate_kbps(lang), kbps, kbps_enabled),
+            field_input(tr_media_convert_animation_fps(lang), fps, fps_enabled),
+            field_label(help),
+            field_input(tr_media_field_start(lang), start, true),
+            field_input(tr_media_field_length_all(lang), duration, true),
+            field_input(tr_media_field_width_source(lang), width, true),
+            field_switch(tr_media_convert_remove_audio(lang), mute, rate_enabled),
+            field_switch(tr_media_convert_show_in_explorer(lang), reveal, true),
+        ],
+        &[tr_media_action_cancel(lang), tr_media_action_save_as(lang)],
+        598,
+        630,
+    )
+}
+
 pub(super) fn convert_video(command: &str, prefs: &Value) -> Res<()> {
-    let source = pick(VIDEOS)?;
+    let lang = ui_lang();
+    let source = pick(&videos_filter(lang))?;
     if command == "trim"
         && source
             .extension()
@@ -23,8 +83,6 @@ pub(super) fn convert_video(command: &str, prefs: &Value) -> Res<()> {
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let encoder_names: Vec<&str> = ENCODERS.iter().map(|e| e.name).collect();
-    let rate_names: &[&str] = &["Constant quality", "Target bitrate"];
 
     let mut enc_idx: usize = 0;
     let mut rate_idx: usize = 0;
@@ -49,39 +107,9 @@ pub(super) fn convert_video(command: &str, prefs: &Value) -> Res<()> {
                        mute: bool,
                        reveal: bool,
                        error: &str| {
-        let ext = ENCODERS[enc_idx].ext;
-        let animated = matches!(ext, "apng" | "webp" | "gif");
-        let rate_enabled = !animated;
-        let kbps_enabled = !animated && rate_idx == 1;
-        let quality_enabled = !animated && rate_idx == 0;
-        let fps_enabled = animated;
-        let help = if animated {
-            "Animation has no sound. FPS controls its playback sampling rate."
-        } else if enc_idx >= 10 {
-            "Hardware encoding requires a compatible device, driver and FFmpeg build."
-        } else {
-            "A lower quality number increases visual quality. Start and length accept seconds or hh:mm:ss.fff."
-        };
-        dialog_model(
-            "Convert video",
-            error,
-            vec![
-                field_label(&fname),
-                field_choice("Video encoder", enc_idx, &encoder_names, true),
-                field_choice("Rate control", rate_idx, rate_names, rate_enabled),
-                field_input("Quality (0\u{2013}51)", quality, quality_enabled),
-                field_input("Bitrate (kb/s)", kbps, kbps_enabled),
-                field_input("Animation FPS", fps, fps_enabled),
-                field_label(help),
-                field_input("Start", start, true),
-                field_input("Length (0 = all)", duration, true),
-                field_input("Width (0 = source)", width, true),
-                field_switch("Remove audio", mute, rate_enabled),
-                field_switch("Show output file in Explorer", reveal, true),
-            ],
-            &["Cancel", "Save as"],
-            598,
-            630,
+        convert_model(
+            lang, &fname, enc_idx, rate_idx, quality, kbps, fps, start, duration, width, mute,
+            reveal, error,
         )
     };
 
@@ -178,12 +206,10 @@ pub(super) fn convert_video(command: &str, prefs: &Value) -> Res<()> {
             &mut reveal,
         );
         let validated = (|| -> Res<(f64, f64, i32, i32, i32, i32)> {
-            let from = read_time(&start).ok_or_else(|| {
-                "Enter non-negative times in seconds or hh:mm:ss.fff.".to_string()
-            })?;
-            let length = read_time(&duration).ok_or_else(|| {
-                "Enter non-negative times in seconds or hh:mm:ss.fff.".to_string()
-            })?;
+            let from = read_time(&start)
+                .ok_or_else(|| tr_media_error_invalid_time_format(lang).to_string())?;
+            let length = read_time(&duration)
+                .ok_or_else(|| tr_media_error_invalid_time_format(lang).to_string())?;
             let ext = ENCODERS[enc_idx].ext;
             let animated = matches!(ext, "apng" | "webp" | "gif");
             let size = parse_number(&width, 0, 8192)?;

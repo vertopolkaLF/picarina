@@ -1,5 +1,7 @@
 //! Automatic workflow styling, backdrop framing, color formatting, and image analysis.
 use super::*;
+use crate::localized::*;
+use crate::ui_lang;
 use resvg::{tiny_skia, usvg};
 use std::{
     fmt::Write as _,
@@ -87,11 +89,11 @@ fn json_i32(v: &Value, default: i32) -> i32 {
 }
 
 fn check_size(w: u32, h: u32) -> Res<usize> {
+    let lang = ui_lang();
     if w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE {
-        return Err("Choose an image up to 64 megapixels and 65,535 pixels per side.".into());
+        return Err(tr_util_appearance_error_image_size(lang).into());
     }
-    crate::rgba_len(w, h)
-        .ok_or_else(|| "Choose an image up to 64 megapixels and 65,535 pixels per side.".into())
+    crate::rgba_len(w, h).ok_or_else(|| tr_util_appearance_error_image_size(lang).into())
 }
 
 fn linear_lut() -> &'static [f64; 256] {
@@ -253,9 +255,13 @@ fn hex_byte(pair: &[u8]) -> Option<u8> {
 }
 
 pub(super) fn parse_color(value: &str) -> Res<[u8; 4]> {
+    parse_color_lang(value, ui_lang())
+}
+
+fn parse_color_lang(value: &str, lang: UiLang) -> Res<[u8; 4]> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err("Color value cannot be empty.".into());
+        return Err(tr_util_appearance_error_color_empty(lang).into());
     }
     if let Some(hex) = trimmed.strip_prefix('#') {
         let bytes = hex.as_bytes();
@@ -286,7 +292,7 @@ pub(super) fn parse_color(value: &str) -> Res<[u8; 4]> {
             ]),
             _ => None,
         })();
-        return parsed.ok_or_else(|| format!("Invalid color '{value}'."));
+        return parsed.ok_or_else(|| tr_util_appearance_error_color_invalid(lang, value));
     }
     let named = match trimmed.to_ascii_lowercase().as_str() {
         "transparent" => [0, 0, 0, 0],
@@ -308,12 +314,13 @@ pub(super) fn parse_color(value: &str) -> Res<[u8; 4]> {
         "purple" => [128, 0, 128, 255],
         "maroon" => [128, 0, 0, 255],
         "olive" => [128, 128, 0, 255],
-        _ => return Err(format!("Unknown color '{value}'.")),
+        _ => return Err(tr_util_appearance_error_color_unknown(lang, value)),
     };
     Ok(named)
 }
 
 pub(super) fn fit_image(img: &RgbaImage, edge: u32) -> Res<RgbaImage> {
+    let lang = ui_lang();
     let (w, h) = img.dimensions();
     check_size(w, h)?;
     let edge = edge.clamp(1, MAX_RECIPE_EDGE as u32);
@@ -326,26 +333,31 @@ pub(super) fn fit_image(img: &RgbaImage, edge: u32) -> Res<RgbaImage> {
     let nh = (f64::from(h) * factor).round().max(1.0) as u32;
     check_size(nw, nh)?;
     let scaled = crate::raster::scale(img.as_raw(), w, h, nw, nh)
-        .ok_or_else(|| "Could not scale image.".to_string())?;
-    RgbaImage::from_raw(nw, nh, scaled).ok_or_else(|| "Could not scale image.".to_string())
+        .ok_or_else(|| tr_util_appearance_error_scale(lang).to_string())?;
+    RgbaImage::from_raw(nw, nh, scaled)
+        .ok_or_else(|| tr_util_appearance_error_scale(lang).to_string())
 }
 
 fn rotate_image(img: &RgbaImage, degrees: i32) -> Res<RgbaImage> {
+    let lang = ui_lang();
     let (w, h) = img.dimensions();
     let len = check_size(w, h)?;
     let mut dst = vec![0u8; len];
     let (ow, oh) = crate::raster::rotate(img.as_raw(), w, h, degrees, &mut dst)
-        .ok_or_else(|| "Rotation must be a multiple of 90 degrees.".to_string())?;
-    RgbaImage::from_raw(ow, oh, dst).ok_or_else(|| "Invalid rotated image.".to_string())
+        .ok_or_else(|| tr_util_appearance_error_rotate_multiple(lang).to_string())?;
+    RgbaImage::from_raw(ow, oh, dst)
+        .ok_or_else(|| tr_util_appearance_error_rotate_invalid(lang).to_string())
 }
 
 fn flip_image(img: &RgbaImage, horizontal: bool) -> Res<RgbaImage> {
+    let lang = ui_lang();
     let (w, h) = img.dimensions();
     let len = check_size(w, h)?;
     let mut dst = vec![0u8; len];
     crate::raster::flip(img.as_raw(), w, h, horizontal, &mut dst)
-        .ok_or_else(|| "Could not flip image.".to_string())?;
-    RgbaImage::from_raw(w, h, dst).ok_or_else(|| "Invalid flipped image.".to_string())
+        .ok_or_else(|| tr_util_appearance_error_flip(lang).to_string())?;
+    RgbaImage::from_raw(w, h, dst)
+        .ok_or_else(|| tr_util_appearance_error_flip_invalid(lang).to_string())
 }
 
 #[inline]
@@ -526,7 +538,7 @@ fn frame_bounds(w: u32, h: u32, style: &Backdrop) -> Res<(u32, u32, u32, u32)> {
         }
     }
     if width > u64::from(MAX_SIDE) || height > u64::from(MAX_SIDE) {
-        return Err("Choose an image up to 64 megapixels and 65,535 pixels per side.".into());
+        return Err(tr_util_appearance_error_image_size(ui_lang()).into());
     }
     let (ow, oh) = (width as u32, height as u32);
     check_size(ow, oh)?;
@@ -812,7 +824,8 @@ fn frame_inner(src: &RgbaImage, style: &Backdrop, asset: Option<&RgbaImage>) -> 
         }
     }
 
-    RgbaImage::from_raw(ow, oh, out).ok_or_else(|| "Invalid framed image.".to_string())
+    RgbaImage::from_raw(ow, oh, out)
+        .ok_or_else(|| tr_util_appearance_error_frame_invalid(ui_lang()).to_string())
 }
 
 fn xml_escape(s: &str) -> String {
@@ -845,8 +858,9 @@ pub(super) fn watermark_fonts() -> Arc<usvg::fontdb::Database> {
 }
 
 pub(super) fn apply_watermark(img: &mut RgbaImage, text: &str, opacity: f64, size: i32) -> Res<()> {
+    let lang = ui_lang();
     if text.trim().is_empty() {
-        return Err("Enter some watermark text.".into());
+        return Err(tr_util_appearance_error_watermark_empty(lang).into());
     }
     let (iw, ih) = img.dimensions();
     check_size(iw, ih)?;
@@ -922,9 +936,9 @@ pub(super) fn apply_watermark(img: &mut RgbaImage, text: &str, opacity: f64, siz
     opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
     opts.fontdb = watermark_fonts();
     let tree = usvg::Tree::from_str(&svg, &opts)
-        .map_err(|e| format!("Watermark rendering failed: {e}"))?;
-    let mut pix =
-        tiny_skia::Pixmap::new(bw, bh).ok_or_else(|| "Invalid watermark bounds.".to_string())?;
+        .map_err(|e| tr_util_appearance_error_watermark_render(lang, &e.to_string()))?;
+    let mut pix = tiny_skia::Pixmap::new(bw, bh)
+        .ok_or_else(|| tr_util_appearance_error_watermark_bounds(lang).to_string())?;
     resvg::render(&tree, tiny_skia::Transform::identity(), &mut pix.as_mut());
 
     let op = opacity.clamp(0.0, 1.0);
@@ -1050,14 +1064,14 @@ struct Analysis {
     frequent: Vec<(u32, u32)>,
 }
 
-fn build_analysis(img: &RgbaImage) -> Res<Analysis> {
+fn build_analysis_lang(img: &RgbaImage, lang: UiLang) -> Res<Analysis> {
     let (w, h) = img.dimensions();
     check_size(w, h)?;
     let thumb = fit_image(img, 1024)?;
     let raw = thumb.as_raw();
     let total = raw.len() / 4;
     if total == 0 {
-        return Err("Empty image.".into());
+        return Err(tr_util_appearance_analysis_empty(lang).into());
     }
 
     let mut bins = vec![0u32; 32 * 32 * 32];
@@ -1094,12 +1108,17 @@ fn build_analysis(img: &RgbaImage) -> Res<Analysis> {
     let trans_pct = (transparent as f64) * 100.0 / (total as f64);
 
     let mut out = String::new();
-    let _ = writeln!(out, "{w} × {h} px");
     let _ = writeln!(
         out,
-        "Average color   {avg_hex}     Transparent pixels   {trans_pct:.1}%"
+        "{}",
+        tr_util_appearance_analysis_dimensions(lang, &h.to_string(), &w.to_string())
     );
-    let _ = writeln!(out, "\nFrequent colors");
+    let _ = writeln!(
+        out,
+        "{}",
+        tr_util_appearance_analysis_summary(lang, &avg_hex, &format!("{trans_pct:.1}"))
+    );
+    let _ = writeln!(out, "\n{}", tr_util_appearance_analysis_frequent(lang));
     for &(rgb, count) in &entries {
         let r = ((rgb >> 16) & 0xFF) as u8;
         let g = ((rgb >> 8) & 0xFF) as u8;
@@ -1110,12 +1129,18 @@ fn build_analysis(img: &RgbaImage) -> Res<Analysis> {
         let pct = f64::from(count) * 100.0 / (total as f64);
         let _ = writeln!(
             out,
-            "#{rgb:06X}   {pct:5.1}%     White {white:5.2}     Black {black:5.2}"
+            "{}",
+            tr_util_appearance_analysis_entry(
+                lang,
+                &format!("{black:5.2}"),
+                &format!("{rgb:06X}"),
+                &format!("{pct:5.1}"),
+                &format!("{white:5.2}"),
+            )
         );
     }
-    out.push_str(
-        "\nEstimated from a 1,024 px sample grouped by nearby colors. Ratios use WCAG relative luminance.",
-    );
+    out.push('\n');
+    out.push_str(tr_util_appearance_analysis_footnote(lang));
 
     Ok(Analysis {
         text: out,
@@ -1166,10 +1191,14 @@ fn render_palette_strip(frequent: &[(u32, u32)]) -> Option<RgbaImage> {
 }
 
 pub(super) fn analyze(img: &RgbaImage) -> Res<()> {
+    let lang = ui_lang();
     if img.width() == 0 || img.height() == 0 {
-        return report("Image analysis", "Empty image.");
+        return report(
+            tr_util_appearance_analysis_title(lang),
+            tr_util_appearance_analysis_empty(lang),
+        );
     }
-    let analysis = build_analysis(img)?;
+    let analysis = build_analysis_lang(img, lang)?;
     let strip = render_palette_strip(&analysis.frequent);
     let fields = strip
         .as_ref()
@@ -1185,10 +1214,10 @@ pub(super) fn analyze(img: &RgbaImage) -> Res<()> {
         .unwrap_or_else(|| json!([]));
     dialog(
         json!({
-            "title": "Image analysis",
+            "title": tr_util_appearance_analysis_title(lang),
             "body": analysis.text,
             "fields": fields,
-            "buttons": ["Close"],
+            "buttons": [tr_util_action_close(lang)],
             "width": 584,
             "height": 586
         }),
@@ -1304,13 +1333,43 @@ mod tests {
                 img.put_pixel(x, y, image::Rgba([0, 0, 0, 128]));
             }
         }
-        let analysis = build_analysis(&img).unwrap();
-        assert!(analysis.text.contains("10 × 10 px"));
-        assert!(analysis.text.contains("Transparent pixels   50.0%"));
-        assert!(analysis.text.contains("#F01008"));
-        assert!(analysis.text.contains("#000000"));
-        assert_eq!(analysis.frequent.len(), 2);
-        let strip = render_palette_strip(&analysis.frequent).unwrap();
+        let analysis_en = build_analysis_lang(&img, UiLang::En).unwrap();
+        assert!(analysis_en.text.contains("10 × 10 px"));
+        assert!(analysis_en.text.contains("Transparent pixels   50.0%"));
+        assert!(analysis_en.text.contains("#F01008"));
+        assert!(analysis_en.text.contains("#000000"));
+        assert!(analysis_en.text.contains("White "));
+        assert!(analysis_en.text.contains("Black "));
+        assert_eq!(analysis_en.frequent.len(), 2);
+
+        let analysis_ru = build_analysis_lang(&img, UiLang::Ru).unwrap();
+        assert!(analysis_ru.text.contains("10 × 10 пикс."));
+        assert!(analysis_ru.text.contains("Прозрачные пиксели   50.0%"));
+        assert!(analysis_ru.text.contains("Частые цвета"));
+        assert!(analysis_ru.text.contains("Белый "));
+        assert!(analysis_ru.text.contains("Чёрный "));
+        assert!(analysis_ru.text.contains("#F01008"));
+
+        // Color parsing errors respect locale while CSS names stay canonical.
+        assert_eq!(parse_color_lang("coral", UiLang::Ru).unwrap(), [255, 127, 80, 255]);
+        assert_eq!(
+            parse_color_lang("", UiLang::Ru).unwrap_err(),
+            "Значение цвета не может быть пустым."
+        );
+        assert_eq!(
+            parse_color_lang("#12345", UiLang::Ru).unwrap_err(),
+            "Недопустимый цвет «#12345»."
+        );
+        assert_eq!(
+            parse_color_lang("nope", UiLang::En).unwrap_err(),
+            "Unknown color 'nope'."
+        );
+        assert_eq!(
+            parse_color_lang("nope", UiLang::Ru).unwrap_err(),
+            "Неизвестный цвет «nope»."
+        );
+
+        let strip = render_palette_strip(&analysis_en.frequent).unwrap();
         assert_eq!(strip.dimensions(), (74, 34));
     }
 }

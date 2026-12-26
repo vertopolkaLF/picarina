@@ -28,6 +28,7 @@ pub enum Msg {
     WindowStartDrag
     WindowMinimize
     WindowToggleMaximize
+    SetLanguage { pub language: str }
     AdjustUiScale { pub delta: i32 }
     SelectTab { pub tab: SettingsTab }
     SettingsScrollBy { pub dy: f32 }
@@ -150,6 +151,15 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .WindowToggleMaximize => {
             state.pending_window_toggle_max = true
         }
+        .SetLanguage { language } => {
+            let next = normalized_language(language)
+            if state.config.language != next {
+                state.lang = resolve_language(next, state.system_ru)
+                state.config.language = move next
+                state.pending_language = true
+                state.pending_config_save = true
+            }
+        }
         .AdjustUiScale { delta } => {
             let cur = state.config.ui_scale_milli.to_i32()
             let next = std.num.clamp(cur + delta, 750i32, 1600i32).to_u32()
@@ -191,6 +201,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectTab { tab } => {
             commit_capture_input(mut state)
             state.preset_editor_open = false
+            if state.active_tab != tab {
+                state.search_query = ""
+                state.search_editor = InputEditor { target: .Search }
+            }
             state.active_tab = tab
             state.capture_options.picker = .None
             state.converter.format_scroll = .None
@@ -226,8 +240,10 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .SetSearchQuery { query } => {
             state.search_query = query.clone()
+            state.search_editor.text.set(query)
         }
         .ClearSearch => {
+            state.search_editor = InputEditor { target: .Search }
             state.search_query = ""
         }
         .QuitApp => {
@@ -276,13 +292,15 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .ConfirmResetSettings => {
             state.config = default_config()
+            state.lang = resolve_language(state.config.language, state.system_ru)
+            state.pending_language = true
             state.confirm_reset_open = false
             btn_fx_press_cancel(mut state.btn_fx, 0u64)
             state.pending_config_save = true
             state.pending_ui_scale = true
             state.pending_hotkey_sync = true
             state.pending_autostart_sync = .Some(state.config.launch_with_windows)
-            push_toast(mut state, "Settings reset to defaults", false)
+            push_toast(mut state, tr_feedback_reset(state.lang), false)
         }
         .DismissToast => {
             state.status_toast = ""

@@ -1,6 +1,7 @@
 // One viewer window per process, independent of the tray and converter.
 #define COBJMACROS
 #include "pp_win.h"
+#include "localized.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -50,7 +51,7 @@ typedef struct {
     POINT start, cursor;
     RECT span; // Half-open bounds in source pixels.
     DWORD reference;
-    wchar_t result[96];
+    wchar_t result[128];
 } Inspector;
 
 typedef struct {
@@ -124,7 +125,11 @@ static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) 
         wcscpy_s(bar->format, ARRAYSIZE(bar->format), dot + 1);
         CharUpperBuffW(bar->format, (DWORD)wcslen(bar->format));
     }
-    swprintf(bar->dimensions, ARRAYSIZE(bar->dimensions), L"%u \u00d7 %u px", pic->w, pic->h);
+    const PpLang lang = pp_ui_lang();
+    wchar_t w_buf[16], h_buf[16];
+    swprintf(w_buf, ARRAYSIZE(w_buf), L"%u", pic->w);
+    swprintf(h_buf, ARRAYSIZE(h_buf), L"%u", pic->h);
+    tr_viewer_status_dimensions_px(lang, h_buf, w_buf, bar->dimensions, ARRAYSIZE(bar->dimensions));
     UINT a = pic->w, b = pic->h;
     while (b) {
         UINT remainder = a % b;
@@ -138,14 +143,18 @@ static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) 
     WIN32_FILE_ATTRIBUTE_DATA data;
     if (GetFileAttributesExW(path, GetFileExInfoStandard, &data)) {
         uint64_t bytes = ((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+        wchar_t val[24];
         if (bytes < 1024) {
-            swprintf(bar->size, ARRAYSIZE(bar->size), L"%u B", (UINT)bytes);
+            swprintf(val, ARRAYSIZE(val), L"%u", (UINT)bytes);
+            tr_viewer_status_size_b(lang, val, bar->size, ARRAYSIZE(bar->size));
         } else {
-            static const wchar_t *units[] = {L"KB", L"MB", L"GB"};
             double value = (double)bytes / 1024;
             unsigned i = 0;
-            while (value >= 1024 && i + 1 < ARRAYSIZE(units)) { value /= 1024; ++i; }
-            swprintf(bar->size, ARRAYSIZE(bar->size), L"%.1f %ls", value, units[i]);
+            while (value >= 1024 && i < 2) { value /= 1024; ++i; }
+            swprintf(val, ARRAYSIZE(val), L"%.1f", value);
+            if (i == 0) tr_viewer_status_size_kb(lang, val, bar->size, ARRAYSIZE(bar->size));
+            else if (i == 1) tr_viewer_status_size_mb(lang, val, bar->size, ARRAYSIZE(bar->size));
+            else tr_viewer_status_size_gb(lang, val, bar->size, ARRAYSIZE(bar->size));
         }
     }
 }
@@ -266,7 +275,7 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
         area.left += dimensions;
         COLORREF secondary = native_color(viewer_theme.secondary);
         const wchar_t *fields[] = {bar->playback ? bar->playback : L"", bar->size, bar->ratio,
-                                    bar->transparent ? L"Transparency" : L"",
+                                    bar->transparent ? tr_viewer_status_transparency(pp_ui_lang()) : L"",
                                     bar->ocr ? bar->ocr : L""};
         for (unsigned i = 0; i < ARRAYSIZE(fields); ++i) {
             if (!*fields[i]) continue;
@@ -370,7 +379,7 @@ static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
     if (!pic->pixels) {
         BloodPaint ui = {0};
         bp_begin(&ui, client, CANVAS);
-        bp_text(&ui, client, L"Could not open this image.", RGB(225, 225, 230),
+        bp_text(&ui, client, tr_viewer_error_open_image(pp_ui_lang()), RGB(225, 225, 230),
                 viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
         (void)bp_finish(&ui, dc);
         return false;
@@ -702,7 +711,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == ocr_timer) { start_ocr(hwnd, pic); return 0; }
         if (wp == ocr_progress_timer) {
             KillTimer(hwnd, ocr_progress_timer);
-            if (ocr.busy) ocr_status(hwnd, pic, L"Reading text...");
+            if (ocr.busy) ocr_status(hwnd, pic, tr_viewer_ocr_reading(pp_ui_lang()));
             return 0;
         }
         if (wp != notice_timer) break;
@@ -787,7 +796,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (ocr.anchor.word >= 0 && !pic->inspect.mode) {
                     wchar_t *text = selected_text();
                     if (text) copy_text(hwnd, pic, text);
-                    else toolbar_notice(hwnd, pic, L"Not enough memory");
+                    else toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(pp_ui_lang()));
                     free(text);
                 } else copy_inspection(hwnd, pic);
                 return 0;

@@ -1297,9 +1297,9 @@ struct FormatRail {
     right: ui.ImageId = ui.ImageId.none()
 }
 
-fn format_labels(formats: view Vec<OutputFormat>, allow_file: bool) -> Vec<str> {
+fn format_labels(formats: view Vec<OutputFormat>, allow_file: bool, lang: UiLang = .En) -> Vec<str> {
     let labels: Vec<str> = Vec.with_capacity(formats.len() + 1u64)
-    if allow_file { labels.push("File") }
+    if allow_file { labels.push(tr_tools_file(lang)) }
     for i in 0u64..formats.len() { labels.push(OutputFormat.label(formats[i])) }
     labels
 }

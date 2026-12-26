@@ -56,12 +56,12 @@ impl Drop for View {
 
 pub(super) fn mapped(h: isize, size: usize) -> Res<Vec<u8>> {
     if h <= 0 || size == 0 {
-        return Err("Missing frame".into());
+        return Err(loc::tr_tools_frame(crate::ui_lang()).into());
     }
     unsafe {
         let p = MapViewOfFile(h, 4, 0, 0, size);
         if p.is_null() {
-            return Err("Could not open frame".into());
+            return Err(loc::tr_tools_open_frame(crate::ui_lang()).into());
         }
         let _handle = Handle(h);
         let view = View(p);
@@ -118,14 +118,14 @@ fn snapshot(model: &mut Value, img: Option<&RgbaImage>) -> Res<Vec<u8>> {
     }
     let data = serde_json::to_vec(model).map_err(|e| e.to_string())?;
     if data.len() > MIB {
-        return Err("UI model exceeds 1 MiB".into());
+        return Err(loc::tr_tools_model(crate::ui_lang()).into());
     }
     Ok(data)
 }
 fn publish(p: *mut u8, cap: usize, data: &[u8], img: Option<&RgbaImage>) -> Res<()> {
     let pixels = img.map_or(&[][..], |im| im.as_raw().as_slice());
     if data.len() + pixels.len() > cap || pixels.len() > 64 * MIB {
-        return Err("Preview exceeds display limits".into());
+        return Err(loc::tr_tools_preview(crate::ui_lang()).into());
     }
     unsafe {
         ptr::write(p.add(4).cast(), data.len() as u32);
@@ -161,11 +161,11 @@ pub(super) fn live(
         )
     });
     if file.0 == 0 || signal.0 == 0 {
-        return Err("Cannot create UI request".into());
+        return Err(loc::tr_tools_create(crate::ui_lang()).into());
     }
     let p = unsafe { MapViewOfFile(file.0, 2, 0, 0, HEADER + cap) };
     if p.is_null() {
-        return Err("Cannot map UI request".into());
+        return Err(loc::tr_tools_map(crate::ui_lang()).into());
     }
     let _view = View(p);
     let (client, reply) = unsafe {
@@ -219,7 +219,7 @@ pub(super) fn live(
         }
         let n = unsafe { p.add(4).cast::<u32>().read() } as usize;
         if n > MIB || n > cap {
-            return Err("Invalid reply length".into());
+            return Err(loc::tr_tools_reply(crate::ui_lang()).into());
         }
         let data = unsafe { std::slice::from_raw_parts(p.add(HEADER), n) };
         let value = if code == 30 {

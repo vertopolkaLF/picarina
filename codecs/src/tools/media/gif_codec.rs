@@ -52,21 +52,23 @@ fn table_size(flags: u8) -> usize {
 }
 
 fn skip_sub_blocks(bytes: &[u8], start: usize) -> Res<usize> {
+    let lang = ui_lang();
     let mut i = start;
     while i < bytes.len() && bytes[i] != 0 {
         i = i
             .checked_add(usize::from(bytes[i]) + 1)
-            .ok_or_else(|| "Truncated GIF.".to_string())?;
+            .ok_or_else(|| tr_media_gif_error_truncated(lang).to_string())?;
     }
     if i >= bytes.len() {
-        return Err("Truncated GIF.".into());
+        return Err(tr_media_gif_error_truncated(lang).into());
     }
     Ok(i + 1)
 }
 
 pub(super) fn parse_gif(bytes: Vec<u8>) -> Res<ParsedGif> {
+    let lang = ui_lang();
     if bytes.len() < 14 || &bytes[0..3] != b"GIF" {
-        return Err("Invalid GIF.".into());
+        return Err(tr_media_gif_error_invalid(lang).into());
     }
     let width = u16_le(&bytes, 6);
     let height = u16_le(&bytes, 8);
@@ -74,7 +76,7 @@ pub(super) fn parse_gif(bytes: Vec<u8>) -> Res<ParsedGif> {
     let gct_size = table_size(bytes[10]);
     let header_end = 13 + gct_size;
     if header_end > bytes.len() {
-        return Err("Truncated GIF.".into());
+        return Err(tr_media_gif_error_truncated(lang).into());
     }
 
     let mut loop_start = 0usize;
@@ -111,7 +113,7 @@ pub(super) fn parse_gif(bytes: Vec<u8>) -> Res<ParsedGif> {
             continue;
         }
         if bytes[pos] != 0x2c || pos + 11 > bytes.len() {
-            return Err("Invalid GIF image descriptor.".into());
+            return Err(tr_media_gif_error_invalid_descriptor(lang).into());
         }
         let mut f = pending.take().unwrap_or(FrameInfo {
             offset: pos,
@@ -133,23 +135,23 @@ pub(super) fn parse_gif(bytes: Vec<u8>) -> Res<ParsedGif> {
             || f.w == 0
             || f.h == 0
         {
-            return Err("Invalid GIF frame dimensions.".into());
+            return Err(tr_media_gif_error_invalid_frame_dimensions(lang).into());
         }
         let img_packed = bytes[pos + 9];
         let lzw_pos = pos + 10 + table_size(img_packed);
         if lzw_pos >= bytes.len() || bytes[lzw_pos] < 2 || bytes[lzw_pos] > 8 {
-            return Err("Invalid GIF code size.".into());
+            return Err(tr_media_gif_error_invalid_code_size(lang).into());
         }
         f.end = skip_sub_blocks(&bytes, lzw_pos + 1)?;
         pos = f.end;
         frames.push(f);
         if frames.len() > 20_000 {
-            return Err("Too many animation frames.".into());
+            return Err(tr_media_gif_error_too_many_frames(lang).into());
         }
     }
 
     if frames.is_empty() {
-        return Err("Cannot decode these GIF frames.".into());
+        return Err(tr_media_gif_error_cannot_decode_frames(lang).into());
     }
 
     Ok(ParsedGif {
@@ -170,13 +172,15 @@ pub(super) fn composite_frame(
     before: &mut [u8],
     visible: &mut [u8],
 ) -> Res<()> {
+    let lang = ui_lang();
+    let decode_err = || tr_media_gif_error_unable_decode_frame(lang).to_string();
     let f = gif
         .frames
         .get(index)
-        .ok_or_else(|| "GIF frame index out of range.".to_string())?;
+        .ok_or_else(|| tr_media_gif_error_frame_index_out_of_range(lang).to_string())?;
     let header = gif.header_end;
     if header > f.offset || f.offset >= f.end || f.end > gif.bytes.len() {
-        return Err("Unable to decode GIF frame.".into());
+        return Err(decode_err());
     }
     let stream = gif.bytes[..header]
         .chain(&gif.bytes[f.offset..f.end])
@@ -184,30 +188,28 @@ pub(super) fn composite_frame(
     let mut options = DecodeOptions::new();
     options.set_color_output(ColorOutput::RGBA);
     options.check_frame_consistency(true);
-    let mut decoder = options
-        .read_info(stream)
-        .map_err(|_| "Unable to decode GIF frame.".to_string())?;
+    let mut decoder = options.read_info(stream).map_err(|_| decode_err())?;
     let w = decoder.width();
     let h = decoder.height();
     let expected = validate_image_size(u32::from(w), u32::from(h))?;
     if before.len() != expected || visible.len() != expected {
-        return Err("Unable to decode GIF frame.".into());
+        return Err(decode_err());
     }
     let frame = decoder
         .read_next_frame()
-        .map_err(|_| "Unable to decode GIF frame.".to_string())?
-        .ok_or_else(|| "Unable to decode GIF frame.".to_string())?;
+        .map_err(|_| decode_err())?
+        .ok_or_else(decode_err)?;
     let stride = usize::from(w) * 4;
     let line = usize::from(frame.width) * 4;
     if line == 0 {
-        return Err("Unable to decode GIF frame.".into());
+        return Err(decode_err());
     }
     visible.copy_from_slice(before);
     for (y, src) in frame.buffer.chunks_exact(line).enumerate() {
         let offset = (y + usize::from(frame.top)) * stride + usize::from(frame.left) * 4;
         let dst = visible
             .get_mut(offset..offset + line)
-            .ok_or_else(|| "Unable to decode GIF frame.".to_string())?;
+            .ok_or_else(decode_err)?;
         for (target, px) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
             if px[3] != 0 {
                 target.copy_from_slice(&[px[0], px[1], px[2], 255]);
@@ -268,14 +270,12 @@ impl GifSequence {
     }
 
     pub fn trim(&self, first: usize, last: usize) -> Res<Vec<u8>> {
+        let lang = ui_lang();
         if first > last || last >= self.parsed.frames.len() {
-            return Err("Frame range out of bounds.".into());
+            return Err(tr_media_gif_error_frame_range_out_of_bounds(lang).into());
         }
         if !self.independent(first) {
-            return Err(
-                "The first frame depends on previous pixels. Choose Re-encode to preserve appearance."
-                    .into(),
-            );
+            return Err(tr_media_gif_error_dependent_first_frame(lang).into());
         }
         let mut out = Vec::new();
         out.extend_from_slice(&self.parsed.bytes[..self.parsed.header_end]);
@@ -293,8 +293,9 @@ impl GifSequence {
     }
 
     pub fn at(&mut self, index: usize) -> Res<RgbaImage> {
+        let lang = ui_lang();
         if index >= self.parsed.frames.len() {
-            return Err("Frame index out of bounds.".into());
+            return Err(tr_media_gif_error_frame_index_out_of_bounds(lang).into());
         }
         if !self.initialized || index < self.cursor {
             self.canvas.fill(0);
@@ -307,16 +308,17 @@ impl GifSequence {
             if self.cursor == index {
                 self.cursor += 1;
                 return RgbaImage::from_raw(self.width(), self.height(), visible)
-                    .ok_or_else(|| "Unable to decode GIF frame.".to_string());
+                    .ok_or_else(|| tr_media_gif_error_unable_decode_frame(lang).to_string());
             }
             self.cursor += 1;
         }
-        Err("Unable to decode GIF frame.".into())
+        Err(tr_media_gif_error_unable_decode_frame(lang).into())
     }
 
     pub fn reencode(&mut self, first: usize, last: usize) -> Res<Vec<u8>> {
+        let lang = ui_lang();
         if first > last || last >= self.parsed.frames.len() {
-            return Err("Frame range out of bounds.".into());
+            return Err(tr_media_gif_error_frame_range_out_of_bounds(lang).into());
         }
         if first == last {
             let img = self.at(first)?;
@@ -324,10 +326,7 @@ impl GifSequence {
         }
         let count = last - first + 1;
         if u64::from(self.width()) * u64::from(self.height()) * count as u64 > 128 * 1024 * 1024 {
-            return Err(
-                "Use a shorter selection, lossless mode or Convert video for this long clip."
-                    .into(),
-            );
+            return Err(tr_media_gif_error_long_clip_reencode(lang).into());
         }
         let mut owned = Vec::with_capacity(count);
         for i in first..=last {
@@ -357,7 +356,7 @@ pub(super) fn animation(
     repetitions: u16,
 ) -> Res<Vec<u8>> {
     if frames.len() < 2 {
-        return Err("Select at least two images.".into());
+        return Err(tr_media_error_select_at_least_two_images(ui_lang()).into());
     }
     encode_gif(frames, delay_ms, loop_anim, delays, repetitions, true)
 }
@@ -370,30 +369,30 @@ pub(super) fn encode_gif(
     repetitions: u16,
     flatten_white: bool,
 ) -> Res<Vec<u8>> {
+    let lang = ui_lang();
+    let encode_err = || tr_media_gif_error_unable_encode(lang).to_string();
     if frames.is_empty() || frames.len() > 20_000 {
-        return Err("Choose between 1 and 20,000 frames.".into());
+        return Err(tr_media_gif_error_choose_frames_limit(lang).into());
     }
     let width = frames.iter().map(|f| f.width()).max().unwrap_or(0);
     let height = frames.iter().map(|f| f.height()).max().unwrap_or(0);
     let len = validate_image_size(width, height)?;
     if (len as u64).saturating_mul(frames.len() as u64) > 512 * 1024 * 1024 {
-        return Err("Use fewer frames or smaller images.".into());
+        return Err(tr_media_gif_error_fewer_frames_or_smaller(lang).into());
     }
-    let w = u16::try_from(width).map_err(|_| "GIF dimensions exceed 65,535 pixels.".to_string())?;
-    let h =
-        u16::try_from(height).map_err(|_| "GIF dimensions exceed 65,535 pixels.".to_string())?;
+    let w = u16::try_from(width)
+        .map_err(|_| tr_media_gif_error_dimensions_exceed(lang).to_string())?;
+    let h = u16::try_from(height)
+        .map_err(|_| tr_media_gif_error_dimensions_exceed(lang).to_string())?;
 
-    let mut encoder = Encoder::new(Vec::new(), w, h, &[])
-        .map_err(|_| "Unable to encode animation.".to_string())?;
+    let mut encoder = Encoder::new(Vec::new(), w, h, &[]).map_err(|_| encode_err())?;
     if loop_anim {
         let rep = if repetitions == 0 {
             Repeat::Infinite
         } else {
             Repeat::Finite(repetitions)
         };
-        encoder
-            .set_repeat(rep)
-            .map_err(|_| "Unable to encode animation.".to_string())?;
+        encoder.set_repeat(rep).map_err(|_| encode_err())?;
     }
 
     let mut canvas = vec![0u8; len];
@@ -426,11 +425,7 @@ pub(super) fn encode_gif(
         let mut frame = GifFrame::from_rgba_speed(w, h, &mut canvas, 10);
         frame.delay = ((f64::from(ms) / 10.0).round() as u32).clamp(2, 65535) as u16;
         frame.dispose = DisposalMethod::Background;
-        encoder
-            .write_frame(&frame)
-            .map_err(|_| "Unable to encode animation.".to_string())?;
+        encoder.write_frame(&frame).map_err(|_| encode_err())?;
     }
-    encoder
-        .into_inner()
-        .map_err(|_| "Unable to encode animation.".to_string())
+    encoder.into_inner().map_err(|_| encode_err())
 }

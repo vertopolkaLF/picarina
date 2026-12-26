@@ -1,8 +1,10 @@
 # Build Picarina against the locked Blood UI with a CPU-only Windows renderer.
 # The shared package cache remains immutable. Plain 'blood build' remains the
 # stock D3D12 reference for regression tests.
-param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater,
-      [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab)
+param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater, [switch]$RecordGapTest, [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab)
+if ($RecordGapTest -and ($TextTests -or $Lab -or $ViewerTests -or $SyntheticCapture -or $CodecCheck -or !$PSBoundParameters.ContainsKey('Output'))) {
+    throw 'RecordGapTest requires its own explicit test output path and no other test mode'
+}
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = $null
@@ -16,12 +18,17 @@ function Replace-HostFragment([string]$Text, [string]$From, [string]$To) {
 }
 Push-Location $root
 try {
+    if (!$Lab) {
+        python "$PSScriptRoot\Localize.py" --check
+        if ($LASTEXITCODE) { throw 'Invalid or stale localization. Run python tools/Localize.py' }
+    }
     blood pkg fetch --frozen
     if ($LASTEXITCODE) { throw 'Unable to verify locked packages' }
     $parent = [IO.Directory]::CreateDirectory("$root\dist").FullName
     $work = [IO.Directory]::CreateDirectory("$parent\cpu-$([Guid]::NewGuid().ToString('N'))").FullName
     [void][IO.Directory]::CreateDirectory("$work\app")
     Copy-Item src,native "$work\app" -Recurse
+    if ($RecordGapTest) { Copy-Item "$PSScriptRoot\record_gap.blood.in" "$work\app\src\gap.blood" }
     $app = [IO.File]::ReadAllText("$root\package.blood").Replace(', source: .Blood','')
     $app = $app.Replace(', allow_callbacks: ["blood_ui_live_relayout_cb"]','')
     if ($ViewerTests) {
@@ -119,9 +126,13 @@ case WM_ERASEBKGND: return 1;
         }
         case WM_APP_WAKE:
 '@
+    if ($RecordGapTest) {
+        # Blood exposes only 1x/2x for headless surfaces. Use the Windows 120 DPI scale.
+        $shell = Replace-HostFragment $shell 's->scale = (kind & UI_WINDOW_SCALE_1X) != 0uLL ? 1.0f : 2.0f;' 's->scale = 1.25f;'
+    }
     [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$Lab) {
+    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$RecordGapTest -and !$Lab) {
         & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
         if (!$SkipUpdater) {
             & "$PSScriptRoot\Updater.ps1" -Destination (Split-Path -Parent $target)
@@ -129,7 +140,7 @@ case WM_ERASEBKGND: return 1;
     }
     Push-Location $work
     try {
-        $entry = if ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
+        $entry = if ($RecordGapTest) { 'gaplab.main' } elseif ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
         blood build $entry --release -o $target
         if ($LASTEXITCODE) { throw 'Blood build failed' }
         & "$PSScriptRoot\CheckWindowsApp.ps1" -Exe $target

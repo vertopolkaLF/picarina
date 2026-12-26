@@ -82,7 +82,7 @@ priv fn bind_card_keys(mut v: ui.View<Msg>, card: view ProgressCard) {
     }
 }
 
-priv fn draw_card_header(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+priv fn draw_card_header(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
     let card_id = card.id
     let well = v.style(ui.Style {
         bg: .Some(c_rgb(COL_CARD_DEEP))
@@ -109,15 +109,15 @@ priv fn draw_card_header(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
             // A fade_enter field is initially excluded from keyboard focus.
             let editing = ui.clamp01(v.spring("editing", if card.renaming { 1.0 } else { 0.0 }, TOKEN_UI))
             if card.renaming {
-                draw_text_input(mut v, "rename_input", "File name", .Rename { id: card_id },
+                draw_text_input(mut v, "rename_input", tr_cards_filename(lang), .Rename { id: card_id },
                     card.rename_draft, .Fill, 26.0, true, 0.10 + editing * 0.90)
             } else {
                 let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_row_title() })
                 let title_motion = v.style(ui.Style { transition: TRANS_UI, opacity: 1.0 - 0.9 * editing })
                 v.row("title_row", ui.Box { w: .Fill, h: .Fixed { pt: 21.0 }, align: .Center, justify: .SpaceBetween, style: title_motion }) { mut v =>
                     let name = if card.shot_menu.open {
-                        if card.shot_menu.custom { "Choose actions" } else { "After capture" }
-                    } else { fit_label(mut v, card_title(card), font_row_title(), 238.0) }
+                        if card.shot_menu.custom { tr_capture_shot_choose_actions(lang) } else { tr_capture_other_after_capture(lang) }
+                    } else { fit_label(mut v, capture_card_title(lang, card), font_row_title(), 238.0) }
                     v.text("stem_txt", name, title)
                     if card_can_rename(card) {
                         if card.exit_ms is .None { v.on_click(.CardBeginRename { card_id }) }
@@ -141,13 +141,13 @@ priv fn draw_card_header(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
                     if card.shot_menu.open {
                         if !card.result.ask {
                             draw_icon_tex(mut v, "check", card.icon_done, 14.0, 14.0)
-                            v.text("copied", card.result.verb, meta)
+                            v.text("copied", capture_card_text(lang, card.result.verb), meta)
                         }
                     } else if card.has_capture && card.result.recording.is_empty() {
                         v.spacer("more_gap", .Fill, .Fill)
                         v.row("more", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center }) { mut v =>
                             v.on_click(.ShotMenuEdit { card_id, edit: .Open })
-                            v.text("label", "More actions", meta)
+                            v.text("label", tr_capture_card_more_actions(lang), meta)
                             draw_icon_tex(mut v, "icon", card.icon_chevron, 14.0, 12.0)
                         }
                     }
@@ -162,7 +162,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
                         v.text("dims", "${card.src_dims.0} x ${card.src_dims.1}", meta)
                         v.rect("after_dims", divider)
                     }
-                    v.text("size", format_bytes_human(card.src_size), meta)
+                    v.text("size", format_bytes_human(card.src_size, lang), meta)
                 } else {
                     v.text("app", "Picarina", meta)
                 }
@@ -172,7 +172,7 @@ priv fn draw_card_header(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
     }
 }
 
-priv fn draw_card_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+priv fn draw_card_actions(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
     let compact = card.status is .Done { .. } && card.picker_exit is .None
     let card_id = card.id
     let row = if card.renaming { "rename_actions" } else { "actions" }
@@ -180,8 +180,8 @@ priv fn draw_card_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view P
     v.row(row, ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: v.style(motion) }) { mut v =>
         if card.renaming {
             v.spacer("gap", .Fill, .Fill)
-            draw_shortcut_button(mut v, fx, "cancel", "Cancel", "Esc", false, compact, .CardCancelRename { card_id })
-            draw_shortcut_button(mut v, fx, "save", "Save", "Enter", true, compact, .CardCommitRename { card_id })
+            draw_shortcut_button(mut v, fx, "cancel", tr_cards_cancel(lang), "Esc", false, compact, .CardCancelRename { card_id })
+            draw_shortcut_button(mut v, fx, "save", tr_cards_confirm(lang), "Enter", true, compact, .CardCommitRename { card_id })
         } else {
             v.row("navigate", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
                 for i in 0u64..2u64 {
@@ -192,13 +192,13 @@ priv fn draw_card_actions(mut v: ui.View<Msg>, fx: view BtnFxState, card: view P
             }
             v.spacer("gap", .Fill, .Fill)
             let cancel = if card.picker_exit is .Some(_) { Msg.Noop } else { Msg.CardCancel { card_id } }
-            draw_shortcut_button(mut v, fx, "cancel", "Cancel", "Esc", false, compact, move cancel)
-            draw_shortcut_button(mut v, fx, "paste", "Paste", "Enter", true, compact, .CardConfirmSelection { card_id })
+            draw_shortcut_button(mut v, fx, "cancel", tr_cards_cancel(lang), "Esc", false, compact, move cancel)
+            draw_shortcut_button(mut v, fx, "paste", tr_cards_paste(lang), "Enter", true, compact, .CardConfirmSelection { card_id })
         }
     }
 }
 
-priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+priv fn draw_card_result(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
     let card_id = card.id
     let accent = card_accent(card)
     let status = v.style(ui.Style { color: .Some(c_rgb(accent)), font: font_section() })
@@ -208,27 +208,27 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
         match card.status {
             .ScreenshotCopied => {
                 draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
-                v.text("verb", if card.has_capture { card.result.verb.clone() } else { "Copied to clipboard" }, status)
+                v.text("verb", if card.has_capture { capture_card_text(lang, card.result.verb) } else { tr_capture_card_copied_to_clipboard(lang) }, status)
                 if !card.result.recording.is_empty() {
                     v.spacer("offset", .Fill, .Fill)
-                    draw_shortcut_button(mut v, fx, "open_recording", "Open", "", false, true, .ShotAction { card_id, action: 1u32 })
+                    draw_shortcut_button(mut v, fx, "open_recording", tr_capture_card_open(lang), "", false, true, .ShotAction { card_id, action: 1u32 })
                     draw_icon_btn(mut v, fx, "show_file", card.icon_folder, .Neutral, .ShotAction { card_id, action: 15u32 })
                 } else if card.has_capture {
                     v.spacer("offset", .Fill, .Fill)
                     if card.result.retry {
-                        draw_shortcut_button(mut v, fx, "retry_copy", "Retry copy", "", false, true, .ShotAction { card_id, action: 14u32 })
+                        draw_shortcut_button(mut v, fx, "retry_copy", tr_capture_card_retry_copy(lang), "", false, true, .ShotAction { card_id, action: 14u32 })
                     } else {
-                        draw_shortcut_button(mut v, fx, "edit_shot", "Edit", "", false, true, .ShotAction { card_id, action: 1u32 })
+                        draw_shortcut_button(mut v, fx, "edit_shot", tr_capture_card_edit(lang), "", false, true, .ShotAction { card_id, action: 1u32 })
                         if card.result.text {
-                            draw_shortcut_button(mut v, fx, "view_text", "Text", "", false, true, .ShotAction { card_id, action: 16u32 })
+                            draw_shortcut_button(mut v, fx, "view_text", tr_capture_card_text(lang), "", false, true, .ShotAction { card_id, action: 16u32 })
                         } else {
-                            draw_shortcut_button(mut v, fx, "pin_shot", "Pin", "", false, true, .ShotAction { card_id, action: 2u32 })
+                            draw_shortcut_button(mut v, fx, "pin_shot", tr_capture_card_pin(lang), "", false, true, .ShotAction { card_id, action: 2u32 })
                         }
                     }
                     if card.result.folder || card.result.retry {
-                        draw_shortcut_button(mut v, fx, "save_shot", "Save as", "", false, true, .ShotAction { card_id, action: 9u32 })
+                        draw_shortcut_button(mut v, fx, "save_shot", tr_capture_card_save_as(lang), "", false, true, .ShotAction { card_id, action: 9u32 })
                     } else {
-                        draw_shortcut_button(mut v, fx, "save_shot", "Save", "", false, true, .ShotAction { card_id, action: 3u32 })
+                        draw_shortcut_button(mut v, fx, "save_shot", tr_capture_card_save(lang), "", false, true, .ShotAction { card_id, action: 3u32 })
                     }
                     if card.result.folder {
                         draw_icon_btn(mut v, fx, "show_file", card.icon_folder, .Neutral, .ShotAction { card_id, action: 15u32 })
@@ -237,10 +237,10 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
             }
             .Done { output_size, target_label, .. } => {
                 draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
-                let verb = if card.should_paste { "Pasted as file" } else { "Saved next to source" }
+                let verb = if card.should_paste { tr_cards_pasted(lang) } else { tr_cards_saved(lang) }
                 v.text("verb", verb, status)
                 if target_label != "File" { v.text("format", target_label, meta) }
-                v.text("size", format_bytes_human(output_size), meta)
+                v.text("size", format_bytes_human(output_size, lang), meta)
                 if target_label != "File" && card.src_size > 0u64 {
                     let tone = size_change_color(card.src_size, output_size)
                     let chip = v.style(ui.Style {
@@ -264,7 +264,7 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
             }
             .Cancelled => {
                 draw_status_dot(mut v, "cancel", c_rgb(accent))
-                v.text("verb", "Cancelled", status)
+                v.text("verb", tr_cards_cancelled(lang), status)
             }
             _ => ()
         }
@@ -273,15 +273,15 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
     }
 }
 
-priv fn draw_card_progress(mut v: ui.View<Msg>, fx: view BtnFxState, card_id: u64, target: str) {
+priv fn draw_card_progress(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card_id: u64, target: str) {
     v.row("run", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, style: v.style(card_row_motion(0.0)) }) { mut v =>
         let text = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
-        v.text("activity", if target == "File" { "Preparing file" } else { "Converting to $target" }, text)
-        draw_btn_secondary(mut v, fx, "cancel", "Cancel", .CardCancel { card_id })
+        v.text("activity", if target == "File" { tr_cards_preparing(lang) } else { tr_cards_converting(lang, target) }, text)
+        draw_btn_secondary(mut v, fx, "cancel", tr_cards_cancel(lang), .CardCancel { card_id })
     }
 }
 
-priv fn draw_empty_clipboard(mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
+priv fn draw_empty_clipboard(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card: view ProgressCard) {
     let tile = v.style(ui.Style {
         bg: .Some(c_rgb(COL_ERR_TEXT, 0.10))
         border: .Some(c_rgb(COL_ERR_TEXT, 0.25))
@@ -297,8 +297,8 @@ priv fn draw_empty_clipboard(mut v: ui.View<Msg>, fx: view BtnFxState, card: vie
             draw_icon_tex(mut v, "warning", card.icon_warning, 24.0, 22.0)
         }
         v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-            v.text("title", "No image on the clipboard", title)
-            v.text("hint", "Copy an image or image file and try again.", hint)
+            v.text("title", tr_cards_empty(lang), title)
+            v.text("hint", tr_cards_copy_hint(lang), hint)
         }
         draw_icon_btn(mut v, fx, "close", card.icon_close, .Neutral, .CardDismiss { card_id: card.id })
     }
@@ -327,12 +327,12 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
         v.col("surface", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: surface }) { mut v =>
             if card.exit_ms is .None { bind_card_keys(mut v, card) }
             if empty {
-                draw_empty_clipboard(mut v, state.btn_fx, card)
+                draw_empty_clipboard(state.lang, mut v, state.btn_fx, card)
                 return
             }
-            draw_card_header(mut v, state.btn_fx, card)
+            draw_card_header(state.lang, mut v, state.btn_fx, card)
             if card.shot_menu.open {
-                draw_shot_menu(mut v, state.btn_fx, card)
+                draw_shot_menu(state.lang, mut v, state.btn_fx, card)
                 return
             }
             let picker = match card.status {
@@ -351,18 +351,18 @@ pub fn draw_card_window(state: view AppState, card_id: u64, mut v: ui.View<Msg>)
                         left: card.icon_left
                         right: card.icon_chevron
                     }
-                    let labels = format_labels(all_output_formats(), p.allow_file)
+                    let labels = format_labels(all_output_formats(), p.allow_file, state.lang)
                     draw_format_selector(mut v, "fmt_row", rail, labels.view_of(), p.selected, card.renaming) { idx =>
                         if exiting { Msg.Noop } else { Msg.CardSelectOption { card_id, idx } }
                     }
-                    draw_card_actions(mut v, state.btn_fx, card)
+                    draw_card_actions(state.lang, mut v, state.btn_fx, card)
                 }
             } else if card.status is .Running { target_label, .. } {
-                draw_card_progress(mut v, state.btn_fx, card_id, target_label)
+                draw_card_progress(state.lang, mut v, state.btn_fx, card_id, target_label)
             } else if card.renaming {
-                draw_card_actions(mut v, state.btn_fx, card)
+                draw_card_actions(state.lang, mut v, state.btn_fx, card)
             } else {
-                draw_card_result(mut v, state.btn_fx, card)
+                draw_card_result(state.lang, mut v, state.btn_fx, card)
             }
         }
         let h = card_surface_height(card)

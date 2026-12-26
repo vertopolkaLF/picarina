@@ -2,66 +2,76 @@
 use super::*;
 use std::io::{Read, Write};
 const LIMIT: usize = 192 * 1024 * 1024;
-fn length(bytes: &mut &[u8]) -> Res<usize> {
+fn length(bytes: &mut &[u8], lang: UiLang) -> Res<usize> {
     let mut n = [0; 4];
-    bytes.read_exact(&mut n).map_err(|_| "Incomplete project")?;
+    bytes
+        .read_exact(&mut n)
+        .map_err(|_| tr_editor_error_project_incomplete(lang))?;
     Ok(u32::from_le_bytes(n) as usize)
 }
-fn take<'a>(bytes: &mut &'a [u8], n: usize) -> Res<&'a [u8]> {
+fn take<'a>(bytes: &mut &'a [u8], n: usize, lang: UiLang) -> Res<&'a [u8]> {
     if n > bytes.len() {
-        return Err("Truncated project".into());
+        return Err(tr_editor_error_project_truncated(lang).into());
     }
     let (v, rest) = bytes.split_at(n);
     *bytes = rest;
     Ok(v)
 }
-fn read_asset(bytes: &mut &[u8], budget: &mut usize) -> Res<Option<Arc<RgbaImage>>> {
-    let n = length(bytes)?;
+fn read_asset(bytes: &mut &[u8], budget: &mut usize, lang: UiLang) -> Res<Option<Arc<RgbaImage>>> {
+    let n = length(bytes, lang)?;
     if n == 0 {
         return Ok(None);
     }
-    let (w, h, raw) =
-        crate::decode(crate::AUTO, take(bytes, n)?).ok_or("Cannot decode a project image")?;
+    let (w, h, raw) = crate::decode(crate::AUTO, take(bytes, n, lang)?)
+        .ok_or_else(|| tr_editor_error_project_decode_image(lang))?;
     *budget = budget
         .checked_sub(raw.len())
-        .ok_or("Project images exceed 512 MiB")?;
+        .ok_or_else(|| tr_editor_error_project_images_limit(lang))?;
     Ok(Some(Arc::new(
-        RgbaImage::from_raw(w, h, raw).ok_or("Invalid image size")?,
+        RgbaImage::from_raw(w, h, raw)
+            .ok_or_else(|| tr_editor_error_project_invalid_image_size(lang))?,
     )))
 }
-pub(super) fn unpack(mut bytes: &[u8]) -> Res<Document> {
-    let version = length(&mut bytes)?;
+#[cfg(test)]
+pub(super) fn unpack(bytes: &[u8]) -> Res<Document> {
+    unpack_lang(bytes, ui_lang())
+}
+pub(super) fn unpack_lang(mut bytes: &[u8], lang: UiLang) -> Res<Document> {
+    let version = length(&mut bytes, lang)?;
     if !(1..=2).contains(&version) || bytes.len() > LIMIT {
-        return Err("Unsupported project format".into());
+        return Err(tr_editor_error_project_unsupported_format(lang).into());
     }
     let mut n = 0;
     for shift in (0..35).step_by(7) {
-        let b = take(&mut bytes, 1)?[0];
+        let b = take(&mut bytes, 1, lang)?[0];
         n |= ((b & 127) as usize) << shift;
         if b < 128 {
             break;
         }
     }
     if n > 16 * 1024 * 1024 {
-        return Err("Invalid project description".into());
+        return Err(tr_editor_error_project_invalid_description(lang).into());
     }
-    let mut desc: Value =
-        serde_json::from_slice(take(&mut bytes, n)?).map_err(|_| "Invalid project description")?;
+    let mut desc: Value = serde_json::from_slice(take(&mut bytes, n, lang)?)
+        .map_err(|_| tr_editor_error_project_invalid_description(lang))?;
     let background = desc["Background"].take();
-    let list = desc["Marks"].as_array_mut().ok_or("Missing layer list")?;
+    let list = desc["Marks"]
+        .as_array_mut()
+        .ok_or_else(|| tr_editor_error_project_missing_layers(lang))?;
     if list.len() > 4096 || !background.is_object() {
-        return Err("Invalid layer data".into());
+        return Err(tr_editor_error_project_invalid_layer_data(lang).into());
     }
     let mut budget = 512 * 1024 * 1024;
-    let src = read_asset(&mut bytes, &mut budget)?.ok_or("Missing project image")?;
-    let backdrop = read_asset(&mut bytes, &mut budget)?;
+    let src = read_asset(&mut bytes, &mut budget, lang)?
+        .ok_or_else(|| tr_editor_error_project_missing_image(lang))?;
+    let backdrop = read_asset(&mut bytes, &mut budget, lang)?;
     let mut layers = Vec::new();
     for m in list {
         if !m.is_object()
             || !m["Kind"].as_u64().is_some_and(|k| k < 25)
             || m["Points"].as_array().is_some_and(|v| v.len() % 2 != 0)
         {
-            return Err("Invalid project layer".into());
+            return Err(tr_editor_error_project_invalid_layer(lang).into());
         }
         if !m["Style"].is_object() {
             m["Style"] = json!({})
@@ -70,21 +80,21 @@ pub(super) fn unpack(mut bytes: &[u8]) -> Res<Document> {
             "X", "Y", "EndX", "EndY", "Width", "Size", "Radius", "Bend", "Zoom",
         ] {
             if num(m, key, 0.).abs() > 1_000_000. {
-                return Err("Invalid layer bounds".into());
+                return Err(tr_editor_error_project_invalid_layer_bounds(lang).into());
             }
         }
         layers.push(Layer {
             m: m.take(),
-            asset: read_asset(&mut bytes, &mut budget)?,
+            asset: read_asset(&mut bytes, &mut budget, lang)?,
             mask: if version == 2 {
-                read_asset(&mut bytes, &mut budget)?
+                read_asset(&mut bytes, &mut budget, lang)?
             } else {
                 None
             },
         });
     }
     if !bytes.is_empty() {
-        return Err("Trailing project data".into());
+        return Err(tr_editor_error_project_trailing_data(lang).into());
     }
     Ok(Document {
         src,
@@ -93,12 +103,12 @@ pub(super) fn unpack(mut bytes: &[u8]) -> Res<Document> {
         layers,
     })
 }
-fn asset(dst: &mut Vec<u8>, img: Option<&RgbaImage>) -> Res<()> {
+fn asset(dst: &mut Vec<u8>, img: Option<&RgbaImage>, lang: UiLang) -> Res<()> {
     if let Some(img) = img {
         let bytes = crate::encode_png(img.width(), img.height(), img)
-            .ok_or("Project image encoding failed")?;
+            .ok_or_else(|| tr_editor_error_project_encode_image(lang))?;
         if dst.len() + bytes.len() + 4 > LIMIT {
-            return Err("Project exceeds 192 MiB".into());
+            return Err(tr_editor_error_project_size_limit(lang).into());
         }
         dst.extend((bytes.len() as u32).to_le_bytes());
         dst.extend(bytes)
@@ -108,11 +118,17 @@ fn asset(dst: &mut Vec<u8>, img: Option<&RgbaImage>) -> Res<()> {
     Ok(())
 }
 pub(super) fn pack(doc: &Document) -> Res<Vec<u8>> {
+    pack_lang(doc, ui_lang())
+}
+pub(super) fn pack_lang(doc: &Document, lang: UiLang) -> Res<Vec<u8>> {
     let mut out = 2u32.to_le_bytes().to_vec();
-    let desc=serde_json::to_vec(&json!({"Marks":doc.layers.iter().map(|l|&l.m).collect::<Vec<_>>(),"Background":doc.background})).map_err(|e|e.to_string())?;
+    let desc = serde_json::to_vec(
+        &json!({"Marks":doc.layers.iter().map(|l|&l.m).collect::<Vec<_>>(),"Background":doc.background}),
+    )
+    .map_err(|e| e.to_string())?;
     let mut n = desc.len();
     if n > 16 * 1024 * 1024 || doc.layers.len() > 4096 {
-        return Err("Too many layers or points.".into());
+        return Err(tr_editor_error_project_too_many_layers(lang).into());
     }
     while n >= 128 {
         out.push((n as u8) | 128);
@@ -120,28 +136,37 @@ pub(super) fn pack(doc: &Document) -> Res<Vec<u8>> {
     }
     out.push(n as u8);
     out.extend(desc);
-    asset(&mut out, Some(&doc.src))?;
-    asset(&mut out, doc.backdrop.as_deref())?;
+    asset(&mut out, Some(&doc.src), lang)?;
+    asset(&mut out, doc.backdrop.as_deref(), lang)?;
     for layer in &doc.layers {
-        asset(&mut out, layer.asset.as_deref())?;
-        asset(&mut out, layer.mask.as_deref())?;
+        asset(&mut out, layer.asset.as_deref(), lang)?;
+        asset(&mut out, layer.mask.as_deref(), lang)?;
     }
     Ok(out)
 }
 pub(super) fn read(path: &Path, encrypted: bool) -> Res<Document> {
+    read_lang(path, encrypted, ui_lang())
+}
+pub(super) fn read_lang(path: &Path, encrypted: bool, lang: UiLang) -> Res<Document> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > LIMIT as u64 + 1048576 {
-        return Err("Project is too large".into());
+        return Err(tr_editor_error_project_too_large(lang).into());
     }
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    unpack(&if encrypted {
-        storage::unprotect_project(data)?
-    } else {
-        data
-    })
+    unpack_lang(
+        &if encrypted {
+            storage::unprotect_project(data)?
+        } else {
+            data
+        },
+        lang,
+    )
 }
-pub(super) fn write(doc: &Document) -> Res<()> {
-    let path = choose_save("Picarina project|*.picarina", "Image.picarina")?;
-    let bytes = pack(doc)?;
+pub(super) fn write(doc: &Document, lang: UiLang) -> Res<()> {
+    let path = choose_save(&project_filter(lang), "Image.picarina")?;
+    write_to_path(doc, &path, lang)
+}
+pub(super) fn write_to_path(doc: &Document, path: &Path, lang: UiLang) -> Res<()> {
+    let bytes = pack_lang(doc, lang)?;
     let tmp = path.with_file_name(format!(
         ".{}.tmp",
         unsafe { windows::Win32::System::Com::CoCreateGuid() }
@@ -167,16 +192,40 @@ pub(super) fn entries() -> Vec<PathBuf> {
     entries.sort_by(|a, b| b.cmp(a));
     entries
 }
+pub(super) fn history_dialog_model(lang: UiLang, labels: &[String], index: usize) -> Value {
+    json!({
+        "title": tr_editor_open_capture_history(lang),
+        "width": 670,
+        "height": 481,
+        "fields": [
+            {"kind": "choice", "label": tr_editor_field_capture(lang), "value": index.to_string(), "choices": labels},
+            {"kind": "image", "min": 380, "max": 210, "value": "210"}
+        ],
+        "buttons": [
+            tr_editor_action_close(lang),
+            tr_editor_layer_delete(lang),
+            tr_editor_bar_pin(lang),
+            tr_editor_file_save_as(lang),
+            tr_editor_bar_copy(lang),
+            tr_editor_action_open(lang),
+        ]
+    })
+}
 pub(super) fn browse(prefs: &Value, restore: bool) -> Res<()> {
+    let lang = ui_lang();
     loop {
         let files = entries();
         if files.is_empty() {
-            return report("Capture history", "No saved captures yet.");
+            return editor_report(
+                lang,
+                tr_editor_open_capture_history(lang),
+                tr_editor_history_empty(lang),
+            );
         }
         if restore {
             return run(
-                read(&files[0], true)?,
-                "Previous capture".into(),
+                read_lang(&files[0], true, lang)?,
+                tr_editor_tab_previous_capture(lang).into(),
                 "edit",
                 prefs,
             )
@@ -210,24 +259,31 @@ pub(super) fn browse(prefs: &Value, restore: bool) -> Res<()> {
             })
             .collect::<Vec<_>>();
         let mut index = 0;
-        let mut doc = read(&files[0], true)?;
+        let mut doc = read_lang(&files[0], true, lang)?;
         let mut preview = image::imageops::thumbnail(&doc.render()?, 380, 210);
-        let model = |i: usize| json!({"title":"Capture history","width":670,"height":481,"fields":[{"kind":"choice","label":"Capture","value":i.to_string(),"choices":labels},{"kind":"image","min":380,"max":210,"value":"210"}],"buttons":["Close","Delete","Pin","Save as","Copy","Open"]});
-        let (code, _) = live(model(0), Some(&preview.clone()), |_, v| {
-            let next = index_of(&v[0]).min(files.len() - 1);
-            if next != index {
-                doc = read(&files[next], true)?;
-                index = next;
-                preview = image::imageops::thumbnail(&doc.render()?, 380, 210);
-            }
-            Ok(Some((model(index), Some(preview.clone()))))
-        })?;
+        let (code, _) = live(
+            history_dialog_model(lang, &labels, 0),
+            Some(&preview.clone()),
+            |_, v| {
+                let next = index_of(&v[0]).min(files.len() - 1);
+                if next != index {
+                    doc = read_lang(&files[next], true, lang)?;
+                    index = next;
+                    preview = image::imageops::thumbnail(&doc.render()?, 380, 210);
+                }
+                Ok(Some((
+                    history_dialog_model(lang, &labels, index),
+                    Some(preview.clone()),
+                )))
+            },
+        )?;
         match code {
             11 => {
                 if confirm(
-                    "Delete capture",
-                    "Permanently delete this capture?",
-                    "Delete",
+                    lang,
+                    tr_editor_confirm_delete_capture_title(lang),
+                    tr_editor_confirm_delete_capture_body(lang),
+                    tr_editor_layer_delete(lang),
                 )? {
                     std::fs::remove_file(&files[index]).map_err(|e| e.to_string())?
                 }

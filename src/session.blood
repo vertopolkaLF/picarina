@@ -48,13 +48,13 @@ fn suspend_images(mut state: AppState) needs { Win32Sys } {
         if Win32Sys.save_image(1u32, data.view_of()) != 0i32 {
             state.converter.stored_batch_size = data.len()
         } else {
-            state.converter.status_message = "Could not retain the file list. Open the files again."
+            state.converter.status_message = tr_feedback_retain_list(state.lang)
             state.converter.status_is_error = true
         }
     } else if state.converter.stored is .None && state.converter.source is .Some(src) {
         state.converter.stored = store_image(1u32, src)
         if state.converter.stored is .None {
-            state.converter.status_message = "Could not retain image. Open it again."
+            state.converter.status_message = tr_feedback_retain_image(state.lang)
             state.converter.status_is_error = true
         }
     }
@@ -73,7 +73,7 @@ fn resume_converter(mut state: AppState) -> bool needs { Win32Sys } {
                 return true
             }
         }
-        state.converter.status_message = "Could not restore the file list. Open the files again."
+        state.converter.status_message = tr_feedback_restore_list(state.lang)
         state.converter.status_is_error = true
         return true
     }
@@ -85,7 +85,7 @@ fn resume_converter(mut state: AppState) -> bool needs { Win32Sys } {
         state.converter.preview_rgba = move preview
     } else {
         state.converter.stored = .None
-        state.converter.status_message = "Could not restore image. Open it again."
+        state.converter.status_message = tr_feedback_restore_image(state.lang)
         state.converter.status_is_error = true
     }
     true
@@ -96,6 +96,7 @@ fn resume_converter(mut state: AppState) -> bool needs { Win32Sys } {
 @derive(std.Json)
 struct SessionState {
     config: AppConfig
+    language_unsaved: bool = false
     updates: Updates
     next_card_id: u64
     tab: SettingsTab
@@ -130,6 +131,7 @@ struct SessionState {
 fn session_json(state: view AppState) -> str {
     let saved = SessionState {
         config: clone_config(state.config)
+        language_unsaved: state.language_unsaved
         updates: state.updates.clone()
         next_card_id: state.next_card_id
         tab: state.active_tab
@@ -166,9 +168,12 @@ fn session_json(state: view AppState) -> str {
 fn restore_session(mut state: AppState, json: str) -> bool {
     let saved = try { std.json.decode<SessionState>(json)? } catch { _ => return false }
     state.config = move saved.config
+    state.language_unsaved = saved.language_unsaved
+    state.lang = resolve_language(state.config.language, state.system_ru)
     state.updates = move saved.updates
     state.next_card_id = saved.next_card_id
     state.active_tab = saved.tab
+    state.search_editor.text.set(saved.search)
     state.search_query = move saved.search
     state.converter.output_format = saved.format
     state.converter.frame = saved.frame
@@ -244,11 +249,16 @@ fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.s
         if !save_session(state) { return 1u8 }
         let rc = Win32Sys.run_session()
         if rc == 10i32 { return 0u8 }
-        if rc == 0i32 && load_session(mut state) { continue }
+        if rc == 0i32 && load_session(mut state) {
+            sync_language(mut state)
+            continue
+        }
         std.sys.Stdio.eprintln("picarina: UI session failed ($rc)")
         if rc == -2i32 {
             let loaded = load_config(config_path)
             state.config = move loaded.config
+            state.language_unsaved = false
+            sync_language(mut state)
             let _ = win32_set_hotkeys(state.config)
             state.updates.busy = false
             continue

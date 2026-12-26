@@ -116,6 +116,15 @@ pub(super) const ENCODERS: &[EncoderChoice] = &[
     },
 ];
 
+pub(super) fn encoder_label(enc: &EncoderChoice, lang: UiLang) -> &'static str {
+    match enc.codec {
+        "gif" => tr_media_encoder_animated_gif(lang),
+        "libwebp_anim" => tr_media_encoder_animated_webp(lang),
+        "apng" => tr_media_encoder_animated_png(lang),
+        _ => enc.name,
+    }
+}
+
 pub(super) fn encoder(prefs: &Value) -> Res<PathBuf> {
     let configured = pref_str(prefs, "FFmpeg", "");
     if !configured.trim().is_empty() {
@@ -153,12 +162,12 @@ pub(super) fn encoder(prefs: &Value) -> Res<PathBuf> {
             }
         }
     }
-    Err("FFmpeg is required for recording and video tools. Select ffmpeg.exe in Capture settings under Recording.".into())
+    Err(tr_media_ffmpeg_required(ui_lang()).into())
 }
 
 pub(super) fn validate_arg(s: &str) -> Res<&str> {
     if s.contains(['"', '\n', '\r', '\0']) {
-        return Err("Invalid media path or device name.".into());
+        return Err(tr_media_ffmpeg_invalid_media_path(ui_lang()).into());
     }
     Ok(s)
 }
@@ -182,13 +191,14 @@ pub(super) fn check_exit(status: std::process::ExitStatus, errors: &str) -> Res<
     if status.success() {
         return Ok(());
     }
+    let lang = ui_lang();
     let trimmed = errors.trim();
-    let detail = if trimmed.is_empty() {
-        "Check the selected device, codec and file permissions.".to_owned()
+    let detail: String = if trimmed.is_empty() {
+        tr_media_ffmpeg_default_error_detail(lang).to_owned()
     } else {
         trimmed.chars().take(900).collect()
     };
-    Err(format!("FFmpeg could not finish.\n{detail}"))
+    Err(tr_media_ffmpeg_could_not_finish(lang, &detail))
 }
 
 pub(super) fn run_ffmpeg(exe: &Path, args: &[String], stop: &dyn Fn() -> bool) -> Res<()> {
@@ -332,7 +342,7 @@ pub(super) fn convert_args(
         || !(0..=51).contains(&quality)
         || !(0..=1_000_000).contains(&bitrate)
     {
-        return Err("Invalid video settings.".into());
+        return Err(tr_media_ffmpeg_invalid_video_settings(ui_lang()).into());
     }
     let mut args: Vec<String> = Vec::new();
     if start > 0.0 {
@@ -376,7 +386,7 @@ pub(super) fn convert_args(
                     .iter()
                     .find(|e| e.ext == format)
                     .map(|e| e.codec)
-                    .ok_or_else(|| "Select an encoder for this container.".to_string())?
+                    .ok_or_else(|| tr_media_ffmpeg_select_encoder(ui_lang()).to_string())?
             }
         }
     };
@@ -384,7 +394,7 @@ pub(super) fn convert_args(
         .iter()
         .any(|e| e.ext == format && e.codec == chosen_codec)
     {
-        return Err("Select an encoder for this container.".into());
+        return Err(tr_media_ffmpeg_select_encoder(ui_lang()).into());
     }
 
     match format {
@@ -474,7 +484,7 @@ pub(super) fn convert_args(
                         "-qp_p".into(),
                         quality.to_string(),
                     ]),
-                    _ => return Err("Unsupported video encoder.".into()),
+                    _ => return Err(tr_media_ffmpeg_unsupported_encoder(ui_lang()).into()),
                 }
             }
             match chosen_codec {
@@ -516,7 +526,7 @@ pub(super) fn trim_arguments(
     validate_arg(source)?;
     validate_arg(output)?;
     if !(start >= 0.0 && end - start >= 0.001) || !end.is_finite() {
-        return Err("Set the end after the start.".into());
+        return Err(tr_media_ffmpeg_end_after_start(ui_lang()).into());
     }
     let seek = format!("{start:.3}");
     let duration = format!("{:.3}", end - start);
@@ -648,7 +658,7 @@ pub(super) fn probe_length(exe: &Path, path: &Path) -> Res<f64> {
     let out = cmd.output().map_err(|e| e.to_string())?;
     let report = String::from_utf8_lossy(&out.stderr);
     parse_duration(&report)
-        .ok_or_else(|| "Unable to determine the video length. Enter a clip length.".into())
+        .ok_or_else(|| tr_media_ffmpeg_unable_probe_length(ui_lang()).into())
 }
 
 pub(super) fn parse_duration(report: &str) -> Option<f64> {
@@ -720,10 +730,11 @@ pub(super) fn frame_at(
     if out.stdout.is_empty() {
         return Ok(None);
     }
+    let lang = ui_lang();
     let decoder = PngDecoder::new(Cursor::new(&out.stdout))
-        .map_err(|_| "The image codec could not process this frame.".to_string())?;
+        .map_err(|_| tr_media_ffmpeg_frame_decode_failed(lang).to_string())?;
     let img = DynamicImage::from_decoder(decoder)
-        .map_err(|_| "The image codec could not process this frame.".to_string())?
+        .map_err(|_| tr_media_ffmpeg_frame_decode_failed(lang).to_string())?
         .into_rgba8();
     validate_image_size(img.width(), img.height())?;
     Ok(Some(img))
@@ -741,19 +752,20 @@ pub(super) fn export_video<F>(
 where
     F: FnOnce(&str) -> Res<Vec<String>>,
 {
+    let lang = ui_lang();
     if paths_equal(output, source) {
-        return Err("Choose a new file for the result.".into());
+        return Err(tr_media_ffmpeg_choose_new_file(lang).into());
     }
     let ext_matches = output
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case(ext));
     if !ext_matches {
-        return Err(format!("Save this output with a .{ext} extension."));
+        return Err(tr_media_ffmpeg_save_with_extension(lang, ext));
     }
     let dir = output
         .parent()
-        .ok_or_else(|| "Invalid output folder.".to_string())?;
+        .ok_or_else(|| tr_media_ffmpeg_invalid_output_folder(lang).to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let temp = dir.join(format!(".{}.{ext}", unique_token()));
     let temp_str = temp.to_string_lossy().into_owned();
@@ -768,9 +780,9 @@ where
             return Ok(());
         }
         let meta = std::fs::metadata(&temp)
-            .map_err(|_| "No frames found in the selected range.".to_string())?;
+            .map_err(|_| tr_media_ffmpeg_no_frames_in_range(lang).to_string())?;
         if meta.len() == 0 {
-            return Err("No frames found in the selected range.".into());
+            return Err(tr_media_ffmpeg_no_frames_in_range(lang).into());
         }
         replace_file(&temp, output).map_err(|e| e.to_string())?;
         Ok(())
@@ -807,12 +819,13 @@ where
         w_done.store(true, Ordering::SeqCst);
     });
 
+    let lang = ui_lang();
     let make_model = |label: &str, value: i32, finished: bool| {
         let mut fields = vec![field_label(label)];
         if let Some(max) = progress_max {
             fields.push(field_progress(value, max));
         }
-        let mut m = dialog_model(title, "", fields, &["Cancel"], 494, 248);
+        let mut m = dialog_model(title, "", fields, &[tr_media_action_cancel(lang)], 494, 248);
         m["interval"] = json!(180);
         m["done"] = json!(finished);
         m
@@ -852,14 +865,15 @@ pub(super) fn export_with_progress<F>(
 where
     F: FnOnce(&str) -> Res<Vec<String>> + Send + 'static,
 {
+    let lang = ui_lang();
     let fname = source
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let out_copy = output.clone();
     let completed = run_with_progress(
-        "Processing video",
-        &format!("Processing {fname}"),
+        tr_media_ffmpeg_processing_title(lang),
+        &tr_media_ffmpeg_processing_file(lang, &fname),
         None,
         move |cancel, _status| {
             export_video(&exe, &source, &out_copy, &ext, make_args, &|| {
@@ -871,7 +885,7 @@ where
         if reveal {
             reveal_in_explorer(&output);
         } else {
-            let _ = report("Video saved", &output.to_string_lossy());
+            let _ = report(tr_media_ffmpeg_video_saved(lang), &output.to_string_lossy());
         }
     }
     Ok(())

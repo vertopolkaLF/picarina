@@ -1,0 +1,6 @@
+{
+  "core.files": {
+    "en": {"one": "{name}: {count} file", "other": "{name}: {count} files"},
+    "ru": {"one": "{name}: {count} файл", "few": "{name}: {count} файла", "many": "{name}: {count} файлов"}
+  }
+}

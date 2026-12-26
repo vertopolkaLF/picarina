@@ -1622,6 +1622,15 @@ static BOOL CALLBACK enum_focus_cb(HWND hwnd, LPARAM lParam) {
 }
 
 static HWND find_own_window_by_title(const uint8_t *title_utf8, size_t title_len) {
+    // SETTINGS_TITLE is an internal token. After initial discovery, use the
+    // existing settings handle independently of its localized caption.
+    static const char settings_id[] = "Picarina Settings";
+    if (title_len == sizeof(settings_id)-1 && title_utf8 && !memcmp(title_utf8, settings_id, title_len)) {
+        if (g_settings_hwnd && IsWindow(g_settings_hwnd)) return g_settings_hwnd;
+        focus_ctx_t ctx = {GetCurrentProcessId(), tr_shell_settings(pp_ui_lang()), NULL};
+        EnumWindows(enum_focus_cb, (LPARAM)&ctx);
+        return ctx.found;
+    }
     wchar_t *wtitle = utf8_to_wide_alloc(title_utf8, title_len);
     if (!wtitle) {
         return NULL;
@@ -1746,15 +1755,15 @@ int32_t pp_win_show_edit_menu(uint64_t owner, int32_t selected) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return 0;
     UINT sel = MF_STRING | (selected ? 0 : MF_GRAYED);
-    AppendMenuW(menu, MF_STRING, 'z', L"Undo\tCtrl+Z");
-    AppendMenuW(menu, MF_STRING, 'y', L"Redo\tCtrl+Y");
+    AppendMenuW(menu, MF_STRING, 'z', tr_shell_undo(pp_ui_lang()));
+    AppendMenuW(menu, MF_STRING, 'y', tr_shell_redo(pp_ui_lang()));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, sel, 'x', L"Cut\tCtrl+X");
-    AppendMenuW(menu, sel, 'c', L"Copy\tCtrl+C");
+    AppendMenuW(menu, sel, 'x', tr_shell_cut(pp_ui_lang()));
+    AppendMenuW(menu, sel, 'c', tr_shell_copy(pp_ui_lang()));
     AppendMenuW(menu, MF_STRING | (IsClipboardFormatAvailable(CF_UNICODETEXT) ? 0 : MF_GRAYED),
-                'v', L"Paste\tCtrl+V");
+                'v', tr_shell_paste(pp_ui_lang()));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, 'a', L"Select all\tCtrl+A");
+    AppendMenuW(menu, MF_STRING, 'a', tr_shell_select_all(pp_ui_lang()));
     int cmd = blood_popup(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
                           edit_menu_pos.x, edit_menu_pos.y, hwnd);
     DestroyMenu(menu);
@@ -2438,6 +2447,28 @@ static int64_t dialog_paths(const wchar_t *path, uint8_t *buf, size_t cap) {
 
 #include "capture_options.h"
 
+// Build Win32 name/pattern pairs without exposing wildcards or NULs to translation.
+static const wchar_t *file_dialog_filter(int kind, wchar_t *out, size_t cap) {
+    PpLang lang = pp_ui_lang();
+    const wchar_t *images = L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl";
+    const wchar_t *name = kind == 1 ? tr_shell_json(lang) : kind == 2 ? tr_shell_app(lang) :
+                          kind == 3 ? tr_shell_model(lang) : tr_shell_pictures(lang);
+    const wchar_t *mask = kind == 1 ? L"*.json" : kind == 2 ? L"*.exe" : kind == 3 ? L"*.onnx" : images;
+    int n = swprintf(out, cap, L"%ls (%ls)", name, mask);
+    if (n < 0 || (size_t)n >= cap) return NULL;
+    size_t used = (size_t)n + 1;
+    const wchar_t *entries[] = {mask, tr_shell_all(lang), L"*.*"};
+    int count = (kind == 2 || kind == 3) ? 1 : 3;
+    for (int i = 0; i < count; ++i) {
+        size_t len = wcslen(entries[i]) + 1;
+        if (used + len >= cap) return NULL;
+        memcpy(out + used, entries[i], len * sizeof(wchar_t));
+        used += len;
+    }
+    out[used] = 0;
+    return out;
+}
+
 int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_cap) {
     // Keep the selection for the second call when the UTF-8 result exceeds buf_cap.
     static wchar_t path[65536];
@@ -2451,19 +2482,11 @@ int64_t pp_win_open_file_dialog(int32_t filter_kind, uint8_t *buf, size_t buf_ca
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g_settings_hwnd;
-    if (filter_kind == 1) {
-        ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
-        ofn.lpstrTitle = L"Import Picarina Settings";
-    } else if (filter_kind == 2 || filter_kind == 3) {
-        ofn.lpstrFilter = filter_kind == 2 ? L"Application\0*.exe\0" : L"ONNX model\0*.onnx\0";
-        ofn.lpstrTitle = filter_kind == 2 ? L"Choose application" : L"Choose model";
-    } else {
-        ofn.lpstrFilter =
-            L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl)\0"
-            L"*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.ico;*.svg;*.avif;*.tif;*.tiff;*.jxl\0"
-            L"All files (*.*)\0*.*\0";
-        ofn.lpstrTitle = L"Open Images";
-    }
+    wchar_t filter[512];
+    ofn.lpstrFilter = file_dialog_filter(filter_kind, filter, ARRAYSIZE(filter));
+    PpLang lang = pp_ui_lang();
+    ofn.lpstrTitle = filter_kind == 1 ? tr_shell_import(lang) : filter_kind == 2 ? tr_shell_choose_app(lang) :
+                     filter_kind == 3 ? tr_shell_choose_model(lang) : tr_shell_images(lang);
     ofn.lpstrFile = path;
     ofn.nMaxFile = (DWORD)(sizeof(path) / sizeof(path[0]));
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -2490,7 +2513,7 @@ int64_t pp_win_choose_folder(const uint8_t *initial, size_t len, uint8_t *buf, s
         hr = dialog->lpVtbl->GetOptions(dialog, &flags);
         if (SUCCEEDED(hr)) hr = dialog->lpVtbl->SetOptions(dialog,
             flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
-        dialog->lpVtbl->SetTitle(dialog, L"Choose output folder");
+        dialog->lpVtbl->SetTitle(dialog, tr_shell_folder(pp_ui_lang()));
         if (len) {
             wchar_t *dir = utf8_to_wide_alloc(initial, len);
             IShellItem *start = NULL;
@@ -2562,9 +2585,10 @@ int64_t pp_win_save_file_dialog(
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = NULL;
-    ofn.lpstrFilter = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0";
+    wchar_t filter[512];
+    ofn.lpstrFilter = file_dialog_filter(1, filter, ARRAYSIZE(filter));
     ofn.lpstrDefExt = L"json";
-    ofn.lpstrTitle = L"Export Picarina Settings";
+    ofn.lpstrTitle = tr_shell_export(pp_ui_lang());
     ofn.lpstrFile = path;
     ofn.nMaxFile = (DWORD)(sizeof(path) / sizeof(path[0]));
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
