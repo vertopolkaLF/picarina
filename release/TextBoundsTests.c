@@ -13,6 +13,12 @@ int main(void) {
     static const float sizes[] = {10.5f, 12, 12.5f, 13.5f, 16, 20};
     UiGpu *g = ui_gpu_create(&(UiWinSurface){0}, 800, 180, 1);
     CHECK(g);
+    const uint8_t *storage = ui_text_atlas(g->text);
+    MEMORY_BASIC_INFORMATION region;
+    CHECK(VirtualQuery(storage, &region, sizeof region) && region.State == MEM_RESERVE);
+    uint32_t first, end;
+    ui_text_mark_all_dirty(g->text);
+    CHECK(!ui_text_take_dirty(g->text, &first, &end));
     int tested = 0, cropped = 0, bottom = 0, sides = 0;
     for (unsigned f = 0; f < ARRAYSIZE(weights); ++f) {
         wchar_t relative[256], full[MAX_PATH];
@@ -26,6 +32,9 @@ int main(void) {
     for (unsigned d = 0; d < ARRAYSIZE(scales); ++d) {
         const float scale = scales[d];
         CHECK(ui_gpu_resize(g, 800, 180, scale));
+        ui_text_begin_frame(g->text);
+        CHECK(ui_text_atlas(g->text) == storage);
+        CHECK(VirtualQuery(storage, &region, sizeof region) && region.State == MEM_RESERVE);
         for (unsigned f = 0; f < ARRAYSIZE(weights); ++f)
         for (unsigned i = 0; i < ARRAYSIZE(sizes); ++i)
         for (unsigned j = 0; j < ARRAYSIZE(labels); ++j)
@@ -79,6 +88,19 @@ int main(void) {
             Color clip = g->clips[1].rect;
             CHECK(clip[0] >= 10 && clip[1] >= top && clip[0]+clip[2] <= 12.001f && clip[1]+clip[3] <= top+3.001f);
         }
+        // A rebuilt GPU atlas needs all populated rows and no uncommitted memory.
+        CHECK(ui_text_take_dirty(g->text, &first, &end) && first == 0 && end > 0);
+        const uint32_t written = end;
+        ui_text_mark_all_dirty(g->text);
+        CHECK(ui_text_take_dirty(g->text, &first, &end) && first == 0 && end >= written);
+        CHECK(VirtualQuery(storage, &region, sizeof region) && region.State == MEM_COMMIT);
+        CHECK((size_t)end * UI_ATLAS_DIM <= region.RegionSize);
+    }
+    // Cross allocation boundaries and roll over the shaped-glyph cache.
+    char line[768];
+    for (int i = 0; i < 200; ++i) {
+        int n = snprintf(line, sizeof line, "%0750d", i);
+        CHECK(n == 750 && ui_text_measure(g->text, 3, (uint8_t *)line, n, 13, 16, NULL, 0) > 0);
     }
     ui_gpu_destroy(g);
     printf("DirectWrite: %d cases, %d cropped runs, %d bottom and %d side pixels lost\n",

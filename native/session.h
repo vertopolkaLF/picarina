@@ -30,6 +30,12 @@ static HANDLE queue_ready;
 static bool in_session;
 static HANDLE images[2]; // original behind a pasted file, manual converter
 
+// Borrowed for one MsgWaitForMultipleObjectsEx on the UI thread. The tray
+// resets this manual-reset event only after polling the last queued command.
+HANDLE pp_win_session_pending(void) {
+    return in_session ? session->pending : NULL;
+}
+
 static LONG process_ui_ru;
 static bool session_call(int op, int arg);
 

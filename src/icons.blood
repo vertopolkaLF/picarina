@@ -288,6 +288,71 @@ pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<RgbaI
     .Some(RgbaImage { w: mask.w, h: mask.h, pixels: move pixels })
 }
 
+// Build.ps1 enables this together with the D3D12 image decoder. Plain Blood
+// builds use stock image handles. Keep a one-pixel gutter for bilinear samples.
+const PACK_ICON_SHEET: bool = false
+const ICON_SHEET_WIDTH: u64 = 512u64
+const ICON_CELL: u64 = ICON_RASTER_PX + 2u64
+
+fn put_icon_cell(mut sheet: [u8], index: u64, mask: view RgbaImage, rgb: u32) {
+    let cols = ICON_SHEET_WIDTH / ICON_CELL
+    let start = (index / cols * ICON_SHEET_WIDTH + index % cols) * ICON_CELL
+    let r = (rgb >> 16u32).to_u8()
+    let g = ((rgb >> 8u32) & 255u32).to_u8()
+    let b = (rgb & 255u32).to_u8()
+    for y in 0u64..ICON_CELL {
+        let row = start + y * ICON_SHEET_WIDTH
+        for x in 0u64..ICON_CELL {
+            let p = (row + x) * 4u64
+            sheet[p] = r
+            sheet[p + 1u64] = g
+            sheet[p + 2u64] = b
+            if x > 0u64 && y > 0u64 && x <= ICON_RASTER_PX && y <= ICON_RASTER_PX {
+                sheet[p + 3u64] = mask.pixels[((y - 1u64) * ICON_RASTER_PX + x - 1u64) * 4u64 + 3u64]
+            }
+        }
+    }
+}
+
+// All icons live as long as their owning window. Only the sheet owns a GPU
+// texture. The tagged IDs are draw-only references, never individually freed.
+fn upload_icon_sheet(mut win: ui.Window, tray: bool) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+    let tones = icon_tones()
+    let variants = if tray { 2u64 } else { tones.len() }
+    let count = UI_ICON_COUNT * variants
+    let height = if tray { 512u64 } else { 1024u64 }
+    let cols = ICON_SHEET_WIDTH / ICON_CELL
+    let pack = PACK_ICON_SHEET && count <= cols * (height / ICON_CELL)
+    let n = if pack { ICON_SHEET_WIDTH * height * 4u64 } else { 0u64 }
+    let sheet = std.buf.filled<u8>(n, 0u8)
+    let ids: Vec<ui.ImageId> = Vec.with_capacity(count)
+    for icon in all_ui_icons() {
+        let rendered = render_icon_mask(icon, ICON_RASTER_PX)
+        for ti in 0u64..variants {
+            let rgb = if !tray { IconTone.rgb(tones[ti], icon) }
+                else if ti == 0u64 { COL_TEXT_SECONDARY } else { COL_TINT }
+            if rendered is .Some(mask) {
+                if pack {
+                    put_icon_cell(mut sheet.slice_u8_mut(0u64, n), ids.len(), mask, rgb)
+                    ids.push(ui.ImageId { raw: 0x40000000u32 | (ids.len().to_u32() << 16u32) })
+                } else {
+                    let rgba = tint_icon_rgba(mask, rgb)
+                    ids.push(win.upload_image(rgba.view_of(), ICON_RASTER_PX, ICON_RASTER_PX))
+                }
+            } else { ids.push(ui.ImageId.none()) }
+        }
+    }
+    if pack {
+        let tex = win.upload_image(sheet.slice_u8(0u64, n), ICON_SHEET_WIDTH, height)
+        for i in 0u64..ids.len() {
+            if ids[i].raw != 0u32 {
+                ids[i].raw = if tex.raw == 0u32 { 0u32 } else { ids[i].raw | tex.raw }
+            }
+        }
+    }
+    move ids
+}
+
 /// Per-window texture table indexed by `UiIcon.index(icon) * ICON_TONE_COUNT + IconTone.index(tone)`.
 pub struct IconAtlas {
     pub textures: Vec<ui.ImageId> = []

@@ -33,8 +33,13 @@ static int child(const char *handle) {
         CHECK(pp_win_save_image(slot, expected, n));
         uint64_t meta[5] = {0};
         uint8_t message[7000];
+        HANDLE pending = pp_win_session_pending();
+        CHECK(pending && MsgWaitForMultipleObjectsEx(1, &pending, 0, QS_ALLINPUT,
+                                                      MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0);
         CHECK(pp_win_poll_event(meta, 5, message, 1024) == -7000);
+        CHECK(WaitForSingleObject(pending, 0) == WAIT_OBJECT_0);
         CHECK(pp_win_poll_event(meta, 5, message, sizeof(message)) == 7000);
+        CHECK(WaitForSingleObject(pending, 0) == WAIT_TIMEOUT);
         CHECK(meta[0] == PP_EV_IPC_COMMAND && message[22] == index);
         CHECK(pp_win_poll_event(meta, 5, message, sizeof(message)) == 0 && !meta[0]);
     } else {
@@ -472,6 +477,7 @@ int main(int argc, char **argv) {
     CHECK(test_drop() == 0);
     CHECK(test_picker_commands() == 0);
     CHECK(argc == 1 && session_init());
+    CHECK(!pp_win_session_pending());
     CHECK(SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", NULL));
     CHECK(pp_win_inherited_lang() == -1);
     CHECK(SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", L"ru-RU"));

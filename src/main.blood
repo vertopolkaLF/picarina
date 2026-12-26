@@ -1,5 +1,29 @@
 namespace picarina
 
+// Plain Blood builds lack the native session wake in tools/Build.ps1.
+const SESSION_WAKE: bool = false
+
+// This is a ceiling on idle sleep. The runner shortens it for input, vsync
+// and scheduled animations. Keep fast polling for workers and floating tools.
+fn settings_wait_ms(state: view AppState, bg: view SettingsBackdrop, now_ns: u64) -> u64 {
+    if !state.settings_visible || !state.cards.is_empty() || !state.dialogs.is_empty() ||
+        state.capturing || state.tray_menu.open || state.hk_editor.recording ||
+        state.jobs_in_flight != 0u64 || state.converter.batch.running ||
+        state.background_tex.raw == 0u32 { return 20u64 }
+    let deadline = now_ns + 250_000_000u64
+    if bg.has_tick && bg.animating {
+        deadline = std.num.min<u64>(deadline, (bg.last_ms + BACKDROP_STEP_MS) * 1_000_000u64)
+    }
+    if state.toast_deadline_ns != 0u64 {
+        deadline = std.num.min<u64>(deadline, state.toast_deadline_ns)
+    }
+    if state.scrollbar is .Visible { until_ns } {
+        deadline = std.num.min<u64>(deadline, until_ns)
+    }
+    if deadline <= now_ns { return 1u64 }
+    (deadline - now_ns + 999_999u64) / 1_000_000u64
+}
+
 enum CliAction {
     OpenSettings
     CaptureSettings
@@ -441,6 +465,8 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         sh.on_change { w => if w.focused { .Noop } else { .CommitCaptureInput } }
     }
 
+    // Scene grows with the controls it actually lays out. Large hints also
+    // reserve routing, animation and accessibility storage for every node.
     for d in state.dialogs {
         if d.form.panel != 0u32 {
             floating_tool_spec(mut sh, d)
@@ -457,7 +483,6 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                 visible: !d.hidden
             }
             theme: .Dark
-            capacity: 8192u64
         })
         sh.on_close(.StudioDialog { id: d.id, action: .Answer { code: 5u32 } })
     }
@@ -520,7 +545,6 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                     visible: state.tray_menu.native_handle != 0u64 && state.tray_menu.icons.loaded
                 }
                 theme: .Dark
-                capacity: 4096u64
             },
         )
         sh.on_close(.TrayMenu { action: .Close })
@@ -767,16 +791,22 @@ fn flush_side_effects(
     mut r: ui.app.Runner<WinId, Msg>,
     jobs_sink: view std.sync.Sink<WorkerRequest>,
     cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>,
+    paint_id: u64,
+    mut event_buf: Vec<u8>,
 ) -> bool needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
     let dirty = poll_input_menu(mut state, mut r)
 
     // 1. Drain native Win32 events (tray, hotkeys, IPC, shortcut recorder).
     let polled: u32 = 0u32
     while polled < 32u32 && !state.quit_requested {
-        let ev = win32_poll_event()
+        let ev = win32_poll_event(mut event_buf)
         if ev is .None { break }
         dirty = true
         polled += 1u32
+        // The selector is gone, but settings may keep this UI session alive.
+        if ev is .Screenshot { .. } | .ScreenshotCancelled | .ScreenshotFailed {
+            clear_native_paint(paint_id)
+        }
         match move ev {
             .None => break
             .TrayMenu { x, y, foreground, update_available, title } => {
@@ -1185,32 +1215,10 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         }
     }
     if r.is_open(.Settings) && !IconAtlas.is_loaded(state.icons) {
-        let icons = all_ui_icons()
-        let tones = icon_tones()
-        let uploaded_list: Vec<ui.ImageId> = Vec.with_capacity(UI_ICON_COUNT * ICON_TONE_COUNT)
         let _ = r.with_window(.Settings) { mut win =>
-            let ii: u64 = 0u64
-            while ii < icons.len() {
-                let mask_opt = render_icon_mask(icons[ii], ICON_RASTER_PX)
-                let ti: u64 = 0u64
-                while ti < tones.len() {
-                    let tid = match mask_opt {
-                        .Some(mask) => {
-                            let rgba = tint_icon_rgba(mask, IconTone.rgb(tones[ti], icons[ii]))
-                            win.upload_image(rgba.view_of(), mask.w.to_u64(), mask.h.to_u64())
-                        }
-                        .None => ui.ImageId.none()
-                    }
-                    uploaded_list.push(tid)
-                    ti += 1u64
-                }
-                ii += 1u64
-            }
+            state.icons.textures = upload_icon_sheet(mut win, false)
         }
-        if uploaded_list.len() == UI_ICON_COUNT * ICON_TONE_COUNT {
-            state.icons.textures = move uploaded_list
-            dirty = true
-        }
+        dirty = true
     }
     if r.is_open(.Settings) && (state.duration_editor.focused || state.search_editor.focused || state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open) {
         let _ = r.with_window(.Settings) { mut win =>
@@ -1450,13 +1458,13 @@ pub fn main() -> u8 {
         if args.len() >= 2u64 && args[0] == "--native-tool" {
             return if Win32Sys.tool_worker() != 0i32 { 0u8 } else { 1u8 }
         }
-        let paint_id = start_native_paint()
-        defer stop_native_paint(paint_id)
         if (args.len() == 1u64 || args.len() == 2u64) && args[0] == "--grab" {
             let mode = if args.len() == 2u64 {
                 try { std.num.parse_u64(args[1])? } catch { _ => return 1u8 }
             } else { 0u64 }
             if mode > 8u64 { return 1u8 }
+            let grab_paint = start_native_paint()
+            defer stop_native_paint(grab_paint)
             let loaded = load_config(join_win_path(win32_get_known_dir(DIR_APPDATA), "Picarina\\config.json"))
             return if win32_screenshot(false, loaded.config.ui_scale_milli, mode.to_i32()) { 0u8 } else { 1u8 }
         }
@@ -1496,6 +1504,8 @@ pub fn main() -> u8 {
         // Explorer already launched this process. Paint here, without a tray
         // round trip, config sync, UI session or conversion workers.
         if cli is .ViewFile { path } {
+            let viewer_paint = start_native_paint()
+            defer stop_native_paint(viewer_paint)
             if Win32Sys.gallery_init() == 0i32 { return view_file(path) }
             let result = 1u8
             scope {
@@ -1574,6 +1584,10 @@ pub fn main() -> u8 {
             sync_language(mut state)
             return run_tray(mut state, config_path)
         }
+        // Even a windowless Blood shell reserves frame vectors. Only install
+        // the native painter in processes that can actually draw controls.
+        let paint_id = start_native_paint()
+        defer stop_native_paint(paint_id)
         state.config_path = move config_path
         refresh_previews(mut state)
         state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
@@ -1617,7 +1631,8 @@ pub fn main() -> u8 {
 
             // Submit work before initializing the first surface.
             let backdrop = SettingsBackdrop {}
-            let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
+            let event_buf: Vec<u8> = []
+            let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
             while runner.next(mut state, run_shell_spec, draw_window, update_app) {
                 let now_ns = std.sys.Clock.now()
                 let dt_ns = if now_ns >= state.last_tick_ns { now_ns - state.last_tick_ns } else { 0u64 }
@@ -1652,7 +1667,7 @@ pub fn main() -> u8 {
                     }
                 }
 
-                let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids)
+                let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
                 let scroll_dirty = sync_settings_layout(mut state, mut runner)
                 if tick_settings_scrollbar(mut state, now_ns) { runner.invalidate(.Settings) }
                 if tick_capture_list(mut state.capture_options, now_ns) { runner.invalidate(.Settings) }
@@ -1663,6 +1678,9 @@ pub fn main() -> u8 {
                 }
                 if state.quit_requested || session_idle(state) {
                     break
+                }
+                if SESSION_WAKE && !standalone {
+                    runner.set_idle_wait_ms(settings_wait_ms(state, backdrop, now_ns))
                 }
             }
 

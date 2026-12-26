@@ -776,23 +776,12 @@ priv fn tray_icon_for(icons: view TrayMenuIcons, glyph: UiIcon, tone: TrayItemTo
 }
 
 priv fn upload_tray_icons(mut win: ui.Window, app_rgba: [u8]) -> TrayMenuIcons needs { ui.WindowHost } {
-    let all = all_ui_icons()
-    let normal: Vec<ui.ImageId> = Vec.with_capacity(all.len())
-    let accent: Vec<ui.ImageId> = Vec.with_capacity(all.len())
-    for icon in all {
-        let mask_opt = render_icon_mask(icon, ICON_RASTER_PX)
-        match mask_opt {
-            .Some(mask) => {
-                let n_px = tint_icon_rgba(mask, COL_TEXT_SECONDARY)
-                let a_px = tint_icon_rgba(mask, COL_TINT)
-                normal.push(win.upload_image(n_px.view_of(), mask.w.to_u64(), mask.h.to_u64()))
-                accent.push(win.upload_image(a_px.view_of(), mask.w.to_u64(), mask.h.to_u64()))
-            }
-            .None => {
-                normal.push(ui.ImageId.none())
-                accent.push(ui.ImageId.none())
-            }
-        }
+    let sheet = upload_icon_sheet(mut win, true)
+    let normal: Vec<ui.ImageId> = Vec.with_capacity(UI_ICON_COUNT)
+    let accent: Vec<ui.ImageId> = Vec.with_capacity(UI_ICON_COUNT)
+    for i in 0u64..UI_ICON_COUNT {
+        normal.push(sheet[i * 2u64])
+        accent.push(sheet[i * 2u64 + 1u64])
     }
     let app = if app_rgba.len == 64u64 * 64u64 * 4u64 {
         win.upload_image(app_rgba, 64u64, 64u64)
@@ -1283,7 +1272,7 @@ test "tray menu renders in Blood UI scene, navigates submenus via keyboard and m
     // Layout and click Extras -> System -> Network monitor (task 52) in Blood UI Scene.
     let (_, _, w, h) = tray_menu_window_rect(st.tray_menu, 1.0)
     let sh = ui.FakeShell {}
-    let scene = ui.Scene.open<Msg>(4096u64, w, h)
+    let scene = ui.Scene.open<Msg>(sh1.items[0].spec.capacity, w, h)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
     let body0 = tray_menu_list_body_id(0u64)
     assert scene.rect_of(body0.child("item_0")) is .Some(_)

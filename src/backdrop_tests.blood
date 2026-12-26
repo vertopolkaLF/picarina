@@ -1,5 +1,23 @@
 namespace picarina
 
+test "idle settings wait respects backdrop, toast, scrollbar and worker deadlines" {
+    let st = AppState.new(default_config())
+    st.settings_visible = true
+    st.background_tex = ui.ImageId { raw: 1u32 }
+    let bg = SettingsBackdrop { last_ms: 1000u64, has_tick: true }
+    let now = 1_010_000_000u64
+    assert settings_wait_ms(st, bg, now) == 250u64
+    bg.animating = true
+    assert settings_wait_ms(st, bg, now) == 70u64
+    st.scrollbar = .Visible { until_ns: now + 33_000_000u64 }
+    assert settings_wait_ms(st, bg, now) == 33u64
+    st.toast_deadline_ns = now + 4_500_000u64
+    assert settings_wait_ms(st, bg, now) == 5u64
+    st.toast_deadline_ns = 0u64
+    st.jobs_in_flight = 1u64
+    assert settings_wait_ms(st, bg, now) == 20u64
+}
+
 test "settings backdrop fills the window without shifting either layout" {
     let st = AppState.new(default_config())
     st.background_tex = ui.ImageId { raw: 1u32 }
@@ -60,5 +78,110 @@ test "Bayer backdrop keeps two-pixel cells sharp outside the blurred sheet" {
             }
         }
         assert blurred && pixels.get(n-1u64) == 255u8
+    }
+}
+
+test "backdrop generator handles edge dimensions, wide fallback, and phase wrap" {
+    provide { Win32Sys } {
+        // Tiny odd/even dimensions and ultra-wide heap fallback (> STACK_COLS).
+        for dims in [(1u32, 1u32), (2u32, 2u32), (3u32, 3u32), (7u32, 9u32), (4200u32, 8u32)] {
+            let (w, h) = dims
+            let n = w.to_u64() * h.to_u64() * 4u64
+            let px = std.buf.filled<u8>(n, 0u8)
+            assert Win32Sys.background(mut px.slice_u8_mut(0u64, n), w, h, 1.25, 190.0, SHEET_GAP, 1234u32) == 1i32
+            assert px.get(3u64) == 255u8 && px.get(n - 1u64) == 255u8
+        }
+        // Invalid parameters are rejected.
+        let small = std.buf.filled<u8>(64u64, 0u8)
+        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 0u32, 4u32, 1.0, 0.0, 0.0, 0u32) == 0i32
+        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 4u32, 4u32, 0.0, 0.0, 0.0, 0u32) == 0i32
+        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 4u32, 4u32, 33.0, 0.0, 0.0, 0u32) == 0i32
+
+        // Phase wraps every 32000ms identically, and advances visibly across distinct phases.
+        let n = 128u64 * 96u64 * 4u64
+        let a = std.buf.filled<u8>(n, 0u8)
+        let b = std.buf.filled<u8>(n, 0u8)
+        let c = std.buf.filled<u8>(n, 0u8)
+        assert Win32Sys.background(mut a.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 0u32) == 1i32
+        assert Win32Sys.background(mut b.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 32000u32) == 1i32
+        assert Win32Sys.background(mut c.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 8000u32) == 1i32
+        let diff_ac = false
+        for i in 0u64..n {
+            assert a.get(i) == b.get(i)
+            if a.get(i) != c.get(i) { diff_ac = true }
+        }
+        assert diff_ac
+    }
+}
+
+test "backdrop staging shrinks after downsizing and releases when idle or hidden" {
+    let bg = SettingsBackdrop {}
+    backdrop_resize_staging(mut bg, 1920u64 * 1080u64 * 4u64)
+    assert bg.pixels.len() == 1920u64 * 1080u64 * 4u64
+
+    // Downsizing shrinks the retained buffer to the exact smaller footprint.
+    backdrop_resize_staging(mut bg, 900u64 * 640u64 * 4u64)
+    assert bg.pixels.len() == 900u64 * 640u64 * 4u64
+
+    // Focused scrolling pause keeps staging warm without thrashing.
+    backdrop_update_staging_retention(mut bg, 2i32, true, false)
+    assert bg.pixels.len() == 900u64 * 640u64 * 4u64 && bg.idle_ticks == 0u8
+
+    // Unfocused ticks release staging after the short grace window.
+    backdrop_update_staging_retention(mut bg, 2i32, false, false)
+    assert bg.pixels.len() == 900u64 * 640u64 * 4u64 && bg.idle_ticks == 1u8
+    backdrop_update_staging_retention(mut bg, 2i32, false, false)
+    assert bg.pixels.len() == 900u64 * 640u64 * 4u64 && bg.idle_ticks == 2u8
+    backdrop_update_staging_retention(mut bg, 2i32, false, false)
+    assert bg.pixels.len() == 0u64 && bg.idle_ticks == 0u8
+
+    // Reduced motion releases staging immediately after an upload.
+    backdrop_resize_staging(mut bg, 128u64 * 64u64 * 4u64)
+    backdrop_update_staging_retention(mut bg, 1i32, true, true)
+    assert bg.pixels.len() == 0u64
+}
+
+test "backdrop pauses repeated generation when unfocused or reduced motion, still renders on resize" {
+    let bg = SettingsBackdrop { width: 1125u32, height: 800u32, scale: 1.25 }
+    let tex = ui.ImageId { raw: 7u32 }
+    let none = ui.ImageId.none()
+
+    // Focused + full motion + not scrolling advances normally.
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, true, false) == (true, true)
+    // Focused + scrolling pause skips work unless resized.
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, true, true) == (false, false)
+    // Unfocused skips repeated generation/upload at steady size.
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, false, false) == (false, false)
+    // Unfocused still renders initial texture or resize/DPI change without advancing phase.
+    assert backdrop_should_render(bg, none, 1125u32, 800u32, 1.25, 2i32, false, false) == (true, false)
+    assert backdrop_should_render(bg, tex, 900u32, 640u32, 1.0, 2i32, false, false) == (true, false)
+    // Reduced motion behaves identically: steady skip, render on resize or missing tex.
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 1i32, true, false) == (false, false)
+    assert backdrop_should_render(bg, tex, 900u32, 640u32, 1.25, 1i32, true, false) == (true, false)
+}
+
+test "hiding settings releases backdrop staging and texture state while preserving wave phase" {
+    provide { Win32Sys, ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<WinId, Msg>()
+        defer r.close()
+        let st = AppState.new(default_config())
+        st.settings_visible = false
+        st.background_tex = ui.ImageId { raw: 5u32 }
+        let bg = SettingsBackdrop {
+            pixels: std.buf.filled<u8>(4096u64, 1u8)
+            width: 32u32
+            height: 32u32
+            scale: 1.0
+            last_ms: 5000u64
+            phase_ms: 12345u32
+            has_tick: true
+            idle_ticks: 2u8
+        }
+        sync_backdrop(mut bg, mut st, mut r, 5080u64)
+        assert bg.pixels.len() == 0u64
+        assert st.background_tex.raw == 0u32
+        assert bg.width == 0u32 && bg.height == 0u32 && bg.scale == 0.0
+        assert !bg.has_tick && bg.last_ms == 0u64 && bg.idle_ticks == 0u8
+        assert bg.phase_ms == 12345u32
     }
 }

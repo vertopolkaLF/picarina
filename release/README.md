@@ -88,6 +88,10 @@ Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the sam
 
 Blood UI renders settings, dialogs and translucent cards with Direct3D 12 and presents them through DirectComposition when available. The renderer prefers hardware and falls back to WARP if it cannot create a hardware device. Native viewer and capture controls use the same renderer offscreen. Only standalone tests use `native/software.c`.
 
+The packaged build sizes the Direct3D upload ring from actual frame counts and stages only changed glyph rows. Settings and tray icons share one texture per window. `Build.ps1` enables packed icon IDs together with their decoder in `native/d3d12_upload.h`. Plain `blood build` uses individual textures. After a Blood UI upgrade, test both configurations and run `python tools/RecordPanelGap.py` to check the packaged renderer at 125% scale.
+
+On Windows, `native/text_storage.h` reserves address space for DirectWrite caches and commits memory as glyphs arrive. The GPU atlas starts at 64 rows and grows to 2048. Settings render the backdrop directly into the mapped upload buffer, including any row padding. The packaged window host also waits on the tray command event, so idle settings can sleep between backdrop updates. The plain Blood build keeps the 20 ms polling interval. Run `tools/Build.ps1 -TextTests` to check cache growth and DPI resets. The session tests in `tools/Release.ps1 -TestOnly` check that the command event remains signaled through a buffer retry.
+
 The tray process owns the system hooks and command queue. A separate instance of the same executable opens windows and converts images. It exits once the last window closes and all jobs finish. When needed, Picarina keeps the original images for repeat pastes and manual conversion in two temporary files with exclusive access and `CryptProtectMemory` protection. Windows deletes the files when their handles close.
 
 The benchmark requires Windows x64, Python x64, pywin32, psutil, and Pillow. Close Picarina and set `RELEASE_REPO` to an empty string before building. The benchmark uses a temporary profile and a separate, inactive Windows desktop.

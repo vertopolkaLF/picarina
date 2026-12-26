@@ -1,0 +1,257 @@
+namespace picarina
+
+priv fn make_rect_item(x: f32, y: f32, w: f32, h: f32, color: u32) -> ChromeItem {
+    ChromeItem {
+        kind: 0i32
+        x
+        y
+        w
+        h
+        color
+        font_size: 0.0
+        flags: 0i32
+    }
+}
+
+priv fn make_text_item(x: f32, y: f32, w: f32, h: f32, color: u32, font_size: f32, text: str) -> ChromeItem {
+    ChromeItem {
+        kind: 1i32
+        x
+        y
+        w
+        h
+        color
+        font_size
+        flags: 5i32
+        text: text.clone()
+    }
+}
+
+priv fn has_bright_pixel(pixels: [u8], n: u64) -> bool {
+    let i: u64 = 0u64
+    while i + 3u64 < n {
+        if pixels[i] > 180u8 && pixels[i + 1u64] > 180u8 && pixels[i + 2u64] > 180u8 { return true }
+        i += 4u64
+    }
+    false
+}
+
+priv fn assert_bgra_near(pixels: [u8], w: u64, x: u64, y: u64, r: u8, g: u8, b: u8) {
+    let off = (y * w + x) * 4u64
+    let pb = pixels[off]
+    let pg = pixels[off + 1u64]
+    let pr = pixels[off + 2u64]
+    let pa = pixels[off + 3u64]
+    let db = if pb >= b { pb - b } else { b - pb }
+    let dg = if pg >= g { pg - g } else { g - pg }
+    let dr = if pr >= r { pr - r } else { r - pr }
+    assert db <= 2u8 && dg <= 2u8 && dr <= 2u8 && pa == 255u8
+}
+
+test "native paint clamps dimensions below the 10px resize floor" {
+    assert native_paint_surface_dim(1u64) == 10u64
+    assert native_paint_surface_dim(9u64) == 10u64
+    assert native_paint_surface_dim(10u64) == 10u64
+    assert native_paint_surface_dim(256u64) == 256u64
+}
+
+test "native paint compacts wider surface rows to tight top-left BGRA" {
+    let src_w = 10u64
+    let src_h = 10u64
+    let dst_w = 4u64
+    let dst_h = 6u64
+    let buf: Vec<u8> = []
+    ensure_byte_len(mut buf, src_w * src_h * 4u64)
+    for y in 0u64..src_h {
+        for x in 0u64..src_w {
+            let off = (y * src_w + x) * 4u64
+            buf[off] = (x + 1u64).to_u8()
+            buf[off + 1u64] = (y + 1u64).to_u8()
+            buf[off + 2u64] = (y * 16u64 + x).to_u8()
+            buf[off + 3u64] = 255u8
+        }
+    }
+    compact_bgra_top_left(mut buf, src_w, dst_w, dst_h)
+    for y in 0u64..dst_h {
+        for x in 0u64..dst_w {
+            let off = (y * dst_w + x) * 4u64
+            assert buf[off] == (x + 1u64).to_u8()
+            assert buf[off + 1u64] == (y + 1u64).to_u8()
+            assert buf[off + 2u64] == (y * 16u64 + x).to_u8()
+            assert buf[off + 3u64] == 255u8
+        }
+    }
+}
+
+test "native paint reuses one headless window across resizes, sub-10px surfaces, and clear" {
+    provide { ui.WindowHost } {
+        let id = std.hot.box_new<ChromeCache>(ChromeCache {
+            regular: "Google Sans"
+            strong: "Google Sans"
+        })
+        defer {
+            clear_native_paint(id)
+            std.hot.box_drop<ChromeCache>(id)
+        }
+
+        // 1. First render opens a single headless window at 40x20.
+        let handle0: u64 = 0u64
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert ensure_chrome_surface(mut cache, 40u64, 20u64)
+            handle0 = cache.windows[0].host_handle()
+            assert handle0 != 0u64
+            let items: Vec<ChromeItem> = [make_rect_item(0.0, 0.0, 40.0, 20.0, 0x2080E0u32)]
+            let n = chrome_render_items(mut cache, 40u64, 20u64, items)
+            assert n == 40u64 * 20u64 * 4u64
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 40u64, 0u64, 0u64, 0x20u8, 0x80u8, 0xE0u8)
+            assert_bgra_near(px, 40u64, 39u64, 19u64, 0x20u8, 0x80u8, 0xE0u8)
+        }
+
+        // 2. Grow to 96x36: reuses the exact same host handle and grows pixel buffer.
+        let high_water_len: u64 = 0u64
+        let high_water_cap: u64 = 0u64
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert ensure_chrome_surface(mut cache, 96u64, 36u64)
+            assert cache.windows[0].host_handle() == handle0
+            let items: Vec<ChromeItem> = [
+                make_rect_item(0.0, 0.0, 48.0, 36.0, 0xE04030u32),
+                make_rect_item(48.0, 0.0, 48.0, 36.0, 0x30C060u32),
+            ]
+            let n = chrome_render_items(mut cache, 96u64, 36u64, items)
+            assert n == 96u64 * 36u64 * 4u64
+            high_water_len = cache.pixels.len()
+            high_water_cap = cache.pixels.cap()
+            assert high_water_len >= n
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 96u64, 10u64, 18u64, 0xE0u8, 0x40u8, 0x30u8)
+            assert_bgra_near(px, 96u64, 80u64, 18u64, 0x30u8, 0xC0u8, 0x60u8)
+        }
+
+        // 3. Shrink to 24x16: reuses same host handle and avoids pixel buffer reallocation.
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert ensure_chrome_surface(mut cache, 24u64, 16u64)
+            assert cache.windows[0].host_handle() == handle0
+            let items: Vec<ChromeItem> = [make_rect_item(0.0, 0.0, 24.0, 16.0, 0xD0A020u32)]
+            let n = chrome_render_items(mut cache, 24u64, 16u64, items)
+            assert n == 24u64 * 16u64 * 4u64
+            assert cache.pixels.len() == high_water_len
+            assert cache.pixels.cap() == high_water_cap
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 24u64, 0u64, 0u64, 0xD0u8, 0xA0u8, 0x20u8)
+            assert_bgra_near(px, 24u64, 23u64, 15u64, 0xD0u8, 0xA0u8, 0x20u8)
+        }
+
+        // 4. Sub-10px height (24x5, e.g. menu divider): clamps surface height to 10px, outputs exact 24x5 bytes.
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert ensure_chrome_surface(mut cache, native_paint_surface_dim(24u64), native_paint_surface_dim(5u64))
+            assert cache.windows[0].host_handle() == handle0
+            assert cache.windows[0].pixel_size() == ui.PixelSize { w: 24u32, h: 10u32 }
+            let items: Vec<ChromeItem> = [
+                make_rect_item(0.0, 0.0, 24.0, 5.0, 0x15181Fu32),
+                make_rect_item(0.0, 2.0, 24.0, 1.0, 0x383E4Bu32),
+            ]
+            let n = chrome_render_items(mut cache, 24u64, 5u64, items)
+            assert n == 24u64 * 5u64 * 4u64
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 24u64, 12u64, 0u64, 0x15u8, 0x18u8, 0x1Fu8)
+            assert_bgra_near(px, 24u64, 12u64, 2u64, 0x38u8, 0x3Eu8, 0x4Bu8)
+            assert_bgra_near(px, 24u64, 12u64, 4u64, 0x15u8, 0x18u8, 0x1Fu8)
+        }
+
+        // 5. Sub-10px width (6x14): clamps surface width to 10px, compacts rows tightly to 6x14.
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert ensure_chrome_surface(mut cache, native_paint_surface_dim(6u64), native_paint_surface_dim(14u64))
+            assert cache.windows[0].host_handle() == handle0
+            assert cache.windows[0].pixel_size() == ui.PixelSize { w: 10u32, h: 14u32 }
+            let items: Vec<ChromeItem> = [
+                make_rect_item(0.0, 0.0, 3.0, 14.0, 0xAA3040u32),
+                make_rect_item(3.0, 0.0, 3.0, 14.0, 0x20B0CCu32),
+            ]
+            let n = chrome_render_items(mut cache, 6u64, 14u64, items)
+            assert n == 6u64 * 14u64 * 4u64
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 6u64, 1u64, 0u64, 0xAAu8, 0x30u8, 0x40u8)
+            assert_bgra_near(px, 6u64, 4u64, 0u64, 0x20u8, 0xB0u8, 0xCCu8)
+            assert_bgra_near(px, 6u64, 1u64, 13u64, 0xAAu8, 0x30u8, 0x40u8)
+            assert_bgra_near(px, 6u64, 4u64, 13u64, 0x20u8, 0xB0u8, 0xCCu8)
+        }
+
+        // 6. Both dimensions < 10px (4x4): clamps to 10x10 and compacts to exact 4x4.
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert ensure_chrome_surface(mut cache, native_paint_surface_dim(4u64), native_paint_surface_dim(4u64))
+            assert cache.windows[0].host_handle() == handle0
+            assert cache.windows[0].pixel_size() == ui.PixelSize { w: 10u32, h: 10u32 }
+            let items: Vec<ChromeItem> = [
+                make_rect_item(0.0, 0.0, 4.0, 2.0, 0x5090F0u32),
+                make_rect_item(0.0, 2.0, 4.0, 2.0, 0xF06020u32),
+            ]
+            let n = chrome_render_items(mut cache, 4u64, 4u64, items)
+            assert n == 4u64 * 4u64 * 4u64
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 4u64, 0u64, 0u64, 0x50u8, 0x90u8, 0xF0u8)
+            assert_bgra_near(px, 4u64, 3u64, 3u64, 0xF0u8, 0x60u8, 0x20u8)
+        }
+
+        // 7. clear_native_paint releases the headless window and retained buffers, is idempotent,
+        // and allows subsequent paints (including text) to reopen cleanly.
+        clear_native_paint(id)
+        clear_native_paint(id)
+        clear_native_paint(0u64)
+        {
+            let cache = std.hot.box_take<ChromeCache>(id)
+            defer std.hot.box_put<ChromeCache>(id, move cache)
+            assert cache.windows.cap() == 0u64
+            assert cache.surf_w == 0u64 && cache.surf_h == 0u64
+            assert cache.pixels.cap() == 0u64 && cache.item_buf.cap() == 0u64
+
+            assert ensure_chrome_surface(mut cache, 80u64, 24u64)
+            assert cache.windows[0].is_open()
+            let items: Vec<ChromeItem> = [
+                make_rect_item(0.0, 0.0, 80.0, 24.0, 0x101218u32),
+                make_text_item(0.0, 0.0, 80.0, 24.0, 0xFFFFFFu32, 14.0, "OK"),
+            ]
+            let n = chrome_render_items(mut cache, 80u64, 24u64, items)
+            assert n == 80u64 * 24u64 * 4u64
+            let px = cache.pixels.view_range(0u64, n)
+            assert_bgra_near(px, 80u64, 0u64, 0u64, 0x10u8, 0x12u8, 0x18u8)
+            assert has_bright_pixel(px, n)
+        }
+    }
+}
+
+test "native paint reuses nearby panel sizes with identical BGRA output" {
+    provide { ui.WindowHost } {
+        let cache = ChromeCache { regular: "Google Sans", strong: "Google Sans" }
+        defer release_chrome_surface(mut cache)
+        let items: Vec<ChromeItem> = [
+            make_rect_item(0.0, 0.0, 301.0, 52.0, 0x101218u32),
+            make_text_item(0.0, 0.0, 301.0, 52.0, 0xFFFFFFu32, 14.0, "Picarina"),
+            make_rect_item(299.0, 50.0, 2.0, 2.0, 0xFF8040u32),
+        ]
+        assert ensure_chrome_surface(mut cache, 301u64, 52u64)
+        let n = chrome_render_items(mut cache, 301u64, 52u64, items)
+        assert n == 301u64 * 52u64 * 4u64
+        let expected = cache.pixels.clone()
+        assert ensure_chrome_surface(mut cache, 320u64, 56u64)
+        assert ensure_chrome_surface(mut cache, 301u64, 52u64)
+        assert cache.windows[0].pixel_size() == ui.PixelSize { w: 320u32, h: 56u32 }
+        assert chrome_render_items(mut cache, 301u64, 52u64, items) == n
+        for i in 0u64..n { assert expected[i] == cache.pixels[i] }
+        assert ensure_chrome_surface(mut cache, 800u64, 400u64)
+        assert ensure_chrome_surface(mut cache, 799u64, 400u64)
+        assert cache.surf_w == 799u64
+    }
+}

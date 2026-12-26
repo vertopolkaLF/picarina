@@ -1,6 +1,9 @@
 namespace picarina
 
-// Keep the full-resolution staging buffer out of the application model.
+const BACKDROP_STEP_MS: u64 = 80u64
+const BACKDROP_IDLE_RELEASE_TICKS: u8 = 3u8
+
+// Only the fallback path needs a separate full-resolution CPU buffer.
 struct SettingsBackdrop {
     pixels: buf<u8> = std.buf.new<u8>()
     width: u32 = 0u32
@@ -10,6 +13,9 @@ struct SettingsBackdrop {
     phase_ms: u32 = 0u32
     scroll_target: f32 = 0.0
     resume_ms: u64 = 0u64
+    has_tick: bool = false
+    animating: bool = false
+    idle_ticks: u8 = 0u8
 }
 
 // Keep the last wave underneath the moving sheet. Repeated wheel events
@@ -22,40 +28,134 @@ fn backdrop_paused(mut bg: SettingsBackdrop, target: f32, now: u64) -> bool {
     now < bg.resume_ms
 }
 
+priv fn backdrop_release_staging(mut bg: SettingsBackdrop) {
+    if bg.pixels.len() > 0u64 {
+        bg.pixels = std.buf.new<u8>()
+    }
+    bg.idle_ticks = 0u8
+}
+
+priv fn backdrop_resize_staging(mut bg: SettingsBackdrop, bytes: u64) {
+    if bytes == 0u64 {
+        backdrop_release_staging(mut bg)
+    } else if bg.pixels.len() != bytes {
+        bg.pixels = std.buf.filled<u8>(bytes, 0u8)
+    }
+}
+
+priv fn backdrop_should_render(
+    bg: view SettingsBackdrop,
+    tex: ui.ImageId,
+    px_w: u32,
+    px_h: u32,
+    scale: f32,
+    motion: i32,
+    focused: bool,
+    paused: bool,
+) -> (bool, bool) {
+    let resized = px_w != bg.width || px_h != bg.height || bg.scale != scale
+    let advance = motion == 2i32 && focused && !paused
+    (advance || resized || tex.raw == 0u32, advance)
+}
+
+priv fn backdrop_update_staging_retention(mut bg: SettingsBackdrop, motion: i32, focused: bool, rendered: bool) {
+    if motion <= 1i32 {
+        backdrop_release_staging(mut bg)
+    } else if focused {
+        bg.idle_ticks = 0u8
+    } else if rendered {
+        bg.idle_ticks = 1u8
+    } else if bg.pixels.len() > 0u64 {
+        bg.idle_ticks += 1u8
+        if bg.idle_ticks >= BACKDROP_IDLE_RELEASE_TICKS {
+            backdrop_release_staging(mut bg)
+        }
+    }
+}
+
+priv fn backdrop_clear_hidden(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) needs { ui.WindowHost } {
+    backdrop_release_staging(mut bg)
+    if state.background_tex.raw != 0u32 {
+        let tex = state.background_tex
+        let _ = r.with_window(.Settings) { mut win => win.release_image(tex) }
+        state.background_tex = ui.ImageId.none()
+    }
+    bg.width = 0u32
+    bg.height = 0u32
+    bg.scale = 0.0
+    bg.last_ms = 0u64
+    bg.has_tick = false
+    bg.animating = false
+}
+
+fn upload_backdrop(mut bg: SettingsBackdrop, mut win: ui.Window, old: ui.ImageId,
+    px: ui.PixelSize, scale: f32, sidebar: f32) -> ui.ImageId needs { Win32Sys, ui.WindowHost } {
+    let direct = Win32Sys.upload_wave(win.host_handle(), old.raw, px.w, px.h, scale, sidebar, SHEET_GAP, bg.phase_ms)
+    if direct != 0u32 {
+        backdrop_release_staging(mut bg)
+        return ui.ImageId { raw: direct }
+    }
+    let n = px.byte_len()
+    backdrop_resize_staging(mut bg, n)
+    if Win32Sys.background(mut bg.pixels.slice_u8_mut(0u64, n), px.w, px.h, scale, sidebar, SHEET_GAP, bg.phase_ms) == 0i32 {
+        return ui.ImageId.none()
+    }
+    win.replace_image(old, bg.pixels.slice_u8(0u64, n), px.w.to_u64(), px.h.to_u64())
+}
+
 fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, now: u64) needs { Win32Sys, ui.WindowHost } {
-    if !state.settings_visible { return }
+    if !state.settings_visible {
+        backdrop_clear_hidden(mut bg, mut state, mut r)
+        return
+    }
     let paused = backdrop_paused(mut bg, state.content_scroll_target, now)
     // The slow wave changes by less than one pixel per tick at normal sizes.
-    if now < bg.last_ms + 80u64 { return }
-    let elapsed = std.num.min<u64>(now - bg.last_ms, 160u64)
-    bg.last_ms = now
+    if bg.has_tick && now < bg.last_ms + BACKDROP_STEP_MS { return }
     let motion = Win32Sys.settings_motion()
-    if motion == 0i32 { return }
-    let .Some(ix) = r.find_slot(.Settings) else { return }
+    bg.animating = false
+    if motion == 0i32 {
+        backdrop_release_staging(mut bg)
+        bg.has_tick = false
+        return
+    }
+    let elapsed = if !bg.has_tick || now <= bg.last_ms { 0u64 } else { std.num.min<u64>(now - bg.last_ms, 160u64) }
+    bg.last_ms = now
+    bg.has_tick = true
+
+    let focused = match r.window(.Settings) {
+        .Some(info) => info.focused
+        .None => false
+    }
+    let .Some(ix) = r.find_slot(.Settings) else {
+        backdrop_release_staging(mut bg)
+        bg.has_tick = false
+        return
+    }
     let .Some(slot) = r.take_slot(ix) else { return }
     let root = slot.session.scene.rect_of(ui.key("settings_root"))
     let px = slot.sh.pixel_size()
     let changed = false
     if root is .Some(bounds) && bounds.w > 0.0 && px.w > 0u32 && px.h > 0u32 && px.byte_len() <= 67108864u64 {
         let scale = px.w.to_f32() / bounds.w
-        let resized = px.w != bg.width || px.h != bg.height || bg.scale != scale
-        let advance = motion == 2i32 && !paused
-        if advance || resized || state.background_tex.raw == 0u32 {
+        let (needs_render, advance) = backdrop_should_render(bg, state.background_tex, px.w, px.h, scale, motion, focused, paused)
+        bg.animating = motion == 2i32 && focused
+        if needs_render {
             if advance { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
-            let n = px.byte_len()
-            if bg.pixels.len() < n { bg.pixels = std.buf.filled<u8>(n, 0u8) }
-            let ok = Win32Sys.background(mut bg.pixels.slice_u8_mut(0u64, n), px.w, px.h, scale, sidebar_width(bounds.w), SHEET_GAP, bg.phase_ms)
-            if ok != 0i32 {
-                let tex = slot.sh.replace_image(state.background_tex, bg.pixels.slice_u8(0u64, n), px.w.to_u64(), px.h.to_u64())
-                if tex.raw != 0u32 {
-                    state.background_tex = tex
-                    bg.width = px.w
-                    bg.height = px.h
-                    bg.scale = scale
-                    changed = true
-                }
+            let tex = upload_backdrop(mut bg, mut slot.sh, state.background_tex, px, scale, sidebar_width(bounds.w))
+            if tex.raw != 0u32 {
+                state.background_tex = tex
+                bg.width = px.w
+                bg.height = px.h
+                bg.scale = scale
+                changed = true
             }
+            backdrop_update_staging_retention(mut bg, motion, focused, true)
+        } else {
+            backdrop_update_staging_retention(mut bg, motion, focused, false)
         }
+    } else {
+        bg.has_tick = false
+        if px.w == 0u32 || px.h == 0u32 { backdrop_release_staging(mut bg) }
     }
     r.restore_slot(ix, move slot)
     if changed { r.invalidate(.Settings) }

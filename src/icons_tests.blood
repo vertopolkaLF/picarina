@@ -15,6 +15,30 @@ priv fn alpha_at(img: view RgbaImage, x: u64, y: u64) -> u8 {
     img.pixels[idx]
 }
 
+test "icon sheet wraps rows, preserves mask alpha and isolates neighbouring tints" {
+    let cols = ICON_SHEET_WIDTH / ICON_CELL
+    assert ICON_CELL == 50u64
+    assert UI_ICON_COUNT * ICON_TONE_COUNT <= cols * (1024u64 / ICON_CELL)
+    assert UI_ICON_COUNT * 2u64 <= cols * (512u64 / ICON_CELL)
+    let n = ICON_SHEET_WIDTH * ICON_CELL * 2u64 * 4u64
+    let sheet = std.buf.filled<u8>(n, 0u8)
+    let .Some(mask) = render_icon_mask(.General, ICON_RASTER_PX) else { assert false; return }
+    put_icon_cell(mut sheet.slice_u8_mut(0u64, n), cols - 1u64, mask, 0xFF0000u32)
+    put_icon_cell(mut sheet.slice_u8_mut(0u64, n), cols, mask, 0x123456u32)
+    let row = ICON_SHEET_WIDTH * ICON_CELL * 4u64
+    assert sheet.get((cols - 1u64) * ICON_CELL * 4u64) == 255u8
+    for y in 0u64..ICON_CELL {
+        for x in 0u64..ICON_CELL {
+            let pixel = row + (y * ICON_SHEET_WIDTH + x) * 4u64
+            assert sheet.get(pixel) == 0x12u8 && sheet.get(pixel + 1u64) == 0x34u8 && sheet.get(pixel + 2u64) == 0x56u8
+            let alpha = if x == 0u64 || y == 0u64 || x > ICON_RASTER_PX || y > ICON_RASTER_PX {
+                0u8
+            } else { alpha_at(mask, x - 1u64, y - 1u64) }
+            assert sheet.get(pixel + 3u64) == alpha
+        }
+    }
+}
+
 test "all UI icons rasterize at 48x48 with transparent corners and valid coverage" {
     let icons = all_ui_icons()
     assert icons.len() == UI_ICON_COUNT

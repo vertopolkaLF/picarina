@@ -98,6 +98,7 @@ pub shareable extern service Win32Sys {
     fn capture_audio(mut result: [u8]) -> i64 = "pp_win_capture_audio"
     fn capture_example(pattern: [u8], mut result: [u8]) -> i64 = "pp_win_capture_example"
     fn settings_motion() -> i32 = "pp_win_settings_motion"
+    fn upload_wave(host: u64, image: u32, w: u32, h: u32, scale: f32, sidebar: f32, margin: f32, phase: u32) -> u32 = "pp_win_upload_wave"
     fn background(mut pixels: [u8], width: u32, height: u32, scale: f32, sidebar: f32, margin: f32, phase_ms: u32) -> i32 = "pp_win_background"
     fn set_settings_window_size(w: i32, h: i32) -> i32 = "pp_win_set_settings_window_size"
     fn sync_settings_client_size() -> i32 = "pp_win_sync_settings_client_size"
@@ -161,12 +162,8 @@ pub enum ClipboardRead {
 }
 
 fn alloc_zero_bytes(n: u64) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity(n)
-    let i: u64 = 0u64
-    while i < n {
-        out.push(0u8)
-        i += 1u64
-    }
+    let out: Vec<u8> = []
+    out.resize_u8(n, 0u8)
     out
 }
 
@@ -216,14 +213,16 @@ pub fn win32_set_recording(enabled: bool) needs { Win32Sys } {
     let _ = Win32Sys.set_recording(if enabled { 1i32 } else { 0i32 })
 }
 
-pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
-    let meta: Vec<u64> = [0u64, 0u64, 0u64, 0u64, 0u64]
-    let buf = alloc_zero_bytes(4096u64)
-    let rc = Win32Sys.poll_event(mut meta.items.slice_mut(0u64, 5u64), mut buf.items.slice_mut(0u64, buf.len()))
+fn win32_poll_event(mut buf: Vec<u8>) -> NativeEvent needs { Win32Sys } {
+    let meta: [u64; 5] = [0u64, 0u64, 0u64, 0u64, 0u64]
+    // Keep the normal IPC scratch space across turns. A large payload must
+    // not pin its peak allocation for the rest of the settings session.
+    if buf.len() != 4096u64 { buf = alloc_zero_bytes(4096u64) }
+    let rc = Win32Sys.poll_event(mut meta, mut buf.slice_mut(0u64, buf.len()))
     if rc < 0i64 {
         let needed = (-rc).to_u64()
         buf = alloc_zero_bytes(needed)
-        rc = Win32Sys.poll_event(mut meta.items.slice_mut(0u64, 5u64), mut buf.items.slice_mut(0u64, buf.len()))
+        rc = Win32Sys.poll_event(mut meta, mut buf.slice_mut(0u64, buf.len()))
     }
     if rc < 0i64 { return .None }
     let kind = meta[0]
@@ -270,10 +269,11 @@ pub fn win32_poll_event() -> NativeEvent needs { Win32Sys } {
     if kind == 13u64 { return .TrayCaptureArea }
     if kind == 14u64 { return .TrayCaptureDesktop }
     if kind == 15u64 {
+        let pixels = std.mem.replace(mut buf, [])
         let preview = RgbaImage {
             w: meta[3].to_u32()
             h: meta[4].to_u32()
-            pixels: take_prefix_bytes(move buf, rc.to_u64())
+            pixels: take_prefix_bytes(move pixels, rc.to_u64())
         }
         return .Screenshot { w: meta[1].to_u32(), h: meta[2].to_u32(), preview: move preview }
     }

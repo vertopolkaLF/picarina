@@ -196,7 +196,6 @@ fn floating_tool_spec(mut sh: ui.app.Shell<WinId, Msg>, d: view StudioDialog) {
         }
         theme: .Dark
         screen_share_private: d.form.panel == 2u32
-        capacity: 2048u64
     })
     sh.on_close(.StudioDialog { id, action: .Answer { code: 5u32 } })
     if pointer {

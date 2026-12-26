@@ -11,11 +11,23 @@ fn render_gap(lang: UiLang, path: str) -> u8 needs { std.sys.Fs, ui.WindowHost, 
     let p = st.dialogs[0].panel.clone()
     let win = ui.Window.open(p.w, p.h, "Gap", .Dark, .Headless { scale: .Scale1x })
     if !win.is_open() { return 2u8 }
+    // Exercise the packaged D3D12 path and the same-size replacement. The
+    // CPU fallback would silently keep a second full-size staging buffer.
+    let bg = SettingsBackdrop {}
+    let px = win.pixel_size()
+    let tex = upload_backdrop(mut bg, mut win, ui.ImageId.none(), px, 1.25, 90.0)
+    if tex.raw == 0u32 || bg.pixels.len() != 0u64 { return 7u8 }
+    bg.phase_ms = 80u32
+    let next = upload_backdrop(mut bg, mut win, tex, px, 1.25, 90.0)
+    if next.raw != tex.raw || bg.pixels.len() != 0u64 { return 8u8 }
+    win.release_image(next)
     let .Some(medium) = find_bundled_font("GoogleSans-Medium.ttf") else { return 3u8 }
     let .Some(strong) = find_bundled_font("GoogleSans-SemiBold.ttf") else { return 4u8 }
     let _ = win.font(FACE_SANS_MEDIUM, medium, 1u8)
     let _ = win.font(FACE_SANS_SEMIBOLD, strong, 2u8)
-    let scene = ui.Scene.open<Msg>(4096u64, p.w, p.h)
+    let shell = ui.app.Shell.new<WinId, Msg>()
+    floating_tool_spec(mut shell, st.dialogs[0])
+    let scene = ui.Scene.open<Msg>(shell.items[0].spec.capacity, p.w, p.h)
     scene.prefer(.Instant)
     let frame = scene.step_host_with(st, mut win) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
     let _ = win.present_offscreen(mut scene, frame, false)
