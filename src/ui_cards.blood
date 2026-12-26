@@ -96,7 +96,9 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
     v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, gap: 12.0, align: .Center }) { mut v =>
         v.col("thumb_wrap", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fill, align: .Center, justify: .Center, style: well }) { mut v =>
             if card.has_capture && !card.result.ask { v.on_click(.ShotAction { card_id, action: 1u32 }) }
-            if card.preview_tex.raw != 0u32 && card.src_dims.0 > 0u32 && card.src_dims.1 > 0u32 {
+            if !card.result.recording.is_empty() {
+                draw_icon_tex(mut v, "video", card.preview_tex, 30.0, 26.0)
+            } else if card.preview_tex.raw != 0u32 && card.src_dims.0 > 0u32 && card.src_dims.1 > 0u32 {
                 let size = preview_fit(card.src_dims, ui.Size { w: 44.0, h: 44.0 })
                 v.image("thumb_img", size, card.preview_tex)
             } else {
@@ -131,13 +133,17 @@ priv fn draw_card_header(mut v: ui.View<Msg>, card: view ProgressCard) {
             }
             v.row("meta", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, gap: 8.0, align: .Center }) { mut v =>
                 if card.status is .ScreenshotCopied {
-                    v.text("dims", "${card.src_dims.0} x ${card.src_dims.1} px", meta)
+                    if !card.result.recording.is_empty() {
+                        v.text("format", card.result.recording, meta)
+                    } else {
+                        v.text("dims", "${card.src_dims.0} x ${card.src_dims.1} px", meta)
+                    }
                     if card.shot_menu.open {
                         if !card.result.ask {
                             draw_icon_tex(mut v, "check", card.icon_done, 14.0, 14.0)
                             v.text("copied", card.result.verb, meta)
                         }
-                    } else if card.has_capture {
+                    } else if card.has_capture && card.result.recording.is_empty() {
                         v.spacer("more_gap", .Fill, .Fill)
                         v.row("more", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center }) { mut v =>
                             v.on_click(.ShotMenuEdit { card_id, edit: .Open })
@@ -203,7 +209,11 @@ priv fn draw_card_result(mut v: ui.View<Msg>, fx: view BtnFxState, card: view Pr
             .ScreenshotCopied => {
                 draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
                 v.text("verb", if card.has_capture { card.result.verb.clone() } else { "Copied to clipboard" }, status)
-                if card.has_capture {
+                if !card.result.recording.is_empty() {
+                    v.spacer("offset", .Fill, .Fill)
+                    draw_shortcut_button(mut v, fx, "open_recording", "Open", "", false, true, .ShotAction { card_id, action: 1u32 })
+                    draw_icon_btn(mut v, "show_file", card.icon_folder, false, .ShotAction { card_id, action: 15u32 })
+                } else if card.has_capture {
                     v.spacer("offset", .Fill, .Fill)
                     if card.result.retry {
                         draw_shortcut_button(mut v, fx, "retry_copy", "Retry copy", "", false, true, .ShotAction { card_id, action: 14u32 })

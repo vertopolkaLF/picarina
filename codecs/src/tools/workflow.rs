@@ -119,9 +119,12 @@ fn card(img: &RgbaImage, mut request: Value) -> Res<u32> {
     Ok(dialog(request, Some(&thumb))?.0)
 }
 fn reveal(file: &Path) -> Res<()> {
+    show_file(file, true)
+}
+pub(super) fn show_file(file: &Path, select: bool) -> Res<()> {
     let dir = std::env::var_os("WINDIR").ok_or("Windows directory unavailable")?;
     Command::new(PathBuf::from(dir).join("explorer.exe"))
-        .arg("/select,")
+        .args(select.then_some("/select,"))
         .arg(file)
         .spawn()
         .map(|_| ())

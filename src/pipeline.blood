@@ -493,13 +493,17 @@ pub fn show_no_image_error(mut state: AppState) {
 }
 
 fn screenshot_copied(mut state: AppState, w: u32, h: u32, move preview: RgbaImage) {
+    push_result_card(mut state, w, h, .Some(move preview))
+}
+
+fn push_result_card(mut state: AppState, w: u32, h: u32, move preview: Option<RgbaImage>) {
     let id = state.next_card_id
     state.next_card_id += 1u64
     state.cards.push(ProgressCard {
         id
         stem: "Screenshot"
         src_dims: (w, h)
-        preview_rgba: .Some(move preview)
+        preview_rgba: move preview
         status: .ScreenshotCopied
         remaining_ms: card_done_duration_ms(state.config)
         should_paste: false

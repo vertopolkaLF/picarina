@@ -1801,3 +1801,28 @@ test "sidebar notice wraps above the footer and can be dismissed" {
     settings_input(mut scene, mut st, .Up { x, y })
     assert st.status_toast.is_empty()
 }
+
+test "Recording IPC presents a timed card without image actions or a modal" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let token = "0123456789abcdef0123456789abcdef"
+    let model = StudioRequest { kind: "card", title: "Clip.mp4", verb: "Saved", recording: "MP4", folder: true }
+    assert present_studio_card(mut st, token, move model, [])
+    assert st.dialogs.is_empty() && !st.settings_visible && st.cards[0].studio_key == token
+    assert st.cards[0].remaining_ms == card_done_duration_ms(st.config) && !st.cards[0].should_paste
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let surface = ui.key("card_1").child("surface")
+    let row = surface.child("result")
+    assert scene.rect_of(row.child("open_recording")) is .Some(_)
+    assert scene.rect_of(row.child("show_file")) is .Some(_)
+    assert scene.rect_of(row.child("edit_shot")) is .None
+    assert scene.rect_of(row.child("save_shot")) is .None
+    assert scene.rect_of(row.child("pin_shot")) is .None
+    assert scene.rect_of(surface.child("top").child("info").child("meta").child("more")) is .None
+    dismiss_card(mut st, 1u64)
+    let _ = tick_cards(mut st, 400u64)
+    assert st.pending_studio_dismiss.len() == 1u64 && st.pending_release_shots.is_empty()
+}

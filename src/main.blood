@@ -1302,6 +1302,7 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
                 state.cards[ci].icon_left = upload_card_icon(mut win, .ChevronLeft)
                 state.cards[ci].icon_close = upload_card_icon(mut win, .Close)
                 if state.cards[ci].status is .ScreenshotCopied {
+                    if !state.cards[ci].result.recording.is_empty() { state.cards[ci].preview_tex = upload_card_icon(mut win, .Video, COL_TINT) }
                     if state.cards[ci].result.folder { state.cards[ci].icon_folder = upload_card_icon(mut win, .Explorer) }
                     if state.cards[ci].result.retry { state.cards[ci].icon_done = upload_card_icon(mut win, .Warning, COL_ERR_TEXT) }
                     else { state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT) }

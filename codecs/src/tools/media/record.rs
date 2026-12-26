@@ -565,6 +565,8 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
         run_ffmpeg(&exe_worker, &merge_args, &|| false)
     });
 
+    // Free the stop event before the card waits for a reply.
+    drop(bar);
     let cleanup = |folder: &Path, output: &Path| {
         if let Ok(rd) = fs::read_dir(folder) {
             for entry in rd.flatten() {
@@ -600,8 +602,13 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             match move_new(&output, &dest_dir, &stem, ext) {
                 Ok(dest) => {
                     cleanup(&folder, &output);
-                    let title = if gif { "GIF saved" } else { "Recording saved" };
-                    let _ = report(title, &dest.to_string_lossy());
+                    if let Some(model) = recording_card(prefs, &dest, gif) {
+                        match dialog(model, None) {
+                            Ok((1, _)) => workflow::show_file(&dest, false)?,
+                            Ok((15, _)) => workflow::show_file(&dest, true)?,
+                            _ => (),
+                        }
+                    }
                     Ok(())
                 }
                 Err(e) => {
@@ -643,4 +650,27 @@ fn has_recorded_segments(folder: &Path) -> bool {
                 && entry.metadata().is_ok_and(|m| m.len() > 0)
         })
     })
+}
+
+fn recording_card(prefs: &Value, path: &Path, gif: bool) -> Option<Value> {
+    if prefs["Flows"][0]["Notify"] == false {
+        return None;
+    }
+    Some(json!({
+        "kind": "card", "recording": if gif { "GIF" } else { "MP4" },
+        "title": path.file_name()?.to_string_lossy(), "verb": "Saved", "folder": true
+    }))
+}
+
+#[test]
+fn recording_success_uses_result_card_only() {
+    for (name, gif) in [("clip.mp4", false), ("clip.gif", true)] {
+        let path = Path::new(name);
+        let model = recording_card(&json!({}), path, gif).unwrap();
+        assert_eq!(model["kind"], "card");
+        assert_eq!(model["title"], name);
+        assert_eq!(model["recording"], if gif { "GIF" } else { "MP4" });
+        assert!(model.get("buttons").is_none());
+        assert!(recording_card(&json!({"Flows":[{"Notify":false}]}), path, gif).is_none());
+    }
 }
