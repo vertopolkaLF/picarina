@@ -1,0 +1,524 @@
+namespace picarina
+
+// Compiled only into UI Lab. The model is local, and no shell side effects,
+// global hooks, job workers, settings writer or tool IPC are started here.
+fn lab_tabs() -> Vec<SettingsTab> { [.General, .Capture, .Hotkeys, .Viewer, .Convert, .Presets, .About] }
+
+fn lab_demo(label: str) -> Msg { .SetSearchQuery { query: label.clone() } }
+
+fn lab_icon(s: view AppState, icon: UiIcon) -> ui.ImageId { IconAtlas.get(s.icons, icon, .Secondary) }
+
+fn lab_label(mut v: ui.View<Msg>, key: str, label: str, color: u32 = COL_TEXT_SECONDARY) {
+    v.text(key, label, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(color)) }))
+}
+
+@inline
+fn lab_row(mut v: ui.View<Msg>, s: view AppState, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
+    let show = s.search_query == key
+    draw_grouped_card(mut v, key) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(18.0, 16.0), gap: 20.0 }) { mut v =>
+            v.col("source", ui.Box { w: .Fixed { pt: 185.0 }, h: .Hug, gap: 5.0 }) { mut v =>
+                v.on_click(if show { .ClearSearch } else { .SetSearchQuery { query: key.clone() } })
+                v.text("title", title, v.style(ui.Style { font: font_row_title(), color: .Some(c_rgb(COL_TEXT)) }))
+                lab_label(mut v, "fn", key, COL_TEXT_MUTED)
+                v.row("link", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+                    lab_label(mut v, "count", if show { "Hide sources" } else { lab_count(key) }, COL_ACCENT)
+                    draw_icon_tex(mut v, "disclose", lab_icon(s, if show { .ArrowUp } else { .ChevronRight }), 12.0, 12.0)
+                }
+            }
+            v.col("variants", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v => body(mut v) }
+        }
+        if show {
+            draw_hairline(mut v, "border", 16.0)
+            lab_lines(mut v, key)
+        }
+    }
+}
+
+fn lab_lines(mut v: ui.View<Msg>, key: str) {
+    let lines = lab_sites(key)
+    v.col("references", ui.Box { w: .Fill, h: .Hug, gap: 7.0, pad: ui.Insets.all(16.0) }) { mut v =>
+        for i in 0u64..lines.len() {
+            let muted = lines[i].starts_with("    ")
+            lab_label(mut v, "ref_$i", lines[i], if muted { COL_TEXT_SECONDARY } else { COL_TINT })
+        }
+    }
+}
+
+fn lab_buttons(s: view AppState, mut v: ui.View<Msg>) {
+    let fx = s.btn_fx
+    lab_row(mut v, s, "draw_neon_pill_core", "Button") { mut v =>
+        v.row("text", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_btn_primary(mut v, fx, "primary", "Primary", lab_demo("draw_btn_primary"))
+            draw_btn_secondary(mut v, fx, "secondary", "Secondary", lab_demo("draw_btn_secondary"))
+            draw_btn_danger(mut v, fx, "danger", "Danger", lab_demo("draw_btn_danger"))
+            draw_btn_danger_solid(mut v, fx, "solid", "Danger solid", lab_demo("draw_btn_danger_solid"))
+        }
+        v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_shortcut_button(mut v, fx, "normal", "Shortcut", "Enter", true, false, lab_demo("draw_shortcut_button"))
+            draw_shortcut_button(mut v, fx, "alt", "Shortcut", "Esc", false, false, lab_demo("draw_shortcut_button"))
+            draw_shortcut_button(mut v, fx, "small", "Compact", "", true, true, lab_demo("draw_shortcut_button"))
+            draw_shortcut_button(mut v, fx, "small_alt", "Compact", "", false, true, lab_demo("draw_shortcut_button"))
+        }
+        v.row("round", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_round_button(mut v, fx, "next", lab_icon(s, .ChevronRight), lab_demo("draw_round_button"))
+            draw_delete_button(mut v, s, "delete", 28.0, lab_demo("draw_delete_button"))
+            lab_label(mut v, "caption", "Round and delete")
+        }
+    }
+    lab_row(mut v, s, "draw_icon_btn", "Icon button") { mut v =>
+        v.row("icons", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
+            draw_icon_btn(mut v, "edit", lab_icon(s, .Edit), false, lab_demo("draw_icon_btn"))
+            draw_icon_btn(mut v, "remove", lab_icon(s, .Trash), true, lab_demo("draw_icon_btn"))
+            lab_label(mut v, "caption", "Standard and destructive hover")
+        }
+    }
+    lab_row(mut v, s, "draw_win_ctrl_btn", "Window button") { mut v =>
+        v.row("controls", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
+            draw_win_ctrl_btn(mut v, "min", lab_icon(s, .Minus), false, lab_demo("draw_win_ctrl_btn"))
+            draw_win_ctrl_btn(mut v, "close", lab_icon(s, .Close), true, lab_demo("draw_win_ctrl_btn"))
+            lab_label(mut v, "caption", "Minimize and close")
+        }
+    }
+    lab_row(mut v, s, "draw_nav_button", "Navigation button") { mut v =>
+        v.row("nav", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            v.col("active", ui.Box { w: .Fixed { pt: 172.0 }, h: .Hug }) { mut v =>
+                draw_nav_button(mut v, fx, s.icons, "regular", .General, true, 1u64, 172.0)
+            }
+            v.col("idle", ui.Box { w: .Fixed { pt: 145.0 }, h: .Hug }) { mut v =>
+                draw_nav_button(mut v, fx, s.icons, "compact", .Capture, false, 7u64, 145.0)
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_hotkey_action", "Hotkey action") { mut v =>
+        v.row("choices", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            draw_hotkey_action(s, mut v, "capture", .CaptureArea, 172.0)
+            draw_hotkey_action(s, mut v, "desktop", .CaptureDesktop, 185.0)
+        }
+    }
+    lab_row(mut v, s, "draw_quit_button", "Quit button") { mut v =>
+        draw_quit_button(mut v, fx, s.icons)
+    }
+    lab_row(mut v, s, "draw_shot_choice", "Capture action") { mut v =>
+        v.row("options", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_shot_choice(mut v, s.cards[0], "quick", "Copy", 6u32, false)
+            draw_shot_choice(mut v, s.cards[0], "flow", "Workflow", 1000u32, true)
+        }
+    }
+}
+
+fn lab_controls(s: view AppState, mut v: ui.View<Msg>) {
+    let fx = s.btn_fx
+    lab_row(mut v, s, "draw_pill_switch", "Switch") { mut v =>
+        v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: 18.0, align: .Center }) { mut v =>
+            draw_pill_switch(mut v, fx, "a", s.config.background_chooser, .ToggleBackgroundChooser)
+            draw_pill_switch(mut v, fx, "b", !s.config.background_chooser, .ToggleBackgroundChooser)
+            lab_label(mut v, "caption", "Toggle either switch")
+        }
+    }
+    lab_row(mut v, s, "draw_stepper", "Stepper") { mut v =>
+        draw_stepper(mut v, fx, s.icons, "step", "${s.config.card_duration_secs} s", .AdjustCardDuration { delta: -1i32 }, .AdjustCardDuration { delta: 1i32 })
+    }
+    lab_row(mut v, s, "draw_smooth_slider", "Slider") { mut v =>
+        v.row("range", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            draw_smooth_slider(mut v, "slider", s.converter.quality.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 100.0, step: 1.0, width: 260.0 }) { x => .ConverterSetQuality { value: x.to_u8() } }
+            lab_label(mut v, "value", "${s.converter.quality}%")
+        }
+    }
+    lab_row(mut v, s, "draw_text_input", "Text field") { mut v =>
+        v.row("fields", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            capture_text_box(mut v, s.capture_options, 0u64, capture_value(s.capture_options, "Name"), 212.0)
+            v.row("number", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                capture_text_box(mut v, s.capture_options, 1u64, capture_value(s.capture_options, "Delay"), 82.0)
+            }
+            lab_label(mut v, "kind", "Text and number")
+        }
+    }
+    lab_row(mut v, s, "capture_dropdown", "Dropdown") { mut v =>
+        capture_dropdown(s, mut v, capture_value(s.capture_options, "ColorFormat"), 200.0, .Edit { index: 2u64 })
+    }
+    lab_row(mut v, s, "draw_format_selector", "Segmented selector") { mut v =>
+        let w = v.width() - 300.0
+        let rail = FormatRail { owner: .Converter, width: w, left: lab_icon(s, .ChevronLeft), right: lab_icon(s, .ChevronRight), offset: s.converter.format_scroll }
+        v.col("rails", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 10.0 }) { mut v =>
+            draw_output_formats(mut v, "format", rail, s.converter.output_format) { format => .ConverterSetFormat { format } }
+            let labels: Vec<str> = ["Image", "Text", "File"]
+            let compact = FormatRail { owner: .Card { id: 1u64 }, width: w }
+            draw_format_selector(mut v, "compact", compact, labels.view_of(), s.cards[0].shot_menu.clipboard, false) { index =>
+                .ShotMenuEdit { card_id: 1u64, edit: .Clipboard { index } }
+            }
+            draw_format_selector(mut v, "disabled", rail, labels.view_of(), 1u64, true) { _ => .Noop }
+        }
+    }
+}
+
+fn lab_keys(s: view AppState, mut v: ui.View<Msg>) {
+    lab_row(mut v, s, "draw_recording_key", "Recording key") { mut v =>
+        v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            draw_recording_key(mut v, "regular", "Ctrl", false, 1.0, true)
+            draw_recording_key(mut v, "compact", "Ctrl", true, 1.0, true)
+            draw_recording_key(mut v, "release", "Ctrl", false, 0.55, false)
+        }
+    }
+    lab_row(mut v, s, "draw_keycap", "Keycap") { mut v =>
+        v.row("samples", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+            draw_keycap(mut v, "key", "Ctrl")
+            draw_keycap(mut v, "accent", "Alt", true)
+            draw_keycap(mut v, "lit", "V", true, 1.0)
+            draw_keycap(mut v, "small", "Shift", false, 0.0, true)
+            draw_keycap(mut v, "small_lit", "C", true, 1.0, true)
+        }
+    }
+    lab_row(mut v, s, "draw_micro_keycap", "Micro keycap") { mut v =>
+        v.row("micro", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            draw_micro_keycap(mut v, "key", "Enter")
+            draw_micro_keycap(mut v, "other", "Mouse", false)
+        }
+    }
+    lab_row(mut v, s, "draw_binding_keycaps", "Shortcut group") { mut v =>
+        draw_binding_keycaps(mut v, "plain", MOD_CTRL | MOD_ALT, 86u16, 0u8, false)
+        draw_binding_keycaps(mut v, "well", MOD_CTRL | MOD_SHIFT, 83u16, 0u8, false, false, true)
+        draw_binding_keycaps(mut v, "live", MOD_CTRL | MOD_SHIFT, 65u16, 0u8, false, true, true)
+    }
+}
+
+fn lab_patterns(s: view AppState, mut v: ui.View<Msg>) {
+    lab_row(mut v, s, "draw_setting_row", "Setting row") { mut v =>
+        draw_setting_row(mut v, "plain", s.icons, .Hotkeys, "Keyboard shortcuts", "") { mut v =>
+            draw_binding_keycaps(mut v, "combo", MOD_CTRL, 80u16, 0u8, false)
+        }
+        draw_hairline(mut v, "rule")
+        draw_setting_row(mut v, "caption", s.icons, .CaptureArea, "Selection", "Secondary description") { mut v =>
+            draw_pill_switch(mut v, s.btn_fx, "value", s.config.background_chooser, .ToggleBackgroundChooser)
+        }
+    }
+    lab_row(mut v, s, "draw_grouped_card", "Grouped card") { mut v =>
+        draw_grouped_card(mut v, "sample") { mut v =>
+            for i in 0u64..2u64 {
+                if i > 0u64 { draw_hairline(mut v, "divide", 16.0) }
+                v.row("item_$i", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(16.0) }) { mut v =>
+                    lab_label(mut v, "title", if i == 0u64 { "First row" } else { "Second row" })
+                }
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_hairline", "Divider") { mut v =>
+        draw_hairline(mut v, "full", 0.0)
+        draw_hairline(mut v, "inset")
+    }
+    lab_row(mut v, s, "draw_section_heading", "Section heading") { mut v =>
+        draw_section_heading(mut v, "heading", "Output format")
+    }
+    lab_row(mut v, s, "draw_status_dot", "Status indicator") { mut v =>
+        v.row("states", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }) { mut v =>
+            let colors: Vec<u32> = [COL_OK, COL_WARN, COL_ERR, COL_ACCENT]
+            let titles: Vec<str> = ["Success", "Warning", "Error", "Info"]
+            for i in 0u64..colors.len() {
+                draw_status_dot(mut v, "dot_$i", c_rgb(colors[i]))
+                lab_label(mut v, "status_$i", titles[i])
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_settings_notice", "Inline notice") { mut v =>
+        for i in 0u64..2u64 {
+            let demo = AppState.new(default_config())
+            demo.status_toast_error = i == 1u64
+            demo.status_toast = if i == 0u64 { "Example completed" } else { "Example failed" }
+            v.col("notice_$i", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                draw_settings_notice(demo, mut v)
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_studio_field", "Dialog fields") { mut v =>
+        let d = s.dialogs[0]
+        draw_studio_field(mut v, s.btn_fx, d, 3u64)
+        draw_studio_field(mut v, s.btn_fx, d, 4u64)
+        draw_studio_field(mut v, s.btn_fx, d, 5u64)
+    }
+    lab_row(mut v, s, "draw_capture_picker", "Option picker") { mut v =>
+        draw_btn_secondary(mut v, s.btn_fx, "open", "Show picker", .CaptureOption { action: .Edit { index: 2u64 } })
+    }
+    lab_row(mut v, s, "draw_studio_dialog", "Form dialog") { mut v =>
+        draw_btn_secondary(mut v, s.btn_fx, "open", "Show sample form", .OpenResetConfirm)
+    }
+}
+
+fn lab_cards(s: view AppState, mut v: ui.View<Msg>) {
+    let titles: Vec<str> = ["Screenshot", "Progress", "Completed", "Error", "Empty", "Format chooser", "Saved", "Recognized text", "Retry copy"]
+    lab_row(mut v, s, "draw_card_window", "Notification card") { mut v =>
+        for i in 0u64..titles.len() {
+            let card = s.cards[i]
+            lab_label(mut v, "kind_$i", titles[i])
+            v.col("preview_$i", ui.Box { w: .Fixed { pt: CARD_WIDTH_PT }, h: .Fixed { pt: card_window_height(card) } }) { mut v =>
+                draw_card_window(s, card.id, mut v)
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_shot_menu", "Capture menu") { mut v =>
+        v.col("menu", ui.Box { w: .Fixed { pt: SHOT_MENU_WIDTH }, h: .Fixed { pt: shot_menu_height(s.cards[9].shot_menu) - 82.0 }, gap: 10.0 }) { mut v =>
+            draw_shot_menu(mut v, s.btn_fx, s.cards[9])
+        }
+    }
+}
+
+fn lab_icons(s: view AppState, mut v: ui.View<Msg>) {
+    lab_row(mut v, s, "draw_brand_mark", "Brand mark") { mut v =>
+        v.row("brand", ui.Box { w: .Fill, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
+            draw_brand_mark(mut v, "small", s.app_icon_tex, 24.0)
+            draw_brand_mark(mut v, "large", s.app_icon_tex, 44.0)
+        }
+    }
+    lab_row(mut v, s, "draw_postcards", "Image stack") { mut v =>
+        draw_postcards(mut v, s.postcards_tex, 100.0)
+    }
+    lab_row(mut v, s, "draw_crop_preview", "Crop preview") { mut v =>
+        if s.converter.preview_tex.raw != 0u32 {
+            draw_crop_preview(mut v, ui.Size { w: 200.0, h: 120.0 }, s.converter)
+        }
+    }
+    lab_row(mut v, s, "draw_icon_tile", "Icon tile") { mut v =>
+        let icons = all_ui_icons()
+        for row in 0u64..((icons.len() + 7u64) / 8u64) {
+            v.row("row_$row", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+                for col in 0u64..8u64 {
+                    let i = row * 8u64 + col
+                    if i < icons.len() { draw_icon_tile(mut v, "tile_$i", s.icons, icons[i]) }
+                }
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_icon_tex", "Icon") { mut v =>
+        let icons = all_ui_icons()
+        let tones = icon_tones()
+        for t in 0u64..tones.len() {
+            let tone = tones[t]
+            lab_label(mut v, "tone_$t", "$tone")
+            for row in 0u64..((icons.len() + 15u64) / 16u64) {
+                v.row("row_${t}_$row", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                    for col in 0u64..16u64 {
+                        let i = row * 16u64 + col
+                        if i < icons.len() { draw_icon_tex(mut v, "icon_$i", IconAtlas.get(s.icons, icons[i], tone), 20.0, 18.0) }
+                    }
+                }
+            }
+        }
+    }
+    lab_row(mut v, s, "draw_icon_crossfade", "Icon crossfade") { mut v =>
+        v.row("tones", ui.Box { w: .Fill, h: .Hug, gap: 15.0 }) { mut v =>
+            for i in 0u64..5u64 {
+                draw_icon_crossfade(mut v, "fade_$i", IconAtlas.get(s.icons, .CaptureArea, .Muted), IconAtlas.get(s.icons, .CaptureArea, .Primary), i.to_f32() / 4.0, 26.0, 24.0)
+            }
+        }
+    }
+}
+
+fn lab_audit(mut v: ui.View<Msg>) {
+    let keys: Vec<str> = ["buttons", "audit", "other", "native"]
+    let titles: Vec<str> = ["Button implementations", "Direct interaction handlers", "Other renderers and compositions", "Win32 call sites"]
+    lab_label(mut v, "help", "Review candidates only. Direct handlers may be intentional. Counts exclude tests and lab code.", COL_WARN_TEXT)
+    for i in 0u64..keys.len() {
+        draw_section_heading(mut v, "title_$i", titles[i])
+        draw_grouped_card(mut v, "report_$i") { mut v => lab_lines(mut v, keys[i]) }
+    }
+}
+
+fn lab_shell(s: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
+    sh.window_with(.Settings, "Picarina UI Lab", ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size.new(966.0, 744.0), min: .Some(ui.app.Size.new(820.0, 500.0)), close: .Hide, visible: s.settings_visible }
+        theme: .Dark
+    })
+    sh.on_close(.HideSettings)
+    sh.on_change { w => if w.focused { .Noop } else { .CommitCaptureInput } }
+}
+
+fn lab_view(id: WinId, s: AppState, mut v: ui.View<Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(c_rgb(COL_SHELL)) })
+    let labels: Vec<str> = ["Buttons", "Controls", "Keycaps", "Patterns", "Cards", "Icons", "Audit"]
+    let tabs = lab_tabs()
+    let selected = 0u64
+    for i in 0u64..tabs.len() { if tabs[i] == s.active_tab { selected = i } }
+    v.stack("lab", ui.Box { w: .Fill, h: .Fill, style: bg }) { mut v =>
+        v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            v.row("header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                draw_brand_mark(mut v, "mark", s.app_icon_tex, 28.0)
+                v.text("heading", "UI Lab", v.style(ui.Style { font: font_page_title(), color: .Some(c_rgb(COL_TEXT)) }))
+                v.spacer("space", .Fill, .Fill)
+                lab_label(mut v, "hint", "Select a component name to inspect its implementation and call sites.")
+            }
+            draw_format_selector(mut v, "tabs", FormatRail { owner: .Capture, width: v.width() - 48.0 }, labels.view_of(), selected, false) { index =>
+                .SelectTab { tab: tabs[index] }
+            }
+            v.scroll("scroll_$selected", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 12.0, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
+                    match s.active_tab {
+                        .General => lab_buttons(s, mut v)
+                        .Capture => lab_controls(s, mut v)
+                        .Hotkeys => lab_keys(s, mut v)
+                        .Viewer => lab_patterns(s, mut v)
+                        .Convert => lab_cards(s, mut v)
+                        .Presets => lab_icons(s, mut v)
+                        .About => lab_audit(mut v)
+                    }
+                }
+            }
+            v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
+                draw_status_dot(mut v, "dot", c_rgb(COL_OK))
+                lab_label(mut v, "status", if s.status_toast.is_empty() { "Sandbox" } else { s.status_toast.clone() })
+                v.spacer("push", .Fill, .Fill)
+                draw_btn_secondary(mut v, s.btn_fx, "reset", "Reset examples", .ConfirmResetSettings)
+            }
+        }
+        if s.capture_options.picker is .Some(_) { draw_capture_picker(s, mut v) }
+        if s.confirm_reset_open {
+            let backdrop = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(c_rgb(0u32, 0.65)) })
+            let border = v.style(ui.Style { radius: 16.0, clip_children: true, border: .Some(c_rgb(COL_BORDER_STRONG)), border_w: 1.0 })
+            v.col("overlay", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center, style: backdrop }) { mut v =>
+                v.col("example", ui.Box { w: .Fixed { pt: v.width() * 0.76 }, h: .Fixed { pt: std.num.min<f32>(v.height() - 52.0, 472.0) }, style: border }) { mut v =>
+                    draw_studio_dialog(s, s.dialogs[0].id, mut v)
+                }
+            }
+        }
+    }
+}
+
+fn lab_reset(mut s: AppState) {
+    s.config = default_config()
+    s.converter = ManualConverterState {}
+    s.converter.decoded_dims = (800u32, 480u32)
+    s.converter.frame.crop_percent = 75u32
+    s.search_query = ""
+    s.status_toast = ""
+    s.confirm_reset_open = false
+    let c = CaptureOptions { ready: true }
+    c.fields.push(capture_field("", "Name", "Example", .Text))
+    c.fields.push(capture_field("", "Delay", "Seconds", .Number, 1i32, 300i32))
+    c.fields.push(capture_field("", "ColorFormat", "Color format", .Choice))
+    c.data.values.push(CaptureValue { key: "Name", value: "" })
+    c.data.values.push(CaptureValue { key: "Delay", value: "3" })
+    c.data.values.push(CaptureValue { key: "ColorFormat", value: "HEX" })
+    s.capture_options = move c
+    s.cards.clear()
+    let statuses: Vec<CardStatus> = [
+        .ScreenshotCopied,
+        .Running { target_label: "PNG", progress: 0.6 },
+        .Done { target_label: "WebP", output_path: "", output_size: 70000u64 },
+        .Error { message: "Unsupported file format", is_no_image: false },
+        .Error { message: "", is_no_image: true },
+        .ChoosingFormat { selected_idx: 0u64, allow_file_option: true },
+        .ScreenshotCopied, .ScreenshotCopied, .ScreenshotCopied, .ScreenshotCopied
+    ]
+    while !statuses.is_empty() {
+        let status = try { statuses.remove(0u64)? } catch { _ => break }
+        let id = s.cards.len() + 1u64
+        s.cards.push(ProgressCard { id, status: move status, stem: "Example", src_dims: (1280u32, 720u32),
+            entrance_ms: 1000u64, src_size: 120000u64, has_capture: id == 1u64 || id >= 7u64, should_paste: false, progress_anim: ui.motion.rest(0.6) })
+    }
+    s.cards[6].result = StudioRequest { folder: true, verb: "Saved" }
+    s.cards[7].result = StudioRequest { text: true, verb: "Text copied" }
+    s.cards[8].result = StudioRequest { retry: true, verb: "Could not copy" }
+    s.cards[9].shot_menu = ShotMenu { open: true, profiles: [ShotProfile { id: 0u32, name: "Default" }, ShotProfile { id: 1u32, name: "Review" }] }
+    s.hk_editor.action_kind = .CaptureArea
+    s.dialogs.clear()
+    s.next_card_id = 11u64
+    open_studio_dialog(mut s, "", StudioForm {
+        kind: "form", title: "Example dialog", body: "Changes stay in UI Lab.", width: 520u32, height: 360u32
+        fields: [
+            StudioField { kind: "input", label: "Name", value: "Sample", choices: [] },
+            StudioField { kind: "switch", label: "Show preview", value: "true", choices: [] },
+            StudioField { kind: "choice", label: "Format", value: "0", choices: ["PNG", "WebP", "JPEG"] },
+            StudioField { kind: "label", label: "Progress and color sample", value: "", choices: [] },
+            StudioField { kind: "progress", min: 35i32, max: 100i32, label: "", value: "", choices: [] },
+            StudioField { kind: "sample", min: 0x263758i32, max: 0xB5D2FFi32, label: "Sample", value: "", choices: [] }
+        ]
+        buttons: ["Cancel", "Apply"]
+    })
+}
+
+fn lab_update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .BtnClick { btn_id, action } => {
+            btn_fx_click(mut s.btn_fx, btn_id)
+            lab_update(mut s, Box.take(mut action), mut cmds)
+        }
+        .ConfirmResetSettings => lab_reset(mut s)
+        .QuitApp => s.status_toast = "draw_quit_button"
+        .DismissToast => s.status_toast = "Dismiss notice"
+        .SelectTab { tab } => {
+            s.search_query = ""
+            s.status_toast = ""
+            update_app(mut s, .SelectTab { tab }, mut cmds)
+        }
+        .SetEditorActionKind { kind } => s.hk_editor.action_kind = kind
+        .CardConfirmSelection { .. } => s.status_toast = "Format selected"
+        .SetSearchQuery { query } => {
+            if !lab_count(query).is_empty() { s.search_query = query.clone() }
+            s.status_toast = move query
+        }
+        .ShotAction { action, .. } => s.status_toast = "Capture action $action"
+        .CardDismiss { card_id } => {
+            if find_card_index(s, card_id) is .Some(i) { s.cards[i].shot_menu = ShotMenu {} }
+            s.status_toast = "Card dismissed"
+        }
+        .CardClickBody { .. } | .CardCancel { .. } | .CardBeginRename { .. } => s.status_toast = "Card action"
+        .ShotMenuEdit { card_id, edit: .Clipboard { index } } => {
+            if find_card_index(s, card_id) is .Some(i) { s.cards[i].shot_menu.clipboard = index }
+        }
+        .ShotMenuEdit { edit: .Apply, .. } => s.status_toast = "Run actions"
+        .ShotMenuEdit { card_id, edit } => {
+            if card_id == 10u64 && edit is .Back && !s.cards[9].shot_menu.custom { s.status_toast = "Back"; return }
+            if edit is .Open {
+                // Keep the row order stable instead of restacking notifications.
+                if find_card_index(s, card_id) is .Some(i) {
+                    s.cards[i].shot_menu = ShotMenu { open: true, profiles: [
+                        ShotProfile { id: 0u32, name: "Default" }, ShotProfile { id: 1u32, name: "Review" },
+                        ShotProfile { id: 2u32, name: "Archive" }, ShotProfile { id: 3u32, name: "Reference" }
+                    ] }
+                }
+            } else { edit_shot_menu(mut s, card_id, edit) }
+        }
+        .StudioDialog { id, action } => {
+            if action is .Minimize { s.confirm_reset_open = false; return }
+            edit_studio_dialog(mut s, id, action)
+            if action is .Answer { code } { s.confirm_reset_open = false; s.status_toast = "Dialog response $code" }
+            s.dialogs[0].reply = 0u32
+        }
+        other => update_app(mut s, move other, mut cmds)
+    }
+}
+
+pub fn run_ui_lab() -> u8 needs { std.sys.Fs, ui.WindowHost, Win32Sys } {
+    let state = AppState.new(default_config())
+    lab_reset(mut state)
+    let runner = ui.app.Runner.open<WinId, Msg>()
+    defer runner.close()
+    runner.set_fonts(bundled_fonts())
+    while runner.next(mut state, lab_shell, lab_view, lab_update) {
+        if !state.settings_visible || state.quit_requested { break }
+        let dirty = sync_window_assets(mut state, mut runner)
+        if !state.cards[0].card_icons_uploaded && IconAtlas.is_loaded(state.icons) {
+            state.dialogs[0].close_icon = lab_icon(state, .Close)
+            state.dialogs[0].minus_icon = lab_icon(state, .Minus)
+            state.converter.preview_tex = state.postcards_tex
+            for i in 0u64..state.cards.len() {
+                state.cards[i].icon_folder = lab_icon(state, .Explorer)
+                state.cards[i].icon_pencil = lab_icon(state, .Edit)
+                state.cards[i].icon_delta = lab_icon(state, .ArrowDown)
+                state.cards[i].icon_chevron = lab_icon(state, .ChevronRight)
+                state.cards[i].icon_left = lab_icon(state, .ChevronLeft)
+                state.cards[i].icon_close = lab_icon(state, .Close)
+                state.cards[i].icon_warning = lab_icon(state, .Warning)
+                state.cards[i].icon_done = lab_icon(state, if state.cards[i].result.retry { .Warning } else { .CheckmarkCircle })
+                state.cards[i].preview_tex = state.app_icon_tex
+                state.cards[i].card_icons_uploaded = true
+            }
+            dirty = true
+        }
+        if dirty { runner.invalidate_all() }
+    }
+    0u8
+}
+
+namespace uilab
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, picarina.Win32Sys } { picarina.run_ui_lab() }
+}
