@@ -9,6 +9,7 @@ pub struct StudioRequest {
     profile: u64 = 0u64
     ask: bool = false
     retry: bool = false
+    missing: bool = false
     folder: bool = false
     text: bool = false
     w: u32 = 0u32

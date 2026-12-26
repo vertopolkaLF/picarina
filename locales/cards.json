@@ -1,0 +1,62 @@
+{
+  "cards.filename": {
+    "en": "File name",
+    "ru": "Имя файла"
+  },
+  "cards.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "cards.confirm": {
+    "en": "Save",
+    "ru": "Сохранить"
+  },
+  "cards.paste": {
+    "en": "Paste",
+    "ru": "Вставить"
+  },
+  "cards.pasted": {
+    "en": "Pasted as file",
+    "ru": "Вставлено как файл"
+  },
+  "cards.saved": {
+    "en": "Saved next to source",
+    "ru": "Сохранено рядом с оригиналом"
+  },
+  "cards.cancelled": {
+    "en": "Cancelled",
+    "ru": "Отменено"
+  },
+  "cards.preparing": {
+    "en": "Preparing file",
+    "ru": "Подготовка файла"
+  },
+  "cards.converting": {
+    "en": "Converting to {target}",
+    "ru": "Конвертация в {target}"
+  },
+  "cards.empty": {
+    "en": "No image on the clipboard",
+    "ru": "В буфере нет изображения"
+  },
+  "cards.copy_hint": {
+    "en": "Copy an image or image file and try again.",
+    "ru": "Скопируйте картинку или файл и повторите попытку."
+  },
+  "cards.bytes": {
+    "en": "{size} B",
+    "ru": "{size} Б"
+  },
+  "cards.kb": {
+    "en": "{whole}.{frac} KB",
+    "ru": "{whole},{frac} КБ"
+  },
+  "cards.mb": {
+    "en": "{whole}.{frac} MB",
+    "ru": "{whole},{frac} МБ"
+  },
+  "cards.folder_error": {
+    "en": "Could not open the folder picker",
+    "ru": "Не удалось открыть окно выбора папки"
+  }
+}

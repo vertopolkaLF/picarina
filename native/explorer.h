@@ -33,7 +33,7 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
     };
     wchar_t value[MAX_PATH * 2 + 64];
     swprintf(value, ARRAYSIZE(value), L"\"%ls\",0", exe);
-    if (!menu_string(key, NULL, L"MUIVerb", L"Convert with Picarina") ||
+    if (!menu_string(key, NULL, L"MUIVerb", tr_shell_convert(pp_ui_lang())) ||
         !menu_string(key, NULL, L"Icon", value) ||
         !menu_string(key, NULL, L"MultiSelectModel", L"Document") ||
         !menu_string(key, NULL, L"SubCommands", L"")) return false;
@@ -75,7 +75,7 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
 static bool write_view_menu(HKEY key, const wchar_t *exe) {
     wchar_t value[MAX_PATH * 2 + 64];
     swprintf(value, ARRAYSIZE(value), L"\"%ls\",0", exe);
-    if (!menu_string(key, NULL, L"MUIVerb", L"View with Picarina") ||
+    if (!menu_string(key, NULL, L"MUIVerb", tr_shell_view(pp_ui_lang())) ||
         !menu_string(key, NULL, L"Icon", value) ||
         !menu_string(key, NULL, L"MultiSelectModel", L"Single")) return false;
     swprintf(value, ARRAYSIZE(value), L"\"%ls\" --view \"%%1\"", exe);
@@ -106,10 +106,14 @@ static bool verb_entries(HKEY root, const wchar_t *exe, int mode, unsigned count
                     ok = false;
                 continue;
             }
-            if (mode == -2 && !viewer) {
+            if (mode == -2) {
                 HKEY key;
                 if (result != ERROR_SUCCESS || RegOpenKeyExW(root, path, 0, KEY_READ, &key)) return false;
-                bool current = menu_current(key);
+                wchar_t caption[128];
+                DWORD bytes = sizeof(caption);
+                const wchar_t *expected = viewer ? tr_shell_view(pp_ui_lang()) : tr_shell_convert(pp_ui_lang());
+                bool current = !RegGetValueW(key, NULL, L"MUIVerb", RRF_RT_REG_SZ, NULL, caption, &bytes) &&
+                               !wcscmp(caption, expected) && (viewer || menu_current(key));
                 RegCloseKey(key);
                 if (!current) return false;
             }

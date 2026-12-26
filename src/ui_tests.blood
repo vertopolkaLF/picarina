@@ -1917,3 +1917,62 @@ test "Recording IPC presents a timed card without image actions or a modal" {
     let _ = tick_cards(mut st, 400u64)
     assert st.pending_studio_dismiss.len() == 1u64 && st.pending_release_shots.is_empty()
 }
+
+test "Russian screenshot actions and filenames survive the narrow notification layout" {
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    let request = StudioRequest { kind: "card", title: "Saved", verb: "Saved", folder: true,
+        w: 1024u32, h: 768u32, pw: 1u32, ph: 1u32 }
+    assert present_studio_card(mut st, "0123456789abcdef0123456789abcdef", move request, [0u8, 0u8, 0u8, 255u8])
+    assert capture_card_title(st.lang, st.cards[0]) == "Saved"
+    assert capture_card_text(st.lang, st.cards[0].result.verb) == "Сохранено"
+    present_card(mut st.cards[0])
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, CARD_WIDTH_PT, card_window_height(st.cards[0]))
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
+    let row = ui.key("card_1").child("surface").child("result")
+    let .Some(folder) = scene.rect_of(row.child("show_file")) else { assert false; return }
+    assert folder.x + folder.w < CARD_WIDTH_PT - CARD_INSET_PT
+    scene.close()
+}
+
+test "settings language buttons fit 740x520 and dispatch persistent choices" {
+    let st = AppState.new(default_config())
+    st.system_ru = true
+
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let search = settings_content_body_id().child("search")
+    let .Some(box) = scene.rect_of(search) else { assert false; return }
+    settings_input(mut scene, mut st, .Down { x: box.x + 14.0, y: box.y + 14.0 })
+    settings_input(mut scene, mut st, .Up { x: box.x + 14.0, y: box.y + 14.0 })
+    settings_input(mut scene, mut st, .Commit { text: "ЯзЫк" })
+    assert st.search_query == "ЯзЫк"
+    let row = settings_content_body_id().child("sec_behavior").child("behavior_card").child("row_lang").child("lang_opts")
+    for code in ["ru", "en", "auto"] {
+        let .Some(hit) = scene.rect_of(row.child("lang_$code")) else { assert false; return }
+        assert hit.w >= 52.0 && hit.x > 0.0 && hit.x + hit.w <= 740.0
+        assert hit.y > 0.0 && hit.y + hit.h <= 520.0
+        st.pending_language = false
+        st.pending_config_save = false
+        settings_input(mut scene, mut st, .Activate { id: row.child("lang_$code") })
+        assert st.config.language == code && st.pending_language && st.pending_config_save
+        assert st.lang == resolve_language(code, true)
+        assert import_config_json(export_config_json(st.config))?.language == code
+    }
+    scene.close()
+}
+
+test "settings search folds Cyrillic case and Yo and preserves preset names" {
+    assert settings_matches_search("  ЁЖ ", "ёжик")
+    assert settings_matches_search("еж", "Ёжик")
+    assert settings_row_matches_search("ЯЗЫК", tr_settings_general_language_title(.Ru), "", "")
+    assert !settings_matches_search("ШРИФТ", "Язык")
+    let cfg = default_config()
+    assert preset_display_name(.Ru, cfg.presets[1]) == "Аватар"
+    assert cfg.presets[1].name == "Avatar"
+    cfg.presets[1].name = "My avatar"
+    assert settings_preset_action_label(.Ru, cfg, .PastePreset { id: 2u64 }) == tr_settings_presets_action_paste(.Ru, "My avatar")
+}

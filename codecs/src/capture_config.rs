@@ -50,9 +50,25 @@ fn flatten(template: &Value, src: &Value) -> Vec<Value> {
 type Result<T> = std::result::Result<T, String>;
 
 fn patch(dst: &mut Value, template: &Value, values: &Value) -> Result<()> {
-    for pair in values.as_array().ok_or("Missing settings")? {
-        let key = pair["key"].as_str().ok_or("Missing key")?;
-        let raw = pair["value"].as_str().ok_or("Missing value")?;
+    for pair in
+        values
+            .as_array()
+            .ok_or(crate::localized::tr_capture_validation_missing_settings(
+                crate::ui_lang(),
+            ))?
+    {
+        let key =
+            pair["key"]
+                .as_str()
+                .ok_or(crate::localized::tr_capture_validation_missing_key(
+                    crate::ui_lang(),
+                ))?;
+        let raw =
+            pair["value"]
+                .as_str()
+                .ok_or(crate::localized::tr_capture_validation_missing_value(
+                    crate::ui_lang(),
+                ))?;
         let (field, expected) = if let Some((outer, inner)) = key.split_once('.') {
             (&mut dst[outer][inner], &template[outer][inner])
         } else {
@@ -60,9 +76,18 @@ fn patch(dst: &mut Value, template: &Value, values: &Value) -> Result<()> {
         };
         *field = match expected {
             Value::String(_) => json!(raw),
-            Value::Bool(_) => json!(raw.parse::<bool>().map_err(|_| format!("Invalid {key}"))?),
-            Value::Number(_) => json!(raw.parse::<i32>().map_err(|_| format!("Invalid {key}"))?),
-            _ => return Err(format!("Unknown option {key}")),
+            Value::Bool(_) => json!(raw.parse::<bool>().map_err(|_| {
+                crate::localized::tr_capture_validation_invalid(crate::ui_lang(), key)
+            })?),
+            Value::Number(_) => json!(raw.parse::<i32>().map_err(|_| {
+                crate::localized::tr_capture_validation_invalid(crate::ui_lang(), key)
+            })?),
+            _ => {
+                return Err(crate::localized::tr_capture_validation_unknown(
+                    crate::ui_lang(),
+                    key,
+                ))
+            }
         };
     }
     Ok(())
@@ -71,12 +96,17 @@ fn patch(dst: &mut Value, template: &Value, values: &Value) -> Result<()> {
 pub(crate) fn read(root: &Path) -> Result<Value> {
     let mut data: Value = match fs::read(root.join("Capture.json")) {
         Ok(bytes) => serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
-            .map_err(|_| "Invalid Capture.json")?,
+            .map_err(|_| {
+                crate::localized::tr_capture_validation_invalid_capture_json(crate::ui_lang())
+            })?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(e) => return Err(e.to_string()),
     };
     if !data.is_object() {
-        return Err("Invalid capture preferences".into());
+        return Err(
+            crate::localized::tr_capture_validation_invalid_capture_preferences(crate::ui_lang())
+                .into(),
+        );
     }
     // Migrate before both the settings form and the recorder apply defaults.
     if data["AudioMode"].is_null() && data["Audio"].as_str().is_some_and(|s| !s.is_empty()) {
@@ -88,18 +118,30 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
     let flows = data["Flows"]
         .as_array_mut()
         .filter(|f| (4..=257).contains(&f.len()))
-        .ok_or("Incomplete capture workflows")?;
+        .ok_or(
+            crate::localized::tr_capture_validation_incomplete_capture_workflows(crate::ui_lang()),
+        )?;
     let mut ids = std::collections::HashSet::new();
     for (i, f) in flows.iter_mut().enumerate() {
         if !f.is_object() {
-            return Err("Invalid workflow".into());
+            return Err(
+                crate::localized::tr_capture_validation_invalid_workflow(crate::ui_lang()).into(),
+            );
         }
         if i < 4 {
             f["Id"] = json!(i);
         }
-        let id = f["Id"].as_u64().ok_or("Missing workflow ID")?;
+        let id =
+            f["Id"]
+                .as_u64()
+                .ok_or(crate::localized::tr_capture_validation_missing_workflow_id(
+                    crate::ui_lang(),
+                ))?;
         if id > 60000 || !ids.insert(id) {
-            return Err("Invalid workflow ID".into());
+            return Err(crate::localized::tr_capture_validation_invalid_workflow_id(
+                crate::ui_lang(),
+            )
+            .into());
         }
     }
     Ok(data)
@@ -175,7 +217,7 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
     if !Path::new(data["Folder"].as_str().unwrap_or("")).is_absolute()
         || data["Pattern"].as_str().unwrap_or("").trim().is_empty()
     {
-        return Err("Enter a full capture folder and filename pattern.".into());
+        return Err(crate::localized::tr_capture_validation_enter_a_full_capture_folder_and_filename_pattern(crate::ui_lang()).into());
     }
     let template = blank();
     let mut profiles = vec![];
@@ -183,9 +225,13 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
     let items = model["flows"]
         .as_array()
         .filter(|f| (4..=257).contains(&f.len()))
-        .ok_or("Invalid workflows")?;
+        .ok_or(crate::localized::tr_capture_validation_invalid_workflows(
+            crate::ui_lang(),
+        ))?;
     for item in items {
-        let id = item["id"].as_u64().ok_or("Missing workflow ID")?;
+        let id = item["id"].as_u64().ok_or(
+            crate::localized::tr_capture_validation_missing_workflow_id(crate::ui_lang()),
+        )?;
         let mut flow = data["Flows"]
             .as_array()
             .unwrap()
@@ -196,12 +242,18 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
         patch(&mut flow, &template, &item["values"])?;
         let name = flow["Name"].as_str().unwrap_or("").trim().to_owned();
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-            return Err(format!("Workflow {id} needs a name (1 to 64 characters)."));
+            return Err(crate::localized::tr_capture_validation_name(
+                crate::ui_lang(),
+                &id.to_string(),
+            ));
         }
         flow["Name"] = json!(name);
         let folder = flow["Folder"].as_str().unwrap_or("");
         if !folder.is_empty() && !Path::new(folder).is_absolute() {
-            return Err(format!("Choose a full folder path for {name}."));
+            return Err(crate::localized::tr_capture_validation_folder(
+                crate::ui_lang(),
+                &name,
+            ));
         }
         if flow["RunApp"] == true {
             let file = Path::new(flow["ExternalApp"].as_str().unwrap_or(""));
@@ -211,13 +263,19 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
                     .extension()
                     .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
             {
-                return Err(format!("Choose an executable for {name}."));
+                return Err(crate::localized::tr_capture_validation_app(
+                    crate::ui_lang(),
+                    &name,
+                ));
             }
         }
         if flow["ApplyWatermark"] == true
             && flow["Watermark"].as_str().unwrap_or("").trim().is_empty()
         {
-            return Err(format!("Enter watermark text for {name}."));
+            return Err(crate::localized::tr_capture_validation_watermark(
+                crate::ui_lang(),
+                &name,
+            ));
         }
         if id != 0 {
             names.push_str(&format!("{id}={name}\r\n"));
@@ -264,7 +322,12 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
             )
         } == 0
         {
-            return Err("Could not update quick capture settings".into());
+            return Err(
+                crate::localized::tr_capture_validation_could_not_update_quick_capture_settings(
+                    crate::ui_lang(),
+                )
+                .into(),
+            );
         }
     }
     Ok(())
@@ -276,9 +339,12 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
 #[no_mangle]
 pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: usize) -> i64 {
     let response = std::panic::catch_unwind(|| -> Result<Vec<u8>> {
-        let input = std::str::from_utf8(std::slice::from_raw_parts(input, len))
-            .map_err(|_| "Invalid settings text")?;
-        let base = std::env::var_os("LOCALAPPDATA").ok_or("No local profile")?;
+        let input = std::str::from_utf8(std::slice::from_raw_parts(input, len)).map_err(|_| {
+            crate::localized::tr_capture_validation_invalid_settings_text(crate::ui_lang())
+        })?;
+        let base = std::env::var_os("LOCALAPPDATA").ok_or(
+            crate::localized::tr_capture_validation_no_local_profile(crate::ui_lang()),
+        )?;
         let root = Path::new(&base).join("Picarina");
         let data = read(&root)?;
         if commit == 0 {
@@ -287,11 +353,18 @@ pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: u
         save(
             &root,
             data,
-            &serde_json::from_str(input).map_err(|_| "Invalid capture draft")?,
+            &serde_json::from_str(input).map_err(|_| {
+                crate::localized::tr_capture_validation_invalid_capture_draft(crate::ui_lang())
+            })?,
         )?;
         Ok(vec![])
     })
-    .unwrap_or_else(|_| Err("Invalid capture settings".into()));
+    .unwrap_or_else(|_| {
+        Err(
+            crate::localized::tr_capture_validation_invalid_capture_settings(crate::ui_lang())
+                .into(),
+        )
+    });
     let (bytes, sign) = match response {
         Ok(v) => (v, 1),
         Err(msg) => (msg.into_bytes(), -1),
@@ -315,9 +388,16 @@ mod tests {
         let pairs = draft["values"].as_array_mut().unwrap();
         let mode = pairs.iter_mut().find(|p| p["key"] == "AudioMode").unwrap();
         mode["value"] = json!("none");
+        let separate = pairs
+            .iter_mut()
+            .find(|p| p["key"] == "SeparateAudio")
+            .unwrap();
+        assert_eq!(separate["value"], "false");
+        separate["value"] = json!("true");
         save(&root, data, &draft).unwrap();
         let saved = read(&root).unwrap();
         assert_eq!(saved["AudioMode"], "none");
+        assert_eq!(saved["SeparateAudio"], true);
         assert_eq!(saved["Audio"], "USB");
         assert_eq!(saved["Resolution"], "native");
         assert_eq!(saved["VideoCodec"], "h264");

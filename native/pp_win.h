@@ -2,7 +2,11 @@
 #define PP_WIN_H
 
 #include <stdint.h>
+#include "localized.h"
 #include <stddef.h>
+
+int32_t pp_win_system_ru(void);
+int32_t pp_win_set_ui_lang(int32_t ru);
 
 typedef int32_t (*OcrEmit)(void *, uint32_t, const float *, const uint16_t *, size_t);
 int32_t pp_viewer_qr(const uint8_t *gray, uint32_t w, uint32_t h, uint16_t *out, size_t capacity);

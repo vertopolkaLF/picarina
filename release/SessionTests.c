@@ -15,6 +15,8 @@ static int child(const char *handle) {
     CHECK(pp_win_attach_session(strtoull(handle, NULL, 10)));
     uint8_t mode[2] = {0};
     CHECK(pp_win_load_session(mode, sizeof(mode)) == 2);
+    CHECK(pp_win_set_ui_lang(mode[1] == 'w'));
+    CHECK(pp_ui_lang() == (mode[1] == 'w' ? PP_LANG_RU : PP_LANG_EN));
     unsigned index = mode[0], slot = index % 2;
     CHECK(index < sizeof(sizes) / sizeof(*sizes));
     size_t n = sizes[index];
@@ -297,6 +299,21 @@ static int test_explorer_menu(void) {
     CHECK(explorer_menu(root, L"C:\\Other.exe", 0));
     CHECK(explorer_menu(root, exe, -1));
     CHECK(explorer_menu(root, exe, -2));
+    CHECK(pp_win_set_ui_lang(1));
+    CHECK(!explorer_menu(root, exe, -2));
+    CHECK(explorer_menu(root, exe, 1) && explorer_menu(root, exe, -2));
+    wchar_t filter[512];
+    CHECK(file_dialog_filter(1, filter, ARRAYSIZE(filter)) == filter);
+    CHECK(!wcsncmp(filter, L"Файлы JSON", 10));
+    const wchar_t *pattern = filter + wcslen(filter) + 1;
+    CHECK(!wcscmp(pattern, L"*.json"));
+    const wchar_t *all = pattern + wcslen(pattern) + 1;
+    CHECK(!wcscmp(all, L"Все файлы"));
+    pattern = all + wcslen(all) + 1;
+    CHECK(!wcscmp(pattern, L"*.*") && !pattern[4]);
+    CHECK(pp_win_set_ui_lang(0));
+    CHECK(!explorer_menu(root, exe, -2));
+    CHECK(explorer_menu(root, exe, 1) && explorer_menu(root, exe, -2));
     const wchar_t *view = L"Software\\Classes\\SystemFileAssociations\\.png\\shell\\Picarina.View\\command";
     wchar_t command[200], wanted[200];
     DWORD bytes = sizeof(command);
@@ -377,9 +394,14 @@ int main(int argc, char **argv) {
         push_event(PP_EV_IPC_COMMAND, 0, 0, 0, 0, message, sizeof(message));
         CHECK(pp_win_wait_event(0) == 1);
         CHECK(pp_win_save_session(mode, 2) && pp_win_run_session() == 0);
+        CHECK(pp_ui_lang() == PP_LANG_RU);
+        wchar_t tag[4];
+        CHECK(GetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", tag, ARRAYSIZE(tag)) == 2 && !wcscmp(tag, L"ru"));
         CHECK(pp_win_wait_event(0) == 0);
         mode[1] = 'r';
         CHECK(pp_win_save_session(mode, 2) && pp_win_run_session() == 0);
+        CHECK(pp_ui_lang() == PP_LANG_EN);
+        CHECK(GetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", tag, ARRAYSIZE(tag)) == 2 && !wcscmp(tag, L"en"));
     }
     push_event(PP_EV_IPC_COMMAND, 0, 0, 0, 0, (const uint8_t *)"quit", 4);
     CHECK(pp_win_wait_event(0) == -1);

@@ -1,5 +1,6 @@
 use super::*;
-const EFFECTS: [&str; 28] = [
+
+pub(super) const EFFECTS: [&str; 28] = [
     "Original",
     "Grayscale",
     "Invert",
@@ -29,7 +30,8 @@ const EFFECTS: [&str; 28] = [
     "Duotone",
     "Trim borders",
 ];
-const BLENDS: [&str; 10] = [
+
+pub(super) const BLENDS: [&str; 10] = [
     "Normal",
     "Multiply",
     "Screen",
@@ -41,25 +43,216 @@ const BLENDS: [&str; 10] = [
     "Subtract",
     "Exclusion",
 ];
-fn dimensions(v: &Value) -> Res<(u32, u32)> {
+
+pub(super) fn effect_labels(lang: UiLang) -> [&'static str; 28] {
+    [
+        tr_editor_effect_original(lang),
+        tr_editor_effect_grayscale(lang),
+        tr_editor_effect_invert(lang),
+        tr_editor_effect_sepia(lang),
+        tr_editor_effect_brightness(lang),
+        tr_editor_effect_contrast(lang),
+        tr_editor_effect_saturation(lang),
+        tr_editor_effect_gamma(lang),
+        tr_editor_effect_threshold(lang),
+        tr_editor_effect_sharpen(lang),
+        tr_editor_effect_blur(lang),
+        tr_editor_effect_pixelate(lang),
+        tr_editor_effect_vignette(lang),
+        tr_editor_effect_warmth(lang),
+        tr_editor_effect_noise(lang),
+        tr_editor_effect_posterize(lang),
+        tr_editor_effect_edge_detection(lang),
+        tr_editor_effect_emboss(lang),
+        tr_editor_effect_opacity(lang),
+        tr_editor_effect_remove_edge_color(lang),
+        tr_editor_effect_exposure(lang),
+        tr_editor_effect_vibrance(lang),
+        tr_editor_effect_hue(lang),
+        tr_editor_effect_shadows(lang),
+        tr_editor_effect_highlights(lang),
+        tr_editor_effect_solarize(lang),
+        tr_editor_effect_duotone(lang),
+        tr_editor_effect_trim_borders(lang),
+    ]
+}
+
+pub(super) fn blend_labels(lang: UiLang) -> [&'static str; 10] {
+    [
+        tr_editor_blend_normal(lang),
+        tr_editor_blend_multiply(lang),
+        tr_editor_blend_screen(lang),
+        tr_editor_blend_overlay(lang),
+        tr_editor_blend_darken(lang),
+        tr_editor_blend_lighten(lang),
+        tr_editor_blend_difference(lang),
+        tr_editor_blend_add(lang),
+        tr_editor_blend_subtract(lang),
+        tr_editor_blend_exclusion(lang),
+    ]
+}
+
+pub(super) fn backdrop_style_labels(lang: UiLang) -> [&'static str; 5] {
+    [
+        tr_editor_backdrop_style_none(lang),
+        tr_editor_backdrop_style_transparent(lang),
+        tr_editor_backdrop_style_solid(lang),
+        tr_editor_backdrop_style_gradient(lang),
+        tr_editor_backdrop_style_image(lang),
+    ]
+}
+
+pub(super) fn backdrop_ratio_labels(lang: UiLang) -> [&'static str; 6] {
+    [
+        tr_editor_backdrop_ratio_original(lang),
+        "1:1",
+        "16:9",
+        "4:3",
+        "9:16",
+        "3:2",
+    ]
+}
+
+pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 13] {
+    [
+        tr_editor_open_image(lang),
+        tr_editor_open_new_canvas(lang),
+        tr_editor_open_paste_clipboard(lang),
+        tr_editor_file_open_project(lang),
+        tr_editor_file_save_project(lang),
+        tr_editor_file_save_as(lang),
+        tr_editor_file_print(lang),
+        tr_editor_file_save_history(lang),
+        tr_editor_open_capture_history(lang),
+        tr_editor_file_recognize_text(lang),
+        tr_editor_file_remove_background(lang),
+        tr_editor_file_analyze_colors(lang),
+        tr_editor_file_close_tab(lang),
+    ]
+}
+
+pub(super) fn layer_menu_options(lang: UiLang) -> [&'static str; 9] {
+    [
+        tr_editor_layer_move_up(lang),
+        tr_editor_layer_move_down(lang),
+        tr_editor_layer_duplicate(lang),
+        tr_editor_layer_delete(lang),
+        tr_editor_layer_toggle_visibility(lang),
+        tr_editor_layer_toggle_lock(lang),
+        tr_editor_layer_flatten(lang),
+        tr_editor_tool_image(lang),
+        tr_editor_layer_properties_title(lang),
+    ]
+}
+
+pub(super) fn layer_properties_fields(lang: UiLang, s: &Value) -> Vec<Value> {
+    let blends = blend_labels(lang);
+    let effects = effect_labels(lang);
+    vec![
+        input(tr_editor_field_name(lang), s["Name"].as_str().unwrap_or("")),
+        choice(
+            tr_editor_field_blend(lang),
+            &blends,
+            BLENDS.iter().position(|b| s["Blend"] == *b).unwrap_or(0),
+        ),
+        choice(
+            tr_editor_field_effect(lang),
+            &effects,
+            EFFECTS.iter().position(|b| s["Effect"] == *b).unwrap_or(0),
+        ),
+        input(tr_editor_field_strength(lang), num(s, "Amount", 20.)),
+        switch(tr_editor_field_hidden(lang), s["Hidden"] == true),
+        switch(tr_editor_field_locked(lang), s["Locked"] == true),
+    ]
+}
+
+pub(super) fn apply_layer_properties(style: &mut Value, v: &Value) {
+    style["Name"] = v[0].clone();
+    style["Blend"] = json!(BLENDS[index_of(&v[1]).min(BLENDS.len() - 1)]);
+    style["Effect"] = json!(EFFECTS[index_of(&v[2]).min(EFFECTS.len() - 1)]);
+    style["Amount"] = json!(v[3]
+        .as_str()
+        .unwrap_or("")
+        .parse::<i32>()
+        .unwrap_or(20)
+        .clamp(-100, 100));
+    style["Hidden"] = json!(v[4] == "true");
+    style["Locked"] = json!(v[5] == "true");
+}
+
+pub(super) fn backdrop_fields(lang: UiLang, s: &Value) -> Vec<Value> {
+    let styles = backdrop_style_labels(lang);
+    let ratios = backdrop_ratio_labels(lang);
+    vec![
+        choice(
+            tr_editor_field_style(lang),
+            &styles,
+            num(s, "Mode", 3.) as usize,
+        ),
+        input(tr_editor_field_padding(lang), num(s, "Padding", 60.)),
+        input(tr_editor_field_radius(lang), num(s, "Radius", 16.)),
+        input(tr_editor_field_shadow(lang), num(s, "Shadow", 22.)),
+        input(
+            tr_editor_field_start_color(lang),
+            s["Start"].as_str().unwrap_or("#7FADFF"),
+        ),
+        input(
+            tr_editor_field_end_color(lang),
+            s["End"].as_str().unwrap_or("#6253C3"),
+        ),
+        input(tr_editor_field_angle(lang), num(s, "Angle", 35.)),
+        choice(
+            tr_editor_field_aspect_ratio(lang),
+            &ratios,
+            num(s, "Ratio", 0.) as usize,
+        ),
+    ]
+}
+
+pub(super) fn toolbar_fields(lang: UiLang, single: bool, tools: &[usize]) -> Vec<Value> {
+    let mut fields = vec![switch(tr_editor_field_single_column(lang), single)];
+    for &k in &ORDER {
+        fields.push(switch(tool_label(lang, k), tools.contains(&k)));
+    }
+    fields
+}
+
+pub(super) fn apply_toolbar_answers(answers: &Value) -> (bool, Vec<usize>, Vec<&'static str>) {
+    let single = answers[0] == "true";
+    let tools: Vec<usize> = ORDER
+        .into_iter()
+        .enumerate()
+        .filter(|(i, k)| *k == 0 || answers[i + 1] == "true")
+        .map(|(_, k)| k)
+        .collect();
+    let hidden: Vec<&'static str> = ORDER
+        .iter()
+        .filter(|k| !tools.contains(k))
+        .map(|&k| TOOLS[k].id)
+        .collect();
+    (single, tools, hidden)
+}
+
+pub(super) fn dimensions(v: &Value, lang: UiLang) -> Res<(u32, u32)> {
     let (w, h) = (index_of(&v[0]) as u32, index_of(&v[1]) as u32);
     if w.max(h) > 65535 || crate::rgba_len(w, h).is_none() {
-        return Err("Choose a canvas up to 64 megapixels.".into());
+        return Err(tr_editor_error_canvas_limit(lang).into());
     }
     Ok((w, h))
 }
-pub(super) fn blank() -> Res<RgbaImage> {
+pub(super) fn blank(lang: UiLang) -> Res<RgbaImage> {
     let v = action_form(
-        "New canvas",
+        lang,
+        tr_editor_open_new_canvas(lang),
         vec![
-            input("Width", 1280),
-            input("Height", 720),
-            switch("Transparent", true),
-            input("Background", "#FFFFFF"),
+            input(tr_editor_field_width(lang), 1280),
+            input(tr_editor_field_height(lang), 720),
+            switch(tr_editor_field_transparent(lang), true),
+            input(tr_editor_field_background(lang), "#FFFFFF"),
         ],
-        "Create",
+        tr_editor_action_create(lang),
     )?;
-    let (w, h) = dimensions(&v)?;
+    let (w, h) = dimensions(&v, lang)?;
     let color = if v[2] == "true" {
         [0; 4]
     } else {
@@ -73,38 +266,29 @@ impl Editor<'_> {
         Ok(())
     }
     fn file_menu(&mut self) -> Res<()> {
-        match menu(
-            "File",
-            &[
-                "Open image",
-                "New canvas",
-                "Paste from clipboard",
-                "Open project",
-                "Save project",
-                "Save as",
-                "Print",
-                "Save to history",
-                "Capture history",
-                "Recognize text",
-                "Remove background",
-                "Analyze colors",
-                "Close tab",
-            ],
-        )? {
-            0 => self.open_tab(pick(IMAGES)?)?,
-            1 => self.add(Document::new(blank()?), "Untitled".into()),
-            2 => self.add(Document::new(clipboard_image()?), "Clipboard".into()),
-            3 => self.open_tab(pick("Picarina project|*.picarina")?)?,
+        let lang = self.lang;
+        let options = file_menu_options(lang);
+        match menu(lang, tr_editor_bar_file(lang), &options)? {
+            0 => self.open_tab(pick(&image_filter(lang))?)?,
+            1 => self.add(
+                Document::new(blank(lang)?),
+                tr_editor_tab_untitled(lang).into(),
+            ),
+            2 => self.add(
+                Document::new(clipboard_image()?),
+                tr_editor_tab_clipboard(lang).into(),
+            ),
+            3 => self.open_tab(pick(&project_filter(lang))?)?,
             4 => {
-                project::write(self.doc())?;
+                project::write(self.doc(), lang)?;
                 self.tab_mut().dirty = false;
-                self.status = "Project saved".into()
+                self.status = tr_editor_status_project_saved(lang).into()
             }
             5 => self.save_to(true)?,
             6 => print_image(&self.doc().render()?)?,
             7 => {
-                storage::protect_project(project::pack(self.doc())?, self.prefs)?;
-                self.status = "Saved to history".into()
+                storage::protect_project(project::pack_lang(self.doc(), lang)?, self.prefs)?;
+                self.status = tr_editor_status_saved_history(lang).into()
             }
             8 => project::browse(self.prefs, false)?,
             9 => recognition::review(&self.doc().render()?, self.prefs)?,
@@ -126,11 +310,12 @@ impl Editor<'_> {
         } else {
             save(&img, self.prefs)?
         };
-        self.status = format!("Saved {}", path.display());
+        self.status = tr_editor_status_saved_path(self.lang, &path.display().to_string());
         self.tab_mut().dirty = false;
         Ok(())
     }
     fn layer(&mut self, op: usize) -> Res<()> {
+        let lang = self.lang;
         if op == 6 {
             let image = self.doc().render()?;
             *self.change() = Document::new(image);
@@ -138,7 +323,7 @@ impl Editor<'_> {
             return Ok(());
         }
         if op == 7 {
-            let img = load(&pick(IMAGES)?)?;
+            let img = load(&pick(&image_filter(lang))?)?;
             self.paste(img);
             return Ok(());
         }
@@ -146,9 +331,9 @@ impl Editor<'_> {
             .tab()
             .selected
             .or_else(|| self.doc().layers.len().checked_sub(1))
-            .ok_or("Draw or insert a layer first.")?;
+            .ok_or_else(|| tr_editor_error_no_layer(lang))?;
         if self.doc().layers[i].m["Style"]["Locked"] == true && !matches!(op, 4 | 5 | 8) {
-            return Err("Unlock this layer first.".into());
+            return Err(tr_editor_error_layer_locked(lang).into());
         }
         match op {
             0 | 1 => {
@@ -178,37 +363,13 @@ impl Editor<'_> {
             8 => {
                 let s = &self.doc().layers[i].m["Style"];
                 let v = action_form(
-                    "Layer properties",
-                    vec![
-                        input("Name", s["Name"].as_str().unwrap_or("")),
-                        choice(
-                            "Blend",
-                            &BLENDS,
-                            BLENDS.iter().position(|b| s["Blend"] == *b).unwrap_or(0),
-                        ),
-                        choice(
-                            "Effect",
-                            &EFFECTS,
-                            EFFECTS.iter().position(|b| s["Effect"] == *b).unwrap_or(0),
-                        ),
-                        input("Strength", num(s, "Amount", 20.)),
-                        switch("Hidden", s["Hidden"] == true),
-                        switch("Locked", s["Locked"] == true),
-                    ],
-                    "Apply",
+                    lang,
+                    tr_editor_layer_properties_title(lang),
+                    layer_properties_fields(lang, s),
+                    tr_editor_action_apply(lang),
                 )?;
                 let style = &mut self.change().layers[i].m["Style"];
-                style["Name"] = v[0].clone();
-                style["Blend"] = json!(BLENDS[index_of(&v[1]).min(BLENDS.len() - 1)]);
-                style["Effect"] = json!(EFFECTS[index_of(&v[2]).min(EFFECTS.len() - 1)]);
-                style["Amount"] = json!(v[3]
-                    .as_str()
-                    .unwrap_or("")
-                    .parse::<i32>()
-                    .unwrap_or(20)
-                    .clamp(-100, 100));
-                style["Hidden"] = json!(v[4] == "true");
-                style["Locked"] = json!(v[5] == "true");
+                apply_layer_properties(style, &v);
             }
             _ => (),
         }
@@ -226,16 +387,22 @@ impl Editor<'_> {
         self.tab_mut().selected = Some(self.doc().layers.len() - 1);
     }
     fn transform(&mut self, cmd: u32) -> Res<()> {
+        let lang = self.lang;
         let img = &self.doc().src;
         let (w, h) = img.dimensions();
         if cmd == 48 {
             let val = action_form(
-                "Resize image",
-                vec![input("Width", w), input("Height", h)],
-                "Resize",
+                lang,
+                tr_editor_resize_title(lang),
+                vec![
+                    input(tr_editor_field_width(lang), w),
+                    input(tr_editor_field_height(lang), h),
+                ],
+                tr_editor_action_resize(lang),
             )?;
-            let (nw, nh) = dimensions(&val)?;
-            let raw = crate::raster::scale(img, w, h, nw, nh).ok_or("Resize failed")?;
+            let (nw, nh) = dimensions(&val, lang)?;
+            let raw = crate::raster::scale(img, w, h, nw, nh)
+                .ok_or_else(|| tr_editor_error_resize_failed(lang))?;
             let (sx, sy) = (nw as f64 / w as f64, nh as f64 / h as f64);
             let dst = self.change();
             dst.src = Arc::new(RgbaImage::from_raw(nw, nh, raw).unwrap());
@@ -276,8 +443,9 @@ impl Editor<'_> {
         Ok(())
     }
     fn finish_or_crop(&mut self) -> Res<()> {
+        let lang = self.lang;
         if let Some(rect) = self.selection {
-            let (x, y, w, h) = self.doc().region(rect)?;
+            let (x, y, w, h) = self.doc().region(rect, lang)?;
             let src = &self.doc().src;
             if self.tool == 22 {
                 let horizontal = w >= h;
@@ -286,7 +454,7 @@ impl Editor<'_> {
                 } else {
                     (src.width() - w, src.height())
                 };
-                crate::rgba_len(a, b).ok_or("Select a smaller strip.")?;
+                crate::rgba_len(a, b).ok_or_else(|| tr_editor_error_smaller_strip(lang))?;
                 let img = RgbaImage::from_fn(a, b, |u, v| {
                     src[(
                         if !horizontal && u >= x { u + w } else { u },
@@ -333,32 +501,17 @@ impl Editor<'_> {
         Ok(())
     }
     fn backdrop(&mut self) -> Res<()> {
+        let lang = self.lang;
         let s = &self.doc().background;
         let v = action_form(
-            "Backdrop",
-            vec![
-                choice(
-                    "Style",
-                    &["None", "Transparent", "Solid", "Gradient", "Image"],
-                    num(s, "Mode", 3.) as usize,
-                ),
-                input("Padding", num(s, "Padding", 60.)),
-                input("Radius", num(s, "Radius", 16.)),
-                input("Shadow", num(s, "Shadow", 22.)),
-                input("Start color", s["Start"].as_str().unwrap_or("#7FADFF")),
-                input("End color", s["End"].as_str().unwrap_or("#6253C3")),
-                input("Angle", num(s, "Angle", 35.)),
-                choice(
-                    "Aspect ratio",
-                    &["Original", "1:1", "16:9", "4:3", "9:16", "3:2"],
-                    num(s, "Ratio", 0.) as usize,
-                ),
-            ],
-            "Apply",
+            lang,
+            tr_editor_bar_backdrop(lang),
+            backdrop_fields(lang, s),
+            tr_editor_action_apply(lang),
         )?;
         let mode = index_of(&v[0]);
         let bg = if mode == 4 {
-            Some(Arc::new(load(&pick(IMAGES)?)?))
+            Some(Arc::new(load(&pick(&image_filter(lang))?)?))
         } else {
             None
         };
@@ -372,6 +525,7 @@ impl Editor<'_> {
         Ok(())
     }
     fn shortcut(&mut self, chord: u32) -> Res<()> {
+        let lang = self.lang;
         let key = chord & 255;
         let ctrl = chord & 256 != 0;
         let shift = chord & 512 != 0;
@@ -416,9 +570,12 @@ impl Editor<'_> {
                 83 => return self.save_to(shift),
                 67 => 54,
                 68 => return self.layer(2),
-                79 => return self.open_tab(pick(IMAGES)?),
+                79 => return self.open_tab(pick(&image_filter(lang))?),
                 78 => {
-                    self.add(Document::new(blank()?), "Untitled".into());
+                    self.add(
+                        Document::new(blank(lang)?),
+                        tr_editor_tab_untitled(lang).into(),
+                    );
                     return Ok(());
                 }
                 80 if shift => return print_image(&self.doc().render()?),
@@ -446,11 +603,11 @@ impl Editor<'_> {
             return self.action(cmd, &Value::Null);
         }
         if let Some(i) = TOOLS.iter().position(|t| {
-            let configured = self.prefs["ToolKeys"][t.0].as_str();
+            let configured = self.prefs["ToolKeys"][t.id].as_str();
             match configured {
                 Some("None") => false,
                 Some(v) if v.len() == 1 => v.as_bytes()[0] as u32 == key,
-                _ => t.3 == key,
+                _ => t.key == key,
             }
         }) {
             self.select_tool(i)
@@ -458,6 +615,7 @@ impl Editor<'_> {
         Ok(())
     }
     pub(super) fn action(&mut self, code: u32, v: &Value) -> Res<()> {
+        let lang = self.lang;
         match code {
             20 => self.inspect(v, None)?,
             30 => self.open_tab(PathBuf::from(v.as_str().unwrap_or("")))?,
@@ -467,9 +625,10 @@ impl Editor<'_> {
                 if self.prefs["ConfirmExit"] == false
                     || !self.tabs.iter().any(|t| t.dirty)
                     || confirm(
-                        "Discard edits?",
-                        "One or more images have unsaved changes.",
-                        "Discard",
+                        lang,
+                        tr_editor_confirm_discard_title(lang),
+                        tr_editor_confirm_discard_all(lang),
+                        tr_editor_action_discard(lang),
                     )?
                 {
                     self.closed = true
@@ -478,7 +637,7 @@ impl Editor<'_> {
             42 => self.file_menu()?,
             43 => {
                 let img = grab(5)?.img;
-                self.add(Document::new(img), "Capture".into());
+                self.add(Document::new(img), tr_editor_tab_capture(lang).into());
             }
             44 | 45 => {
                 self.tab_mut().undo(code == 45);
@@ -488,27 +647,20 @@ impl Editor<'_> {
             }
             46..=48 => self.transform(code)?,
             49 | 62 => {
-                let op = menu(
-                    "Layers",
-                    &[
-                        "Move up",
-                        "Move down",
-                        "Duplicate",
-                        "Delete",
-                        "Toggle visibility",
-                        "Toggle lock",
-                        "Flatten layers",
-                        "Insert image",
-                        "Layer properties",
-                    ],
-                )?;
+                let options = layer_menu_options(lang);
+                let op = menu(lang, tr_editor_bar_layers(lang), &options)?;
                 self.layer(op)?;
             }
             50 => {
+                let effects = effect_labels(lang);
                 let v = action_form(
-                    "Image effects",
-                    vec![choice("Effect", &EFFECTS, 1), input("Strength", 20)],
-                    "Apply",
+                    lang,
+                    tr_editor_effects_title(lang),
+                    vec![
+                        choice(tr_editor_field_effect(lang), &effects, 1),
+                        input(tr_editor_field_strength(lang), 20),
+                    ],
+                    tr_editor_action_apply(lang),
                 )?;
                 let effect = EFFECTS[index_of(&v[0]).min(EFFECTS.len() - 1)];
                 let mut img = (*self.doc().src).clone();
@@ -526,7 +678,7 @@ impl Editor<'_> {
                 let img = self.doc().render()?;
                 copy_image(&img)?;
                 self.tab_mut().dirty = false;
-                self.status = "Image copied".into();
+                self.status = tr_editor_status_copied(lang).into();
                 if self.prefs["CloseOnCopy"] == true {
                     self.close(self.active)?
                 }
@@ -540,26 +692,20 @@ impl Editor<'_> {
                 self.view.scale = 1.;
             }
             60 => {
-                let mut fields = vec![switch("Single column", self.single)];
-                for &k in &ORDER {
-                    fields.push(switch(TOOLS[k].1, self.tools.contains(&k)))
-                }
-                let answers = action_form("Toolbar", fields, "Apply")?;
-                self.single = answers[0] == "true";
-                self.tools = ORDER
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(i, k)| *k == 0 || answers[i + 1] == "true")
-                    .map(|(_, k)| k)
-                    .collect();
+                let fields = toolbar_fields(lang, self.single, &self.tools);
+                let answers = action_form(
+                    lang,
+                    tr_editor_toolbar_title(lang),
+                    fields,
+                    tr_editor_action_apply(lang),
+                )?;
+                let (single, tools, hidden) = apply_toolbar_answers(&answers);
+                self.single = single;
+                self.tools = tools;
                 let root = data_dir();
                 std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
                 let mut latest = crate::capture_config::read(&root)?;
-                latest["HiddenTools"] = json!(ORDER
-                    .iter()
-                    .filter(|k| !self.tools.contains(k))
-                    .map(|&k| TOOLS[k].0)
-                    .collect::<Vec<_>>());
+                latest["HiddenTools"] = json!(hidden);
                 latest["SingleColumn"] = json!(self.single);
                 crate::capture_config::write(
                     &root,
@@ -570,7 +716,7 @@ impl Editor<'_> {
                     self.select_tool(0)
                 }
             }
-            61 => report("Editor shortcuts", HELP)?,
+            61 => editor_report(lang, tr_editor_help_title(lang), tr_editor_help_body(lang))?,
             100..=106 => self.inspect(v, Some((code - 100) as usize))?,
             110..=113 => self.layer((code - 110) as usize)?,
             200..=999999 => {
@@ -605,5 +751,3 @@ impl Editor<'_> {
         Ok(())
     }
 }
-
-const HELP:&str="V selects a layer. A draws an arrow. F draws freehand. T adds text. C crops. Press Enter to apply a selection. Use Ctrl+Z to undo and Ctrl+Shift+Z to redo. Ctrl+S saves the image. Ctrl+Shift+S opens Save as.";

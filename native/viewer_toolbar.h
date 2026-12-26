@@ -110,7 +110,8 @@ static void copy_text(HWND hwnd, Picture *pic, const wchar_t *value) {
         }
     }
     if (!ok && data) GlobalFree(data);
-    toolbar_notice(hwnd, pic, ok ? L"Copied" : L"Clipboard unavailable");
+    const PpLang lang = pp_ui_lang();
+    toolbar_notice(hwnd, pic, ok ? tr_viewer_notice_copied(lang) : tr_viewer_notice_clipboard_unavailable(lang));
 }
 
 static void copy_sample(HWND hwnd, Picture *pic) {
@@ -123,29 +124,46 @@ static void copy_sample(HWND hwnd, Picture *pic) {
 static void viewer_send(HWND hwnd, Picture *pic, const wchar_t *action) {
     if (pic->pixels && !studio_frame(action, pic->source ? pic->source : pic->pixels,
             pic->w, 0, 0, pic->w, pic->h, false))
-        toolbar_notice(hwnd, pic, L"Could not launch the selected tool");
+        toolbar_notice(hwnd, pic, tr_viewer_notice_launch_tool_failed(pp_ui_lang()));
 }
 
 #include "blood_menu.h"
 
+static void append_menu_shortcut(HMENU menu, UINT flags, UINT_PTR id,
+                                 const wchar_t *label, const wchar_t *shortcut) {
+    wchar_t text[128];
+    if (shortcut && *shortcut) {
+        swprintf(text, ARRAYSIZE(text), L"%ls\t%ls", label, shortcut);
+        AppendMenuW(menu, flags, id, text);
+    } else {
+        AppendMenuW(menu, flags, id, label);
+    }
+}
+
 static void choose_color_format(HWND hwnd, Picture *pic) {
+    const PpLang lang = pp_ui_lang();
     Toolbar *t = &pic->tools;
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
     for (UINT i = 0; i < COLOR_COUNT; ++i) AppendMenuW(menu, MF_STRING, i + 1, color_names[i]);
     CheckMenuRadioItem(menu, 1, COLOR_COUNT, t->format + 1, MF_BYCOMMAND);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    const wchar_t *choices[] = {L"Pixel\tI", L"Text color\tT", L"Average area\tA", L"Contrast (WCAG)\tC"};
+    const wchar_t *choices[] = {
+        tr_viewer_menu_pixel(lang), tr_viewer_menu_text_color(lang),
+        tr_viewer_menu_average_area(lang), tr_viewer_menu_contrast(lang)
+    };
+    const wchar_t *keys[] = {L"I", L"T", L"A", L"C"};
     for (int i = 0; i < 4; ++i)
-        AppendMenuW(menu, MF_STRING | (pic->inspect.mode == (InspectMode)(PICK_PIXEL + i) ? MF_CHECKED : 0),
-                    100 + i, choices[i]);
+        append_menu_shortcut(menu, MF_STRING | (pic->inspect.mode == (InspectMode)(PICK_PIXEL + i) ? MF_CHECKED : 0),
+                             100 + i, choices[i], keys[i]);
     if (IsRectEmpty(&t->bounds[TOOL_QR])) {
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-        AppendMenuW(menu, MF_STRING, 110, L"Pin on top\tP");
-        AppendMenuW(menu, MF_STRING, 111, L"Measure gaps\tL");
-        AppendMenuW(menu, MF_STRING, 112, L"Read QR codes\tQ");
+        append_menu_shortcut(menu, MF_STRING, 110, tr_viewer_menu_pin_on_top(lang), L"P");
+        append_menu_shortcut(menu, MF_STRING, 111, tr_viewer_menu_measure_gaps(lang), L"L");
+        append_menu_shortcut(menu, MF_STRING, 112, tr_viewer_menu_read_qr(lang), L"Q");
     }
-    if (IsRectEmpty(&t->bounds[TOOL_EDIT])) AppendMenuW(menu, MF_STRING, 113, L"Edit image\tE");
+    if (IsRectEmpty(&t->bounds[TOOL_EDIT]))
+        append_menu_shortcut(menu, MF_STRING, 113, tr_viewer_menu_edit_image(lang), L"E");
     RECT box = t->bounds[TOOL_FORMAT];
     POINT p = {box.right, box.bottom};
     ClientToScreen(hwnd, &p);
@@ -166,7 +184,7 @@ static void choose_color_format(HWND hwnd, Picture *pic) {
             viewer_redraw(hwnd, pic, NULL);
         }
         if (!save_color_format(HKEY_CURRENT_USER, t->format))
-            toolbar_notice(hwnd, pic, L"Format not saved");
+            toolbar_notice(hwnd, pic, tr_viewer_notice_format_not_saved(lang));
     }
     redraw_toolbar(hwnd, pic);
 }
@@ -194,7 +212,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
     case TOOL_ROTATE: {
         if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
         BYTE *temp = malloc(4 * pic->w * pic->h);
-        if (!temp) { toolbar_notice(hwnd, pic, L"Not enough memory"); return; }
+        if (!temp) { toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(pp_ui_lang())); return; }
         rotate_pixels(pic->pixels, temp, pic->w, pic->h);
         if (pic->source) rotate_pixels(pic->source, temp, pic->w, pic->h);
         free(temp);
@@ -237,7 +255,8 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
 static int dp(const Picture *pic, int n) { return MulDiv(n, pic->bar.dpi, 96); }
 
 static const wchar_t *sample_prompt(const Picture *pic) {
-    return pic->inspect.mode ? L"Click to copy" : L"Hover over image";
+    const PpLang lang = pp_ui_lang();
+    return pic->inspect.mode ? tr_viewer_toolbar_click_to_copy(lang) : tr_viewer_toolbar_hover_over_image(lang);
 }
 
 // Measure once per format, DPI or switch between prompt and sample. Reserve
@@ -318,29 +337,47 @@ static Tool tool_at(const Toolbar *t, POINT point) {
     return TOOL_NONE;
 }
 
-static const wchar_t *const tool_names[TOOL_COUNT] = {NULL, L"Zoom out", L"Actual size (1)",
-        L"Zoom in", L"Fit image (0)", L"Rotate clockwise (R)", L"Pin on top (P) - wheel to resize, Ctrl+wheel for opacity",
-        L"Measure gaps (L) - Shift+wheel for sensitivity", L"Read QR codes (Q)", L"Edit image (E)", L"Pick a pixel (I) - right-click for more tools",
-        L"Copy color (Ctrl+C)", L"Color format and picker modes", L"Toggle full screen (F11)", L"Close (Esc)"};
+static const wchar_t *tool_name(Tool tool, PpLang lang) {
+    switch (tool) {
+    case TOOL_OUT: return tr_viewer_tip_zoom_out(lang);
+    case TOOL_ACTUAL: return tr_viewer_tip_actual_size(lang);
+    case TOOL_IN: return tr_viewer_tip_zoom_in(lang);
+    case TOOL_FIT: return tr_viewer_tip_fit_image(lang);
+    case TOOL_ROTATE: return tr_viewer_tip_rotate_cw(lang);
+    case TOOL_PIN: return tr_viewer_tip_pin_on_top(lang);
+    case TOOL_RULER: return tr_viewer_tip_measure_gaps(lang);
+    case TOOL_QR: return tr_viewer_tip_read_qr(lang);
+    case TOOL_EDIT: return tr_viewer_tip_edit_image(lang);
+    case TOOL_PICK: return tr_viewer_tip_pick_pixel(lang);
+    case TOOL_SAMPLE: return tr_viewer_tip_copy_color(lang);
+    case TOOL_FORMAT: return tr_viewer_tip_color_format(lang);
+    case TOOL_SCREEN: return tr_viewer_tip_full_screen(lang);
+    case TOOL_CLOSE: return tr_viewer_tip_close(lang);
+    default: return NULL;
+    }
+}
 
 static LRESULT draw_tooltip(const Picture *pic, NMCUSTOMDRAW *draw) {
     if (draw->dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
     TOOLINFOW tip = {.cbSize = sizeof(tip)};
     if (!SendMessageW(pic->tools.tips, TTM_GETCURRENTTOOLW, 0, (LPARAM)&tip) ||
         tip.uId == TOOL_NONE || tip.uId >= TOOL_COUNT) return CDRF_DODEFAULT;
+    const wchar_t *text = tool_name((Tool)tip.uId, pp_ui_lang());
+    if (!text) return CDRF_DODEFAULT;
     RECT box;
     GetClientRect(pic->tools.tips, &box);
     BloodPaint ui;
     bp_begin(&ui, box, native_color(viewer_theme.rim));
     InflateRect(&box, -1, -1);
     bp_rect(&ui, box, native_color(viewer_theme.card), 0);
-    bp_text(&ui, box, tool_names[tip.uId], native_color(viewer_theme.text),
+    bp_text(&ui, box, text, native_color(viewer_theme.text),
             viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
     return bp_finish(&ui, draw->hdc) ? CDRF_SKIPDEFAULT : CDRF_DODEFAULT;
 }
 
 static void init_tooltips(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
+    const PpLang lang = pp_ui_lang();
     INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_WIN95_CLASSES};
     InitCommonControlsEx(&controls);
     t->tips = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, NULL,
@@ -352,7 +389,7 @@ static void init_tooltips(HWND hwnd, Picture *pic) {
         SendMessageW(t->tips, WM_SETFONT, (WPARAM)pic->bar.font, FALSE);
         for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
             TOOLINFOW info = {.cbSize = sizeof(info), .uFlags = TTF_SUBCLASS, .hwnd = hwnd,
-                              .uId = i, .rect = t->bounds[i], .lpszText = (LPWSTR)tool_names[i]};
+                              .uId = i, .rect = t->bounds[i], .lpszText = (LPWSTR)tool_name(i, lang)};
             SendMessageW(t->tips, TTM_ADDTOOLW, 0, (LPARAM)&info);
         }
     }

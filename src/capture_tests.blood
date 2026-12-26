@@ -34,7 +34,9 @@ test "Capture renders all seven native pages in the main sheet at minimum size" 
     let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
     let sh = ui.FakeShell {}
     let sheet = ui.key("settings_root").child("layout").child("sheet")
-    for page in 0u64..7u64 {
+    for pass in 0u64..14u64 {
+        st.lang = if pass < 7u64 { .En } else { .Ru }
+        let page = pass % 7u64
         capture_page(mut st.capture_options, page)
         scene.invalidate()
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
@@ -151,6 +153,50 @@ test "MP4 choices use flat storage keys and keep the microphone when muted" {
     assert capture_value(c, "VideoCodec") == "hevc"
     assert capture_value(c, "RecordingSource") == "window"
 }
+
+test "Localized choices keep protocol values in workflows and the screenshot menu" {
+    let c = capture_fixture()
+    capture_page(mut c, 1u64)
+    for index in 0u64..c.fields.len() {
+        if c.fields[index].key != "Clipboard" { continue }
+        let _ = capture_action(mut c, .Edit { index }, .Ru)
+        let .Some(menu) = c.picker else { assert false; return }
+        assert capture_picker_caption(.Ru, c, menu, 3u64) == "Путь к файлу"
+        assert capture_picker_caption(.En, c, menu, 3u64) == "File path"
+        let _ = capture_pick(mut c, 3u64)
+    }
+    assert capture_value(c, "Clipboard") == "File path"
+    assert capture_visible_value(.Ru, "Clipboard", "File path") == "Путь к файлу"
+    let menu = ShotMenu { open: true, custom: true }
+    fill_shot_menu(mut menu, c)
+    assert menu.clipboard == 3u64
+    let saved = std.json.decode<CaptureData>(std.json.encode(c.data))?
+    assert capture_lookup(saved.flows[0].values, "Clipboard") == "File path"
+}
+
+test "User-defined capture names matching built-in entries stay literal" {
+    let c = capture_fixture()
+    capture_page(mut c, 6u64)
+    capture_put(mut c.data.values, "Audio", "Default microphone")
+    let found = false
+    for index in 0u64..c.fields.len() {
+        if c.fields[index].key != "Audio" { continue }
+        let choices: Vec<str> = ["Default microphone", "Default microphone", "Area"]
+        capture_picker(mut c, index, move choices)
+        let .Some(menu) = c.picker else { assert false; return }
+        assert menu.selected == .Some(1u64)
+        assert capture_picker_caption(.Ru, c, menu, 0u64) != "Default microphone"
+        assert capture_picker_caption(.Ru, c, menu, 1u64) == "Default microphone"
+        assert capture_picker_caption(.Ru, c, menu, 2u64) == "Area"
+        let _ = capture_pick(mut c, 2u64)
+        found = true
+    }
+    assert found && capture_value(c, "Audio") == "Area"
+    assert capture_visible_value(.Ru, "Recipe", "None") == "None"
+    assert capture_visible_value(.Ru, "OcrLanguage", "Automatic") == "Automatic"
+    assert capture_visible_value(.Ru, "RecordingSource", "area") == "Область"
+}
+
 
 fn capture_frame(mut scene: ui.Scene<Msg>, mut st: AppState, ms: u64) {
     let sh = ui.FakeShell {}

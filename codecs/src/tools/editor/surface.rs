@@ -175,12 +175,12 @@ impl Editor<'_> {
                 r != 0,
             );
             copy_text(&value)?;
-            self.status = format!("Copied {value}");
+            self.status = tr_editor_status_copied_value(self.lang, &value);
             return Ok(());
         }
         if tool == 10 && (self.clone_at.is_none() || flags & 1 != 0) {
             self.clone_at = Some((x, y));
-            self.status = "Drag the destination area".into();
+            self.status = tr_editor_status_clone_destination(self.lang).into();
             return Ok(());
         }
         let mut layer = self.defaults[tool].clone();
@@ -200,7 +200,7 @@ impl Editor<'_> {
                 layer.set(x - 19., y - 19., x + 19., y + 19.);
             }
             9 => {
-                let img = load(&pick(IMAGES)?)?;
+                let img = load(&pick(&image_filter(self.lang))?)?;
                 let f = (self.doc().src.width() as f64 / img.width() as f64).min(1.);
                 layer.set(
                     x,
@@ -263,11 +263,9 @@ impl Editor<'_> {
                         Some(Drag::Region) => {
                             if let Some([i, j, _, _]) = self.selection {
                                 self.selection = Some([i, j, x, y]);
-                                self.status = format!(
-                                    "{:.0} x {:.0} px    Enter to apply",
-                                    (i - x).abs(),
-                                    (j - y).abs()
-                                );
+                                let w = format!("{:.0}", (i - x).abs());
+                                let h = format!("{:.0}", (j - y).abs());
+                                self.status = tr_editor_status_selection_apply(self.lang, &h, &w);
                             }
                             if !end {
                                 self.drag = Some(Drag::Region);
@@ -289,6 +287,7 @@ impl Editor<'_> {
                             }
                         }
                         Some(Drag::Draw) => {
+                            let lang = self.lang;
                             let k = self.tool;
                             let Some(i) = self.tab().selected else {
                                 continue;
@@ -319,9 +318,12 @@ impl Editor<'_> {
                             }
                             if end && matches!(k, 6 | 7 | 11) {
                                 if layer.m["Text"].as_str().unwrap_or("").is_empty() {
-                                    let Ok(val) =
-                                        action_form("Text", vec![input("Text", "")], "Insert")
-                                    else {
+                                    let Ok(val) = action_form(
+                                        lang,
+                                        tr_editor_tool_text(lang),
+                                        vec![input(tr_editor_field_text(lang), "")],
+                                        tr_editor_action_insert(lang),
+                                    ) else {
                                         self.tab_mut().undo(false);
                                         self.cache = None;
                                         continue;

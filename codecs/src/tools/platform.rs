@@ -11,7 +11,6 @@ use std::{
 };
 
 const MAX_IMAGE_BYTES: usize = 256 * 1024 * 1024;
-const CLIPBOARD_BUSY: &str = "The clipboard is busy. Try again in a moment.";
 
 // ---------------------------------------------------------------------------
 // Win32 & COM FFI definitions
@@ -418,12 +417,12 @@ impl GlobalMem {
     fn fill(len: usize, write: impl FnOnce(&mut [u8])) -> Res<Self> {
         let h = unsafe { GlobalAlloc(GHND, len.max(1)) };
         if h.is_null() {
-            return Err("Out of memory allocating global clipboard buffer.".into());
+            return Err(loc::tr_platform_oom(crate::ui_lang()).into());
         }
         let guard = Self(h);
         let dst = unsafe { GlobalLock(h) };
         if dst.is_null() {
-            return Err("Cannot lock global clipboard buffer.".into());
+            return Err(loc::tr_platform_lock(crate::ui_lang()).into());
         }
         struct Unlock(Hglobal);
         impl Drop for Unlock {
@@ -510,7 +509,7 @@ fn create_message_owner() -> Res<WindowGuard> {
         )
     };
     if hwnd.is_null() {
-        return Err("Cannot create a clipboard owner.".into());
+        return Err(loc::tr_platform_owner(crate::ui_lang()).into());
     }
     Ok(WindowGuard(hwnd))
 }
@@ -534,7 +533,7 @@ fn create_hidden_popup_owner() -> Res<WindowGuard> {
         )
     };
     if hwnd.is_null() {
-        return Err("Cannot create a dialog owner window.".into());
+        return Err(loc::tr_platform_dialog(crate::ui_lang()).into());
     }
     Ok(WindowGuard(hwnd))
 }
@@ -566,15 +565,21 @@ fn with_sta<T: Send + 'static, F: FnOnce() -> Res<T> + Send + 'static>(f: F) -> 
                 )
             };
             if hr != S_OK && hr != S_FALSE {
-                return Err(format!("Cannot initialize COM STA (0x{:08X}).", hr as u32));
+                return Err(loc::tr_platform_sta(
+                    crate::ui_lang(),
+                    &format!("0x{:08X}", hr as u32),
+                ));
             }
             let _guard = ComUninit;
             f()
         })
         .join()
-        .map_err(|_| "Dialog thread panicked.".to_string())?
+        .map_err(|_| loc::tr_platform_dialog_thread(crate::ui_lang()).to_string())?
     } else {
-        Err(format!("Cannot initialize COM (0x{:08X}).", hr as u32))
+        Err(loc::tr_platform_com(
+            crate::ui_lang(),
+            &format!("0x{:08X}", hr as u32),
+        ))
     }
 }
 
@@ -583,13 +588,24 @@ fn with_sta<T: Send + 'static, F: FnOnce() -> Res<T> + Send + 'static>(f: F) -> 
 // ---------------------------------------------------------------------------
 
 fn parse_filter(filter: &str) -> Vec<(String, String)> {
+    parse_filter_lang(filter, crate::ui_lang())
+}
+
+fn parse_filter_lang(filter: &str, lang: loc::UiLang) -> Vec<(String, String)> {
     let parts: Vec<&str> = filter.split('|').collect();
     let mut specs = Vec::new();
     for pair in parts.chunks_exact(2) {
         let name = pair[0].trim();
         let spec = pair[1].trim();
         if !name.is_empty() && !spec.is_empty() {
-            specs.push((name.to_string(), spec.to_string()));
+            let label = match name {
+                "Text" => loc::tr_platform_text(lang),
+                "Images" => loc::tr_shell_pictures(lang),
+                "All files" => loc::tr_shell_all(lang),
+                "Windows icon" => loc::tr_tools_icon(lang),
+                _ => name,
+            };
+            specs.push((label.to_string(), spec.to_string()));
         }
     }
     specs
@@ -642,7 +658,10 @@ unsafe fn shell_item_path(item: *mut IShellItem) -> Res<PathBuf> {
     let mut raw: *mut u16 = ptr::null_mut();
     let hr = ((*(*item).vtbl).get_display_name)(item, SIGDN_FILESYSPATH, &mut raw);
     if hr < 0 || raw.is_null() {
-        return Err(format!("Cannot read selected path (0x{:08X}).", hr as u32));
+        return Err(loc::tr_platform_read(
+            crate::ui_lang(),
+            &format!("0x{:08X}", hr as u32),
+        ));
     }
     let _guard = CoTaskMemStr(raw);
     Ok(path_from_wide_ptr(raw))
@@ -669,9 +688,9 @@ unsafe fn apply_filters(
         .collect();
     let hr = ((*(*dlg).vtbl).set_file_types)(dlg, native.len() as u32, native.as_ptr());
     if hr < 0 {
-        return Err(format!(
-            "Cannot configure file filter (0x{:08X}).",
-            hr as u32
+        return Err(loc::tr_platform_filter(
+            crate::ui_lang(),
+            &format!("0x{:08X}", hr as u32),
         ));
     }
     let idx = index_1based.clamp(1, native.len() as u32);
@@ -683,15 +702,18 @@ unsafe fn set_dialog_options(dlg: *mut IFileDialog, add: u32, remove: u32) -> Re
     let mut opts = 0u32;
     let hr = ((*(*dlg).vtbl).get_options)(dlg, &mut opts);
     if hr < 0 {
-        return Err(format!(
-            "Cannot query dialog options (0x{:08X}).",
-            hr as u32
+        return Err(loc::tr_platform_get_opts(
+            crate::ui_lang(),
+            &format!("0x{:08X}", hr as u32),
         ));
     }
     let next = (opts & !remove) | add;
     let hr = ((*(*dlg).vtbl).set_options)(dlg, next);
     if hr < 0 {
-        return Err(format!("Cannot set dialog options (0x{:08X}).", hr as u32));
+        return Err(loc::tr_platform_set_opts(
+            crate::ui_lang(),
+            &format!("0x{:08X}", hr as u32),
+        ));
     }
     Ok(())
 }
@@ -712,9 +734,9 @@ fn run_open_dialog(filter: &str, multi: bool, folder: bool) -> Res<Vec<PathBuf>>
             &mut raw_dlg,
         );
         if hr < 0 || raw_dlg.is_null() {
-            return Err(format!(
-                "Cannot create file open dialog (0x{:08X}).",
-                hr as u32
+            return Err(loc::tr_platform_open(
+                crate::ui_lang(),
+                &format!("0x{:08X}", hr as u32),
             ));
         }
         let open_dlg = ComPtr(raw_dlg as *mut IFileOpenDialog);
@@ -743,22 +765,28 @@ fn run_open_dialog(filter: &str, multi: bool, folder: bool) -> Res<Vec<PathBuf>>
             return Err(String::new());
         }
         if hr < 0 {
-            return Err(format!("File dialog failed (0x{:08X}).", hr as u32));
+            return Err(loc::tr_platform_dialog_error(
+                crate::ui_lang(),
+                &format!("0x{:08X}", hr as u32),
+            ));
         }
 
         if multi {
             let mut raw_arr: *mut IShellItemArray = ptr::null_mut();
             let hr = ((*(*open_dlg.as_ptr()).vtbl).get_results)(open_dlg.as_ptr(), &mut raw_arr);
             if hr < 0 || raw_arr.is_null() {
-                return Err(format!("Cannot read selected files (0x{:08X}).", hr as u32));
+                return Err(loc::tr_platform_files_error(
+                    crate::ui_lang(),
+                    &format!("0x{:08X}", hr as u32),
+                ));
             }
             let arr = ComPtr(raw_arr);
             let mut count = 0u32;
             let hr = ((*(*arr.as_ptr()).vtbl).get_count)(arr.as_ptr(), &mut count);
             if hr < 0 {
-                return Err(format!(
-                    "Cannot count selected files (0x{:08X}).",
-                    hr as u32
+                return Err(loc::tr_platform_count(
+                    crate::ui_lang(),
+                    &format!("0x{:08X}", hr as u32),
                 ));
             }
             let mut paths = Vec::with_capacity(count as usize);
@@ -766,9 +794,9 @@ fn run_open_dialog(filter: &str, multi: bool, folder: bool) -> Res<Vec<PathBuf>>
                 let mut raw_item: *mut IShellItem = ptr::null_mut();
                 let hr = ((*(*arr.as_ptr()).vtbl).get_item_at)(arr.as_ptr(), i, &mut raw_item);
                 if hr < 0 || raw_item.is_null() {
-                    return Err(format!(
-                        "Cannot access selected file (0x{:08X}).",
-                        hr as u32
+                    return Err(loc::tr_platform_access(
+                        crate::ui_lang(),
+                        &format!("0x{:08X}", hr as u32),
                     ));
                 }
                 let item = ComPtr(raw_item);
@@ -782,7 +810,10 @@ fn run_open_dialog(filter: &str, multi: bool, folder: bool) -> Res<Vec<PathBuf>>
             let mut raw_item: *mut IShellItem = ptr::null_mut();
             let hr = ((*(*dlg).vtbl).get_result)(dlg, &mut raw_item);
             if hr < 0 || raw_item.is_null() {
-                return Err(format!("Cannot read selected item (0x{:08X}).", hr as u32));
+                return Err(loc::tr_platform_item(
+                    crate::ui_lang(),
+                    &format!("0x{:08X}", hr as u32),
+                ));
             }
             let item = ComPtr(raw_item);
             Ok(vec![shell_item_path(item.as_ptr())?])
@@ -817,9 +848,9 @@ pub(super) fn choose_save(filter: &str, default_name: &str) -> Res<PathBuf> {
             &mut raw_dlg,
         );
         if hr < 0 || raw_dlg.is_null() {
-            return Err(format!(
-                "Cannot create file save dialog (0x{:08X}).",
-                hr as u32
+            return Err(loc::tr_platform_save(
+                crate::ui_lang(),
+                &format!("0x{:08X}", hr as u32),
             ));
         }
         let save_dlg = ComPtr(raw_dlg as *mut IFileDialog);
@@ -871,15 +902,18 @@ pub(super) fn choose_save(filter: &str, default_name: &str) -> Res<PathBuf> {
             return Err(String::new());
         }
         if hr < 0 {
-            return Err(format!("Save dialog failed (0x{:08X}).", hr as u32));
+            return Err(loc::tr_platform_save_error(
+                crate::ui_lang(),
+                &format!("0x{:08X}", hr as u32),
+            ));
         }
 
         let mut raw_item: *mut IShellItem = ptr::null_mut();
         let hr = ((*(*dlg).vtbl).get_result)(dlg, &mut raw_item);
         if hr < 0 || raw_item.is_null() {
-            return Err(format!(
-                "Cannot read destination path (0x{:08X}).",
-                hr as u32
+            return Err(loc::tr_platform_path(
+                crate::ui_lang(),
+                &format!("0x{:08X}", hr as u32),
             ));
         }
         let item = ComPtr(raw_item);
@@ -941,7 +975,7 @@ fn open_with_retry<B: ClipboardBackend>(backend: &mut B, owner: Hwnd) -> Res<()>
             return Ok(());
         }
         if delay_ms > 400 || start.elapsed().as_millis() as u64 + delay_ms > 1200 {
-            return Err(CLIPBOARD_BUSY.into());
+            return Err(loc::tr_platform_busy(crate::ui_lang()).into());
         }
         backend.sleep(Duration::from_millis(delay_ms));
         delay_ms *= 2;
@@ -975,7 +1009,7 @@ fn publish_blocks<B: ClipboardBackend>(
     let guard = CloseGuard(backend);
 
     if !guard.0.empty() {
-        return Err("Cannot clear the clipboard.".into());
+        return Err(loc::tr_platform_clear(crate::ui_lang()).into());
     }
 
     let mut copied = false;
@@ -990,7 +1024,7 @@ fn publish_blocks<B: ClipboardBackend>(
         }
     }
     if !copied {
-        return Err("Cannot write to the clipboard.".into());
+        return Err(loc::tr_platform_write(crate::ui_lang()).into());
     }
     Ok(())
 }
@@ -1016,7 +1050,7 @@ fn encode_dropfiles(paths: &[PathBuf]) -> Res<Vec<u8>> {
         count += 1;
     }
     if count == 0 {
-        return Err("No files to copy.".into());
+        return Err(loc::tr_platform_files(crate::ui_lang()).into());
     }
     wide_bytes.extend_from_slice(&0u16.to_le_bytes()); // double-NUL terminator
 
@@ -1072,10 +1106,10 @@ fn copy_text_with<B: ClipboardBackend>(backend: &mut B, text: &str) -> Res<()> {
 fn copy_image_with<B: ClipboardBackend>(backend: &mut B, img: &RgbaImage) -> Res<()> {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
-        return Err("Image is empty.".into());
+        return Err(loc::tr_platform_empty(crate::ui_lang()).into());
     }
     let png = crate::encode(crate::PNG, w, h, 92, img.as_raw())
-        .ok_or_else(|| "Cannot encode clipboard PNG.".to_string())?;
+        .ok_or_else(|| loc::tr_platform_encode(crate::ui_lang()).to_string())?;
     publish_image(backend, img, &png)
 }
 
@@ -1251,13 +1285,14 @@ fn read_clipboard_payload<B: ClipboardBackend>(backend: &mut B) -> Res<Clipboard
             }
         }
     }
-    Err("Copy an image or an image file first.".into())
+    Err(loc::tr_platform_copy(crate::ui_lang()).into())
 }
 
 fn decode_image_bytes(bytes: &[u8]) -> Res<RgbaImage> {
     let (w, h, rgba) = crate::decode(crate::AUTO, bytes)
-        .ok_or_else(|| "Unsupported or corrupted image data.".to_string())?;
-    RgbaImage::from_raw(w, h, rgba).ok_or_else(|| "Decoded image buffer mismatch.".to_string())
+        .ok_or_else(|| loc::tr_platform_corrupt(crate::ui_lang()).to_string())?;
+    RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| loc::tr_platform_buffer(crate::ui_lang()).to_string())
 }
 
 fn clipboard_image_with<B: ClipboardBackend>(backend: &mut B) -> Res<RgbaImage> {
@@ -1267,13 +1302,13 @@ fn clipboard_image_with<B: ClipboardBackend>(backend: &mut B) -> Res<RgbaImage> 
         ClipboardPayload::File(path) => {
             let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
             if meta.len() as usize > MAX_IMAGE_BYTES {
-                return Err("Choose an image file up to 256 MB.".into());
+                return Err(loc::tr_platform_limit(crate::ui_lang()).into());
             }
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
             decode_image_bytes(&bytes)
         }
         ClipboardPayload::Dib(bytes) => decode_clipboard_dib(&bytes)
-            .ok_or_else(|| "Cannot decode clipboard bitmap.".to_string()),
+            .ok_or_else(|| loc::tr_platform_decode(crate::ui_lang()).to_string()),
     }
 }
 
@@ -1369,7 +1404,7 @@ fn compute_print_rect(img_w: u32, img_h: u32, page: PageMetrics) -> Option<Print
 fn dib_layout(img: &RgbaImage) -> Res<(BitmapInfoHeader, usize)> {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
-        return Err("Image is empty.".into());
+        return Err(loc::tr_platform_empty(crate::ui_lang()).into());
     }
     let w_usize = w as usize;
     let h_usize = h as usize;
@@ -1377,11 +1412,11 @@ fn dib_layout(img: &RgbaImage) -> Res<(BitmapInfoHeader, usize)> {
         .checked_mul(3)
         .and_then(|n| n.checked_add(3))
         .map(|n| n & !3)
-        .ok_or_else(|| "Image dimensions overflow print buffer.".to_string())?;
+        .ok_or_else(|| loc::tr_platform_overflow(crate::ui_lang()).to_string())?;
     let total = stride
         .checked_mul(h_usize)
         .filter(|&n| n <= u32::MAX as usize)
-        .ok_or_else(|| "Image is too large to print.".to_string())?;
+        .ok_or_else(|| loc::tr_platform_large(crate::ui_lang()).to_string())?;
     let header = BitmapInfoHeader {
         bi_size: size_of::<BitmapInfoHeader>() as u32,
         bi_width: w as i32,
@@ -1464,13 +1499,16 @@ pub(super) fn print_image(img: &RgbaImage) -> Res<()> {
         let dc = DcGuard(pd.h_dc);
 
         if hr < 0 {
-            return Err(format!("Print dialog failed (0x{:08X}).", hr as u32));
+            return Err(loc::tr_platform_print(
+                crate::ui_lang(),
+                &format!("0x{:08X}", hr as u32),
+            ));
         }
         if pd.dw_result_action != PD_RESULT_PRINT {
             return Err(String::new());
         }
         if dc.0.is_null() {
-            return Err("No printer device context was returned.".into());
+            return Err(loc::tr_platform_printer(crate::ui_lang()).into());
         }
 
         let metrics = PageMetrics {
@@ -1484,9 +1522,9 @@ pub(super) fn print_image(img: &RgbaImage) -> Res<()> {
             off_y: GetDeviceCaps(dc.0, PHYSICALOFFSETY),
         };
         let rect = compute_print_rect(img_w, img_h, metrics)
-            .ok_or_else(|| "Invalid printer page dimensions.".to_string())?;
+            .ok_or_else(|| loc::tr_platform_page(crate::ui_lang()).to_string())?;
 
-        let doc_name = to_wide("Picarina capture");
+        let doc_name = to_wide(loc::tr_platform_doc(crate::ui_lang()));
         let doc_info = DocInfoW {
             cb_size: size_of::<DocInfoW>() as i32,
             lpsz_doc_name: doc_name.as_ptr(),
@@ -1495,7 +1533,7 @@ pub(super) fn print_image(img: &RgbaImage) -> Res<()> {
             fw_type: 0,
         };
         if StartDocW(dc.0, &doc_info) <= 0 {
-            return Err("Cannot start print job.".into());
+            return Err(loc::tr_platform_job_start(crate::ui_lang()).into());
         }
 
         struct PrintJobGuard(Hdc, bool);
@@ -1511,7 +1549,7 @@ pub(super) fn print_image(img: &RgbaImage) -> Res<()> {
         let copies = pd.n_copies.max(1);
         for _ in 0..copies {
             if StartPage(dc.0) <= 0 {
-                return Err("Cannot start print page.".into());
+                return Err(loc::tr_platform_page_start(crate::ui_lang()).into());
             }
             SetStretchBltMode(dc.0, HALFTONE);
             SetBrushOrgEx(dc.0, 0, 0, ptr::null_mut());
@@ -1531,16 +1569,16 @@ pub(super) fn print_image(img: &RgbaImage) -> Res<()> {
                 SRCCOPY,
             );
             if drawn == GDI_ERROR || drawn <= 0 {
-                return Err("Cannot render image to printer.".into());
+                return Err(loc::tr_platform_render(crate::ui_lang()).into());
             }
             if EndPage(dc.0) <= 0 {
-                return Err("Cannot finish print page.".into());
+                return Err(loc::tr_platform_page_end(crate::ui_lang()).into());
             }
         }
 
         job.1 = false;
         if EndDoc(dc.0) <= 0 {
-            return Err("Cannot finish print job.".into());
+            return Err(loc::tr_platform_job_end(crate::ui_lang()).into());
         }
         Ok(())
     })
@@ -1655,7 +1693,19 @@ mod tests {
 
     #[test]
     fn filter_parsing_and_save_defaults() {
-        let specs = parse_filter("Images|*.png;*.jpg|SVG|*.svg|All files|*.*");
+        let input = "Images|*.png;*.jpg|SVG|*.svg|All files|*.*";
+        let specs = parse_filter_lang(input, loc::UiLang::En);
+        let ru = parse_filter_lang(input, loc::UiLang::Ru);
+        assert_eq!(ru[0].0, "Изображения");
+        assert_eq!(ru[2].0, "Все файлы");
+        assert_eq!(ru.len(), specs.len());
+        for (localized, original) in ru.iter().zip(&specs) {
+            assert_eq!(localized.1, original.1);
+        }
+        assert_eq!(
+            resolve_save_defaults(&ru, "Фото.svg"),
+            (2, Some("svg".into()))
+        );
         assert_eq!(
             specs,
             vec![
@@ -1728,7 +1778,7 @@ mod tests {
         let mut mock_busy = MockClipboard::new();
         mock_busy.busy_attempts = 100;
         let err = copy_image_with(&mut mock_busy, &img).unwrap_err();
-        assert_eq!(err, CLIPBOARD_BUSY);
+        assert_eq!(err, loc::tr_platform_busy(crate::ui_lang()));
         assert_eq!(mock_busy.clears, 0);
         assert_eq!(mock_busy.closes, 0);
         assert_eq!(
@@ -1848,7 +1898,7 @@ mod tests {
         // 5. Empty clipboard returns expected error message.
         let mut mock_none = MockClipboard::new();
         let err = clipboard_image_with(&mut mock_none).unwrap_err();
-        assert_eq!(err, "Copy an image or an image file first.");
+        assert_eq!(err, loc::tr_platform_copy(crate::ui_lang()));
     }
 
     #[test]

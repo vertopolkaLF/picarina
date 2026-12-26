@@ -445,7 +445,7 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
     dirty
 }
 
-fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog, index: u64) {
+fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog, index: u64, lang: UiLang = .En) {
     let f = d.form.fields[index]
     let id = d.id
     let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
@@ -518,15 +518,15 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
             }
             v.col("details", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
                 v.text_box("date", f.label, .Fill, .Hug, label)
-                let captions: Vec<str> = ["Open", "Copy", "Save as", "Pin", "Delete"]
-                let per_row = if v.width() < 650.0 { 2u64 } else { 5u64 }
+                let captions: Vec<str> = [tr_dialog_open(lang), tr_dialog_copy(lang), tr_dialog_save_as(lang), tr_dialog_pin(lang), tr_dialog_delete(lang)]
+                let per_row = if v.width() < (if lang == .Ru { 790.0 } else { 650.0 }) { 2u64 } else { 5u64 }
                 for row in 0u64..((4u64 / per_row) + 1u64) {
                     v.row("actions_$row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                         for col in 0u64..per_row {
                             let j = row * per_row + col
                             if j >= captions.len() { break }
                             let msg = Msg.StudioDialog { id, action: .Answer { code: 100u32 + (base + j).to_u32() } }
-                            if j == 4u64 { draw_btn_danger(mut v, fx, "delete", "Delete", move msg) }
+                            if j == 4u64 { draw_btn_danger(mut v, fx, "delete", captions[j], move msg) }
                             else { draw_btn_secondary(mut v, fx, "action_$j", captions[j], move msg) }
                         }
                     }
@@ -603,7 +603,7 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
             draw_pill_switch(mut v, fx, "switch", f.value == "true", .StudioDialog { id, action: .Toggle { index } })
         } else if f.kind == "choice" {
             let selected = try { std.num.parse_u64(f.value)? } catch { _ => 0u64 }
-            let caption = if selected < f.choices.len() { fit_label(mut v, f.choices[selected], font_button(), width - 34.0) } else { "Choose" }
+            let caption = if selected < f.choices.len() { fit_label(mut v, f.choices[selected], font_button(), width - 34.0) } else { tr_dialog_choose(lang) }
             draw_btn_secondary(mut v, fx, "choice", caption, .StudioDialog { id, action: .Picker { index } })
         }
     }
@@ -613,12 +613,12 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
     let .Some(i) = studio_dialog_index(state, id) else { return }
     let d = state.dialogs[i]
     if d.form.panel != 0u32 {
-        draw_floating_tool(mut v, state.btn_fx, d)
+        draw_floating_tool_lang(mut v, state.btn_fx, d, state.lang)
         return
     }
     if d.form.player && d.fullscreen {
         v.col("dialog_$id", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            draw_blood_player(mut v, state.btn_fx, d)
+            draw_blood_player_lang(mut v, state.btn_fx, d, state.lang)
         }
         return
     }
@@ -629,7 +629,7 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
         if !d.form.editor { bind_ui_scale_keys(mut v) }
         if d.form.paste { v.key(.Char { ch: 118u32 }, ui.Mods { cmd: true }, .StudioDialog { id, action: .Answer { code: 31u32 } }) }
         let caption = if d.picker is .Some(ix) {
-            if d.form.fields[ix].label.is_empty() { "Choose" } else { d.form.fields[ix].label.clone() }
+            if d.form.fields[ix].label.is_empty() { tr_dialog_choose(state.lang) } else { d.form.fields[ix].label.clone() }
         } else { d.form.title.clone() }
         let available = v.width() - 132.0
         let heading = fit_label(mut v, caption, font_page_title(), available)
@@ -654,11 +654,11 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            draw_btn_secondary(mut v, state.btn_fx, "back", "Back", .StudioDialog { id, action: .Back })
+            draw_btn_secondary(mut v, state.btn_fx, "back", tr_dialog_back(state.lang), .StudioDialog { id, action: .Back })
             return
         }
         if d.form.player {
-            draw_blood_player(mut v, state.btn_fx, d)
+            draw_blood_player_lang(mut v, state.btn_fx, d, state.lang)
             return
         }
         if d.form.editor {
@@ -675,7 +675,7 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
         v.scroll("viewport", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("fields", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
                 if !d.form.body.is_empty() { v.text_box("body", d.form.body, .Fill, .Hug, body) }
-                for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j) }
+                for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j, state.lang) }
             }
         }
         v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>

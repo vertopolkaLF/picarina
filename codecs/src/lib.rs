@@ -1,3 +1,13 @@
+#[path = "../../locales/localized.rs"]
+pub mod localized;
+
+pub fn ui_lang() -> localized::UiLang {
+    match std::env::var("PICARINA_UI_LANGUAGE").as_deref() {
+        Ok("ru") => localized::UiLang::Ru,
+        _ => localized::UiLang::En,
+    }
+}
+
 #[cfg(windows)]
 mod tools;
 mod filters;

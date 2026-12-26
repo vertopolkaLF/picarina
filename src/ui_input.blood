@@ -2,6 +2,7 @@ namespace picarina
 
 @derive(Copy, Eq)
 pub enum InputTarget {
+    Search
     Studio { pub id: u64, pub index: u64 }
     Capture { pub index: u64 }
     PresetName
@@ -41,7 +42,7 @@ fn input_value(c: view ManualConverterState, target: InputTarget) -> str {
             }
             if n == 0u32 { "" } else { "$n" }
         }
-        .Studio { .. } | .Capture { .. } | .Rename { .. } => ""
+        .Search | .Studio { .. } | .Capture { .. } | .Rename { .. } => ""
     }
 }
 
@@ -81,12 +82,18 @@ fn update_form_input(mut c: ManualConverterState, target: InputTarget, move even
         }
         .Hex => edit_parameters(mut c, .SetBgHex { hex: move value })
         .Number { field } => edit_parameters(mut c, .Number { field, text: move value })
-        .Studio { .. } | .Capture { .. } | .Rename { .. } => ()
+        .Search | .Studio { .. } | .Capture { .. } | .Rename { .. } => ()
     }
 }
 
 fn update_text_input(mut state: AppState, target: InputTarget, move event: InputEdit) {
-    if target is .Studio { id, index } {
+    if target is .Search {
+        if event is .Focus || event is .Press { .. } { state.search_editor.focused = true }
+        if event is .Blur { state.search_editor.focused = false }
+        if apply_input_event(mut state.search_editor.text, move event) {
+            state.search_query = state.search_editor.text.value.clone()
+        }
+    } else if target is .Studio { id, index } {
         if studio_dialog_index(state, id) is .Some(i) && index < state.dialogs[i].editors.len() {
             let focused = event is .Focus || event is .Press { .. }
             if focused { state.dialogs[i].editors[index].focused = true }

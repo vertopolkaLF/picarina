@@ -27,7 +27,7 @@ struct List {
     wchar_t *labels;
     uint32_t len, capacity;
     HWND active;
-    bool monitors;
+    const wchar_t *display, *primary;
 };
 RECT desktop() {
     int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -81,18 +81,19 @@ BOOL CALLBACK monitor_cb(HMONITOR m, HDC, LPRECT, LPARAM data) {
         return TRUE;
     auto r = mi.rcMonitor;
     wchar_t name[256];
-    swprintf_s(name, L"Display %u    %ld x %ld%s", list->len + 1, r.right - r.left, r.bottom - r.top,
-               mi.dwFlags & MONITORINFOF_PRIMARY ? L"    Primary" : L"");
+    swprintf_s(name, L"%ls %u    %ld x %ld%ls%ls", list->display, list->len + 1, r.right - r.left, r.bottom - r.top,
+               mi.dwFlags & MONITORINFOF_PRIMARY ? L"    " : L"", mi.dwFlags & MONITORINFOF_PRIMARY ? list->primary : L"");
     POINT point = {};
     GetCursorPos(&point);
     return append(list, r, name, PtInRect(&r, point) != 0);
 }
 } // namespace
-extern "C" uint32_t tool_targets(int kind, intptr_t active, Target *items, wchar_t *labels, uint32_t cap) {
+extern "C" uint32_t tool_targets(int kind, intptr_t active, Target *items, wchar_t *labels, uint32_t cap,
+                                 const wchar_t *display, const wchar_t *primary) {
     if (!cap)
         return 0;
     List list = {items,    labels, 0, cap, active ? reinterpret_cast<HWND>(active) : GetForegroundWindow(),
-                 kind == 1};
+                 display, primary};
     if (kind == 0)
         append(&list, desktop(), L"Desktop", false);
     else if (kind == 1)
@@ -161,21 +162,34 @@ extern "C" int tool_scroll(intptr_t hwnd, int x, int y, int steps) {
            PostMessageW(reinterpret_cast<HWND>(hwnd), WM_MOUSEWHEEL, MAKEWPARAM(0, steps * WHEEL_DELTA),
                         MAKELPARAM(x, y));
 }
-extern "C" int tool_describe(HWND window, wchar_t *out, size_t length) {
-    if (!IsWindow(window))
+struct WindowInfo {
+    wchar_t title[512];
+    wchar_t class_name[256];
+    int32_t x, y, width, height;
+    uintptr_t handle;
+    uint32_t pid, thread;
+    uint32_t style, ex_style;
+};
+extern "C" int tool_describe(HWND window, WindowInfo *out) {
+    if (!out || !IsWindow(window))
         return 0;
+    *out = {};
     DWORD pid = 0;
     auto thread = GetWindowThreadProcessId(window, &pid);
-    wchar_t cls[256] = {}, title[512] = {};
-    GetWindowTextW(window, title, 512);
-    GetClassNameW(window, cls, 256);
+    GetWindowTextW(window, out->title, 512);
+    GetClassNameW(window, out->class_name, 256);
     RECT r = {};
     GetWindowRect(window, &r);
-    return swprintf_s(out, length,
-                      L"%ls\n\nClass   %ls\nPosition   %ld, %ld\nSize   %ld x %ld px\nWindow   %p\nProcess "
-                      L"  %lu\nThread   %lu\nStyle   0x%08lX\nExtended style   0x%08lX",
-                      title, cls, r.left, r.top, r.right - r.left, r.bottom - r.top, window, pid, thread,
-                      GetWindowLongW(window, GWL_STYLE), GetWindowLongW(window, GWL_EXSTYLE));
+    out->x = r.left;
+    out->y = r.top;
+    out->width = r.right - r.left;
+    out->height = r.bottom - r.top;
+    out->handle = reinterpret_cast<uintptr_t>(window);
+    out->pid = pid;
+    out->thread = thread;
+    out->style = static_cast<uint32_t>(GetWindowLongW(window, GWL_STYLE));
+    out->ex_style = static_cast<uint32_t>(GetWindowLongW(window, GWL_EXSTYLE));
+    return 1;
 }
 struct WindowState {
     RECT rect;
@@ -217,7 +231,8 @@ extern "C" int tool_border(HWND window, int mode, WindowState *saved) {
         SetWindowLongPtrW(window, GWL_STYLE, saved->style);
     return 0;
 }
-extern "C" uint32_t tool_network(uint64_t *values, wchar_t *labels, uint32_t cap) {
+extern "C" uint32_t tool_network(uint64_t *values, wchar_t *labels, uint32_t cap,
+                                 const wchar_t *display, const wchar_t *primary) {
     MIB_IF_TABLE2 *table = nullptr;
     if (GetIfTable2(&table) != NO_ERROR)
         return 0;

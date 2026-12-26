@@ -115,9 +115,9 @@ fn lab_controls(s: view AppState, mut v: ui.View<Msg>) {
     }
     lab_row(mut v, s, "draw_text_input", "Text field") { mut v =>
         v.row("fields", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
-            capture_text_box(mut v, s.capture_options, 0u64, capture_value(s.capture_options, "Name"), 212.0)
+            capture_text_box(s.lang, mut v, s.capture_options, 0u64, capture_value(s.capture_options, "Name"), 212.0)
             v.row("number", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-                capture_text_box(mut v, s.capture_options, 1u64, capture_value(s.capture_options, "Delay"), 82.0)
+                capture_text_box(s.lang, mut v, s.capture_options, 1u64, capture_value(s.capture_options, "Delay"), 82.0)
             }
             lab_label(mut v, "kind", "Text and number")
         }
@@ -219,9 +219,9 @@ fn lab_patterns(s: view AppState, mut v: ui.View<Msg>) {
     }
     lab_row(mut v, s, "draw_studio_field", "Dialog fields") { mut v =>
         let d = s.dialogs[0]
-        draw_studio_field(mut v, s.btn_fx, d, 3u64)
-        draw_studio_field(mut v, s.btn_fx, d, 4u64)
-        draw_studio_field(mut v, s.btn_fx, d, 5u64)
+        draw_studio_field(mut v, s.btn_fx, d, 3u64, s.lang)
+        draw_studio_field(mut v, s.btn_fx, d, 4u64, s.lang)
+        draw_studio_field(mut v, s.btn_fx, d, 5u64, s.lang)
     }
     lab_row(mut v, s, "draw_capture_picker", "Option picker") { mut v =>
         let trigger = v.scope_id().child("open")
@@ -245,7 +245,7 @@ fn lab_cards(s: view AppState, mut v: ui.View<Msg>) {
     }
     lab_row(mut v, s, "draw_shot_menu", "Capture menu") { mut v =>
         v.col("menu", ui.Box { w: .Fixed { pt: SHOT_MENU_WIDTH }, h: .Fixed { pt: shot_menu_height(s.cards[9].shot_menu) - 82.0 }, gap: 10.0 }) { mut v =>
-            draw_shot_menu(mut v, s.btn_fx, s.cards[9])
+            draw_shot_menu(s.lang, mut v, s.btn_fx, s.cards[9])
         }
     }
 }
@@ -333,7 +333,8 @@ fn lab_view(id: WinId, s: AppState, mut v: ui.View<Msg>) {
                 draw_brand_mark(mut v, "mark", s.app_icon_tex, 28.0)
                 v.text("heading", "UI Lab", v.style(ui.Style { font: font_page_title(), color: .Some(c_rgb(COL_TEXT)) }))
                 v.spacer("space", .Fill, .Fill)
-                lab_label(mut v, "hint", "Select a component name to inspect its implementation and call sites.")
+                draw_shortcut_button(mut v, s.btn_fx, "lang_en", "English", "", s.lang == .En, false, .SetLanguage { language: "en" })
+                draw_shortcut_button(mut v, s.btn_fx, "lang_ru", "Русский", "", s.lang == .Ru, false, .SetLanguage { language: "ru" })
             }
             draw_format_selector(mut v, "tabs", FormatRail { owner: .Capture, width: v.width() - 48.0 }, labels.view_of(), selected, false) { index =>
                 .SelectTab { tab: tabs[index] }

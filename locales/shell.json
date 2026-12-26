@@ -1,0 +1,90 @@
+{
+  "shell.convert": {
+    "en": "Convert with Picarina",
+    "ru": "Конвертировать в Picarina"
+  },
+  "shell.view": {
+    "en": "View with Picarina",
+    "ru": "Открыть в Picarina"
+  },
+  "shell.description": {
+    "en": "Open individual images and SVG files with Picarina.",
+    "ru": "Открывайте изображения и SVG-файлы в Picarina."
+  },
+  "shell.image": {
+    "en": "Picarina Image",
+    "ru": "Изображение Picarina"
+  },
+  "shell.import": {
+    "en": "Import Picarina Settings",
+    "ru": "Импорт настроек Picarina"
+  },
+  "shell.export": {
+    "en": "Export Picarina Settings",
+    "ru": "Экспорт настроек Picarina"
+  },
+  "shell.choose_app": {
+    "en": "Choose application",
+    "ru": "Выбор приложения"
+  },
+  "shell.choose_model": {
+    "en": "Choose model",
+    "ru": "Выбор модели"
+  },
+  "shell.images": {
+    "en": "Open Images",
+    "ru": "Выбор изображений"
+  },
+  "shell.folder": {
+    "en": "Choose output folder",
+    "ru": "Выбор папки для сохранения"
+  },
+  "shell.json": {
+    "en": "JSON files",
+    "ru": "Файлы JSON"
+  },
+  "shell.all": {
+    "en": "All files",
+    "ru": "Все файлы"
+  },
+  "shell.app": {
+    "en": "Application",
+    "ru": "Приложение"
+  },
+  "shell.model": {
+    "en": "ONNX model",
+    "ru": "Модель ONNX"
+  },
+  "shell.pictures": {
+    "en": "Images",
+    "ru": "Изображения"
+  },
+  "shell.undo": {
+    "en": "Undo\tCtrl+Z",
+    "ru": "Отменить\tCtrl+Z"
+  },
+  "shell.redo": {
+    "en": "Redo\tCtrl+Y",
+    "ru": "Повторить\tCtrl+Y"
+  },
+  "shell.cut": {
+    "en": "Cut\tCtrl+X",
+    "ru": "Вырезать\tCtrl+X"
+  },
+  "shell.copy": {
+    "en": "Copy\tCtrl+C",
+    "ru": "Копировать\tCtrl+C"
+  },
+  "shell.paste": {
+    "en": "Paste\tCtrl+V",
+    "ru": "Вставить\tCtrl+V"
+  },
+  "shell.select_all": {
+    "en": "Select all\tCtrl+A",
+    "ru": "Выделить всё\tCtrl+A"
+  },
+  "shell.settings": {
+    "en": "Picarina Settings",
+    "ru": "Настройки Picarina"
+  }
+}

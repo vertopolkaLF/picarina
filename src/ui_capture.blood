@@ -6,10 +6,12 @@ fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
     let pad = content_padding(v.width())
     let inset = ui.Insets { left: pad, right: pad, top: 16.0, bottom: 0.0, specified: true }
     v.col("capture_pages", ui.Box { w: .Fill, h: .Hug, pad: inset }) { mut v =>
-        let labels = if settings_group_width(v.width()) < 630.0 {
+        let raw_pages = if settings_group_width(v.width()) < 630.0 {
             let short: Vec<str> = ["General", "After capture", "Workflows", "Editor & pins", "Scroll", "Pointer", "Record"]
             move short
         } else { capture_pages() }
+        let labels: Vec<str> = []
+        for page in raw_pages { labels.push(capture_label(state.lang, page)) }
         let rail = FormatRail {
             owner: .Capture
             width: settings_group_width(v.width())
@@ -47,21 +49,21 @@ fn capture_icon(f: view CaptureField) -> UiIcon {
     }
 }
 
-fn capture_hint(f: view CaptureField, page: u64) -> str {
-    if f.kind == .Number { return "${f.low} to ${f.high}" }
-    if page == 2u64 && (f.key == "Folder" || f.key == "Pattern") { return "Use default" }
+fn capture_hint(lang: UiLang, f: view CaptureField, page: u64) -> str {
+    if f.kind == .Number { return tr_capture_range(lang, "${f.high}", "${f.low}") }
+    if page == 2u64 && (f.key == "Folder" || f.key == "Pattern") { return tr_capture_other_use_default(lang) }
     match f.key {
-        "FFmpeg" => "Auto-detect ffmpeg.exe"
-        "Audio" => "Default microphone"
-        "OnnxPath" => "Select an ONNX model"
-        "ExternalApp" => "Choose an application"
-        _ => f.label.clone()
+        "FFmpeg" => tr_capture_other_auto_detect_ffmpeg_exe(lang)
+        "Audio" => tr_capture_other_default_microphone(lang)
+        "OnnxPath" => tr_capture_other_select_an_onnx_model(lang)
+        "ExternalApp" => tr_capture_other_choose_an_application(lang)
+        _ => capture_label(lang, f.label)
     }
 }
 
-fn capture_text_box(mut v: ui.View<Msg>, c: view CaptureOptions, index: u64, raw: str, width: f32) {
+fn capture_text_box(lang: UiLang, mut v: ui.View<Msg>, c: view CaptureOptions, index: u64, raw: str, width: f32) {
     let target = InputTarget.Capture { index }
-    let hint = capture_hint(c.fields[index], c.page)
+    let hint = capture_hint(lang, c.fields[index], c.page)
     for ed in c.editors {
         if ed.target == target && (c.editing == .Some(index) || ed.text.value == raw) {
             draw_text_input(mut v, "input", hint, target, ed.text, .Fixed { pt: width }, 32.0, ed.focused)
@@ -94,14 +96,14 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
     let value = capture_value(c, f.key)
     let width = std.num.min<f32>(400.0, settings_group_width(v.width()) * 0.55)
     let action = CaptureAction.Edit { index }
-    let hint = if f.key == "SeparateAudio" { "Both are recorded. Choose audio before saving." }
-        else if f.key == "AudioMode" && capture_value(c, "SeparateAudio") == "true" { "Default mix for export" }
-        else if f.kind == .Number { capture_hint(f, c.page) } else { "" }
-    draw_setting_row(mut v, f.key, state.icons, capture_icon(f), f.label, hint) { mut v =>
+    let hint = if f.key == "SeparateAudio" { tr_record_panel_both_are_recorded_choose_audio_before_saving(state.lang) }
+        else if f.key == "AudioMode" && capture_value(c, "SeparateAudio") == "true" { tr_record_panel_default_mix_for_export(state.lang) }
+        else if f.kind == .Number { capture_hint(state.lang, f, c.page) } else { "" }
+    draw_setting_row(mut v, f.key, state.icons, capture_icon(f), capture_label(state.lang, f.label), hint) { mut v =>
         match f.kind {
             .Switch => draw_pill_switch(mut v, state.btn_fx, "switch", value == "true", .CaptureOption { action })
-            .Number => capture_text_box(mut v, c, index, value, 94.0)
-            .Choice => capture_dropdown(state, mut v, capture_choice_label(f.key, capture_display(f.key, value)), std.num.min<f32>(width, 198.0), .Some(index))
+            .Number => capture_text_box(state.lang, mut v, c, index, value, 94.0)
+            .Choice => capture_dropdown(state, mut v, capture_choice_label(f.key, capture_visible_value(state.lang, f.key, value)), std.num.min<f32>(width, 198.0), .Some(index))
             .Color => {
                 let color = parse_hex_rgb(value) ?? 0u32
                 v.row("color", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
@@ -112,12 +114,12 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
                     draw_btn_secondary(mut v, state.btn_fx, "choose", value, .CaptureOption { action })
                 }
             }
-            .Text => capture_text_box(mut v, c, index, value, width)
+            .Text => capture_text_box(state.lang, mut v, c, index, value, width)
             _ => {
-                let button = if f.kind == .Pattern { "Tokens" } else if f.kind == .Audio { "Find inputs" } else { "Browse" }
-                let input_w = width - v.measure_text(button, font_button()) - 42.0
+                let button = if f.kind == .Pattern { tr_capture_other_tokens(state.lang) } else if f.kind == .Audio { tr_capture_other_find_inputs(state.lang) } else { tr_capture_other_browse(state.lang) }
+                let input_w = std.num.max<f32>(48.0, width - v.measure_text(button, font_button()) - 42.0)
                 v.row("entry", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                    capture_text_box(mut v, c, index, value, input_w)
+                    capture_text_box(state.lang, mut v, c, index, value, input_w)
                     let click = if f.kind == .Pattern || f.kind == .Audio {
                         CaptureAction.Open { trigger: v.scope_id().child("browse"), field: .Some(index) }
                     } else { action }
@@ -136,13 +138,13 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
     }
 }
 
-fn capture_group_note(group: str) -> str {
+fn capture_group_note(lang: UiLang, group: str) -> str {
     match group {
-        "Saving" => "Editable history keeps original pixels, including areas covered by annotations."
-        "Local action" => "Use a trusted program. Quote {file} or {folder} in its arguments and enable saving."
-        "GIF and video tools" => "Leave the path empty to look for ffmpeg.exe next to Picarina or on PATH."
-        "MP4" => "System audio includes all apps on the default playback device. HEVC requires a compatible encoder."
-        "Mouse highlight" => "Start or stop Mouse highlighter from the tray or with its global shortcut."
+        "Saving" => tr_capture_note_saving(lang)
+        "Local action" => tr_capture_note_program(lang)
+        "GIF and video tools" => tr_capture_note_ffmpeg(lang)
+        "MP4" => tr_capture_note_audio(lang)
+        "Mouse highlight" => tr_capture_note_pointer(lang)
         _ => ""
     }
 }
@@ -151,8 +153,8 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
     let c = state.capture_options
     if !c.ready {
         if !c.error.is_empty() {
-            v.text_box("error", c.error, .Fill, .Hug, v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_ERR_TEXT)) }))
-            draw_btn_secondary(mut v, state.btn_fx, "retry", "Retry", .CaptureOption { action: .Retry })
+            v.text_box("error", capture_label(state.lang, c.error), .Fill, .Hug, v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_ERR_TEXT)) }))
+            draw_btn_secondary(mut v, state.btn_fx, "retry", tr_capture_other_retry(state.lang), .CaptureOption { action: .Retry })
         }
         return
     }
@@ -161,8 +163,8 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
             let room = settings_group_width(v.width()) - 238.0
             capture_dropdown(state, mut v, capture_profile_title(c.data.flows[c.profile]), room, .None)
             v.spacer("push", .Fill, .Fixed { pt: 1.0 })
-            draw_btn_secondary(mut v, state.btn_fx, "new", "New", .CaptureOption { action: .New { duplicate: false } })
-            draw_btn_secondary(mut v, state.btn_fx, "duplicate", "Duplicate", .CaptureOption { action: .New { duplicate: true } })
+            draw_btn_secondary(mut v, state.btn_fx, "new", tr_capture_other_new(state.lang), .CaptureOption { action: .New { duplicate: false } })
+            draw_btn_secondary(mut v, state.btn_fx, "duplicate", tr_capture_other_duplicate(state.lang), .CaptureOption { action: .New { duplicate: true } })
             if c.profile >= 4u64 { draw_delete_button(mut v, state, "remove", 32.0, .CaptureOption { action: .Remove }) }
         }
     }
@@ -172,14 +174,14 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
         let end = start + 1u64
         while end < c.fields.len() && c.fields[end].group == title { end += 1u64 }
         v.col("section_${c.page}_$start", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-            draw_section_heading(mut v, "heading", title)
+            draw_section_heading(mut v, "heading", capture_label(state.lang, title))
             draw_grouped_card(mut v, "options") { mut v =>
                 for index in start..end {
                     if index > start { draw_hairline(mut v, "sep_$index") }
                     draw_capture_field(state, mut v, index)
                 }
             }
-            let note = capture_group_note(title)
+            let note = capture_group_note(state.lang, title)
             if !note.is_empty() {
                 v.text_box("note", note, .Fill, .Hug, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_MUTED)) }))
             }
@@ -327,7 +329,8 @@ fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
     let width = anchor.w
     if !c.list.morph {
         width = std.num.max<f32>(width, 156.0)
-        for label in menu.choices {
+        for i in 0u64..count {
+            let label = capture_choice_label(key, capture_picker_caption(state.lang, c, menu, i))
             width = std.num.max<f32>(width, std.num.min<f32>(396.0, v.measure_text(label, font_button()) + SELECT_RESERVED + MENU_PAD * 2.0))
         }
     }
@@ -370,7 +373,7 @@ fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
                     v.col("items", ui.Box { w: .Fill, h: .Fixed { pt: visible }, justify: .End }) { mut v =>
                         for j in first..end {
                             let i = choice_index(j, last, window.reverse)
-                            let label = capture_choice_label(key, menu.choices[i])
+                            let label = capture_choice_label(key, capture_picker_caption(state.lang, c, menu, i))
                             let y = j.to_f32() * CHOICE_H - window.start
                             let coverage = std.num.min<f32>(y + CHOICE_H, height - y) / CHOICE_H
                             let fade = if active == .Some(i) || (t >= 1.0 && !returning) { t } else { t * ui.clamp01((coverage - 0.45) * 2.0) }

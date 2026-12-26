@@ -62,6 +62,8 @@ pub shareable extern service Win32Sys {
     fn previews(group: i32, mode: i32) -> i32 = "pp_win_previews"
     fn refresh_thumbnails(group: i32) -> i32 = "pp_win_refresh_thumbnails"
     fn set_autostart(enabled: i32) -> i32 = "pp_win_set_autostart"
+    fn system_ru() -> i32 = "pp_win_system_ru"
+    fn set_ui_lang(ru: i32) -> i32 = "pp_win_set_ui_lang"
     fn get_known_dir(which: i32, mut buf: [u8]) -> i64 = "pp_win_get_known_dir"
     fn get_work_area(mut xywh_dpi: [i32]) -> i32 = "pp_win_get_work_area"
     fn get_win_build() -> u32 = "pp_win_get_win_build"
@@ -451,7 +453,7 @@ pub fn win32_open_file_dialog(filter_kind: i32) -> Option<str> needs { Win32Sys 
     if s.is_empty() { .None } else { .Some(move s) }
 }
 
-fn choose_output_folder(mut conv: ManualConverterState) needs { Win32Sys } {
+fn choose_output_folder(mut conv: ManualConverterState, lang: UiLang) needs { Win32Sys } {
     // A Windows path can contain up to 32767 UTF-16 code units.
     let buf = alloc_zero_bytes(98304u64)
     let initial = std.bytes.of_str(conv.output_dir)
@@ -460,7 +462,7 @@ fn choose_output_folder(mut conv: ManualConverterState) needs { Win32Sys } {
         conv.output_dir = bytes_to_str_lossy(buf.view_of()[0u64..n.to_u64()])
         reset_export_status(mut conv)
     } else if n < 0i64 {
-        conv.status_message = "Could not open the folder picker"
+        conv.status_message = tr_cards_folder_error(lang)
         conv.status_is_error = true
     }
 }

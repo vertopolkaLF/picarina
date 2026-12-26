@@ -2,7 +2,7 @@
 //! named Win32 stop events, and optional PointerHighlight (`panel = 4`).
 
 #[path = "clot.rs"]
-mod clot;
+pub(super) mod clot;
 
 use super::ffmpeg::{
     capture_arguments, check_exit, encoder, format_hms, merge_arguments, run_ffmpeg, start_ffmpeg,
@@ -122,14 +122,17 @@ impl Drop for PointerGuard {
 }
 
 pub(in crate::tools) fn toggle_pointer(prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
     let quit = NamedEvent::open_or_create(r"Local\Picarina.PointerHighlight");
     if quit.existing {
         quit.signal();
         return Ok(());
     }
-    let mut guard = show_pointer(prefs, quit).ok_or("Cannot start pointer highlight")?;
+    let mut guard =
+        show_pointer(prefs, quit).ok_or_else(|| tr_media_record_error_pointer_start(lang))?;
     if let Some(h) = guard.handle.take() {
-        h.join().map_err(|_| "Pointer highlight failed")?
+        h.join()
+            .map_err(|_| tr_media_record_error_pointer_failed(lang))?
     }
     Ok(())
 }
@@ -175,13 +178,14 @@ fn show_pointer(prefs: &Value, quit: NamedEvent) -> Option<PointerGuard> {
 
     let stopped = Arc::new(AtomicBool::new(false));
     let bg_stopped = Arc::clone(&stopped);
+    let pointer_title = tr_media_record_pointer_title(ui_lang());
     let handle = thread::spawn(move || {
         let _quit = quit;
         let make = |done: bool| {
             json!({
                 "kind": "dialog",
                 "owner": 0,
-                "title": "Pointer highlight",
+                "title": pointer_title,
                 "body": "",
                 "fields": [],
                 "buttons": [],
@@ -222,8 +226,10 @@ fn show_pointer(prefs: &Value, quit: NamedEvent) -> Option<PointerGuard> {
 
 pub(in crate::tools) struct SessionState {
     label: Mutex<String>,
+    lang: UiLang,
     audio: AtomicU32,
     failed: AtomicU32,
+    countdown: AtomicBool,
     separate: bool,
     has_audio: bool,
     stopped: AtomicBool,
@@ -233,10 +239,16 @@ pub(in crate::tools) struct SessionState {
 
 impl SessionState {
     fn new() -> Self {
+        Self::new_with_lang(ui_lang())
+    }
+
+    pub(super) fn new_with_lang(lang: UiLang) -> Self {
         Self {
-            label: Mutex::new("Preparing".into()),
+            label: Mutex::new(tr_media_record_status_preparing(lang).into()),
+            lang,
             audio: AtomicU32::new(0),
             failed: AtomicU32::new(0),
+            countdown: AtomicBool::new(false),
             separate: false,
             has_audio: false,
             stopped: AtomicBool::new(false),
@@ -245,10 +257,23 @@ impl SessionState {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn label_text(&self) -> String {
+        self.label.lock().unwrap().clone()
+    }
+
     pub(in crate::tools) fn say(&self, text: impl Into<String>) {
         if !self.stopped.load(Ordering::SeqCst) {
             *self.label.lock().unwrap() = text.into();
         }
+    }
+
+    fn set_countdown(&self, active: bool) {
+        self.countdown.store(active, Ordering::SeqCst);
+    }
+
+    fn is_countdown(&self) -> bool {
+        self.countdown.load(Ordering::SeqCst)
     }
 
     fn toggle_audio(&self, code: u32) {
@@ -275,9 +300,10 @@ impl SessionState {
     }
 
     fn finish(&self) {
+        self.countdown.store(false, Ordering::SeqCst);
         self.stopped.store(true, Ordering::SeqCst);
         self.paused.store(false, Ordering::SeqCst);
-        *self.label.lock().unwrap() = "Finishing\u{2026}".into();
+        *self.label.lock().unwrap() = tr_media_record_status_finishing(self.lang).into();
     }
 
     pub(in crate::tools) fn is_stopped(&self) -> bool {
@@ -313,6 +339,47 @@ impl SessionState {
             thread::sleep(remaining.min(Duration::from_millis(100)));
         }
     }
+}
+
+pub(super) fn session_bar_model(
+    state: &SessionState,
+    target: capture::Rect,
+    recording: bool,
+    finished: bool,
+) -> Value {
+    let label = state.label.lock().unwrap().clone();
+    json!({
+        "kind": "dialog",
+        "owner": 0,
+        "title": tr_media_record_session_title(state.lang),
+        "body": "",
+        "fields": [],
+        "buttons": [],
+        "width": 480,
+        "height": 280,
+        "panel": 2,
+        "interval": 100,
+        "done": finished,
+        "px": target.x,
+        "py": target.y,
+        "rw": target.w,
+        "rh": target.h,
+        "pw": 0,
+        "ph": 0,
+        "overlay": {
+            "label": label,
+            "can_pause": true,
+            "recording": recording,
+            "has_audio": state.has_audio,
+            "audio": state.audio.load(Ordering::SeqCst),
+            "audio_failed": state.failed.load(Ordering::SeqCst),
+            "separate": state.separate,
+            "countdown": state.is_countdown(),
+            "target_window": target.window as usize,
+            "paused": state.is_paused(),
+            "stopped": state.is_stopped()
+        }
+    })
 }
 
 pub(in crate::tools) struct SessionBar {
@@ -356,43 +423,8 @@ impl SessionBar {
         let mut started = false;
         let mut bar_err: Option<String> = None;
 
-        let make_model = |state: &SessionState, finished: bool| {
-            let label = state.label.lock().unwrap().clone();
-            json!({
-                "kind": "dialog",
-                "owner": 0,
-                "title": "Capture in progress",
-                "body": "",
-                "fields": [],
-                "buttons": [],
-                "width": 480,
-                "height": 280,
-                "panel": 2,
-                "interval": 100,
-                "done": finished,
-                "px": target.x,
-                "py": target.y,
-                "rw": target.w,
-                "rh": target.h,
-                "pw": 0,
-                "ph": 0,
-                "overlay": {
-                    "label": label,
-                    "can_pause": true,
-                    "recording": recording,
-                    "has_audio": state.has_audio,
-                    "audio": state.audio.load(Ordering::SeqCst),
-                    "audio_failed": state.failed.load(Ordering::SeqCst),
-                    "separate": state.separate,
-                    "countdown": label.starts_with("Start in"),
-                    "target_window": target.window as usize,
-                    "paused": state.is_paused(),
-                    "stopped": state.is_stopped()
-                }
-            })
-        };
-
-        let initial = make_model(&self.state, false);
+        let lang = self.state.lang;
+        let initial = session_bar_model(&self.state, target, recording, false);
         let _ = live(initial, None, |code, _val| {
             self.state.toggle_audio(code);
             if code == 21 && !self.state.is_stopped() {
@@ -406,8 +438,7 @@ impl SessionBar {
                 self.state.cancelled.store(true, Ordering::SeqCst);
                 self.state.finish();
                 if code == 24 {
-                    bar_err =
-                        Some("Select a smaller area with room for the recording controls.".into());
+                    bar_err = Some(tr_media_record_error_no_room_for_controls(lang).into());
                 }
             }
             if !started {
@@ -431,7 +462,10 @@ impl SessionBar {
             if done.load(Ordering::SeqCst) {
                 return Ok(None);
             }
-            Ok(Some((make_model(&self.state, false), None)))
+            Ok(Some((
+                session_bar_model(&self.state, target, recording, false),
+                None,
+            )))
         });
 
         if !done.load(Ordering::SeqCst) {
@@ -498,6 +532,7 @@ fn record_segment(
 }
 
 pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
+    let lang = ui_lang();
     let mut bar = SessionBar::new(if gif { "gif" } else { "record" });
     if bar.existing() {
         return Ok(());
@@ -509,7 +544,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             None | Some("area" | "window")
         )
     {
-        return Err("Unknown MP4 capture source.".into());
+        return Err(tr_media_record_error_unknown_mp4_source(lang).into());
     }
     let target = if !gif && prefs["RecordingSource"] == "window" {
         capture::recording_window()?
@@ -529,7 +564,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     };
     let (rx, ry, rw, rh) = (target.x, target.y, target.w, target.h);
     if rw < 8 || rh < 8 {
-        return Err("Select at least 8 by 8 pixels.".into());
+        return Err(tr_media_record_error_area_too_small(lang).into());
     }
 
     let separate = !gif && pref_bool(prefs, "SeparateAudio", false);
@@ -537,7 +572,9 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
         let state = Arc::get_mut(&mut bar.state).unwrap();
         state.has_audio = true;
         state.separate = separate;
-        state.audio.store(clot::modes(prefs)?.0, Ordering::SeqCst);
+        state
+            .audio
+            .store(clot::modes(prefs, lang)?.0, Ordering::SeqCst);
     }
     let dest_dir = pref_folder(prefs);
     fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
@@ -547,7 +584,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let output = folder.join(format!("result{ext}"));
 
     let tracks = if separate {
-        Some(Arc::new(clot::temporary_tracks(&folder).inspect_err(|_| {
+        Some(Arc::new(clot::temporary_tracks_lang(&folder, lang).inspect_err(|_| {
             let _ = fs::remove_dir(&folder);
         })?))
     } else {
@@ -562,18 +599,28 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let output_worker = output.clone();
 
     let run_result = bar.run(target, true, move |state| {
+        if pre_roll > 0 {
+            state.set_countdown(true);
+        }
         for i in (1..=pre_roll).rev() {
             if state.is_stopped() {
                 break;
             }
-            state.say(format!("Start in {i}s"));
+            state.say(tr_record_audio_countdown(state.lang, &i.to_string()));
             state.wait_ms(1000);
         }
+        state.set_countdown(false);
         if state.is_stopped() {
             return Ok(());
         }
         let Some(exe_worker) = exe else {
-            return clot::record(&prefs_owned, &output_worker, target, &state, worker_tracks.as_deref());
+            return clot::record(
+                &prefs_owned,
+                &output_worker,
+                target,
+                &state,
+                worker_tracks.as_deref(),
+            );
         };
         let mut entries: Vec<String> = Vec::new();
         let mut elapsed = Stopwatch::new();
@@ -599,7 +646,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
                 entries.push(format!("file {name}"));
             }
             if !state.is_stopped() && !state.is_paused() {
-                return Err("The recorder exited unexpectedly.".into());
+                return Err(tr_media_record_error_exited_unexpectedly(state.lang).into());
             }
         }
         if state.is_cancelled() || entries.is_empty() {
@@ -630,7 +677,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
                     Ok(true)
                 }
                 Ok(None) => Ok(false),
-                Err(e) => return Err(format!("{e}\nVideo preserved at {}", output.display())),
+                Err(e) => return Err(tr_media_record_error_preserved_at(lang, &e, &output.display().to_string())),
             }
         }
         (result, _) => result,
@@ -683,11 +730,16 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
                 }
                 Err(e) => {
                     if !gif {
-                        Err(format!("{e}\nRecording preserved at {}", output.display()))
+                        Err(tr_media_record_error_preserved_at(
+                            lang,
+                            &e,
+                            &output.display().to_string(),
+                        ))
                     } else if has_recorded_segments(&folder) {
-                        Err(format!(
-                            "{e}\nRecorded segments remain in {}",
-                            folder.display()
+                        Err(tr_media_record_error_segments_remain(
+                            lang,
+                            &e,
+                            &folder.display().to_string(),
                         ))
                     } else {
                         cleanup(&folder);
@@ -698,9 +750,10 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
         }
         Err(e) => {
             if has_recorded_segments(&folder) {
-                Err(format!(
-                    "{e}\nRecorded segments remain in {}",
-                    folder.display()
+                Err(tr_media_record_error_segments_remain(
+                    lang,
+                    &e,
+                    &folder.display().to_string(),
                 ))
             } else {
                 cleanup(&folder);
@@ -723,12 +776,21 @@ fn has_recorded_segments(folder: &Path) -> bool {
 }
 
 fn recording_card(prefs: &Value, path: &Path, gif: bool) -> Option<Value> {
+    recording_card_lang(prefs, path, gif, ui_lang())
+}
+
+pub(super) fn recording_card_lang(
+    prefs: &Value,
+    path: &Path,
+    gif: bool,
+    lang: UiLang,
+) -> Option<Value> {
     if prefs["Flows"][0]["Notify"] == false {
         return None;
     }
     Some(json!({
         "kind": "card", "recording": if gif { "GIF" } else { "MP4" },
-        "title": path.file_name()?.to_string_lossy(), "verb": "Saved", "folder": true
+        "title": path.file_name()?.to_string_lossy(), "verb": tr_media_record_card_saved(lang), "folder": true
     }))
 }
 
@@ -742,5 +804,58 @@ fn recording_success_uses_result_card_only() {
         assert_eq!(model["recording"], if gif { "GIF" } else { "MP4" });
         assert!(model.get("buttons").is_none());
         assert!(recording_card(&json!({"Flows":[{"Notify":false}]}), path, gif).is_none());
+    }
+}
+
+#[test]
+fn session_bar_overlay_contract_and_countdown_en_ru() {
+    let target = capture::Rect {
+        x: 100,
+        y: 200,
+        w: 640,
+        h: 360,
+        window: 42,
+    };
+    for (lang, expected_title, expected_countdown) in [
+        (UiLang::En, "Capture in progress", "Start in 3s"),
+        (UiLang::Ru, "Идёт захват", "Старт через 3 с"),
+    ] {
+        let mut state = SessionState::new_with_lang(lang);
+        state.has_audio = true;
+        state.separate = true;
+        state.set_countdown(true);
+        state.say(tr_record_audio_countdown(lang, "3"));
+        let model = session_bar_model(&state, target, true, false);
+        assert_eq!(model["title"], expected_title);
+        assert_eq!(model["px"], 100);
+        assert_eq!(model["py"], 200);
+        assert_eq!(model["rw"], 640);
+        assert_eq!(model["rh"], 360);
+        assert_eq!(model["overlay"]["label"], expected_countdown);
+        assert_eq!(model["overlay"]["countdown"], true);
+        assert_eq!(model["overlay"]["recording"], true);
+        assert_eq!(model["overlay"]["has_audio"], true);
+        assert_eq!(model["overlay"]["separate"], true);
+        assert_eq!(model["overlay"]["can_pause"], true);
+        assert_eq!(model["overlay"]["target_window"], 42);
+        assert_eq!(model["overlay"]["audio"], 0);
+        assert_eq!(model["overlay"]["audio_failed"], 0);
+
+        state.set_countdown(false);
+        state.toggle_audio(25);
+        state.say("00:00:07");
+        let live_model = session_bar_model(&state, target, true, false);
+        assert_eq!(live_model["overlay"]["label"], "00:00:07");
+        assert_eq!(live_model["overlay"]["countdown"], false);
+        assert_eq!(live_model["overlay"]["audio"], 2);
+
+        state.finish();
+        let done_model = session_bar_model(&state, target, true, true);
+        assert_eq!(done_model["overlay"]["stopped"], true);
+        assert_eq!(done_model["overlay"]["countdown"], false);
+        assert_eq!(
+            done_model["overlay"]["label"],
+            tr_media_record_status_finishing(lang)
+        );
     }
 }

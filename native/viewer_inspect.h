@@ -43,7 +43,7 @@ static void start_qr(HWND hwnd, Picture *pic) {
         free(job->gray);
         free(job);
     }
-    toolbar_notice(hwnd, pic, L"Scan failed");
+    toolbar_notice(hwnd, pic, tr_viewer_notice_scan_failed(pp_ui_lang()));
 }
 
 static void finish_qr(HWND hwnd, Picture *pic) {
@@ -101,8 +101,10 @@ static DWORD displayed_color(const Picture *pic, POINT p) {
 }
 
 static void update_dimensions(Inspector *i) {
-    swprintf(i->result, 96, L"Width %ld px      Height %ld px",
-             i->span.right-i->span.left, i->span.bottom-i->span.top);
+    wchar_t w_buf[24], h_buf[24];
+    swprintf(w_buf, ARRAYSIZE(w_buf), L"%ld", i->span.right - i->span.left);
+    swprintf(h_buf, ARRAYSIZE(h_buf), L"%ld", i->span.bottom - i->span.top);
+    tr_viewer_inspect_dimensions(pp_ui_lang(), h_buf, w_buf, i->result, ARRAYSIZE(i->result));
 }
 
 static void adjust_ruler(HWND hwnd, Picture *pic, POINT cursor, int delta) {
@@ -145,11 +147,13 @@ static void inspect_hover(HWND hwnd, Picture *pic, POINT point) {
     i->cursor = at;
     i->valid = true;
     if (i->mode == CONTRAST) {
+        const PpLang lang = pp_ui_lang();
         DWORD c = displayed_color(pic, at);
         double ratio = contrast_ratio(i->reference, c);
-        swprintf(i->result, 96, L"#%06X   /   #%06X      %.2f:1    %ls", i->reference & 0xffffff,
-                 c & 0xffffff, ratio, ratio >= 7 ? L"AAA" : ratio >= 4.5 ? L"AA" :
-                 ratio >= 3 ? L"AA large text only" : L"Below AA");
+        const wchar_t *grade = ratio >= 7 ? L"AAA" : ratio >= 4.5 ? L"AA" :
+            ratio >= 3 ? tr_viewer_inspect_contrast_aa_large(lang) : tr_viewer_inspect_contrast_below_aa(lang);
+        swprintf(i->result, ARRAYSIZE(i->result), L"#%06X   /   #%06X      %.2f:1    %ls",
+                 i->reference & 0xffffff, c & 0xffffff, ratio, grade);
     } else {
         POINT a = i->start;
         i->span = i->mode == RULER ? measure_gap(pic, at) :
@@ -245,13 +249,18 @@ static void paint_measure(HDC dc, const Picture *pic, RECT area, Span x, Span y)
         DeleteObject(pen);
     }
     // Place the readout inside the image, clear of the sampled row and column.
-    wchar_t size[64];
-    swprintf(size, 64, L"%ld x %ld px", i->span.right - i->span.left, i->span.bottom - i->span.top);
+    const PpLang lang = pp_ui_lang();
+    wchar_t w_buf[24], h_buf[24], size[64];
+    swprintf(w_buf, ARRAYSIZE(w_buf), L"%ld", i->span.right - i->span.left);
+    swprintf(h_buf, ARRAYSIZE(h_buf), L"%ld", i->span.bottom - i->span.top);
+    tr_viewer_inspect_pill_size(lang, h_buf, w_buf, size, ARRAYSIZE(size));
     int gap = dp(pic, 12), w = measure_text(dc, pic->bar.strong, size) + 2 * gap, h = dp(pic, 30);
     int left = view_max(0, x.pos), top = view_max(area.top, y.pos);
     int right = view_min(area.right, x.pos + x.length), bottom = view_min(area.bottom, y.pos + y.length);
-    wchar_t sensitivity[48];
-    swprintf(sensitivity, 48, L"Sensitivity %d/%d", pic->ruler_level, RULER_LEVELS);
+    wchar_t lvl[16], lim[16], sensitivity[64];
+    swprintf(lvl, ARRAYSIZE(lvl), L"%d", pic->ruler_level);
+    swprintf(lim, ARRAYSIZE(lim), L"%d", RULER_LEVELS);
+    tr_viewer_inspect_sensitivity(lang, lvl, lim, sensitivity, ARRAYSIZE(sensitivity));
     int expanded = view_max(w, measure_text(dc, pic->bar.font, sensitivity) + 2 * gap);
     bool details = i->show_sensitivity && expanded + gap <= view_max(right - cx, cx - left) &&
                    h + dp(pic, 20) + gap <= view_max(bottom - cy, cy - top);
@@ -318,43 +327,55 @@ static void inspector_keys(BloodPaint *ui, HDC dc, RECT row, const Picture *pic,
 }
 
 static void paint_inspector(HDC dc, RECT r, const Picture *pic) {
+    const PpLang lang = pp_ui_lang();
     const Inspector *i = &pic->inspect;
     const wchar_t *value = i->result;
     InspectHint hints[4];
     int count = 0;
-    wchar_t label[128];
+    wchar_t label[192];
     switch (i->mode) {
     case SCAN_QR:
-        value = qr.value ? qr.value : qr.busy ? L"Reading QR codes..." :
-                qr.result && qr.result->count < 0 ? L"QR reader unavailable" : L"No QR code found";
+        value = qr.value ? qr.value : qr.busy ? tr_viewer_inspect_qr_reading(lang) :
+                qr.result && qr.result->count < 0 ? tr_viewer_inspect_qr_unavailable(lang) :
+                tr_viewer_inspect_qr_none(lang);
         if (qr.value) {
-            swprintf(label, ARRAYSIZE(label), L"Copy QR %d of %d", qr.index + 1, qr.result->count);
-            hints[count++] = (InspectHint){L"Click", label};
-            if (qr.result->count > 1) hints[count++] = (InspectHint){L"Q", L"Next code"};
+            wchar_t idx_buf[16], tot_buf[16];
+            swprintf(idx_buf, ARRAYSIZE(idx_buf), L"%d", qr.index + 1);
+            swprintf(tot_buf, ARRAYSIZE(tot_buf), L"%d", qr.result->count);
+            tr_viewer_inspect_qr_copy_of(lang, idx_buf, tot_buf, label, ARRAYSIZE(label));
+            hints[count++] = (InspectHint){tr_viewer_key_click(lang), label};
+            if (qr.result->count > 1) hints[count++] = (InspectHint){L"Q", tr_viewer_inspect_qr_next(lang)};
         }
         break;
-    case RULER:
-        swprintf(label, ARRAYSIZE(label), L"%ls    Sensitivity %d/%d",
-                 i->valid ? i->result : L"Hover over a gap", pic->ruler_level, RULER_LEVELS);
+    case RULER: {
+        wchar_t lvl[16], lim[16], sens[64];
+        swprintf(lvl, ARRAYSIZE(lvl), L"%d", pic->ruler_level);
+        swprintf(lim, ARRAYSIZE(lim), L"%d", RULER_LEVELS);
+        tr_viewer_inspect_sensitivity(lang, lvl, lim, sens, ARRAYSIZE(sens));
+        swprintf(label, ARRAYSIZE(label), L"%ls    %ls",
+                 i->valid ? i->result : tr_viewer_inspect_ruler_prompt(lang), sens);
         value = label;
-        hints[count++] = (InspectHint){L"Click", i->locked ? L"Unlock" : L"Lock"};
-        hints[count++] = (InspectHint){L"Shift + wheel", L"Adjust"};
-        hints[count++] = (InspectHint){L"Ctrl+C", L"Copy"};
+        hints[count++] = (InspectHint){tr_viewer_key_click(lang),
+                                       i->locked ? tr_viewer_inspect_unlock(lang) : tr_viewer_inspect_lock(lang)};
+        hints[count++] = (InspectHint){tr_viewer_key_shift_wheel(lang), tr_viewer_inspect_adjust(lang)};
+        hints[count++] = (InspectHint){L"Ctrl+C", tr_viewer_inspect_copy(lang)};
         break;
+    }
     case PICK_MEAN:
-        if (!i->valid) value = L"Average color";
-        hints[count++] = (InspectHint){L"Drag", L"Copy area average"};
+        if (!i->valid) value = tr_viewer_inspect_average_color(lang);
+        hints[count++] = (InspectHint){tr_viewer_key_drag(lang), tr_viewer_inspect_copy_area_average(lang)};
         break;
     case CONTRAST:
-        if (!i->valid) value = L"WCAG contrast";
-        hints[count++] = (InspectHint){L"Click", i->locked ? L"Copy contrast" : L"Pick first color"};
+        if (!i->valid) value = tr_viewer_inspect_contrast_title(lang);
+        hints[count++] = (InspectHint){tr_viewer_key_click(lang),
+                                       i->locked ? tr_viewer_inspect_copy_contrast(lang) : tr_viewer_inspect_pick_first_color(lang)};
         break;
     default:
-        value = i->mode == PICK_TEXT ? L"Text color near the pointer" : L"Pixel color";
-        hints[count++] = (InspectHint){L"Click", L"Copy"};
-        hints[count++] = (InspectHint){L"Right-click", L"Eyedropper options"};
+        value = i->mode == PICK_TEXT ? tr_viewer_inspect_text_color_near(lang) : tr_viewer_inspect_pixel_color(lang);
+        hints[count++] = (InspectHint){tr_viewer_key_click(lang), tr_viewer_inspect_copy(lang)};
+        hints[count++] = (InspectHint){tr_viewer_key_right_click(lang), tr_viewer_inspect_eyedropper_options(lang)};
     }
-    hints[count++] = (InspectHint){L"Esc", L"Exit"};
+    hints[count++] = (InspectHint){L"Esc", tr_viewer_inspect_exit(lang)};
     BloodPaint ui = {0};
     bp_begin(&ui, r, native_color(viewer_theme.card));
     RECT inner = r;

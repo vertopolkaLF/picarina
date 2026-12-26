@@ -1,7 +1,13 @@
 namespace picarina
 
 test "recording toolbar fits the selected monitor, keeps buttons aligned and routes actions" {
+    check_record_toolbar(.En)
+    check_record_toolbar(.Ru)
+}
+
+fn check_record_toolbar(lang: UiLang) {
     let st = AppState.new(default_config())
+    st.lang = lang
     let work = WorkArea { left: -1280.0, width: 1280.0, height: 720.0, dpi: 144u32 }
     open_studio_dialog(mut st, "record", StudioForm {
         kind: "dialog", title: "Capture", body: "", width: 480u32, height: 280u32, fields: [], buttons: []
@@ -20,12 +26,18 @@ test "recording toolbar fits the selected monitor, keeps buttons aligned and rou
         st.dialogs[0].form.overlay.separate = i >= 2u64
         st.dialogs[0].form.overlay.audio = i.to_u32() & 3u32
         st.dialogs[0].form.overlay.paused = i == 1u64
+        let countdown = i == 0u64 || i == 3u64
+        st.dialogs[0].form.overlay.countdown = countdown
+        st.dialogs[0].form.overlay.label = if countdown { tr_record_audio_countdown(lang, "30") } else { "00:00:35" }
         st.dialogs[0].reply = 0u32
         scene.invalidate()
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
         let .Some(time) = scene.rect_of(bar.child("handle").child("info").child("time")) else { assert false; return }
         let .Some(detail) = scene.rect_of(bar.child("handle").child("info").child("detail")) else { assert false; return }
         assert time.h > 13.0 && detail.h > 11.0 && detail.y == time.y + time.h
+        let .Some(info) = scene.rect_of(bar.child("handle").child("info")) else { assert false; return }
+        if countdown { assert info.w >= 116.0 }
+        assert time.w <= info.w && detail.w <= info.w
         let edge = time.x + time.w
         for key in keys {
             let id = bar.child(key)
@@ -35,7 +47,8 @@ test "recording toolbar fits the selected monitor, keeps buttons aligned and rou
             assert scene.rect_of(id.child("lbl_row").child("icon")) is .Some(_)
             edge = btn.x + btn.w
         }
-        assert edge < p.w && scene.rect_of(bar.child("finish").child("lbl_row").child("lbl")) is .Some(_)
+        assert edge < p.w
+        if !countdown { assert scene.rect_of(bar.child("finish").child("lbl_row").child("lbl")) is .Some(_) }
         let .Some(hit) = scene.rect_of(bar.child(keys[i])) else { assert false; return }
         let x = hit.x + hit.w * 0.5
         let y = hit.y + hit.h * 0.5

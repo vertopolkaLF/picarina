@@ -5,7 +5,7 @@
 // lifetime. A short-lived copy of this same executable owns the UI and codecs.
 // No window titles, named IPC objects or polling threads are needed for this link.
 // Only the UI main thread makes calls. The hook thread never waits on the UI.
-enum { SESSION_POLL, SESSION_KEYS, SESSION_RECORD, SESSION_UPDATE, SESSION_STORE, SESSION_LOAD };
+enum { SESSION_POLL, SESSION_KEYS, SESSION_RECORD, SESSION_UPDATE, SESSION_STORE, SESSION_LOAD, SESSION_LANGUAGE };
 #define PP_SESSION_MAGIC 0x50505331u
 #define PP_SESSION_CAP (128u * 1024u) // one UTF-8 Windows path + command
 
@@ -29,6 +29,26 @@ static HANDLE session_map;
 static HANDLE queue_ready;
 static bool in_session;
 static HANDLE images[2]; // original behind a pasted file, manual converter
+
+static LONG process_ui_ru;
+static bool session_call(int op, int arg);
+
+int32_t pp_win_system_ru(void) {
+    return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+}
+
+PpLang pp_ui_lang(void) {
+    return InterlockedCompareExchange(&process_ui_ru, 0, 0)
+        ? PP_LANG_RU : PP_LANG_EN;
+}
+
+int32_t pp_win_set_ui_lang(int32_t ru) {
+    InterlockedExchange(&process_ui_ru, !!ru);
+    if (g_settings_hwnd) SetWindowTextW(g_settings_hwnd, tr_shell_settings(pp_ui_lang()));
+    if (in_session && !session_call(SESSION_LANGUAGE, !!ru)) return 0;
+    // Process environment only. Loaded codecs and child processes see this value.
+    return SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", ru ? L"ru" : L"en");
+}
 
 static bool session_init(void) {
     session_map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(*session), NULL);
@@ -229,6 +249,8 @@ static int64_t serve_request(DWORD pid) {
         return pp_win_set_hotkeys(session->data, (size_t)arg * 16, (uint32_t)arg);
     case SESSION_RECORD:
         return pp_win_set_recording(arg);
+    case SESSION_LANGUAGE:
+        return pp_win_set_ui_lang(arg);
     case SESSION_UPDATE:
         return pp_win_update_control(arg, session->data, strnlen((char *)session->data, 40), session->data, 64);
     case SESSION_STORE:

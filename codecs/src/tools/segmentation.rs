@@ -1,5 +1,7 @@
 //! Optional local foreground masks. Never download a model or send pixels elsewhere.
 use super::*;
+use crate::localized::*;
+use crate::ui_lang;
 use windows::{
     core::{Error, Interface, HSTRING},
     Win32::System::Com::CoIncrementMTAUsage,
@@ -15,10 +17,11 @@ fn dim(v: i64) -> windows::core::Result<u32> {
     }
 }
 fn mask(src: &RgbaImage, path: &Path, device: u32) -> windows::core::Result<image::GrayImage> {
+    let lang = ui_lang();
     let invalid = || {
         Error::new(
             windows::core::HRESULT(0x80070057u32 as i32),
-            "Expected an RGB NCHW input and a single float foreground mask.",
+            tr_util_segmentation_error_invalid_model(lang),
         )
     };
     unsafe {
@@ -104,7 +107,7 @@ pub(super) fn remove(img: &mut RgbaImage, path: &Path, device: u32) -> Res<()> {
             .extension()
             .is_some_and(|x| x.eq_ignore_ascii_case("onnx"))
     {
-        return Err("Choose a local ONNX model first.".into());
+        return Err(tr_util_segmentation_error_choose_model(ui_lang()).into());
     }
     let raw = mask(img, path, device).map_err(|e| e.to_string())?;
     let alpha = image::imageops::resize(&raw, img.width(), img.height(), image::imageops::Triangle);
@@ -148,15 +151,59 @@ mod tests {
         assert!(img[(30, 24)][3] >= 254);
         assert_eq!(img[(2, 2)][3], 0);
     }
+
+    #[test]
+    fn segmentation_localization_en_and_ru() {
+        let m_en = segmentation_model(UiLang::En, "C:\\models\\fg.onnx");
+        assert_eq!(m_en["title"], "Remove background");
+        assert_eq!(m_en["fields"][1]["value"], "true");
+        assert_eq!(m_en["fields"][2]["value"], "C:\\models\\fg.onnx");
+        assert_eq!(m_en["fields"][4]["choices"][0], "Automatic");
+        assert_eq!(m_en["buttons"][1], "Remove");
+
+        let m_ru = segmentation_model(UiLang::Ru, "");
+        assert_eq!(m_ru["title"], "Удаление фона");
+        assert_eq!(m_ru["fields"][0]["label"], "Допуск цвета");
+        assert_eq!(m_ru["fields"][1]["value"], "false");
+        assert_eq!(m_ru["fields"][3]["label"], "Обзор");
+        assert_eq!(m_ru["fields"][4]["choices"][0], "Автоматически");
+        assert_eq!(m_ru["fields"][4]["choices"][1], "ЦП");
+        assert_eq!(m_ru["fields"][4]["choices"][2], "DirectX GPU");
+        assert_eq!(m_ru["buttons"][0], "Отмена");
+        assert_eq!(m_ru["buttons"][1], "Удалить");
+
+        let mut img = RgbaImage::new(2, 2);
+        let err = remove(&mut img, Path::new("missing.txt"), 0).unwrap_err();
+        assert_eq!(err, tr_util_segmentation_error_choose_model(ui_lang()));
+    }
+}
+
+fn segmentation_model(lang: UiLang, path: &str) -> Value {
+    json!({
+        "title": tr_util_segmentation_title(lang),
+        "body": tr_util_segmentation_body(lang),
+        "width": 590,
+        "height": 466,
+        "fields": [
+            {"kind":"slider","label":tr_util_segmentation_color_tolerance(lang),"min":0,"max":100,"value":"18"},
+            {"kind":"switch","label":tr_util_segmentation_use_onnx(lang),"value":(!path.is_empty()).to_string()},
+            {"kind":"input","label":tr_util_segmentation_model(lang),"value":path},
+            {"kind":"button","label":tr_util_action_browse(lang),"value":"0"},
+            {"kind":"choice","label":tr_util_segmentation_device(lang),"choices":[
+                tr_util_segmentation_device_auto(lang),
+                tr_util_segmentation_device_cpu(lang),
+                tr_util_segmentation_device_gpu(lang)
+            ],"value":"0"}
+        ],
+        "buttons": [tr_util_action_cancel(lang), tr_util_action_remove(lang)]
+    })
 }
 
 pub(super) fn choose(img: &mut RgbaImage, prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
     let path = prefs["OnnxPath"].as_str().unwrap_or("");
-    let mut model = json!({"title":"Remove background","body":"Remove connected edge colors or use a local foreground model.","width":590,"height":466,"fields":[
- {"kind":"slider","label":"Color tolerance","min":0,"max":100,"value":"18"},
- {"kind":"switch","label":"Use local ONNX model","value":(!path.is_empty()).to_string()},
- {"kind":"input","label":"Model","value":path},{"kind":"button","label":"Browse","value":"0"},
- {"kind":"choice","label":"Device","choices":["Automatic","CPU","DirectX GPU"],"value":"0"}],"buttons":["Cancel","Remove"]});
+    let mut model = segmentation_model(lang, path);
+    let onnx_filter = format!("{}|*.onnx", tr_util_filter_onnx(lang));
     let (code, reply) = live(model.clone(), None, |code, data| {
         for (field, val) in model["fields"]
             .as_array_mut()
@@ -167,7 +214,7 @@ pub(super) fn choose(img: &mut RgbaImage, prefs: &Value) -> Res<()> {
             field["value"] = val.clone();
         }
         if code == 100 {
-            if let Ok(path) = pick("ONNX model|*.onnx") {
+            if let Ok(path) = pick(&onnx_filter) {
                 model["fields"][2]["value"] = json!(path);
                 model["fields"][1]["value"] = json!("true");
             }

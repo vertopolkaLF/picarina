@@ -72,7 +72,7 @@ struct SharedState {
 }
 
 impl SharedState {
-    fn new() -> Self {
+    fn new(lang: UiLang) -> Self {
         Self {
             ready: false,
             playing: false,
@@ -84,7 +84,7 @@ impl SharedState {
             fps: 30.0,
             nat_w: 0,
             nat_h: 0,
-            info: "Opening video".into(),
+            info: tr_media_player_opening(lang).into(),
             frame: None,
         }
     }
@@ -104,26 +104,33 @@ pub(super) struct Player {
     shared: Arc<Mutex<SharedState>>,
     tx: mpsc::Sender<Cmd>,
     closed: Arc<AtomicBool>,
+    lang: UiLang,
     fullscreen: bool,
     worker: Option<thread::JoinHandle<()>>,
 }
 
 impl Player {
+    #[cfg(test)]
     pub(super) fn new(file: PathBuf, ffmpeg_exe: Option<PathBuf>) -> Self {
-        let shared = Arc::new(Mutex::new(SharedState::new()));
+        Self::new_with_lang(file, ffmpeg_exe, ui_lang())
+    }
+
+    pub(super) fn new_with_lang(file: PathBuf, ffmpeg_exe: Option<PathBuf>, lang: UiLang) -> Self {
+        let shared = Arc::new(Mutex::new(SharedState::new(lang)));
         let closed = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
 
         let bg_shared = Arc::clone(&shared);
         let bg_closed = Arc::clone(&closed);
         let worker = thread::spawn(move || {
-            playback_loop(rx, bg_shared, bg_closed, ffmpeg_exe);
+            playback_loop(rx, bg_shared, bg_closed, ffmpeg_exe, lang);
         });
 
         let mut p = Self {
             shared,
             tx,
             closed,
+            lang,
             fullscreen: false,
             worker: Some(worker),
         };
@@ -218,7 +225,7 @@ impl Player {
             }
             55 => self.fullscreen = !self.fullscreen,
             56 => {
-                if let Ok(path) = pick(VIDEOS) {
+                if let Ok(path) = pick(&videos_filter(self.lang)) {
                     self.load(path);
                 }
             }
@@ -277,7 +284,14 @@ impl Player {
             "volume": (st.volume * 100.0).round() as i32
         });
         let interval = if st.playing { 24 } else { 160 };
-        let mut model = dialog_model("Video player", "", Vec::new(), &[], 960, 620);
+        let mut model = dialog_model(
+            tr_media_player_title(self.lang),
+            "",
+            Vec::new(),
+            &[],
+            960,
+            620,
+        );
         model["pw"] = json!(pw);
         model["ph"] = json!(ph);
         model["interval"] = json!(interval);
@@ -299,9 +313,10 @@ impl Drop for Player {
 }
 
 pub(super) fn play(prefs: &Value) -> Res<()> {
-    let file = pick(VIDEOS)?;
+    let lang = ui_lang();
+    let file = pick(&videos_filter(lang))?;
     let ffmpeg_exe = encoder(prefs).ok();
-    let mut player = Player::new(file, ffmpeg_exe);
+    let mut player = Player::new_with_lang(file, ffmpeg_exe, lang);
     let (init_model, init_frame) = player.model_and_frame();
     let _ = live(init_model, Some(&init_frame), |code, val| {
         if code == 30 {
@@ -449,6 +464,7 @@ fn playback_loop(
     shared: Arc<Mutex<SharedState>>,
     closed: Arc<AtomicBool>,
     ffmpeg_exe: Option<PathBuf>,
+    lang: UiLang,
 ) {
     #[cfg(windows)]
     let _mf_guard = mf::MfSession::init();
@@ -531,7 +547,12 @@ fn playback_loop(
                     st.ready = true;
                     st.playing = true;
                     st.ended = false;
-                    st.info = format!("{nat_w} x {nat_h} px     {} fps", format_fps(fps));
+                    st.info = tr_media_player_info(
+                        lang,
+                        &format_fps(fps),
+                        &nat_h.to_string(),
+                        &nat_w.to_string(),
+                    );
                     st.frame = Some(first_frame);
                 }
                 Err(_) => {
@@ -539,8 +560,7 @@ fn playback_loop(
                     st.ready = false;
                     st.playing = false;
                     st.ended = false;
-                    st.info =
-                        "Cannot play this file with Windows codecs. Try Convert video.".into();
+                    st.info = tr_media_player_cannot_play(lang).into();
                 }
             }
         }
@@ -673,7 +693,7 @@ fn open_backend(
         }
     }
 
-    Err("Cannot play this file with Windows codecs. Try Convert video.".into())
+    Err(tr_media_player_cannot_play(ui_lang()).into())
 }
 
 // ---------------------------------------------------------------------------
