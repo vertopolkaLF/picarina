@@ -1,0 +1,183 @@
+// WASAPI shared mode. Align both endpoints on the video QPC clock, including
+// silent intervals where the loopback endpoint sends no packets.
+#include <audioclient.h>
+#include <mmdeviceapi.h>
+#include <ks.h>
+#include <ksmedia.h>
+#define RATE 48000
+#define CHUNK 1024
+typedef struct {
+    IAudioClient *client;
+    IAudioCaptureClient *capture;
+    WAVEFORMATEX *format;
+    BOOL floating, running;
+} Endpoint;
+
+typedef struct {
+    Endpoint source[2];
+    LONGLONG origin, written;
+    float samples[RATE][2];
+    BOOL both;
+} Mixer;
+
+static const GUID device_class = {
+    0xbcde0395, 0xe52f, 0x467c, {0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e}};
+static const GUID device_enum = {
+    0xa95664d2, 0x9614, 0x4f35, {0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6}};
+static HRESULT named_microphone(IMMDeviceEnumerator *devices, const WCHAR *name, IMMDevice **out) {
+    static const PROPERTYKEY friendly = {{0xa45c254e,0xdf1c,0x4efd,{0x80,0x20,0x67,0xd1,0x46,0xa8,0x50,0xe0}},14};
+    IMMDeviceCollection *list = NULL;
+    UINT count = 0;
+    HRESULT hr;
+    CHECK(IMMDeviceEnumerator_EnumAudioEndpoints(devices, eCapture, DEVICE_STATE_ACTIVE, &list));
+    CHECK(IMMDeviceCollection_GetCount(list, &count));
+    hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    for (UINT i = 0; i < count; ++i) {
+        IMMDevice *device = NULL;
+        IPropertyStore *store = NULL;
+        PROPVARIANT value = {0};
+        if (SUCCEEDED(IMMDeviceCollection_Item(list, i, &device)) &&
+            SUCCEEDED(IMMDevice_OpenPropertyStore(device, STGM_READ, &store)) &&
+            SUCCEEDED(IPropertyStore_GetValue(store, &friendly, &value)) &&
+            value.vt == VT_LPWSTR && !wcscmp(value.pwszVal, name)) {
+            *out = device;
+            device = NULL;
+            hr = S_OK;
+        }
+        PropVariantClear(&value);
+        RELEASE(store);
+        RELEASE(device);
+        if (SUCCEEDED(hr)) break;
+    }
+done:
+    RELEASE(list);
+    return hr;
+}
+
+static HRESULT open_endpoint(Endpoint *e, BOOL mic, const WCHAR *name) {
+    static const GUID client = {0x1cb9ad4c, 0xdbfa, 0x4c32, {0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2}};
+    static const GUID capture = {
+        0xc8adbd64, 0xe71e, 0x48a0, {0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17}};
+    IMMDeviceEnumerator *devices = NULL;
+    IMMDevice *endpoint = NULL;
+    HRESULT hr;
+    CHECK(CoCreateInstance(&device_class, NULL, CLSCTX_ALL, &device_enum, (void **)&devices));
+    CHECK(mic && name && *name ? named_microphone(devices, name, &endpoint) :
+        IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, mic ? eCapture : eRender, eConsole, &endpoint));
+    CHECK(IMMDevice_Activate(endpoint, &client, CLSCTX_ALL, NULL, (void **)&e->client));
+    CHECK(IAudioClient_GetMixFormat(e->client, &e->format));
+    WAVEFORMATEX *f = e->format;
+    DWORD type = f->wFormatTag;
+    if (type == WAVE_FORMAT_EXTENSIBLE && f->cbSize >= 22)
+        type = ((WAVEFORMATEXTENSIBLE *)f)->SubFormat.Data1;
+    e->floating = type == WAVE_FORMAT_IEEE_FLOAT && f->wBitsPerSample == 32;
+    if ((!e->floating && !(type == WAVE_FORMAT_PCM && f->wBitsPerSample == 16)) || !f->nChannels ||
+        !f->nSamplesPerSec || f->nBlockAlign < f->nChannels * (f->wBitsPerSample / 8)) {
+        hr = AUDCLNT_E_UNSUPPORTED_FORMAT;
+        goto done;
+    }
+    CHECK(IAudioClient_Initialize(e->client, AUDCLNT_SHAREMODE_SHARED, mic ? 0 : AUDCLNT_STREAMFLAGS_LOOPBACK,
+                                  2000000, 0, f, NULL));
+    CHECK(IAudioClient_GetService(e->client, &capture, (void **)&e->capture));
+done:
+    RELEASE(endpoint);
+    RELEASE(devices);
+    return hr;
+}
+
+static void close_audio(Mixer *m) {
+    if (!m) return;
+    for (int i = 0; i < 2; i++) {
+        Endpoint *e = &m->source[i];
+        if (e->running) IAudioClient_Stop(e->client);
+        RELEASE(e->capture);
+        RELEASE(e->client);
+        CoTaskMemFree(e->format);
+    }
+    free(m);
+}
+
+static HRESULT switch_audio(Mixer *m, BOOL on, LONGLONG origin) {
+    if (!m) return S_OK;
+    m->origin = origin;
+    HRESULT hr = S_OK;
+    for (int i = 0; i < 2; i++) {
+        Endpoint *e = &m->source[i];
+        if (!e->client) continue;
+        if (on) {
+            CHECK(IAudioClient_Start(e->client));
+        } else {
+            CHECK(IAudioClient_Stop(e->client));
+            CHECK(IAudioClient_Reset(e->client));
+        }
+        e->running = on;
+    }
+done:
+    return hr;
+}
+
+static float value(Endpoint *e, const BYTE *p, int channel) {
+    if (e->format->nChannels == 1) channel = 0;
+    return e->floating ? ((const float *)p)[channel] : ((const short *)p)[channel] / 32768.0f;
+}
+
+static void mix_packet(Mixer *m, Endpoint *e, BYTE *data, UINT n, LONGLONG timestamp) {
+    UINT rate = e->format->nSamplesPerSec, stride = e->format->nBlockAlign;
+    LONGLONG first = ((timestamp - m->origin) * RATE + 5000000) / 10000000;
+    UINT count = (UINT)(((UINT64)n * RATE + rate / 2) / rate);
+    for (UINT i = 0; i < count; i++) {
+        LONGLONG pos = first + i;
+        if (pos < m->written || pos >= m->written + RATE) continue;
+        double sample = (double)i * rate / RATE;
+        UINT j = (UINT)sample;
+        if (j >= n) break;
+        const BYTE *left = data + j * stride, *right = j + 1 < n ? left + stride : left;
+        for (int c = 0; c < 2; c++) {
+            float a = value(e, left, c), b = value(e, right, c);
+            m->samples[pos % RATE][c] += (a + (b - a) * (float)(sample - j)) * (m->both ? 0.5f : 1.0f);
+        }
+    }
+}
+
+static HRESULT drain_audio(Mixer *m) {
+    HRESULT hr = S_OK;
+    if (!m) return hr;
+    for (int i = 0; i < 2; i++) {
+        Endpoint *e = &m->source[i];
+        if (!e->running) continue;
+        for (;;) {
+            UINT n;
+            BYTE *data;
+            DWORD flags;
+            UINT64 time;
+            CHECK(IAudioCaptureClient_GetNextPacketSize(e->capture, &n));
+            if (!n) break;
+            CHECK(IAudioCaptureClient_GetBuffer(e->capture, &data, &n, &flags, NULL, &time));
+            if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
+            if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data) mix_packet(m, e, data, n, (LONGLONG)time);
+            CHECK(IAudioCaptureClient_ReleaseBuffer(e->capture, n));
+        }
+    }
+done:
+    return hr;
+}
+
+static HRESULT write_audio(Mixer *m, Movie *movie, LONGLONG until) {
+    if (!m) return S_OK;
+    short pcm[CHUNK][2];
+    while (m->written < until) {
+        UINT n = (UINT)(until - m->written > CHUNK ? CHUNK : until - m->written);
+        for (UINT i = 0; i < n; i++) {
+            float *sample = m->samples[(m->written + i) % RATE];
+            for (int c = 0; c < 2; c++) {
+                float v = sample[c];
+                pcm[i][c] = (short)(v >= 1 ? 32767 : v <= -1 ? -32768 : v * 32767);
+                sample[c] = 0;
+            }
+        }
+        HRESULT hr = append_sample(movie, movie->audio, pcm, n * 4, m->written, m->written + n, RATE);
+        if (FAILED(hr)) return hr;
+        m->written += n;
+    }
+    return S_OK;
+}
