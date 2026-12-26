@@ -38,7 +38,7 @@ static void free_surface(Surface *s) {
 #include "camera.h"
 
 static BOOL render(Surface *dest, Surface *art, HDC desktop, int sw, int sh, int w, int h, Camera *cam,
-                   double t, BOOL demo, POINT origin, HWND hwnd, UINT flags) {
+                   double t, BOOL demo, POINT origin, HWND hwnd, UINT flags, Tap *columns) {
     HDC dst = dest->dc;
     POINT pt;
     BOOL down;
@@ -67,7 +67,7 @@ static BOOL render(Surface *dest, Surface *art, HDC desktop, int sw, int sh, int
         if (desktop && !BitBlt(art->dc, 0, 0, sw, sh, desktop, origin.x, origin.y, SRCCOPY | CAPTUREBLT))
             return FALSE;
         if (!GdiFlush()) return FALSE;
-        zoom_pixels(dest->pixels, art->pixels, w, h, sw, sh, view);
+        zoom_pixels(dest->pixels, art->pixels, w, h, sw, sh, view, columns);
     } else if (!StretchBlt(dst, 0, 0, w, h, desktop ? desktop : art->dc, desktop ? origin.x : 0,
                            desktop ? origin.y : 0, sw, sh, desktop ? SRCCOPY | CAPTUREBLT : SRCCOPY))
         return FALSE;
@@ -121,6 +121,7 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
     Surface art = {0}, frame = {0};
     HDC desktop = NULL;
     Mixer *m = NULL;
+    Tap *columns = NULL;
     BOOL com = FALSE, mf = FALSE, started = FALSE, paused = FALSE;
     UINT32 frames = 0, tick = 0,
            limit = duration_ms ? (UINT32)(((UINT64)duration_ms * fps + 500) / 1000) : UINT32_MAX;
@@ -142,6 +143,10 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
     if (flags & CLOT_NATIVE) ratio = 1.0;
     int w = (int)(sw * ratio + 0.5) & ~1, h = (int)(sh * ratio + 0.5) & ~1;
     CHECK(w && h && (UINT64)w * h <= UINT32_MAX / 4 ? S_OK : E_INVALIDARG);
+    if (flags & CLOT_ZOOM) {
+        columns = calloc((size_t)w, sizeof(*columns));
+        CHECK(columns ? S_OK : E_OUTOFMEMORY);
+    }
     progress->width = w;
     progress->height = h;
     movie.width = w;
@@ -220,23 +225,26 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
             if (FAILED(hr)) goto done;
         }
         CHECK(render(&frame, &art, desktop, sw, sh, w, h, &camera, (double)tick / fps, demo, origin, hwnd,
-                     flags)
+                     flags, columns)
                   ? S_OK
                   : E_FAIL);
         UINT32 next = (UINT32)((counter() - start) * fps / freq.QuadPart);
         if (next <= tick) next = tick + 1;
         if (next > limit) next = limit;
         CHECK(drain_audio(m));
-        CHECK(append_sample(&movie, movie.stream, frame.pixels, w * h * 4, tick, next, fps));
+        CHECK(append_sample(&movie, movie.stream, frame.pixels, (DWORD)w * h * 4, tick, next, fps));
         tick = next;
         progress->frames = ++frames;
         progress->ticks = tick;
         // Allow 80 ms for WASAPI buffers before filling missing samples with silence.
         CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps - RATE * 80 / 1000));
     }
-    CHECK(drain_audio(m));
-    CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps));
+    if (!paused) {
+        CHECK(drain_audio(m));
+        CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps));
+    }
 done:
+    free(columns);
     close_audio(m);
     end_window(&window);
     if (started) {
@@ -254,5 +262,5 @@ done:
     free_surface(&frame);
     if (mf) MFShutdown();
     if (com) RoUninitialize();
-    return FAILED(hr) ? hr : frames ? S_OK : S_FALSE;
+    return started && !frames && stopped ? S_FALSE : FAILED(hr) ? hr : frames ? S_OK : S_FALSE;
 }
