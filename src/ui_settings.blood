@@ -36,6 +36,7 @@ priv fn action_icon(action: HotkeyAction) -> UiIcon {
 }
 
 const SHEET_GAP: f32 = 10.0
+const SETTINGS_HEADER_HEIGHT: f32 = 57.0
 
 priv fn sidebar_width(width: f32) -> f32 {
     if width < 820.0 { 164.0 } else { 190.0 }
@@ -300,43 +301,43 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     let width = sidebar_width(v.width())
     // Measure the gap from the visible pill, inset one point inside its hit box.
     let side_pad = SHEET_GAP - PILL_INSET
+    let compact = width - 2.0 * side_pad < 150.0
     v.col(
         "sidebar",
         ui.Box {
             w: .Fixed { pt: width }
             h: .Fill
             gap: 0.0
-            pad: ui.Insets { left: side_pad, top: 10.0, right: side_pad, bottom: 0.0, specified: true }
+            pad: ui.Insets { left: side_pad, top: 0.0, right: side_pad, bottom: 0.0, specified: true }
         },
     ) { mut v =>
         // Draggable brand strip using the real Picarina icon
         let brand_lbl_st = v.style(ui.Style {
             color: .Some(c_rgb(COL_TEXT))
-            font: ui.Font.sized(16.0, FACE_SANS_BOLD)
+            font: ui.Font.sized(if compact { 15.0 } else { 16.0 }, FACE_SANS_BOLD)
         })
         v.row(
             "sb_brand",
             ui.Box {
                 w: .Fill
-                h: .Hug
-                gap: 10.0
+                h: .Fixed { pt: SETTINGS_HEADER_HEIGHT }
+                gap: if compact { 6.0 } else { 10.0 }
                 align: .Center
-                pad: ui.Insets { left: 10.0, top: 6.0, right: 10.0, bottom: 26.0, specified: true }
+                pad: ui.Insets { left: if compact { 6.0 } else { 10.0 }, specified: true }
             },
         ) { mut v =>
             draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 28.0)
-            v.text("sb_name", "Picarina", brand_lbl_st)
+            v.text_box("sb_name", "Picarina", .Fill, .Hug, brand_lbl_st)
+            draw_settings_icon_btn(mut v, state, "search", .Search, .Neutral, .OpenSearch)
         }
 
         v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: if v.height() < 580.0 { 3.0 } else { 5.0 } }) { mut v =>
-            let compact = width - 2.0 * side_pad < 150.0
             let nav = NavMetrics {
                 width: width - 2.0 * side_pad
                 height: if v.height() < 580.0 { 34.0 } else { 40.0 }
                 inset: if compact { 13.0 } else { 15.0 }
                 gap: if compact { 7.0 } else { 10.0 }
             }
-            draw_search_button(state, mut v, nav)
             let tabs = settings_nav_order()
             for i in 0u64..tabs.len() {
                 let tab = tabs[i]
@@ -379,7 +380,8 @@ fn settings_drag_regions(scene: view ui.Scene<Msg>, scale: f32) -> (f32, Vec<f32
     let .Some(window) = scene.rect_of(root) else { return (0.0, move buttons) }
     let .Some(bar) = scene.rect_of(header) else { return (0.0, move buttons) }
     let ids: Vec<ui.Id> = [controls.child("wc_min"), controls.child("wc_cls"), rhs.child("hdr_add_hk"),
-        rhs.child("new_preset"), rhs.child("cancel_preset"), rhs.child("save_preset")]
+        rhs.child("new_preset"), rhs.child("cancel_preset"), rhs.child("save_preset"),
+        root.child("layout").child("sidebar").child("sb_brand").child("search")]
     for i in 0u64..ids.len() {
         if scene.rect_of(ids[i]) is .Some(r) {
             buttons.push((r.x - window.w) * scale)
@@ -405,7 +407,7 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
         "sheet_hdr",
         ui.Box {
             w: .Fill
-            h: .Fixed { pt: 57.0 }
+            h: .Fixed { pt: SETTINGS_HEADER_HEIGHT }
             align: .Center
             justify: .SpaceBetween
             pad: ui.Insets { left: content_padding(v.width()), top: 10.0, right: 12.0, bottom: 10.0, specified: true }
@@ -455,8 +457,8 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                 v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
             }
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
-                draw_icon_btn(mut v, state.btn_fx, "wc_min", IconAtlas.get(state.icons, .Minus, .Secondary), .Neutral, .WindowMinimize)
-                draw_icon_btn(mut v, state.btn_fx, "wc_cls", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .HideSettings)
+                draw_settings_icon_btn(mut v, state, "wc_min", .Minus, .Neutral, .WindowMinimize)
+                draw_settings_icon_btn(mut v, state, "wc_cls", .Close, .Danger, .HideSettings)
             }
         }
     }
@@ -638,7 +640,7 @@ priv fn draw_settings_notice(state: view AppState, mut v: ui.View<Msg>) {
         }) { mut v =>
             draw_status_dot(mut v, "dot", c_rgb(if state.status_toast_error { COL_ERR } else { COL_OK }))
             v.text_box("message", state.status_toast, .Fill, .Hug, toast_st)
-            draw_icon_btn(mut v, state.btn_fx, "dismiss", IconAtlas.get(state.icons, .Close, .Secondary), .Neutral, .DismissToast)
+            draw_settings_icon_btn(mut v, state, "dismiss", .Close, .Neutral, .DismissToast)
         }
     }
 }
@@ -694,8 +696,8 @@ priv fn draw_tab_hotkeys(state: view AppState, mut v: ui.View<Msg>) {
                 draw_setting_row(mut v, "hk_row_$i", state.icons, action_icon(b.action), label, hint) { mut v =>
                     v.row("hk_rhs", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                         draw_binding_keycaps(mut v, "hk_kc_$i", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
-                        draw_icon_btn(mut v, state.btn_fx, "hk_ed_$i", IconAtlas.get(state.icons, .Edit, .Secondary), .Neutral, .OpenEditHotkey { id: b.id })
-                        draw_delete_button(mut v, state, "hk_dl_$i", 26.0, .DeleteHotkey { id: b.id })
+                        draw_settings_icon_btn(mut v, state, "hk_ed_$i", .Edit, .Neutral, .OpenEditHotkey { id: b.id })
+                        draw_delete_button(mut v, state, "hk_dl_$i", BUTTON_HEIGHT, .DeleteHotkey { id: b.id })
                     }
                 }
                 i += 1u64
@@ -890,10 +892,10 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                             if count > BATCH_PAGE_SIZE {
                                 let page = conv.batch.page
                                 let last = (count - 1u64) / BATCH_PAGE_SIZE
-                                draw_icon_btn(mut v, state.btn_fx, "prev", IconAtlas.get(state.icons, .ChevronLeft, .Secondary), .Neutral,
+                                draw_settings_icon_btn(mut v, state, "prev", .ChevronLeft, .Neutral,
                                     .BatchPage { page: if page == 0u64 { last } else { page - 1u64 } })
                                 v.text("page", tr_settings_converter_batch_page(state.lang, "${page + 1u64}", "${last + 1u64}"), sub_st)
-                                draw_icon_btn(mut v, state.btn_fx, "next", IconAtlas.get(state.icons, .ChevronRight, .Secondary), .Neutral,
+                                draw_settings_icon_btn(mut v, state, "next", .ChevronRight, .Neutral,
                                     .BatchPage { page: if page == last { 0u64 } else { page + 1u64 } })
                             }
                             draw_btn_secondary(mut v, state.btn_fx, "add", tr_settings_converter_batch_add_files(state.lang), .ConverterAddFiles)
@@ -920,7 +922,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                     v.text("destination", folder, sub_st)
                 } else {
                     let first = conv.batch.page * BATCH_PAGE_SIZE
-                    let col = (width - 50.0) * 0.5
+                    let col = (width - BUTTON_HEIGHT - 2.0 * PILL_INSET - 16.0) * 0.5
                     let error_st = v.style(ui.Style { color: .Some(c_rgb(COL_ERR_TEXT)), font })
                     let saved_st = v.style(ui.Style { color: .Some(c_rgb(COL_OK_TEXT)), font })
                     for i in first..std.num.min<u64>(count, first + BATCH_PAGE_SIZE) {
@@ -939,7 +941,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                         v.row("file_$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             v.text_box("source", left, .Fixed { pt: col }, .Hug, badge_st)
                             v.text_box("target", right, .Fill, .Hug, tone)
-                            draw_icon_btn(mut v, state.btn_fx, "remove", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .BatchRemove { index: i })
+                            draw_settings_icon_btn(mut v, state, "remove", .Close, .Danger, .BatchRemove { index: i })
                         }
                     }
                     if !conv.status_message.is_empty() {
@@ -993,7 +995,7 @@ priv fn draw_tab_convert(state: view AppState, mut v: ui.View<Msg>) {
                             draw_btn_secondary(mut v, state.btn_fx, "btn_open_more", tr_settings_converter_open_files(state.lang), .ConverterOpenFile)
                         } else {
                             draw_btn_secondary(mut v, state.btn_fx, "btn_add_more", tr_settings_converter_batch_add_files(state.lang), .ConverterAddFiles)
-                            draw_icon_btn(mut v, state.btn_fx, "clear", IconAtlas.get(state.icons, .Close, .Secondary), .Danger, .ClearBatch)
+                            draw_settings_icon_btn(mut v, state, "clear", .Close, .Danger, .ClearBatch)
                         }
                         draw_btn_secondary(mut v, state.btn_fx, "btn_paste_more", tr_settings_converter_paste_image(state.lang), .ConverterPasteClipboard)
                     }

@@ -113,7 +113,7 @@ static WNDPROC g_orig_settings_wndproc = NULL;
 // Updated on the settings window thread after layout. Button x bounds
 // are relative to the right edge so they follow live resizing.
 static float g_drag_bottom;
-static float g_drag_buttons[4][4];
+static float g_drag_buttons[5][4];
 static size_t g_drag_count;
 static bool g_tray_added = false;
 static bool g_inited = false;

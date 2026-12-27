@@ -191,7 +191,7 @@ test "renaming keeps Explorer and shortcut links and rejects a duplicate name" {
     assert st.converter.output_format == .Png && st.converter.quality == 90u8
 }
 
-test "preset delete is circular, aligned to shortcut and cancels on drag out" {
+test "preset delete matches shortcut height, lights up on hover and cancels on drag out" {
     let st = AppState.new(default_config())
     st.active_tab = .Presets
     let scene = ui.Scene.open<Msg>(2048u64, 740.0, 640.0)
@@ -202,21 +202,36 @@ test "preset delete is circular, aligned to shortcut and cancels on drag out" {
     let .Some(bind) = scene.rect_of(row.child("bind")) else { assert false; return }
     assert del.w == del.h && del.h == bind.h && del.y == bind.y
     let rim = row.child("delete").child("pill_stage").child("rim_light")
+    let halo = row.child("delete").child("halo_anc")
+    let glyph = row.child("delete").child("lbl_row").child("icon")
     assert scene.rect_of(rim) is .None
+    assert scene.rect_of(halo) is .None
     let x = del.x + del.w * 0.5
     let y = del.y + del.h * 0.5
     settings_input(mut scene, mut st, .Move { x, y })
-    settings_input(mut scene, mut st, .Tick { now_ns: 350000000u64 })
-    assert scene.rect_of(rim) is .None
-    settings_input(mut scene, mut st, .Move { x: bind.x + bind.w * 0.5, y })
     for i in 1u64..15u64 {
-        settings_input(mut scene, mut st, .Tick { now_ns: 350000000u64 + i * 16000000u64 })
+        settings_input(mut scene, mut st, .Tick { now_ns: i * 16000000u64 })
+    }
+    let .Some(arc) = scene.rect_of(rim) else { assert false; return }
+    assert arc.w == arc.h && arc.w == del.w - 2.0 * PILL_INSET
+    assert scene.rect_of(halo) is .Some(_)
+    let .Some(idle) = scene.rect_of(glyph) else { assert false; return }
+    settings_input(mut scene, mut st, .Down { x, y })
+    for i in 15u64..22u64 {
+        settings_input(mut scene, mut st, .Tick { now_ns: i * 16000000u64 })
+    }
+    let .Some(pressed) = scene.rect_of(glyph) else { assert false; return }
+    assert pressed.w < idle.w && pressed.w == pressed.h
+    assert std.f32.abs(pressed.x + pressed.w * 0.5 - x) < 0.01
+    assert std.f32.abs(pressed.y + pressed.h * 0.5 - y) < 0.01
+    settings_input(mut scene, mut st, .Move { x: bind.x + bind.w * 0.5, y })
+    settings_input(mut scene, mut st, .Up { x: bind.x + bind.w * 0.5, y })
+    assert st.config.presets.len() == 3u64
+    for i in 22u64..44u64 {
+        settings_input(mut scene, mut st, .Tick { now_ns: i * 16000000u64 })
     }
     assert scene.rect_of(row.child("bind").child("pill_stage").child("rim_light")) is .Some(_)
-    settings_input(mut scene, mut st, .Down { x, y })
-    settings_input(mut scene, mut st, .Move { x: x - 60.0, y })
-    settings_input(mut scene, mut st, .Up { x: x - 60.0, y })
-    assert st.config.presets.len() == 3u64
+    assert scene.rect_of(rim) is .None && scene.rect_of(halo) is .None
     settings_input(mut scene, mut st, .Down { x, y })
     settings_input(mut scene, mut st, .Up { x, y })
     assert st.config.presets.len() == 2u64

@@ -113,6 +113,7 @@ static bool pp_stage_wave(UiGpu *g, uint32_t slot, TexSlot *image, uint32_t w, u
         COM_RELEASE(s->uav);
         s->uav = uav;
         s->target = tex;
+        s->width = 0;
     }
     s->next = *wave;
     g->pp_wave = s;
@@ -145,14 +146,12 @@ static void pp_record_wave(UiGpu *g) {
         const UINT dims[4] = {w, h, 0, 0};
         ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)s->dims, 0, NULL, dims, 0, 0);
     }
-    // Only the first five column arrays change with phase. Buffer box units are bytes.
-    bool phase_only = !resized && s->next.scale == s->previous.scale &&
-        s->next.sidebar == s->previous.sidebar && s->next.margin == s->previous.margin;
+    // Only the frame header and columns change with phase. Buffer box units are bytes.
+    bool phase_only = !resized && pp_wave_same_layout(&s->next, &s->previous);
     pp_wave_inputs(s->scratch, w, h, &s->next, phase_only ? &s->previous : NULL);
-    UINT start = phase_only ? sizeof(PpWaveTables) : 0;
-    UINT end = phase_only ? start + ((w + 1) / 2) * 5 * sizeof(float) : pp_wave_bytes(w, h);
-    D3D11_BOX box = {start, 0, 0, end, 1, 1};
-    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)s->inputs, 0, &box, s->scratch + start, 0, 0);
+    UINT end = phase_only ? pp_wave_bytes(w, 0) : pp_wave_bytes(w, h);
+    D3D11_BOX box = {0, 0, 0, end, 1, 1};
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)s->inputs, 0, &box, s->scratch, 0, 0);
     s->previous = s->next;
     s->width = w;
     s->height = h;

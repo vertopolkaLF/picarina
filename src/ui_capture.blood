@@ -160,7 +160,7 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
             v.spacer("push", .Fill, .Fixed { pt: 1.0 })
             draw_btn_secondary(mut v, state.btn_fx, "new", tr_capture_other_new(state.lang), .CaptureOption { action: .New { duplicate: false } })
             draw_btn_secondary(mut v, state.btn_fx, "duplicate", tr_capture_other_duplicate(state.lang), .CaptureOption { action: .New { duplicate: true } })
-            if c.profile >= 4u64 { draw_delete_button(mut v, state, "remove", 32.0, .CaptureOption { action: .Remove }) }
+            if c.profile >= 4u64 { draw_delete_button(mut v, state, "remove", BUTTON_HEIGHT, .CaptureOption { action: .Remove }) }
         }
     }
     let start = 0u64

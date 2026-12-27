@@ -188,7 +188,11 @@ static bool smoke_wave(bool warp) {
         REQUIRE(ui_gpu_upload_image(g, slot, rgba, N, W, H) == slot);
         REQUIRE(!g->images[slot-1].pp_computed);
         img.image = slot;
-        for (int frame = 0; frame < 3; ++frame) {
+        // Reuse the texture across layout changes, including a return to a
+        // previous ring slot. The newly covered region must be cleared.
+        for (int frame = 0; frame < 8; ++frame) {
+            wave.scale = frame == 4 ? 1.25f : 1.0f;
+            wave.sidebar = frame == 6 ? 48.f : 64.f;
             wave.phase += 3701;
             REQUIRE(pp_gpu_image(g, slot, NULL, 0, W, H, &wave) == slot);
             REQUIRE(g->images[slot-1].pp_computed == compute);

@@ -8,9 +8,9 @@ test "idle settings wait respects backdrop, toast, scrollbar and worker deadline
     let now = 1_010_000_000u64
     assert settings_wait_ms(st, bg, now) == 250u64
     bg.animating = true
-    assert settings_wait_ms(st, bg, now) == 70u64
-    st.scrollbar = .Visible { until_ns: now + 33_000_000u64 }
-    assert settings_wait_ms(st, bg, now) == 33u64
+    assert settings_wait_ms(st, bg, now) == 30u64
+    st.scrollbar = .Visible { until_ns: now + 25_000_000u64 }
+    assert settings_wait_ms(st, bg, now) == 25u64
     st.status_toast = "Saved"
     st.toast_deadline_ns = now + 4_500_000u64
     assert settings_wait_ms(st, bg, now) == 5u64
@@ -18,7 +18,7 @@ test "idle settings wait respects backdrop, toast, scrollbar and worker deadline
     st.jobs_in_flight = 1u64
     assert settings_wait_ms(st, bg, now) == 20u64
     st.worker_wake = true
-    assert settings_wait_ms(st, bg, now) == 33u64
+    assert settings_wait_ms(st, bg, now) == 25u64
 }
 
 test "popup scheduling preserves elapsed time and sleeps once the pixels settle" {
@@ -79,46 +79,54 @@ test "settings backdrop fills the window without shifting either layout" {
     }
 }
 
-test "sidebar dimming fades out before the sheet on both layouts" {
+test "colored wave fills the lower left and fades diagonally on both layouts" {
     provide { Win32Sys } {
-        let n = 256u64 * 120u64 * 4u64
-        let pixels = std.buf.filled<u8>(n, 0u8)
-        for side in [164.0f32, 190.0f32] {
-            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 256u32, 120u32, 1.0, side, SHEET_GAP, 0u32) == 1i32
-            // Rank zero recurs every 16 physical pixels in the exposed top strip.
-            let previous = pixels.get(0u64)
-            assert previous < 46u8
-            for cell in 1u64..15u64 {
-                let red = pixels.get(cell*64u64)
-                assert red == pixels.get(cell*64u64 + 4u64)
-                assert red >= previous && red <= previous + 4u8
-                previous = red
+        for dims in [(650u32, 164.0f32), (800u32, 190.0f32)] {
+            let (h, side) = dims
+            let n = 321u64 * h.to_u64() * 4u64
+            let pixels = std.buf.filled<u8>(n, 0u8)
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 321u32, h, 1.25, side, SHEET_GAP, 0u32) == 1i32
+            let pink = 0u64
+            let violet = 0u64
+            let right = 0u64
+            for y in 40u64..200u64 {
+                for x in 0u64..100u64 {
+                    let offset = ((h.to_u64() - y) * 321u64 + x) * 4u64
+                    let r = pixels.get(offset)
+                    let b = pixels.get(offset + 2u64)
+                    if r > 110u8 && r > b { pink += 1u64 }
+                    if b > 110u8 && b > r { violet += 1u64 }
+                    if pixels.get(offset + 400u64) > 110u8 { right += 1u64 }
+                    assert pixels.get((y * 321u64 + x) * 4u64) < 110u8
+                }
             }
-            assert previous == 46u8
+            assert pink > 200u64 && violet > 200u64 && pink + violet > right
         }
     }
 }
 
-test "Bayer backdrop keeps two-pixel cells sharp outside the blurred sheet" {
+test "sheet backing stays flat across animation frames and leaves rounded corners exposed" {
     provide { Win32Sys } {
-        let w = 321u32
-        let h = 241u32
-        let n = w.to_u64() * h.to_u64() * 4u64
+        let n = 321u64 * 241u64 * 4u64
         let pixels = std.buf.filled<u8>(n, 0u8)
-        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), w, h, 1.0, 100.0, SHEET_GAP, 0u32) == 0i32
-        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), w, h, 1.0, 100.0, SHEET_GAP, 0u32) == 1i32
-        let blurred = false
-        for row in 0u64..16u64 {
-            for col in 0u64..40u64 {
-                let offset = ((150u64+row*2u64)*321u64+col*2u64)*4u64
-                let red = pixels.get(offset)
-                assert red == 23u8 || red == 46u8
-                assert red == pixels.get(offset+4u64) && red == pixels.get(offset+1284u64) && red == pixels.get(offset+1288u64)
-                let inner = pixels.get(offset+640u64)
-                if inner > 23u8 && inner < 46u8 { blurred = true }
+        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), 321u32, 241u32, 1.25, 190.0, SHEET_GAP, 0u32) == 0i32
+        for scale in [1.0f32, 1.25f32] {
+            for phase in [0u32, 7300u32] {
+                assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 321u32, 241u32, scale, 190.0, SHEET_GAP, phase) == 1i32
+                let center = (120u64 * 321u64 + 256u64) * 4u64
+                for y in 36u64..205u64 {
+                    for x in 240u64..306u64 {
+                        let inner = (y * 321u64 + x) * 4u64
+                        for c in 0u64..4u64 {
+                            assert pixels.get(inner + c) == pixels.get(center + c)
+                        }
+                    }
+                }
+                let corner = if scale == 1.0 { 11u64 * 321u64 + 191u64 } else { 14u64 * 321u64 + 239u64 }
+                assert pixels.get(corner * 4u64) != pixels.get(center)
+                assert pixels.get(n-1u64) == 255u8
             }
         }
-        assert blurred && pixels.get(n-1u64) == 255u8
     }
 }
 
@@ -189,8 +197,9 @@ test "backdrop pauses repeated generation when unfocused or reduced motion, stil
 
     // Focused + full motion + not scrolling advances normally.
     assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, true, false) == (true, true)
-    // Focused + scrolling pause skips work unless resized.
-    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, true, true) == (false, false)
+    // Scrolling keeps the animation running unless the optional pause is enabled.
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, true, true) == (true, true)
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, true, true, true) == (false, false)
     // Unfocused skips repeated generation/upload at steady size.
     assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 2i32, false, false) == (false, false)
     // Unfocused still renders initial texture or resize/DPI change without advancing phase.

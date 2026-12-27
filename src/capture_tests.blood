@@ -47,7 +47,7 @@ test "Capture renders all seven native pages in the main sheet at minimum size" 
         let first = st.capture_options.fields[0].key
         assert scene.rect_of(card.child(first)) is .Some(_)
         let (_, buttons) = settings_drag_regions(scene, 1.0)
-        assert buttons.len() == 8u64
+        assert buttons.len() == 12u64
     }
 }
 

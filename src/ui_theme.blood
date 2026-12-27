@@ -411,7 +411,6 @@ priv struct NeonBtnMetrics {
     pad_x: f32
     min_w: f32
     font: ui.Font
-    show_halo: bool
 }
 
 priv fn pal_btn_secondary() -> NeonBtnPalette {
@@ -656,6 +655,44 @@ priv fn paint_feathered_lip(
     c.line(ui.canvas.Pt.new(cx + half_span, y), mid, st)
 }
 
+// Spread the highlight around the lower arc as the button fills. Four
+// feathered bands over 16 segments fit one 128-triangle canvas.
+priv fn paint_round_rim(mut c: ui.canvas.Ctx, radius: f32, fill: f32, bloom: ui.Color, lip: ui.Color) {
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    let offsets: [f32; 5] = [-3.5, -1.0, 0.0, 1.0, 3.5]
+    let clear = bloom.with_alpha(0.0)
+    let inks: [ui.Color; 5] = [clear, bloom, lip, bloom, clear]
+    let center = ui.canvas.Pt.new(radius, radius)
+    let prev: [ui.canvas.Pt; 5] = [center; 5]
+    let half_angle = lerpf(1.16, 1.72, fill)
+    let prev_light = 0.0f32
+    for i in 0u64..17u64 {
+        let t = i.to_f32() / 8.0 - 1.0
+        let angle = t * half_angle
+        let dx = std.f32.sin(angle)
+        let dy = std.f32.cos(angle)
+        let light = 1.0 - rim_fade(std.f32.abs(t))
+        let points: [ui.canvas.Pt; 5] = [center; 5]
+        for j in 0u64..5u64 {
+            let r = radius - 0.5 + offsets[j]
+            points[j] = center.translate(dx * r, dy * r)
+        }
+        if i > 0u64 {
+            for j in 0u64..4u64 {
+                let k = j + 1u64
+                let a = inks[j].scale_alpha(prev_light)
+                let b = inks[k].scale_alpha(prev_light)
+                let d = inks[j].scale_alpha(light)
+                let e = inks[k].scale_alpha(light)
+                c.tri(prev[j], prev[k], points[j], a, b, d, sharp)
+                c.tri(points[j], prev[k], points[k], d, b, e, sharp)
+            }
+        }
+        prev = points
+        prev_light = light
+    }
+}
+
 priv fn draw_neon_pill_core(
     mut v: ui.View<Msg>,
     fx: view BtnFxState,
@@ -666,6 +703,7 @@ priv fn draw_neon_pill_core(
     move msg: Msg,
     shortcut: str = "",
     icon: Option<ui.ImageId> = .None,
+    hot_icon: ui.ImageId = ui.ImageId.none(),
 ) {
     let gap = if !shortcut.is_empty() { 7.0 } else { 5.0 }
     let icon_w = if icon is .Some(_) { 16.0 + (if label.is_empty() { 0.0 } else { gap }) } else { 0.0 }
@@ -676,7 +714,7 @@ priv fn draw_neon_pill_core(
     let outer_h = metrics.h + 2.0
     v.stack(key, ui.Box { w: .Fixed { pt: outer_w }, h: .Fixed { pt: outer_h } }) { mut v =>
         let (h, p, fill) = neon_interaction(mut v, fx, move msg)
-        draw_pill_surface(mut v, base_pal, pill_w, metrics.h, h, p, fill, metrics.show_halo)
+        draw_pill_surface(mut v, base_pal, pill_w, metrics.h, h, p, fill, true)
         let txt_col = eval_palette_color(base_pal.txt_idle, base_pal.txt_hov, base_pal.txt_prs, h, p)
         let lbl_st = v.style(ui.Style {
             color: .Some(txt_col)
@@ -685,7 +723,14 @@ priv fn draw_neon_pill_core(
         })
 
         v.row("lbl_row", ui.Box { w: .Fill, h: .Fill, gap, align: .Center, justify: .Center }) { mut v =>
-            if icon is .Some(tex) { draw_icon_tex(mut v, "icon", tex, 16.0, 16.0) }
+            if icon is .Some(tex) {
+                let size = if label.is_empty() { lerpf(16.0, 14.4, p) } else { 16.0 }
+                if hot_icon.raw != 0u32 {
+                    draw_icon_crossfade(mut v, "icon", tex, hot_icon, std.num.max<f32>(h, fill), size, size)
+                } else {
+                    draw_icon_tex(mut v, "icon", tex, size, size)
+                }
+            }
             if !label.is_empty() { v.text("lbl", label, lbl_st) }
             if !shortcut.is_empty() { draw_micro_keycap(mut v, "key", shortcut) }
         }
@@ -732,10 +777,8 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
     let stage_st = v.style(ui.Style {
         pad: ui.Insets.all(PILL_INSET)
     })
-    // Only a pill has a straight bottom edge for the horizontal highlight.
     let span = (cur_w - cur_h) * 0.5
-    let light_bottom = span > 1.0
-    if light_bottom && show_halo && halo_a > 0.002 {
+    if show_halo && halo_a > 0.002 {
         v.row("halo_anc", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center }) { mut v =>
             v.canvas_static("halo_c", ui.Size { w: 2.0, h: 2.0 }) { mut c =>
                 paint_double_radial_glow(mut c, 1.0, 1.0, cur_w * 0.58, 13.0, halo_rgb, halo_a * 0.42, halo_a)
@@ -746,10 +789,10 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
     v.stack("pill_stage", ui.Box { w: .Fill, h: .Fill, style: stage_st }) { mut v =>
         v.stack("pill", ui.Box { w: .Fill, h: .Fill, style: pill_st }) { mut v =>
             v.canvas_static("fx_c", ui.Size { w: cur_w, h: cur_h }) { mut c =>
-                if light_bottom && dome_a > 0.002 {
+                if dome_a > 0.002 {
                     paint_double_radial_glow(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, dome_rgb, dome_a * 0.36, dome_a)
                 }
-                if light_bottom && core_a > 0.002 {
+                if core_a > 0.002 {
                     paint_radial_fan(mut c, cur_w * 0.5, cur_h + 0.5, cur_w * lerpf(0.42, 0.60, fill), cur_h * lerpf(0.34, 0.74, fill), core_rgb, core_a, 1u64)
                 }
                 let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
@@ -760,24 +803,29 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
         // from the stage so the border cannot cut across the highlight.
         let bloom = ui.clamp01(bloom_a + fill * 0.14)
         let lip = ui.clamp01(lip_a + fill * 0.18)
-        if light_bottom && (bloom > 0.002 || lip > 0.002) {
+        if bloom > 0.002 || lip > 0.002 {
             v.canvas_static("rim_light", ui.Size { w: cur_w, h: cur_h }) { mut c =>
-                let edge = cur_h - 0.5
-                paint_radial_fan(mut c, cur_w * 0.5, edge, span, 3.5, bloom_rgb, bloom * 0.85, 1u64)
-                paint_radial_fan(mut c, cur_w * 0.5, edge, span, 1.05, lip_rgb, lip, 1u64)
+                if span > 1.0 {
+                    let edge = cur_h - 0.5
+                    paint_radial_fan(mut c, cur_w * 0.5, edge, span, 3.5, bloom_rgb, bloom * 0.85, 1u64)
+                    paint_radial_fan(mut c, cur_w * 0.5, edge, span, 1.05, lip_rgb, lip, 1u64)
+                } else {
+                    paint_round_rim(mut c, cur_h * 0.5, fill, c_rgb(bloom_rgb, bloom * 0.7), c_rgb(lip_rgb, lip))
+                }
             }
         }
     }
 }
 
+const BUTTON_HEIGHT: f32 = 32.0
+
 fn draw_shortcut_button(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, shortcut: str, primary: bool, compact: bool, move action: Msg) {
     let pal = if primary { pal_btn_primary() } else { pal_btn_secondary() }
     let metrics = NeonBtnMetrics {
-        h: if compact { 24.0 } else { 32.0 }
+        h: if compact { 24.0 } else { BUTTON_HEIGHT }
         pad_x: 11.0
         min_w: 52.0
         font: ui.Font.sized(12.0, if primary { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
-        show_halo: true
     }
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move action, shortcut)
 }
@@ -791,7 +839,7 @@ pub enum IconButtonTone {
 
 /// The diameter is the visible surface. Keep the same one-point inset as text buttons.
 pub fn draw_icon_btn(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: ui.ImageId,
-    tone: IconButtonTone, move action: Msg, diameter: f32 = 26.0, label: str = "") {
+    tone: IconButtonTone, move action: Msg, diameter: f32 = 26.0, label: str = "", hot_icon: ui.ImageId = ui.ImageId.none()) {
     let palette = match tone {
         .Neutral => pal_btn_secondary()
         .Primary => pal_btn_primary()
@@ -799,26 +847,32 @@ pub fn draw_icon_btn(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: u
     }
     let metrics = NeonBtnMetrics {
         h: diameter, pad_x: if label.is_empty() { 0.0 } else { 11.0 }, min_w: diameter
-        font: font_button(), show_halo: !label.is_empty()
+        font: font_button()
     }
-    draw_neon_pill_core(mut v, fx, key, label, metrics, palette, move action, "", .Some(icon))
+    draw_neon_pill_core(mut v, fx, key, label, metrics, palette, move action, "", .Some(icon), hot_icon)
+}
+
+fn draw_settings_icon_btn(mut v: ui.View<Msg>, state: view AppState, key: str, glyph: UiIcon, tone: IconButtonTone, move action: Msg) {
+    draw_icon_btn(mut v, state.btn_fx, key, IconAtlas.get(state.icons, glyph, .Secondary), tone, move action,
+        BUTTON_HEIGHT, "", IconAtlas.get(state.icons, glyph, .Primary))
 }
 
 fn draw_delete_button(mut v: ui.View<Msg>, state: view AppState, key: str, diameter: f32, move action: Msg) {
-    draw_icon_btn(mut v, state.btn_fx, key, IconAtlas.get(state.icons, .Trash, .Tile), .Danger, move action, diameter)
+    draw_icon_btn(mut v, state.btn_fx, key, IconAtlas.get(state.icons, .Trash, .Tile), .Danger, move action,
+        diameter, "", IconAtlas.get(state.icons, .Trash, .Primary))
 }
 
 /// Luminous cobalt capsule primary button with crisp icy-blue bottom filament and bottom glow.
 pub fn draw_btn_primary(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
     let pal = pal_btn_primary()
-    let metrics = NeonBtnMetrics { h: 34.0, pad_x: 16.0, min_w: 56.0, font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD), show_halo: true }
+    let metrics = NeonBtnMetrics { h: 34.0, pad_x: 16.0, min_w: 56.0, font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD) }
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move msg)
 }
 
 /// Dark matte capsule secondary button with cool hairline rim, warm bottom filament, and bottom glow.
 pub fn draw_btn_secondary(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
     let pal = pal_btn_secondary()
-    let metrics = NeonBtnMetrics { h: 32.0, pad_x: 15.0, min_w: 52.0, font: font_button(), show_halo: true }
+    let metrics = NeonBtnMetrics { h: BUTTON_HEIGHT, pad_x: 15.0, min_w: 52.0, font: font_button() }
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move msg)
 }
 
@@ -923,14 +977,14 @@ fn draw_select_choice(mut v: ui.View<Msg>, icons: view IconAtlas, i: u64, label:
 /// Deep crimson-tinted capsule danger button with red bottom filament and bottom glow.
 pub fn draw_btn_danger(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
     let pal = pal_btn_danger()
-    let metrics = NeonBtnMetrics { h: 32.0, pad_x: 15.0, min_w: 52.0, font: font_button(), show_halo: true }
+    let metrics = NeonBtnMetrics { h: BUTTON_HEIGHT, pad_x: 15.0, min_w: 52.0, font: font_button() }
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move msg)
 }
 
 /// Luminous crimson capsule confirmation button for destructive modals with bottom glow.
 pub fn draw_btn_danger_solid(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, move msg: Msg) {
     let pal = pal_btn_danger_solid()
-    let metrics = NeonBtnMetrics { h: 34.0, pad_x: 16.0, min_w: 56.0, font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD), show_halo: true }
+    let metrics = NeonBtnMetrics { h: 34.0, pad_x: 16.0, min_w: 56.0, font: ui.Font.sized(12.5, FACE_SANS_SEMIBOLD) }
     draw_neon_pill_core(mut v, fx, key, label, metrics, pal, move msg)
 }
 

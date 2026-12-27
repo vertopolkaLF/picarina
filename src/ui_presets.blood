@@ -204,7 +204,7 @@ fn draw_preset_library(state: view AppState, mut v: ui.View<Msg>, manage: bool) 
                         } else {
                             draw_btn_secondary(mut v, state.btn_fx, "edit", edit_lbl, .OpenPreset { id: .Some(id) })
                             draw_btn_secondary(mut v, state.btn_fx, "bind", bind_lbl, .NewHotkeyFor { kind: .PastePreset { id } })
-                            draw_delete_button(mut v, state, "delete", 32.0, .EditOutput { edit: .Delete { id } })
+                            draw_delete_button(mut v, state, "delete", BUTTON_HEIGHT, .EditOutput { edit: .Delete { id } })
                         }
                     }
                 }

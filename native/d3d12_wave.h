@@ -111,6 +111,12 @@ static void pp_record_wave(UiGpu *g, uint32_t ri) {
     struct PpGpuWave *state = g->pp_wave;
     size_t offset = state->stride * ri;
     pp_wave_inputs(state->mapped + offset, slot->w, slot->h, &state->next, &state->previous[ri]);
+    // Ring slots have separate tables but write a single texture. Invalidate
+    // stale geometry when the viewport scale or sheet bounds change.
+    for (uint32_t i = 0; i < RING_COUNT; ++i) {
+        PpWave *prev = &state->previous[i];
+        if (!pp_wave_same_layout(&state->next, prev)) prev->scale = 0;
+    }
     state->previous[ri] = state->next;
     ID3D12GraphicsCommandList *cmd = g->cmd;
     const uint32_t dims[] = {slot->w, slot->h};

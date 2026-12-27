@@ -9,21 +9,29 @@ typedef struct {
     uint32_t phase;
 } PpWave;
 
+static inline int pp_wave_same_layout(const PpWave *a, const PpWave *b) {
+    return b && a->scale == b->scale && a->margin == b->margin && a->sidebar == b->sidebar;
+}
+
 int32_t pp_draw_wave(uint8_t *dst, uint32_t pitch, uint32_t w, uint32_t h, const PpWave *wave);
 
-// Layout shared with wave.hlsl. The graphics path uploads only 1D tables.
+// Animated X samples precede the static Y samples and rounded sheet spans.
 typedef struct {
-    float bell[1024];
-    struct { float a, b, d; uint32_t rank; } cutoffs[64];
-} PpWaveTables;
+    float extent, scale;
+    uint32_t reset, reserved;
+} PpWaveFrame;
 
 typedef struct {
-    float center;
-    uint32_t start, end, menu;
+    float p, fade, sa, ca, sb, cb, sc, cc;
+} PpWaveAxis;
+
+typedef struct {
+    PpWaveAxis axis;
+    uint32_t start, end;
 } PpWaveRow;
 
 static inline size_t pp_wave_bytes(uint32_t w, uint32_t h) {
-    return sizeof(PpWaveTables) + ((w + 1) / 2) * 6 * sizeof(float) + h * sizeof(PpWaveRow);
+    return sizeof(PpWaveFrame) + w * sizeof(PpWaveAxis) + h * sizeof(PpWaveRow);
 }
 
 const uint8_t *pp_wave_palette(void);

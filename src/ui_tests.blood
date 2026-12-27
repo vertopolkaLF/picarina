@@ -1468,22 +1468,33 @@ test "settings search opens from every tab, focuses input and navigates by keybo
     scene.close()
 }
 
-test "sidebar search follows the tab geometry at both window sizes" {
+test "sidebar search and hotkey actions match the visible shortcut button height" {
     let st = AppState.new(default_config())
-    let nav = ui.key("settings_root").child("layout").child("sidebar").child("nav")
-    let search = nav.child("search")
-    let tab = nav.child("nav_0")
+    st.active_tab = .Hotkeys
+    let layout = ui.key("settings_root").child("layout")
+    let sidebar = layout.child("sidebar")
+    let brand = sidebar.child("sb_brand")
+    let controls = layout.child("sheet").child("sheet_hdr").child("hdr_rhs").child("win_ctrls")
+    let search = brand.child("search")
+    let body = settings_content_body_id()
+    let actions = body.child("bindings").child("hk_list_card").child("hk_row_0").child("hk_rhs")
+    let shortcut = body.child("ideas").child("presets").child("preset_0").child("set")
     for w in [740.0f32, 900.0f32] {
         let scene = ui.Scene.open<Msg>(1024u64, w, if w == 740.0 { 520.0 } else { 640.0 })
         let sh = ui.FakeShell {}
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
-        let .Some(face) = scene.rect_of(search.child("stage").child("face")) else { assert false; return }
-        let .Some(pill) = scene.rect_of(tab.child("active").child("pill_stage").child("pill")) else { assert false; return }
-        assert face.x == pill.x && face.w == pill.w && face.h == pill.h
-        let .Some(label) = scene.rect_of(search.child("row").child("label")) else { assert false; return }
-        let .Some(title) = scene.rect_of(tab.child("row").child("nav_lbl")) else { assert false; return }
-        let .Some(hint) = scene.rect_of(search.child("row").child("shortcut")) else { assert false; return }
-        assert label.x == title.x && label.x + label.w < hint.x && hint.x + hint.w < face.x + face.w
+        let .Some(normal) = scene.rect_of(shortcut.child("pill_stage").child("pill")) else { assert false; return }
+        for id in [search, actions.child("hk_ed_0"), actions.child("hk_dl_0")] {
+            let .Some(face) = scene.rect_of(id.child("pill_stage").child("pill")) else { assert false; return }
+            assert face.w == normal.h && face.h == normal.h
+        }
+        let .Some(name) = scene.rect_of(brand.child("sb_name")) else { assert false; return }
+        let .Some(button) = scene.rect_of(search) else { assert false; return }
+        let .Some(nav) = scene.rect_of(sidebar.child("nav")) else { assert false; return }
+        assert name.x + name.w < button.x && button.x + button.w == nav.x + nav.w
+        let .Some(close) = scene.rect_of(controls.child("wc_cls")) else { assert false; return }
+        assert button.y == close.y && button.h == close.h && button.y + button.h <= nav.y
+        assert scene.rect_of(sidebar.child("nav").child("search")) is .None
         scene.close()
     }
 }
@@ -1498,7 +1509,7 @@ test "settings search sidebar click selects a deep capture field and dismisses o
     scene.prefer(.Instant)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
     let root = ui.key("settings_root")
-    let button = root.child("layout").child("sidebar").child("nav").child("search")
+    let button = root.child("layout").child("sidebar").child("sb_brand").child("search")
     let .Some(b) = scene.rect_of(button) else { assert false; return }
     settings_input(mut scene, mut st, .Down { x: b.x + 20.0, y: b.y + 16.0 })
     settings_input(mut scene, mut st, .Up { x: b.x + 20.0, y: b.y + 16.0 })
@@ -1920,7 +1931,10 @@ test "settings drag spans the header and excludes only visible buttons at zoom" 
         let (bottom, buttons) = settings_drag_regions(scene, 1.5)
         let .Some(divider) = scene.rect_of(layout.child("sheet").child("hdr_div")) else { assert false; return }
         assert bottom == divider.y * 1.5
-        assert buttons.len() == 8u64
+        assert buttons.len() == 12u64
+        let .Some(search) = scene.rect_of(layout.child("sidebar").child("sb_brand").child("search")) else { assert false; return }
+        assert buttons[8] == (search.x - widths[i]) * 1.5 && buttons[9] == search.y * 1.5
+        assert buttons[10] == (search.x + search.w - widths[i]) * 1.5 && buttons[11] == (search.y + search.h) * 1.5
         assert buttons[2] < buttons[4]
         let .Some(close) = scene.rect_of(rhs.child("win_ctrls").child("wc_cls")) else { assert false; return }
         assert buttons[4] == (close.x - widths[i]) * 1.5
@@ -1929,7 +1943,7 @@ test "settings drag spans the header and excludes only visible buttons at zoom" 
         scene.invalidate()
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
         let (height, hotkeys) = settings_drag_regions(scene, 1.5)
-        assert height == bottom && hotkeys.len() == 12u64
+        assert height == bottom && hotkeys.len() == 16u64
         assert hotkeys[10] < hotkeys[0]
     }
 }

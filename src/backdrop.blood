@@ -1,6 +1,7 @@
 namespace picarina
 
-const BACKDROP_STEP_MS: u64 = 80u64
+const BACKDROP_STEP_MS: u64 = 40u64
+const BACKDROP_PAUSE_ON_SCROLL: bool = false
 const BACKDROP_IDLE_RELEASE_TICKS: u8 = 3u8
 
 // Only the fallback path needs a separate full-resolution CPU buffer.
@@ -51,10 +52,11 @@ priv fn backdrop_should_render(
     scale: f32,
     motion: i32,
     focused: bool,
-    paused: bool,
+    scrolling: bool,
+    pause_on_scroll: bool = BACKDROP_PAUSE_ON_SCROLL,
 ) -> (bool, bool) {
     let resized = px_w != bg.width || px_h != bg.height || bg.scale != scale
-    let advance = motion == 2i32 && focused && !paused
+    let advance = motion == 2i32 && focused && !(pause_on_scroll && scrolling)
     (advance || resized || tex.raw == 0u32, advance)
 }
 
@@ -108,8 +110,7 @@ fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Ru
         backdrop_clear_hidden(mut bg, mut state, mut r)
         return
     }
-    let paused = backdrop_paused(mut bg, state.content_scroll_target, now)
-    // The slow wave changes by less than one pixel per tick at normal sizes.
+    let scrolling = backdrop_paused(mut bg, state.content_scroll_target, now)
     if bg.has_tick && now < bg.last_ms + BACKDROP_STEP_MS { return }
     let motion = Win32Sys.settings_motion()
     bg.animating = false
@@ -137,7 +138,7 @@ fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Ru
     let changed = false
     if root is .Some(bounds) && bounds.w > 0.0 && px.w > 0u32 && px.h > 0u32 && px.byte_len() <= 67108864u64 {
         let scale = px.w.to_f32() / bounds.w
-        let (needs_render, advance) = backdrop_should_render(bg, state.background_tex, px.w, px.h, scale, motion, focused, paused)
+        let (needs_render, advance) = backdrop_should_render(bg, state.background_tex, px.w, px.h, scale, motion, focused, scrolling)
         bg.animating = motion == 2i32 && focused
         if needs_render {
             if advance { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
