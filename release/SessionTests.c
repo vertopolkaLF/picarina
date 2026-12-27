@@ -2,6 +2,19 @@
 #include <windows.h>
 static SHORT key_state[256];
 static HWND mouse_target;
+static int hook_installs, hook_removals;
+static HHOOK test_hook(int type, HOOKPROC callback, HINSTANCE module, DWORD thread) {
+    if (type != WH_MOUSE_LL || !callback || !module || thread) return NULL;
+    ++hook_installs;
+    return (HHOOK)&hook_installs;
+}
+static BOOL test_unhook(HHOOK hook) {
+    if (hook != (HHOOK)&hook_installs) return FALSE;
+    ++hook_removals;
+    return TRUE;
+}
+#define SetWindowsHookExW test_hook
+#define UnhookWindowsHookEx test_unhook
 #define GetAsyncKeyState(vk) key_state[(vk)]
 #define CallNextHookEx(hook, code, wp, lp) 0
 #define WindowFromPoint(pt) mouse_target
@@ -197,6 +210,41 @@ static bool record_event(uint64_t kind, uint8_t mods, uint16_t vk, uint8_t mouse
            event[1] == mods && event[2] == vk && event[3] == mouse;
 }
 
+static int test_mouse_hook_lifetime(void) {
+    pp_hotkey_t *bindings = calloc(2, sizeof(*bindings));
+    CHECK(bindings);
+    bindings[0] = (pp_hotkey_t){.id=1, .vk='V', .mods=PP_MOD_CTRL};
+    tray_wnd_proc(NULL, PP_WM_SET_HOTKEYS, 1, (LPARAM)bindings);
+    CHECK(!g_mouse_hook && !hook_installs);
+    bindings = calloc(2, sizeof(*bindings));
+    CHECK(bindings);
+    bindings[0] = g_hotkeys[0];
+    bindings[1] = (pp_hotkey_t){.id=2, .mouse_mask=PP_MOUSE_X1};
+    tray_wnd_proc(NULL, PP_WM_SET_HOTKEYS, 2, (LPARAM)bindings);
+    CHECK(g_mouse_hook && hook_installs == 1);
+    tray_wnd_proc(NULL, PP_WM_SET_RECORD, 1, 0);
+    tray_wnd_proc(NULL, PP_WM_SET_RECORD, 0, 0);
+    CHECK(g_mouse_hook && hook_installs == 1 && !hook_removals);
+    g_mouse_mask = g_active_mouse = PP_MOUSE_X1;
+    g_active_binding_id = 2;
+    tray_wnd_proc(NULL, PP_WM_SET_HOTKEYS, 0, 0);
+    CHECK(!g_mouse_hook && !g_mouse_mask && !g_active_mouse && !g_active_binding_id);
+    bindings = calloc(1, sizeof(*bindings));
+    CHECK(bindings);
+    bindings[0] = (pp_hotkey_t){.id=3, .mods=PP_MOD_CTRL, .modifiers_only=1};
+    tray_wnd_proc(NULL, PP_WM_SET_HOTKEYS, 1, (LPARAM)bindings);
+    CHECK(g_mouse_hook && hook_installs == 2);
+    key_event(VK_LCONTROL, true);
+    MSLLHOOKSTRUCT mouse = {0};
+    mouse_hook_proc(HC_ACTION, WM_LBUTTONDOWN, (LPARAM)&mouse);
+    mouse_hook_proc(HC_ACTION, WM_LBUTTONUP, (LPARAM)&mouse);
+    key_event(VK_LCONTROL, false);
+    CHECK(!g_mod_only_candidate && !g_q_count);
+    tray_wnd_proc(NULL, PP_WM_SET_HOTKEYS, 0, 0);
+    CHECK(!g_mouse_hook && hook_removals == 2);
+    return 0;
+}
+
 static int test_hotkey_recording(void) {
     g_hwnd = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
     CHECK(g_hwnd);
@@ -205,13 +253,15 @@ static int test_hotkey_recording(void) {
     key_event(VK_LWIN, true);
     key_state[VK_LWIN] = 0;
     tray_wnd_proc(g_hwnd, PP_WM_SET_RECORD, 1, 0);
-    CHECK(!g_mods);
+    CHECK(!g_mods && g_mouse_hook);
     key_event(VK_LCONTROL, true);
     key_event(VK_RSHIFT, true);
     key_event('A', true);
     CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_CTRL, 0, 0));
     CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_CTRL | PP_MOD_SHIFT, 0, 0));
     CHECK(record_event(PP_EV_RECORD_CAPTURED, PP_MOD_CTRL | PP_MOD_SHIFT, 'A', 0));
+    tray_wnd_proc(g_hwnd, PP_WM_SYNC_MOUSE, 0, 0);
+    CHECK(!g_mouse_hook);
     key_event('A', false);
     key_event(VK_RSHIFT, false);
     key_event(VK_LCONTROL, false);
@@ -252,6 +302,9 @@ static int test_hotkey_recording(void) {
     CHECK(record_event(PP_EV_RECORD_CANCELLED, 0, 0, 0));
 
     tray_wnd_proc(g_hwnd, PP_WM_SET_RECORD, 1, 0);
+    // The delayed cancellation must not disarm a new recording.
+    tray_wnd_proc(g_hwnd, PP_WM_SYNC_MOUSE, 0, 0);
+    CHECK(g_mouse_hook);
     key_event(VK_LWIN, true);
     mouse_hook_proc(HC_ACTION, WM_LBUTTONDOWN, (LPARAM)&mouse);
     key_event(VK_LWIN, false);
@@ -259,6 +312,8 @@ static int test_hotkey_recording(void) {
     CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, 0));
     CHECK(record_event(PP_EV_RECORD_LIVE, PP_MOD_WIN, 0, PP_MOUSE_L));
     CHECK(record_event(PP_EV_RECORD_CAPTURED, PP_MOD_WIN, 0, PP_MOUSE_L));
+    tray_wnd_proc(g_hwnd, PP_WM_SYNC_MOUSE, 0, 0);
+    CHECK(!g_mouse_hook && hook_installs == hook_removals);
     CHECK(DestroyWindow(g_hwnd));
     g_hwnd = NULL;
     return 0;
@@ -691,6 +746,7 @@ int main(int argc, char **argv) {
     CHECK(pp_win_set_ui_lang(0));
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;
+    CHECK(test_mouse_hook_lifetime() == 0);
     CHECK(test_hotkey_recording() == 0);
     CHECK(test_tray_clicks() == 0);
     CHECK(test_local_queue() == 0);

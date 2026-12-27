@@ -575,7 +575,7 @@ impl Editor<'_> {
         dst.background = model;
         dst.backdrop = bg;
         self.view.fit();
-        self.cache = Some(Arc::new(preview));
+        self.cache = Some(render::Preview::full(Arc::new(preview)));
         Ok(())
     }
     fn shortcut(&mut self, chord: u32) -> Res<()> {

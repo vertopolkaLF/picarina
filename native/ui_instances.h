@@ -48,35 +48,23 @@ static bool pp_reserve_instances(UiGpu *g, uint32_t q, uint32_t t, uint32_t imag
 }
 
 // Resolve packed icon IDs before draw_images batches adjacent equal textures.
-// Layout matches ICON_RASTER_PX and ICON_CELL in src/icons.blood. The viewer
-// uses a smaller raster in the same cells, tagged with bit 29.
-enum { PP_ICON_SIDE = 48, PP_ICON_CELL = PP_ICON_SIDE + 2 };
+#include "ui_icon_sheet.h"
 
 static uint32_t pp_texture_slot(uint32_t id) {
-    return (id & 0xf0000000u) == 0x50000000u ? (id & 0x7ffu) : id;
+    return pp_palette_icon(id) ? pp_icon_slot(id) : id;
 }
 
 static void pp_icon_uv(UiGpu *g, uint32_t count) {
-    const uint32_t cell = PP_ICON_CELL;
     for (uint32_t i = 0; i < count; ++i) {
         ImageInst *im = &g->imgs[i];
         if ((im->image & 0xc0000000u) != 0x40000000u) continue;
-        bool palette = (im->image & 0xf0000000u) == 0x50000000u;
-        uint32_t slot = palette ? pp_texture_slot(im->image) : im->image & 0xffffu;
-        uint32_t index = palette ? (im->image >> 20) & 63u : (im->image >> 16) & 0xfffu;
-        uint32_t side = (im->image & 0x20000000u) ? 40 : PP_ICON_SIDE;
+        uint32_t slot = pp_icon_slot(im->image);
         if (slot == 0 || slot > MAX_IMAGES) continue;
         TexSlot *sheet = &g->images[slot - 1];
-        if (!sheet->tex || sheet->w < cell || sheet->h < cell) continue;
-        uint32_t cols = sheet->w / cell;
-        if (index >= cols * (sheet->h / cell)) continue;
-        float x = (float)(index % cols * cell + 1);
-        float y = (float)(index / cols * cell + 1);
-        im->uv = (blood_f32x4){x / sheet->w, y / sheet->h,
-                               (x + side) / sheet->w, (y + side) / sheet->h};
+        if (!sheet->tex || !pp_icon_cell(im->image, sheet->w, sheet->h, &im->uv)) continue;
         // The pixel shader reads the palette index, while draw_images groups
         // these instances by their common texture slot.
-        if (!palette) im->image = slot;
+        if (!pp_palette_icon(im->image)) im->image = slot;
     }
 }
 

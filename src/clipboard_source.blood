@@ -10,27 +10,11 @@ pub struct ImageSource {
     pub source_size: u64
 }
 
-pub fn ImageSource.clone_src(s: view ImageSource) -> ImageSource {
-    let copy: Vec<u8> = Vec.with_capacity(s.raw_bytes.len())
-    let n = s.raw_bytes.len()
-    let i: u64 = 0u64
-    while i < n {
-        copy.push(s.raw_bytes[i])
-        i += 1u64
-    }
-    ImageSource {
-        raw_bytes: move copy
-        input_format: s.input_format
-        stem: s.stem.clone()
-        came_from_file: s.came_from_file
-        original_ext: s.original_ext.clone()
-        source_size: s.source_size
-    }
-}
-
 /// Remembers the last file written by Picarina so repeated operations re-read the pristine source
 /// instead of re-encoding an already compressed output file.
 pub struct OriginCache {
+    // Only live cards can be renamed. Never persist this session-local ID.
+    priv card_id: u64 = 0u64
     priv last_output_path_lower: str = ""
     priv last_original: Option<ImageSource> = .None
     priv stored: Option<StoredImage> = .None
@@ -40,12 +24,11 @@ pub fn OriginCache.new() -> OriginCache {
     OriginCache {}
 }
 
-pub fn OriginCache.record_output(mut cache: OriginCache, output_path: str, original: view ImageSource) {
+pub fn OriginCache.record_output(mut cache: OriginCache, output_path: str, move original: ImageSource, card_id: u64 = 0u64) {
+    cache.card_id = card_id
     cache.last_output_path_lower = normalize_win_path_lower(output_path)
     cache.stored = .None
-    let cloned = ImageSource.clone_src(original)
-    // Preserve original bytes/format/stem while noting clipboard now contains a file drop.
-    cache.last_original = .Some(move cloned)
+    cache.last_original = .Some(move original)
 }
 
 pub fn OriginCache.matches_output(cache: view OriginCache, file_path: str) -> bool {
@@ -63,7 +46,7 @@ pub fn OriginCache.resolve_file_or_original(
 ) -> Option<ImageSource> {
     if OriginCache.matches_output(cache, file_path) {
         if cache.last_original is .Some(ref_orig) {
-            let src = ImageSource.clone_src(ref_orig)
+            let src = ref_orig.clone()
             // The clipboard currently holds our generated file drop, so Select Format should omit `File`.
             src.came_from_file = true
             return .Some(move src)

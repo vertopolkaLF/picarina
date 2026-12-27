@@ -29,13 +29,6 @@ pub enum InputFormat {
     Svg
 }
 
-/// Tightly packed straight RGBA8 image buffer.
-pub struct RgbaImage {
-    pub w: u32
-    pub h: u32
-    pub pixels: Vec<u8>
-}
-
 /// Encoding options for image conversion.
 @derive(Copy, Eq, Show, std.Json)
 pub struct ConvertOptions {
@@ -189,17 +182,6 @@ pub fn ConvertOptions.hotkey_default() -> ConvertOptions {
     ConvertOptions { quality: 90u8, png_compression: 6u8, bg_rgb: 0xFFFFFFu32 }
 }
 
-pub fn RgbaImage.clone_img(img: view RgbaImage) -> RgbaImage {
-    let out: Vec<u8> = Vec.with_capacity(img.pixels.len())
-    let n = img.pixels.len()
-    let i: u64 = 0u64
-    while i < n {
-        out.push(img.pixels[i])
-        i += 1u64
-    }
-    RgbaImage { w: img.w, h: img.h, pixels: move out }
-}
-
 pub fn ascii_lower_byte(b: u8) -> u8 {
     if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
 }
@@ -261,8 +243,9 @@ priv fn find_ascii_ci(data: [u8], start: u64, needle: str) -> Option<u64> {
     .None
 }
 
-/// Extracts the first `<svg ...>...</svg>` element from raw SVG or HTML bytes.
-pub fn extract_svg_markup(bytes: [u8]) -> Option<Vec<u8>> {
+// Detection and decoding only borrow the markup. Clipboard sources own it
+// because the HTML wrapper can disappear as soon as the chooser is opened.
+priv fn svg_range(bytes: [u8]) -> Option<(u64, u64)> {
     if bytes.len() < 10u64 { return .None }
     let start_opt = find_ascii_ci(bytes, 0u64, "<svg")
     let .Some(start) = start_opt else { return .None }
@@ -278,13 +261,13 @@ pub fn extract_svg_markup(bytes: [u8]) -> Option<Vec<u8>> {
         .Some(pos) => pos + 6u64
         .None => return .None
     }
-    let out: Vec<u8> = Vec.with_capacity(end - start)
-    let i = start
-    while i < end {
-        out.push(bytes[i])
-        i += 1u64
-    }
-    .Some(move out)
+    .Some((start, end))
+}
+
+/// Extracts the first `<svg ...>...</svg>` element from raw SVG or HTML bytes.
+pub fn extract_svg_markup(bytes: [u8]) -> Option<Vec<u8>> {
+    let .Some((start, end)) = svg_range(bytes) else { return .None }
+    .Some(bytes[start..end].to_vec())
 }
 
 /// Copies UTF-8 byte range `[a, b)` from `s` into an owned `str`.
@@ -360,7 +343,7 @@ pub fn detect_format(bytes: [u8], filename_hint: str) -> Option<InputFormat> {
     if n >= 12u64 && bytes[0] == 0u8 && bytes[1] == 0u8 && bytes[2] == 0u8 && bytes[3] == 0x0Cu8 && bytes[4] == 0x4Au8 && bytes[5] == 0x58u8 && bytes[6] == 0x4Cu8 && bytes[7] == 0x20u8 {
         return .Some(.Jxl)
     }
-    if extract_svg_markup(bytes) is .Some(_) {
+    if svg_range(bytes) is .Some(_) {
         return .Some(.Svg)
     }
     let ext = path_extension(filename_hint)
@@ -408,16 +391,15 @@ priv fn write_u32_le_at(mut out: Vec<u8>, off: u64, v: u32) {
     out[off + 3u64] = ((v >> 24u32) & 0xFFu32).to_u8()
 }
 
-priv fn decode_via_pkg_image(bytes: [u8]) -> RgbaImage fails { CodecError } {
-    let img = try {
+priv fn decode_via_pkg_image(bytes: [u8]) -> image.Image fails { CodecError } {
+    try {
         image.decode(bytes, image.Caps.default())?
     } catch {
         e => fail CodecError.DecodeFailed { detail: "$e" }
     }
-    RgbaImage { w: img.w, h: img.h, pixels: move img.pixels }
 }
 
-priv fn decode_ico(bytes: [u8]) -> RgbaImage fails { CodecError } {
+priv fn decode_ico(bytes: [u8]) -> image.Image fails { CodecError } {
     if bytes.len() < 22u64 { fail CodecError.DecodeFailed { detail: "ICO header truncated" } }
     if read_u16_le(bytes, 0u64) != 0u16 || read_u16_le(bytes, 2u64) != 1u16 {
         fail CodecError.DecodeFailed { detail: "Invalid ICO signature" }
@@ -486,11 +468,7 @@ priv fn decode_ico(bytes: [u8]) -> RgbaImage fails { CodecError } {
     push_u16_le(mut bmp_bytes, 0u16)
     push_u16_le(mut bmp_bytes, 0u16)
     push_u32_le(mut bmp_bytes, off_bits.to_u32())
-    let p: u64 = 0u64
-    while p < payload.len() {
-        bmp_bytes.push(payload[p])
-        p += 1u64
-    }
+    bmp_bytes.push_bytes(payload)
     // Overwrite biHeight to XOR height only.
     write_u32_le_at(mut bmp_bytes, 22u64, signed_xor_h.to_u32())
     let img = decode_via_pkg_image(bmp_bytes.view_of())?
@@ -525,9 +503,9 @@ priv fn decode_ico(bytes: [u8]) -> RgbaImage fails { CodecError } {
     img
 }
 
-priv fn decode_svg(bytes: [u8]) -> RgbaImage needs { Win32Sys } fails { CodecError } {
-    let .Some(markup) = extract_svg_markup(bytes) else { fail CodecError.InvalidSvg }
-    decode_extended(markup.view_of(), 5u32)?
+priv fn decode_svg(bytes: [u8]) -> image.Image needs { Win32Sys } fails { CodecError } {
+    let .Some((start, end)) = svg_range(bytes) else { fail CodecError.InvalidSvg }
+    decode_extended(bytes[start..end], 5u32)?
 }
 
 // Zero dimensions request decoding. Both calls must run on the same thread.
@@ -545,19 +523,19 @@ priv fn extended_codec(bytes: [u8], format: u32, quality: u32, mut dims: Vec<u32
     fail CodecError.EncodeFailed { detail }
 }
 
-priv fn decode_extended(bytes: [u8], format: u32) -> RgbaImage needs { Win32Sys } fails { CodecError } {
+priv fn decode_extended(bytes: [u8], format: u32) -> image.Image needs { Win32Sys } fails { CodecError } {
     let dims: Vec<u32> = [0u32, 0u32]
     let pixels = extended_codec(bytes, format, 0u32, mut dims)?
-    RgbaImage { w: dims[0], h: dims[1], pixels: move pixels }
+    image.Image { w: dims[0], h: dims[1], pixels: move pixels }
 }
 
-priv fn encode_extended(img: view RgbaImage, format: u32, quality: u8) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+priv fn encode_extended(img: view image.Image, format: u32, quality: u8) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     let dims: Vec<u32> = [img.w, img.h]
     extended_codec(img.pixels.view_of(), format, quality.to_u32(), mut dims)?
 }
 
 /// Decodes raw image bytes into tightly packed straight RGBA8 pixels.
-pub fn decode_image(bytes: [u8], fmt: InputFormat) -> RgbaImage needs { Win32Sys } fails { CodecError } {
+pub fn decode_image(bytes: [u8], fmt: InputFormat) -> image.Image needs { Win32Sys } fails { CodecError } {
     if bytes.is_empty() { fail CodecError.EmptyInput }
     match fmt {
         .Png | .Jpeg | .Webp | .Bmp | .Gif => decode_via_pkg_image(bytes)?
@@ -569,37 +547,13 @@ pub fn decode_image(bytes: [u8], fmt: InputFormat) -> RgbaImage needs { Win32Sys
     }
 }
 
-priv fn to_pkg_image(img: view RgbaImage) -> image.Image {
-    let copy: Vec<u8> = Vec.with_capacity(img.pixels.len())
-    let n = img.pixels.len()
-    let i: u64 = 0u64
-    while i < n {
-        copy.push(img.pixels[i])
-        i += 1u64
-    }
-    image.Image { w: img.w, h: img.h, pixels: move copy }
-}
-
-/// Flattens straight RGBA8 onto an opaque 0xRRGGBB background color.
-pub fn flatten_rgba_onto(img: view RgbaImage, bg_rgb: u32) -> RgbaImage fails { CodecError } {
-    let src = to_pkg_image(img)
-    let out = try {
-        image.flatten_rgba(src, bg_rgb & 0xFFFFFFu32)?
-    } catch {
-        e => fail CodecError.EncodeFailed { detail: "$e" }
-    }
-    RgbaImage { w: out.w, h: out.h, pixels: move out.pixels }
-}
-
 /// Resizes an image preserving aspect ratio so its longest side is at most `max_side`.
-pub fn make_preview_rgba(img: view RgbaImage, max_side: u32) -> RgbaImage {
+pub fn make_preview_rgba(img: view image.Image, max_side: u32) -> Option<image.Image> {
     let w = img.w
     let h = img.h
-    if w == 0u32 || h == 0u32 {
-        return RgbaImage { w: 0u32, h: 0u32, pixels: [] }
-    }
+    if w == 0u32 || h == 0u32 || max_side == 0u32 { return .None }
     if w <= max_side && h <= max_side {
-        return RgbaImage.clone_img(img)
+        return .Some(img.to_owned())
     }
     let tw: u32 = if w >= h {
         max_side
@@ -613,18 +567,19 @@ pub fn make_preview_rgba(img: view RgbaImage, max_side: u32) -> RgbaImage {
         let scaled = ((h.to_u64() * max_side.to_u64()) + (w.to_u64() / 2u64)) / w.to_u64()
         std.num.max(1u64, scaled).to_u32()
     }
-    let src = to_pkg_image(img)
-    let resized = try {
-        image.resample(src, tw, th, .Lanczos)?
+    try {
+        Option<image.Image>.Some(image.resample(img, tw, th, .Lanczos)?)
     } catch {
-        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return RgbaImage.clone_img(img)
+        // Never substitute a full-resolution texture for a failed thumbnail.
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None
     }
-    RgbaImage { w: resized.w, h: resized.h, pixels: move resized.pixels }
 }
 
-/// Encodes opaque 24-bit bottom-up BGR BMP (alpha flattened onto `bg_rgb`).
-priv fn encode_bmp_24(img: view RgbaImage, bg_rgb: u32) -> Vec<u8> fails { CodecError } {
-    let flat = flatten_rgba_onto(img, bg_rgb)?
+/// Encodes opaque 24-bit bottom-up BGR BMP.
+priv fn encode_bmp_24(flat: view image.Image) -> Vec<u8> fails { CodecError } {
+    let _ = try { image.source_bytes(flat, image.MAX_RASTER_PIXELS)? } catch {
+        e => fail CodecError.EncodeFailed { detail: "$e" }
+    }
     let w = flat.w.to_u64()
     let h = flat.h.to_u64()
     let row_raw = w * 3u64
@@ -678,21 +633,13 @@ priv fn push_png_chunk(mut out: Vec<u8>, tag: [u8], data: [u8]) {
     push_u32_be(mut out, data.len().to_u32())
     let crc = std.hash.crc32_from(0u32, tag)
     let crc2 = std.hash.crc32_from(crc, data)
-    let i: u64 = 0u64
-    while i < 4u64 {
-        out.push(tag[i])
-        i += 1u64
-    }
-    let j: u64 = 0u64
-    while j < data.len() {
-        out.push(data[j])
-        j += 1u64
-    }
+    out.push_bytes(tag)
+    out.push_bytes(data)
     push_u32_be(mut out, crc2)
 }
 
 /// Encodes PNG with explicit zlib compression level 0..=9 (used by manual converter).
-priv fn encode_png_with_level(img: view RgbaImage, level: u8) -> Vec<u8> fails { CodecError } {
+priv fn encode_png_with_level(img: view image.Image, level: u8) -> Vec<u8> fails { CodecError } {
     if img.w == 0u32 || img.h == 0u32 { fail CodecError.EncodeFailed { detail: "Empty image" } }
     let clamped = if level > 9u8 { 9u8 } else { level }
     let w = img.w.to_u64()
@@ -700,15 +647,7 @@ priv fn encode_png_with_level(img: view RgbaImage, level: u8) -> Vec<u8> fails {
     let expected = w * h * 4u64
     if img.pixels.len() != expected { fail CodecError.EncodeFailed { detail: "Invalid RGBA buffer size" } }
     // Check whether alpha is fully opaque to emit RGB8 when possible.
-    let opaque = true
-    let ai: u64 = 3u64
-    while ai < expected {
-        if img.pixels[ai] != 255u8 {
-            opaque = false
-            break
-        }
-        ai += 4u64
-    }
+    let opaque = image.opaque_fast(img.pixels.view_of())
     let color_type: u8 = if opaque { 2u8 } else { 6u8 }
     let bpp: u64 = if opaque { 3u64 } else { 4u64 }
     let row_len = w * bpp
@@ -718,13 +657,17 @@ priv fn encode_png_with_level(img: view RgbaImage, level: u8) -> Vec<u8> fails {
         if clamped == 0u8 {
             // Level 0: no filtering (fastest, raw stored).
             raw.push(0u8)
+            if !opaque {
+                raw.push_bytes(img.pixels.view_range(y * row_len, (y + 1u64) * row_len))
+                y += 1u64
+                continue
+            }
             let x: u64 = 0u64
             while x < w {
                 let si = (y * w + x) * 4u64
                 raw.push(img.pixels[si])
                 raw.push(img.pixels[si + 1u64])
                 raw.push(img.pixels[si + 2u64])
-                if !opaque { raw.push(img.pixels[si + 3u64]) }
                 x += 1u64
             }
         } else {
@@ -789,7 +732,7 @@ priv fn wrapping_sub_u8(a: u8, b: u8) -> u8 {
     a - b
 }
 
-priv fn quantize_for_gif(img: view RgbaImage) -> image.Image {
+priv fn quantize_for_gif(img: view image.Image) -> image.Image {
     // 6 x 7 x 6 = 252 opaque palette entries + 1 transparent slot = 253 <= 256.
     // This guarantees pkg/image's exact gif_encode always succeeds deterministically.
     let n = img.w.to_u64() * img.h.to_u64()
@@ -820,44 +763,43 @@ priv fn quantize_for_gif(img: view RgbaImage) -> image.Image {
     image.Image { w: img.w, h: img.h, pixels: move out }
 }
 
-/// Encodes straight RGBA8 pixels to the requested output format.
-fn encode_once(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+/// Encode a prepared frame. JPEG and BMP have already been composited.
+fn encode_once(img: view image.Image, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     if img.w == 0u32 || img.h == 0u32 || img.pixels.is_empty() {
         fail CodecError.EmptyInput
     }
     match target {
         .Png => {
             if opts.png_compression == 6u8 {
-                let src = to_pkg_image(img)
-                try { image.png_encode(src)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
+                try { image.png_encode(img)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
             } else {
                 encode_png_with_level(img, opts.png_compression)?
             }
         }
         .Jpeg => {
-            let flat = flatten_rgba_onto(img, opts.bg_rgb)?
             let q = std.num.clamp(opts.quality.to_u32(), 1u32, 100u32)
-            let pkg_img = image.Image { w: flat.w, h: flat.h, pixels: move flat.pixels }
-            try { image.jpeg_encode_420(pkg_img, q)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
+            try { image.jpeg_encode_420(img, q)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
         }
-        .Bmp => encode_bmp_24(img, opts.bg_rgb)?
+        .Bmp => encode_bmp_24(img)?
         .Webp => {
             if opts.webp_lossy { return encode_extended(img, 4u32, opts.quality)? }
-            let src = to_pkg_image(img)
-            try { image.webp_encode(src)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
+            try { image.webp_encode(img)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
         }
         .Gif => {
             let quantized = quantize_for_gif(img)
             try { image.gif_encode(quantized)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
         }
         .Ico => {
-            let src = to_pkg_image(img)
-            let resized = if src.w == 256u32 && src.h == 256u32 {
-                move src
-            } else {
-                try { image.resample(src, 256u32, 256u32, .Lanczos)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
+            let png = try {
+                if img.w == 256u32 && img.h == 256u32 {
+                    image.png_encode(img)?
+                } else {
+                    let resized = image.resample(img, 256u32, 256u32, .Lanczos)?
+                    image.png_encode(resized)?
+                }
+            } catch {
+                e => fail CodecError.EncodeFailed { detail: "$e" }
             }
-            let png = try { image.png_encode(resized)? } catch { e => fail CodecError.EncodeFailed { detail: "$e" } }
             let out: Vec<u8> = Vec.with_capacity(22u64 + png.len())
             // ICONDIR
             push_u16_le(mut out, 0u16)
@@ -872,11 +814,7 @@ fn encode_once(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) 
             push_u16_le(mut out, 32u16)
             push_u32_le(mut out, png.len().to_u32())
             push_u32_le(mut out, 22u32)
-            let i: u64 = 0u64
-            while i < png.len() {
-                out.push(png[i])
-                i += 1u64
-            }
+            out.push_bytes(png.view_of())
             out
         }
         .Avif => encode_extended(img, 1u32, opts.quality)?

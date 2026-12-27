@@ -33,9 +33,9 @@ test "background commands ignore stale panels and rename fields, Escape cancels 
 
 fn make_sample_png_src(came_from_file: bool) -> ImageSource {
     let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8, 0u8, 255u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8, 255u8, 255u8, 0u8, 255u8]
-    let img = RgbaImage { w: 2u32, h: 2u32, pixels: move px }
+    let img = image.Image { w: 2u32, h: 2u32, pixels: move px }
     let encoded = try {
-        image.png_encode(to_pkg_image(img))?
+        image.png_encode(img)?
     } catch {
         e => {
             assert false
@@ -163,10 +163,13 @@ test "execute_worker_job converts paste-as-format and side-by-side" {
             move job,
             || false,
             |_p| (),
+            |_img| (),
             |p, _b| { wrote_path = p.clone(); true },
             |_p| false,
             |_d| true,
-            |p| { pasted_path = p.clone(); true },
+            || true,
+            |p| { pasted_path = p.clone(); 17u64 },
+            |receiver| receiver == 17u64,
         )
         assert wrote_path == "C:\\Temp\\Picarina\\hotkey-paste\\mypic.jpg"
         assert pasted_path == wrote_path
@@ -179,6 +182,121 @@ test "execute_worker_job converts paste-as-format and side-by-side" {
             }
             _ => assert false
         }
+    }
+}
+
+test "direct paste sends one preview and a confirmed chooser reuses its thumbnail" {
+    provide { Win32Sys } {
+        let st = AppState.new(default_config())
+        start_paste_job(mut st, make_sample_png_src(false), .Some(.Jpeg), 42u64)
+        assert st.cards[0].source is .None && st.cards[0].preview_rgba is .None
+        let job = st.pending_jobs.pop()?
+        let previews = 0u32
+        let result = execute_worker_job(
+            move job, || false, |_p| (),
+            |img| {
+                previews += 1u32
+                apply_worker_result(mut st, preview_result(1u64, img))
+            },
+            |_path, bytes| detect_format(bytes.view_of(), "") == .Some(.Jpeg),
+            |_path| false, |_dir| true, || true, |_path| 1u64, |_receiver| true,
+        )
+        assert previews == 1u32 && st.cards[0].status is .Running { .. }
+        assert st.cards[0].preview_rgba is .Some(_) && st.cards[0].src_dims == (2u32, 2u32)
+        apply_worker_result(mut st, move result)
+        assert st.cards[0].status is .Done { .. } && st.origin_cache.last_original is .Some(_)
+        assert st.cards[0].source is .None
+
+        open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .Some(make_test_rgba()))
+        assert focus_existing_chooser(mut st, 37u64)
+        assert st.cards[1].return_window == 37u64 && st.cards[1].shake_remaining_ms == SHAKE_DURATION_MS
+        confirm_chooser_card(mut st, 2u64, .Some(1u64), 43u64)
+        let from_chooser = st.pending_jobs.pop()?
+        assert from_chooser.preview_ready && st.cards[1].source is .None
+        let pasted = execute_worker_job(
+            move from_chooser, || false, |_p| (), |_img| { previews += 1u32 },
+            |_path, _bytes| true, |_path| false, |_dir| true, || true, |_path| 1u64, |_receiver| true,
+        )
+        apply_worker_result(mut st, move pasted)
+        assert previews == 1u32 && st.cards[1].status is .Done { .. }
+        assert st.cards[0].source is .Some(_) && st.cards[1].source is .None
+    }
+}
+
+test "renaming older cards hands the pristine original back to the repeat paste cache" {
+    let st = AppState.new(default_config())
+    for id in 1u64..3u64 {
+        st.cards.push(ProgressCard { id, should_paste: true, status: .Running { target_label: "JPEG", progress: 0.5 } })
+        apply_worker_result(mut st, .Done {
+            card_id: id, target_label: "JPEG", output_path: "p$id.jpg", output_size: 8u64,
+            dims: (1u32, 1u32), original_source: .Some(image_source_from_png([id.to_u8()]))
+        })
+    }
+    for id in [2u64, 1u64, 2u64, 1u64] {
+        let path = "renamed-$id.jpg"
+        finish_card_rename(mut st, id, path)
+        assert st.origin_cache.card_id == id && OriginCache.matches_output(st.origin_cache, path)
+        let .Some(source) = st.origin_cache.last_original else { assert false; return }
+        assert source.raw_bytes[0] == id.to_u8()
+        assert st.cards[id-1u64].source is .None
+        assert st.cards[2u64-id].source is .Some(_)
+    }
+    remove_card_at(mut st.cards, 0u64)
+    finish_card_rename(mut st, 2u64, "last.jpg")
+    assert st.origin_cache.card_id == 2u64 && OriginCache.matches_output(st.origin_cache, "last.jpg")
+}
+
+test "file paste keeps undecodable bytes, cancelled jobs ignore late previews" {
+    provide { Win32Sys } {
+        let st = AppState.new(default_config())
+        start_paste_job(mut st, image_source_from_png([17u8, 0u8, 42u8]), .None, 23u64)
+        let job = st.pending_jobs.pop()?
+        let res = execute_worker_job(
+            move job, || false, |_p| (), |_img| { assert false },
+            |_path, data| data.len() == 3u64 && data[0] == 17u8 && data[2] == 42u8,
+            |_path| false, |_dir| true, || true, |_path| 1u64, |_receiver| true,
+        )
+        apply_worker_result(mut st, move res)
+        assert st.cards[0].status is .Done { .. } && st.cards[0].preview_rgba is .None
+        start_paste_job(mut st, make_sample_png_src(false), .Some(.Png), 24u64)
+        cancel_card(mut st, 2u64)
+        apply_worker_result(mut st, preview_result(2u64, make_test_rgba()))
+        assert st.cards[1].status is .Cancelled && st.cards[1].preview_rgba is .None
+    }
+}
+
+test "retry cache follows clipboard writes even when the recipient loses focus" {
+    provide { Win32Sys } {
+        let st = AppState.new(default_config())
+        OriginCache.record_output(mut st.origin_cache, "previous.jpg", image_source_from_png([19u8]))
+        for receiver in [0u64, 42u64] {
+            start_paste_job(mut st, image_source_from_png([23u8]), .None, 10u64)
+            let job = st.pending_jobs.pop()?
+            let result = execute_worker_job(
+                move job, || false, |_p| (), |_img| (), |_p, _data| true,
+                |_path| false, |_dir| true, || true, |_path| receiver, |_target| false,
+            )
+            apply_worker_result(mut st, move result)
+            let .Some(source) = st.origin_cache.last_original else { assert false; return }
+            assert source.raw_bytes[0] == (if receiver == 0u64 { 19u8 } else { 23u8 })
+        }
+        assert st.cards[0].status is .Error { .. } && st.cards[1].status is .Error { .. }
+    }
+}
+
+test "cancel after waiting for key release never writes a clipboard file" {
+    provide { Win32Sys } {
+        let st = AppState.new(default_config())
+        start_paste_job(mut st, make_sample_png_src(false), .None, 10u64)
+        let job = st.pending_jobs.pop()?
+        // The fourth check is the one following the key-release wait.
+        let checks = 0u32
+        let result = execute_worker_job(
+            move job, || { checks += 1u32; checks == 4u32 }, |_p| (), |_img| (), |_p, _data| true,
+            |_path| false, |_dir| true, || true,
+            |_path| { assert false; 0u64 }, |_target| { assert false; false },
+        )
+        assert result is .Cancelled { .. }
     }
 }
 
@@ -306,7 +424,7 @@ test "picker fades inside the window and a fast result retargets the animated he
 
 test "equal filenames from concurrent popup jobs have independent drag sources" {
     let st = AppState.new(default_config())
-    start_paste_job(mut st, make_sample_png_src(false), .None, (2u32, 2u32), .None, 42u64)
+    start_paste_job(mut st, make_sample_png_src(false), .None, 42u64)
     open_format_chooser_card(mut st, make_sample_png_src(false), (2u32, 2u32), .None)
     confirm_chooser_card(mut st, 2u64, .Some(1u64), 42u64)
     assert st.pending_jobs.len() == 2u64

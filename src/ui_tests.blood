@@ -70,7 +70,7 @@ test "custom workflow shortcuts keep their stable number" {
 
 test "screenshot result actions fit and release their own capture" {
     let st = AppState.new(default_config())
-    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    screenshot_copied(mut st, 320u32, 160u32, image.Image { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
     st.cards[0].has_capture = true
     present_card(mut st.cards[0])
     let sh = ui.FakeShell {}
@@ -98,7 +98,7 @@ test "screenshot result actions fit and release their own capture" {
 
 test "More actions expands the same card, pauses expiry and runs one-shot choices" {
     let st = AppState.new(default_config())
-    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    screenshot_copied(mut st, 320u32, 160u32, image.Image { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
     st.cards[0].has_capture = true
     present_card(mut st.cards[0])
     let sh = ui.FakeShell {}
@@ -133,7 +133,7 @@ test "More actions expands the same card, pauses expiry and runs one-shot choice
 
 test "paged screenshot workflows use stable IDs and Back restores expiration" {
     let st = AppState.new(default_config())
-    screenshot_copied(mut st, 320u32, 160u32, RgbaImage { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
+    screenshot_copied(mut st, 320u32, 160u32, image.Image { w: 1u32, h: 1u32, pixels: [8u8, 2u8, 3u8, 255u8] })
     st.cards[0].has_capture = true
     edit_shot_menu(mut st, 1u64, .Open)
     let prefs = capture_fixture()
@@ -261,7 +261,7 @@ test "area selection keeps the UI session alive and a copied screenshot expires 
     assert !session_idle(st) && !update_idle(st)
     st.capturing = false
     assert session_idle(st)
-    screenshot_copied(mut st, 1200u32, 1200u32, RgbaImage { w: 1u32, h: 1u32, pixels: [1u8, 2u8, 3u8, 255u8] })
+    screenshot_copied(mut st, 1200u32, 1200u32, image.Image { w: 1u32, h: 1u32, pixels: [1u8, 2u8, 3u8, 255u8] })
     assert !session_idle(st) && st.cards.len() == 1u64
     assert st.cards[0].status is .ScreenshotCopied
     assert st.cards[0].src_dims == (1200u32, 1200u32)
@@ -531,6 +531,22 @@ priv fn settings_first_frame_visible(st: AppState) -> bool {
     visible
 }
 
+test "postcard artwork is lazy, shared with file drop, and owned by the settings host" {
+    let st = AppState.new(default_config())
+    sync_settings_host(mut st, 11u64)
+    assert !needs_postcards(st)
+    st.active_tab = .Convert
+    assert needs_postcards(st)
+    st.converter.source = .Some(make_sample_png_src(true))
+    assert !needs_postcards(st)
+    st.drag_count = 2u32
+    assert needs_postcards(st)
+    st.postcards_requested = true
+    assert !needs_postcards(st)
+    sync_settings_host(mut st, 0u64)
+    assert !st.postcards_requested
+}
+
 test "settings starts hidden until the host has processed the restored size" {
     let st = AppState.new(default_config())
     st.config.ui_scale_milli = 1200u32
@@ -688,7 +704,7 @@ test "one second success leaves room for both the progress tip and the top sweep
 
 test "cancellation finishes its sweep before dismissal without restarting on acknowledgement" {
     let st = AppState.new(default_config())
-    start_paste_job(mut st, make_sample_png_src(false), .None, (2u32, 2u32), .None, 42u64)
+    start_paste_job(mut st, make_sample_png_src(false), .None, 42u64)
     present_card(mut st.cards[0])
     let _ = tick_cards(mut st, CARD_LIGHT_MS)
     cancel_card(mut st, 1u64)
@@ -1274,8 +1290,8 @@ test "card stack_y_anim glides smoothly over 0.2s" {
         original_ext: "png"
         source_size: 4u64
     }
-    start_paste_job(mut st, move src1, .Some(.Png), (1u32, 1u32), .None, 1u64)
-    start_paste_job(mut st, move src2, .Some(.Jpeg), (1u32, 1u32), .None, 2u64)
+    start_paste_job(mut st, move src1, .Some(.Png), 1u64)
+    start_paste_job(mut st, move src2, .Some(.Jpeg), 2u64)
     let first_id = st.cards[0].id
     present_card(mut st.cards[0])
     present_card(mut st.cards[1])

@@ -334,6 +334,7 @@ static bool dispatch_frame(HWND hwnd) {
 static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     OcrJob *job = calloc(1, sizeof(*job));
     CHECK(job);
+    job->generation = ocr.generation;
     job->w = pic->w;
     job->h = pic->h;
     job->success = true;
@@ -447,11 +448,15 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(IsWindow(hwnd) && ocr.anchor.word < 0);
     // A result from a skipped gallery item must not publish any words.
     ocr.busy = true;
+    OcrJob *skipped = calloc(1, sizeof(*skipped));
+    CHECK(skipped);
+    skipped->generation = ocr.generation;
+    skipped->success = true;
     schedule_ocr(hwnd, pic);
-    CHECK(ocr.superseded && !ocr.result);
-    InterlockedExchangePointer(&ocr.delivery, calloc(1, sizeof(OcrJob)));
+    CHECK(ocr_cancelled(skipped) && !ocr.result);
+    InterlockedExchangePointer(&ocr.delivery, skipped);
     SendMessageW(hwnd, WM_OCR_READY, 0, 0);
-    CHECK(!ocr.busy && !ocr.result && !ocr.superseded);
+    CHECK(!ocr.busy && !ocr.result && !ocr.delivery);
     return 0;
 }
 
@@ -737,10 +742,12 @@ int32_t pp_win_viewer_tests(int32_t gpu_only) {
     CHECK(test_sample_update() == 0);
     CHECK(test_gallery_update() == 0);
     CHECK(test_viewer_localization() == 0);
-    OcrWord joined = {.text = L"e\u0301\U0001F600x"};
-    CHECK(layout_word(&(OcrJob){0}, &joined, NULL));
+    OcrWord joined = {.text = L"e\u0301\U0001F600x", .text_len = 5};
+    OcrCut cuts[6] = {0};
+    OcrLayoutScratch scratch = {0};
+    layout_word(&(OcrJob){0}, &joined, NULL, cuts, &scratch);
     CHECK(joined.letters == 3 && joined.cuts[1].offset == 2 && joined.cuts[2].offset == 4);
-    free(joined.cuts);
+    free(scratch.heap);
     CHECK(test_first_frame() == 0);
     wchar_t value[64];
     const wchar_t *expected[] = {

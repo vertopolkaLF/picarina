@@ -4,9 +4,13 @@ param(
     [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater,
     [switch]$RecordGapTest, [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab,
     [ValidateSet('D3D11','D3D12')][string]$Renderer = 'D3D11',
-    [switch]$RendererSmoke, [switch]$DebugLayer, [switch]$RendererBench
+    [switch]$RendererSmoke, [switch]$DebugLayer, [switch]$RendererBench, [switch]$PerfBench
 )
 $offscreen = $RecordGapTest -or $RendererBench
+if ($PerfBench -and ($offscreen -or $RendererSmoke -or $TextTests -or $Lab -or $ViewerTests -or
+    $SyntheticCapture -or $CodecCheck -or !$PSBoundParameters.ContainsKey('Output'))) {
+    throw 'PerfBench requires a separate explicit test output path'
+}
 if (($offscreen -or $RendererSmoke) -and ($TextTests -or $Lab -or $ViewerTests -or $SyntheticCapture -or $CodecCheck)) {
     throw 'Select just one renderer test mode'
 }
@@ -57,6 +61,15 @@ try {
     Copy-Item src,native "$work\app" -Recurse
     if ($RecordGapTest) { Copy-Item "$PSScriptRoot\record_gap.blood.in" "$work\app\src\gap.blood" }
     if ($RendererBench) { Copy-Item "$PSScriptRoot\renderer_bench.blood.in" "$work\app\src\gap.blood" }
+    if ($PerfBench) {
+        Copy-Item "$PSScriptRoot\perf_bench.blood.in" "$work\app\src\perf_bench.blood"
+        # Feed the real shortcut dispatcher a fixture. Never open the system clipboard.
+        $main = "$work\app\src\main.blood"
+        $source = Replace-HostFragment ([IO.File]::ReadAllText($main)) 'match win32_clipboard_read() {' 'let fixture = try { std.sys.Fs.read("input.png")? } catch { _ => return .None }
+    let clipboard = ClipboardRead.Png { bytes: move fixture }
+    match move clipboard {'
+        [IO.File]::WriteAllText($main,$source,$utf8)
+    }
     $app = [IO.File]::ReadAllText("$root\package.blood").Replace(', source: .Blood','')
     $app = $app.Replace(', allow_callbacks: ["blood_ui_live_relayout_cb"]','')
     $app = Replace-HostFragment $app '"-std=c23"' '"-std=c23", "-DPP_DIRECT_WAVE", "-DPP_CHROME_ATLAS"'
@@ -118,6 +131,18 @@ fn application_main() -> u8 {'
     [IO.File]::WriteAllText("$work\workspace.blood",$workspace,$utf8)
     $ui = "$work\pkg\ui"
     & "$root\native\UiFrameMemory.ps1" -Ui $ui
+    # A covered swap chain can run out of in-flight slots. Immediate retries
+    # cannot retire a GPU fence. Retry at the regular animation cadence while
+    # still waking immediately for input, tray commands and worker messages.
+    $runnerPath = "$ui\app\runner.blood"
+    $runner = Replace-HostFragment ([IO.File]::ReadAllText($runnerPath)) 'if r.live[i].session.has_work() || r.live[i].sh.has_pending_submit() {
+            return 0u64
+        }' 'if r.live[i].session.has_work() { return 0u64 }
+        if r.live[i].sh.has_pending_submit() {
+            if r.live[i].sh.core.gpu.error is .None { return 0u64 }
+            best = std.num.min<u64>(best, ui.app.ACTIVE_WAIT_MS)
+        }'
+    [IO.File]::WriteAllText($runnerPath,$runner,$utf8)
     # DirectWrite advances and cap height describe layout, not the painted
     # pixels. Allow overhang before intersecting with the actual viewport.
     # Keep the original layout rectangle for wrapping, alignment and ellipsis.
@@ -133,7 +158,7 @@ float em_size = fmaxf(6.0f, (float)tr->size_milli / 16.0f);
     # Resetting the atlas invalidates all old glyphs. Start the next upload
     # at row zero and stop at the last newly packed glyph plus its gutter.
     $textHost = $textHost.Replace("`r`n", "`n")
-    Copy-Item native\text_storage.h,native\ui_storage.h "$ui\win"
+    Copy-Item native\text_storage.h,native\ui_storage.h,native\ui_icon_sheet.h "$ui\win"
     $textHost = Replace-HostFragment $textHost 'struct UiText {' 'struct UiText {
     size_t pp_atlas_bytes, pp_glyph_bytes, pp_text_bytes, pp_output_bytes;
     GlyphInst *pp_output;'
@@ -180,12 +205,25 @@ static DWRITE_FONT_WEIGHT map_weight('
     }
 
     # Compile both implementations of the locked surface ABI in the private
-    # workspace. Only the viewer opts into a CPU-backed offscreen surface.
+    # workspace. Viewer and capture controls opt into CPU-backed surfaces.
     $raster = [IO.File]::ReadAllText("$root\native\software.c")
     $raster = $raster.Replace('UiGpu', 'PpRaster').Replace('ui_gpu_', 'pp_raster_')
     [IO.File]::WriteAllText("$ui\win\viewer_raster.inc", $raster, $utf8)
     Copy-Item native\ui_surface.h "$ui\win"
     $shell = [IO.File]::ReadAllText("$ui\win\shell_win.c")
+    # Short-lived cards and menus have no reason to start a graphics driver.
+    # Try a per-pixel alpha DIB first. Keep both stock fallbacks, as well as
+    # the normal GPU path for Settings, pins, recording and all other tools.
+    $shell = Replace-HostFragment $shell 'bool try_dcomp = SUCCEEDED(DCompositionCreateDevice(NULL, &DCOMP_IID_Device, (void **)&dcomp_dev)) && dcomp_dev != NULL;
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+        bool use_dcomp = (attempt == 0) && try_dcomp;' 'bool panel = s->is_panel && !s->ignores_mouse &&
+        (!strncmp(s->title, "Picarina Card ", 14) || !strcmp(s->title, "Picarina Menu"));
+    for (int attempt = panel ? -1 : 0; attempt < 2; attempt++) {
+        bool use_dcomp = attempt == 0 &&
+            SUCCEEDED(DCompositionCreateDevice(NULL, &DCOMP_IID_Device, (void **)&dcomp_dev)) && dcomp_dev != NULL;'
+    $shell = Replace-HostFragment $shell 'DWORD ex_style = ex_base |' 'DWORD ex_style = ex_base | (attempt < 0 ? WS_EX_LAYERED : 0u) |'
+    $shell = Replace-HostFragment $shell 'if (use_dcomp) continue;' 'if (attempt < 0 || use_dcomp) continue;'
     $shell = $shell -creplace '\bUiGpu\b', 'PpSurface'
     $shell = $shell -creplace '\bui_gpu_(create|destroy)\(', 'pp_surface_$1('
     $shell = $shell -creplace '\bui_gpu_(\w+)\(', 'PP_SURFACE_CALL($1, '
@@ -235,7 +273,7 @@ typedef struct WinShell {'
     }
     [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$offscreen -and !$Lab) {
+    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$offscreen -and !$Lab -and !$PerfBench) {
         & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
         if (!$SkipUpdater) {
             & "$PSScriptRoot\Updater.ps1" -Destination (Split-Path -Parent $target)
@@ -243,7 +281,7 @@ typedef struct WinShell {'
     }
     Push-Location $work
     try {
-        $entry = if ($offscreen) { 'gaplab.main' } elseif ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
+        $entry = if ($offscreen) { 'gaplab.main' } elseif ($PerfBench) { 'perfbench.main' } elseif ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
         # A tray with an area shortcut primes its renderer at startup.
         # Other paths only resolve UI and codec DLLs when first needed.
         $priorLink = $env:LINK

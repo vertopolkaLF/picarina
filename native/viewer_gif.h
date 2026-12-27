@@ -1,21 +1,28 @@
 // Keep compressed data, the displayed canvas and (only for restore-previous)
 // one saved rectangle. Never retain a file handle or pass COM objects from
 // the gallery worker to the viewer thread.
+#include <stddef.h>
+
 static const UINT_PTR gif_timer = 4;
 
 typedef struct {
     UINT left, top, w, h, disposal;
-    DWORD *bits;
 } GifPatch;
 
 typedef struct Gif {
     BYTE *bytes;
     DWORD size;
     IWICBitmapDecoder *decoder;
+    IWICPalette *palette;
+    BYTE *scratch;
+    size_t scratch_cap;
+    DWORD *saved;
+    size_t saved_cap;
     UINT w, h, turns, count, index, repeats, completed, delay;
     ULONGLONG due;
-    bool paused, ended;
+    bool paused, ended, has_saved;
     GifPatch last;
+    RECT dirty;
 } Gif;
 
 static bool gif_playing(const Picture *pic) {
@@ -26,11 +33,34 @@ static void rotate_gif(Picture *pic) {
     if (pic->gif) pic->gif->turns = (pic->gif->turns + 1) % 4;
 }
 
+static void gif_trim_idle(Gif *gif, bool drop_saved) {
+    free(gif->scratch);
+    gif->scratch = NULL;
+    gif->scratch_cap = 0;
+    if (drop_saved || !gif->has_saved) {
+        free(gif->saved);
+        gif->saved = NULL;
+        gif->saved_cap = 0;
+        gif->has_saved = false;
+    } else {
+        size_t live = (size_t)gif->last.w * gif->last.h;
+        if (live && gif->saved_cap > live) {
+            DWORD *shrunk = realloc(gif->saved, live * sizeof(DWORD));
+            if (shrunk) {
+                gif->saved = shrunk;
+                gif->saved_cap = live;
+            }
+        }
+    }
+}
+
 static void free_gif(Gif *gif) {
     if (!gif) return;
+    if (gif->palette) IWICPalette_Release(gif->palette);
     if (gif->decoder) IWICBitmapDecoder_Release(gif->decoder);
+    free(gif->scratch);
+    free(gif->saved);
     free(gif->bytes);
-    free(gif->last.bits);
     free(gif);
 }
 
@@ -64,48 +94,156 @@ static UINT gif_repeats(IWICMetadataQueryReader *reader) {
 
 // Patch coordinates stay in file order, including when the user rotates
 // between saving a rectangle and restoring it on the next frame.
-static UINT gif_offset(const Gif *gif, UINT x, UINT y) {
+static size_t gif_offset(const Gif *gif, UINT x, UINT y) {
     switch (gif->turns) {
-    case 1: return x * gif->h + gif->h - 1 - y;
-    case 2: return gif->w * gif->h - 1 - (y * gif->w + x);
-    case 3: return (gif->w - 1 - x) * gif->h + y;
-    default: return y * gif->w + x;
+    case 1: return (size_t)x * gif->h + (gif->h - 1 - y);
+    case 2: return (size_t)gif->w * gif->h - 1 - ((size_t)y * gif->w + x);
+    case 3: return (size_t)(gif->w - 1 - x) * gif->h + y;
+    default: return (size_t)y * gif->w + x;
     }
 }
 
-static void compose_gif(Picture *pic, GifPatch patch, UINT index) {
-    Gif *gif = pic->gif;
-    DWORD *canvas = (DWORD *)pic->pixels;
-    // GIF alpha is binary. Store the canvas colour with zero alpha in
-    // transparent areas so GDI can display this buffer directly.
-    const DWORD clear = RGB(GetBValue(CANVAS), GetGValue(CANVAS), GetRValue(CANVAS));
-    GifPatch prev = gif->last;
-    if (!index) {
-        for (UINT i = 0; i < gif->w * gif->h; ++i) canvas[i] = clear;
-    } else if (prev.disposal == 2 || prev.disposal == 3) {
-        for (UINT y = 0; y < prev.h; ++y)
-            for (UINT x = 0; x < prev.w; ++x)
-                canvas[gif_offset(gif, prev.left + x, prev.top + y)] =
-                    prev.bits ? prev.bits[y * prev.w + x] : clear;
+static void gif_strides(const Gif *gif, UINT left, UINT top, DWORD *canvas,
+                        DWORD **origin, ptrdiff_t *dx, ptrdiff_t *dy) {
+    *origin = canvas + gif_offset(gif, left, top);
+    switch (gif->turns) {
+    case 1: *dx = (ptrdiff_t)gif->h; *dy = -1; break;
+    case 2: *dx = -1; *dy = -(ptrdiff_t)gif->w; break;
+    case 3: *dx = -(ptrdiff_t)gif->h; *dy = 1; break;
+    default: *dx = 1; *dy = (ptrdiff_t)gif->w; break;
     }
-    free(prev.bits);
-    if (!index && (patch.w != gif->w || patch.h != gif->h)) pic->bar.transparent = true;
-    for (UINT y = 0; y < patch.h; ++y) {
-        for (UINT x = 0; x < patch.w; ++x) {
-            DWORD *dst = canvas + gif_offset(gif, patch.left + x, patch.top + y);
-            DWORD *src = patch.bits + y * patch.w + x;
-            DWORD old = *dst;
-            if (*src >> 24) *dst = *src;
-            else pic->bar.transparent = true;
-            if (patch.disposal == 3) *src = old;
+}
+
+static RECT gif_display_rect(const Gif *gif, GifPatch p) {
+    switch (gif->turns) {
+    case 1: return (RECT){(LONG)(gif->h - p.top - p.h), (LONG)p.left,
+                          (LONG)(gif->h - p.top), (LONG)(p.left + p.w)};
+    case 2: return (RECT){(LONG)(gif->w - p.left - p.w), (LONG)(gif->h - p.top - p.h),
+                          (LONG)(gif->w - p.left), (LONG)(gif->h - p.top)};
+    case 3: return (RECT){(LONG)p.top, (LONG)(gif->w - p.left - p.w),
+                          (LONG)(p.top + p.h), (LONG)(gif->w - p.left)};
+    default: return (RECT){(LONG)p.left, (LONG)p.top,
+                           (LONG)(p.left + p.w), (LONG)(p.top + p.h)};
+    }
+}
+
+// Keep saved pixels in file order even if playback is rotated while paused.
+static void gif_copy_saved(Gif *gif, DWORD *canvas, GifPatch p, bool restore) {
+    DWORD *origin;
+    ptrdiff_t dx, dy;
+    gif_strides(gif, p.left, p.top, canvas, &origin, &dx, &dy);
+    for (UINT y = 0; y < p.h; ++y) {
+        DWORD *row = origin + (ptrdiff_t)y * dy;
+        DWORD *saved = gif->saved + (size_t)y * p.w;
+        if (dx == 1) {
+            if (restore) memcpy(row, saved, p.w * sizeof(DWORD));
+            else memcpy(saved, row, p.w * sizeof(DWORD));
+        } else {
+            for (UINT x = 0; x < p.w; ++x) {
+                DWORD *pixel = row + (ptrdiff_t)x * dx;
+                if (restore) *pixel = saved[x];
+                else saved[x] = *pixel;
+            }
         }
     }
-    if (patch.disposal != 3) {
-        free(patch.bits);
-        patch.bits = NULL;
+}
+
+static bool gif_ensure_scratch(Gif *gif, size_t need) {
+    if (need <= gif->scratch_cap) return true;
+    free(gif->scratch);
+    gif->scratch = malloc(need);
+    gif->scratch_cap = gif->scratch ? need : 0;
+    return gif->scratch != NULL;
+}
+
+static bool gif_ensure_saved(Gif *gif, size_t pixels) {
+    if (pixels <= gif->saved_cap) return true;
+    DWORD *next = realloc(gif->saved, pixels * sizeof(DWORD));
+    if (!next) return false;
+    gif->saved = next;
+    gif->saved_cap = pixels;
+    return true;
+}
+
+static void compose_gif(Picture *pic, GifPatch patch, UINT index, const WICColor *pal) {
+    Gif *gif = pic->gif;
+    DWORD *canvas = (DWORD *)pic->pixels;
+    const DWORD clear = RGB(GetBValue(CANVAS), GetGValue(CANVAS), GetRValue(CANVAS));
+    GifPatch prev = gif->last;
+    UINT stride = (gif->turns & 1) ? gif->h : gif->w;
+    gif->dirty = gif_display_rect(gif, patch);
+    if (!index) {
+        gif->dirty = (RECT){0, 0, (LONG)stride, (LONG)((gif->turns & 1) ? gif->w : gif->h)};
+        if (patch.w != gif->w || patch.h != gif->h) {
+            for (size_t i = 0; i < (size_t)gif->w * gif->h; ++i) canvas[i] = clear;
+            pic->bar.transparent = true;
+        }
+    } else if (prev.disposal == 2 || prev.disposal == 3) {
+        RECT r = gif_display_rect(gif, prev);
+        UnionRect(&gif->dirty, &gif->dirty, &r);
+        // Restore-previous on frame zero restores a uniform background.
+        if (gif->has_saved) gif_copy_saved(gif, canvas, prev, true);
+        else {
+            for (LONG y = r.top; y < r.bottom; ++y) {
+                DWORD *row = canvas + (size_t)y * stride;
+                for (LONG x = r.left; x < r.right; ++x) row[x] = clear;
+            }
+        }
+    }
+    gif->has_saved = index && patch.disposal == 3;
+    if (gif->has_saved) gif_copy_saved(gif, canvas, patch, false);
+
+    DWORD *origin;
+    ptrdiff_t dx, dy;
+    gif_strides(gif, patch.left, patch.top, canvas, &origin, &dx, &dy);
+    for (UINT y = 0; y < patch.h; ++y) {
+        DWORD *row = origin + (ptrdiff_t)y * dy;
+        size_t off = (size_t)y * patch.w;
+        for (UINT x = 0; x < patch.w; ++x) {
+            DWORD c = pal ? pal[gif->scratch[off + x]] : ((const DWORD *)gif->scratch)[off + x];
+            if (!(c >> 24)) {
+                pic->bar.transparent = true;
+                if (index) continue;
+                c = clear;
+            }
+            row[(ptrdiff_t)x * dx] = c;
+        }
     }
     gif->last = patch;
     gif->index = index;
+}
+
+// Returns 1 on 8bpp decode, 0 to fall back to 32bpp BGRA, -1 on hard failure.
+static int gif_decode_indexed(Gif *gif, IWICBitmapFrameDecode *frame,
+                              UINT w, UINT h, WICColor pal[256]) {
+    WICPixelFormatGUID fmt;
+    if (FAILED(IWICBitmapFrameDecode_GetPixelFormat(frame, &fmt)) ||
+        !IsEqualGUID(&fmt, &GUID_WICPixelFormat8bppIndexed)) return 0;
+    IWICImagingFactory *tmp_factory = NULL;
+    IWICPalette *palette = gif->palette;
+    if (!palette) {
+        if (FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                    &IID_IWICImagingFactory, (void **)&tmp_factory)) ||
+            FAILED(IWICImagingFactory_CreatePalette(tmp_factory, &palette))) {
+            if (tmp_factory) IWICImagingFactory_Release(tmp_factory);
+            return 0;
+        }
+    }
+    memset(pal, 0, 256 * sizeof(*pal));
+    UINT actual = 0;
+    int status = 0;
+    if (SUCCEEDED(IWICBitmapFrameDecode_CopyPalette(frame, palette)) &&
+        SUCCEEDED(IWICPalette_GetColors(palette, 256, pal, &actual)) && actual > 0) {
+        size_t need = (size_t)w * h;
+        status = (gif_ensure_scratch(gif, need) &&
+                  SUCCEEDED(IWICBitmapFrameDecode_CopyPixels(frame, NULL, w, (UINT)need, gif->scratch)))
+                 ? 1 : -1;
+    }
+    if (tmp_factory) {
+        IWICPalette_Release(palette);
+        IWICImagingFactory_Release(tmp_factory);
+    }
+    return status;
 }
 
 static bool gif_frame(Picture *pic, IWICBitmapDecoder *decoder, UINT index) {
@@ -115,27 +253,34 @@ static bool gif_frame(Picture *pic, IWICBitmapDecoder *decoder, UINT index) {
     IWICBitmapSource *source = NULL;
     GifPatch patch = {0};
     bool ok = false;
-    if (FAILED(IWICBitmapDecoder_GetFrame(decoder, index, &frame)) ||
-        FAILED(IWICBitmapFrameDecode_GetMetadataQueryReader(frame, &info)) ||
+    if (FAILED(IWICBitmapDecoder_GetFrame(decoder, index, &frame))) goto done;
+    if (FAILED(IWICBitmapFrameDecode_GetMetadataQueryReader(frame, &info)) ||
         FAILED(IWICBitmapFrameDecode_GetSize(frame, &patch.w, &patch.h))) goto done;
     patch.left = gif_number(info, L"/imgdesc/Left");
     patch.top = gif_number(info, L"/imgdesc/Top");
     patch.disposal = gif_number(info, L"/grctlext/Disposal");
     if (!patch.w || !patch.h || patch.w > gif->w || patch.h > gif->h ||
         patch.left > gif->w - patch.w || patch.top > gif->h - patch.h) goto done;
-    UINT size = patch.w * patch.h * 4;
-    patch.bits = malloc(size);
-    if (!patch.bits || FAILED(WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA,
-            (IWICBitmapSource *)frame, &source)) ||
-        FAILED(IWICBitmapSource_CopyPixels(source, NULL, patch.w * 4, size, (BYTE *)patch.bits))) {
-        free(patch.bits);
-        goto done;
+    // The logical screen is limited to MAX_PIXELS. Both WIC byte counts fit UINT.
+    size_t pixels = (size_t)patch.w * patch.h;
+    WICColor pal[256];
+    int indexed = gif_decode_indexed(gif, frame, patch.w, patch.h, pal);
+    if (indexed < 0) goto done;
+    if (!indexed) {
+        size_t size = pixels * sizeof(DWORD);
+        if (!gif_ensure_scratch(gif, size) ||
+            FAILED(WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA,
+                (IWICBitmapSource *)frame, &source)) ||
+            FAILED(IWICBitmapSource_CopyPixels(source, NULL, patch.w * 4, (UINT)size, gif->scratch)))
+            goto done;
     }
-    // Commit only after a successful decode. A broken tail leaves the last
-    // good frame on screen. Treat 0 and 1 centisecond like web browsers.
+    // Allocate restore buffer before mutating the canvas so an OOM or broken
+    // tail always leaves the last good frame intact on screen.
+    if (index && patch.disposal == 3 && !gif_ensure_saved(gif, pixels)) goto done;
+
     UINT delay = gif_number(info, L"/grctlext/Delay");
     gif->delay = delay < 2 ? 100 : delay * 10;
-    compose_gif(pic, patch, index);
+    compose_gif(pic, patch, index, indexed ? pal : NULL);
     ok = true;
 done:
     if (source) IWICBitmapSource_Release(source);
@@ -168,8 +313,10 @@ static bool load_gif(const wchar_t *path, IWICBitmapDecoder *decoder, Picture *p
     if (!ok) goto fail;
     gif->size = read;
     pic->gif = gif;
-    pic->pixels = malloc(4 * gif->w * gif->h);
+    pic->pixels = malloc(4 * (size_t)gif->w * gif->h);
     if (!pic->pixels || !gif_frame(pic, decoder, 0)) goto fail;
+    // Release frame-0 scratch so preloaded or immediately paused GIFs keep no transient buffer.
+    gif_trim_idle(gif, false);
     pic->w = gif->w;
     pic->h = gif->h;
     pic->bar.playback = tr_viewer_gif_space_to_pause(pp_ui_lang());
@@ -192,6 +339,8 @@ static bool gif_decoder(Gif *gif) {
               SUCCEEDED(IWICStream_InitializeFromMemory(stream, gif->bytes, gif->size)) &&
               SUCCEEDED(IWICImagingFactory_CreateDecoderFromStream(factory, (IStream *)stream,
                         NULL, WICDecodeMetadataCacheOnDemand, &gif->decoder));
+    if (ok && !gif->palette)
+        (void)IWICImagingFactory_CreatePalette(factory, &gif->palette);
     if (stream) IWICStream_Release(stream);
     if (factory) IWICImagingFactory_Release(factory);
     return ok;
@@ -213,10 +362,35 @@ static void toggle_gif(HWND hwnd, Picture *pic) {
     } else gif->paused = !gif->paused;
     const PpLang lang = pp_ui_lang();
     pic->bar.playback = gif->paused ? tr_viewer_gif_paused_resume(lang) : tr_viewer_gif_space_to_pause(lang);
-    if (gif->paused) KillTimer(hwnd, gif_timer);
-    else start_gif(hwnd, pic);
+    if (gif->paused) {
+        KillTimer(hwnd, gif_timer);
+        gif_trim_idle(gif, false);
+    } else start_gif(hwnd, pic);
     schedule_ocr(hwnd, pic);
     viewer_redraw(hwnd, pic, NULL);
+}
+
+static RECT gif_screen_dirty(const Gif *gif, Span x, Span y, RECT image) {
+    RECT empty = {0};
+    if (x.count <= 0 || y.count <= 0 || IsRectEmpty(&image)) return empty;
+    // Mixed-axis stretching falls back to GDI with a mode selected by the viewer.
+    if ((x.count > x.length) != (y.count > y.length)) return image;
+    RECT visible = {x.first, y.first, x.first + x.count, y.first + y.count};
+    RECT src;
+    if (!IntersectRect(&src, &gif->dirty, &visible)) return empty;
+    int64_t x0 = src.left - x.first, x1 = src.right - x.first;
+    int64_t y0 = src.top - y.first, y1 = src.bottom - y.first;
+    // Include neighbouring samples for sharpening and fractional GDI rounding.
+    int pad_x = x.count == x.length ? 0 : 2;
+    int pad_y = y.count == y.length ? 0 : 2;
+    RECT dirty = {
+        x.pos + (int)(x0 * x.length / x.count) - pad_x,
+        y.pos + (int)(y0 * y.length / y.count) - pad_y,
+        x.pos + (int)((x1 * x.length + x.count - 1) / x.count) + pad_x,
+        y.pos + (int)((y1 * y.length + y.count - 1) / y.count) + pad_y
+    };
+    IntersectRect(&dirty, &dirty, &image);
+    return dirty;
 }
 
 static void advance_gif(HWND hwnd, Picture *pic) {
@@ -230,6 +404,7 @@ static void advance_gif(HWND hwnd, Picture *pic) {
         return;
     }
     if (IsIconic(hwnd)) {
+        gif_trim_idle(gif, false);
         SetTimer(hwnd, gif_timer, 200, NULL);
         return;
     }
@@ -246,7 +421,12 @@ static void advance_gif(HWND hwnd, Picture *pic) {
     image_spans(pic, area, &x, &y);
     RECT image = {x.pos, y.pos, x.pos + x.length, y.pos + y.length};
     IntersectRect(&image, &image, &area);
-    viewer_redraw(hwnd, pic, transparent == pic->bar.transparent ? &image : NULL);
+    if (transparent != pic->bar.transparent) {
+        viewer_redraw(hwnd, pic, NULL);
+    } else {
+        RECT dirty = gif_screen_dirty(gif, x, y, image);
+        if (!IsRectEmpty(&dirty)) viewer_redraw(hwnd, pic, &dirty);
+    }
     POINT cursor;
     if (!pic->tools.notice && GetCursorPos(&cursor) && ScreenToClient(hwnd, &cursor))
         sample_at(hwnd, pic, cursor);
@@ -258,6 +438,7 @@ static void advance_gif(HWND hwnd, Picture *pic) {
     return;
 end:
     gif->ended = true;
+    gif_trim_idle(gif, true);
     const PpLang lang = pp_ui_lang();
     pic->bar.playback = gif->decoder ? tr_viewer_gif_space_to_replay(lang) : tr_viewer_gif_playback_unavailable(lang);
     schedule_ocr(hwnd, pic);

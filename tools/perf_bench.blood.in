@@ -1,0 +1,57 @@
+namespace picarina
+
+// Only linked by -PerfBench. No application instance, input hooks, screen
+// reads or clipboard writes. Keep the buffers live while the parent samples.
+pub fn measure_task(mode: str) -> u8 needs { Win32Sys, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let started = std.sys.Clock.now()
+    if mode == "capture" {
+        let paint = start_native_paint()
+        defer stop_native_paint(paint)
+        defer Win32Sys.release_capture()
+        prepare_capture_paint(1200u32)
+        let elapsed = (std.sys.Clock.now() - started) / 1000u64
+        let cache = std.hot.box_take<ChromeCache>(paint)
+        let ready = !cache.windows.is_empty()
+        std.hot.box_put<ChromeCache>(paint, move cache)
+        if !ready { return 2u8 }
+        std.sys.Stdio.eprintln("Picarina.PerfBench $elapsed $elapsed")
+        Win32Sys.sleep_ms(250u32)
+        return 0u8
+    }
+
+    let state = AppState.new(default_config())
+    match mode {
+        "paste" => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Jpeg })
+        "file" => trigger_hotkey_action(mut state, .PasteAsFile)
+        "convert" => handle_convert_file_cli(mut state, "jpg", "input.png")
+        _ => return 3u8
+    }
+    let queued = (std.sys.Clock.now() - started) / 1000u64
+    let job = try { state.pending_jobs.pop()? } catch { _ => return 4u8 }
+    let id = job.card_id
+    let result = execute_worker_job(
+        move job, || false, |_p| (),
+        |img| apply_worker_result(mut state, preview_result(id, img)),
+        |_path, bytes| {
+            try { std.sys.Fs.write("result.bin", bytes)?; true } catch { _ => false }
+        },
+        |_path| false, |_dir| true, || true, |_path| 1u64, |_receiver| true,
+    )
+    apply_worker_result(mut state, move result)
+    let elapsed = (std.sys.Clock.now() - started) / 1000u64
+    if state.cards.len() != 1u64 || !(state.cards[0].status is .Done { .. }) { return 5u8 }
+    let .Some(preview) = state.cards[0].preview_rgba else { return 6u8 }
+    try { std.sys.Fs.write("preview.rgba", preview.pixels)? } catch { _ => return 7u8 }
+    std.sys.Stdio.eprintln("Picarina.PerfBench $elapsed $queued")
+    Win32Sys.sleep_ms(100u32)
+    0u8
+}
+
+namespace perfbench
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, picarina.Win32Sys } {
+        let args = std.os.args()
+        if args.len() != 1u64 { return 1u8 }
+        picarina.measure_task(args[0])
+    }
+}

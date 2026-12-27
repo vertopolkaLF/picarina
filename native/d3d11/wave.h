@@ -8,7 +8,7 @@ struct PpGpuWave {
     ID3D11UnorderedAccessView *uav;
     ID3D11Texture2D *target; // Borrowed from the cached UAV.
     uint8_t *scratch;
-    UINT capacity, width, height;
+    UINT capacity, width, height, dims_gx, dims_total;
     PpWave next, previous;
 };
 
@@ -142,19 +142,26 @@ static void pp_record_wave(UiGpu *g) {
     ID3D11DeviceContext *ctx = g->shared->ctx;
     UINT w = slot->w, h = slot->h;
     bool resized = s->width != w || s->height != h;
-    if (resized) {
-        const UINT dims[4] = {w, h, 0, 0};
-        ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)s->dims, 0, NULL, dims, 0, 0);
-    }
-    // Only the frame header and columns change with phase. Buffer box units are bytes.
+    // Only the frame header, tile table and active columns change with phase. Buffer box units are bytes.
     bool phase_only = !resized && pp_wave_same_layout(&s->next, &s->previous);
-    pp_wave_inputs(s->scratch, w, h, &s->next, phase_only ? &s->previous : NULL);
-    UINT end = phase_only ? pp_wave_bytes(w, 0) : pp_wave_bytes(w, h);
+    const PpWave *prev = phase_only ? &s->previous : NULL;
+    uint32_t total_groups = pp_wave_prepare(s->scratch, w, h, &s->next, prev, !phase_only);
+    UINT end = phase_only ? (UINT)pp_wave_bytes(pp_wave_active_cols(w, &s->next), 0)
+                          : (UINT)pp_wave_bytes(w, h);
     D3D11_BOX box = {0, 0, 0, end, 1, 1};
     ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)s->inputs, 0, &box, s->scratch, 0, 0);
+    uint32_t gx = 0, gy = 0;
+    pp_wave_dispatch_grid(total_groups, &gx, &gy);
+    if (resized || s->dims_gx != gx || s->dims_total != total_groups) {
+        const UINT dims[4] = {w, h, gx, total_groups};
+        ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)s->dims, 0, NULL, dims, 0, 0);
+        s->dims_gx = gx;
+        s->dims_total = total_groups;
+    }
     s->previous = s->next;
     s->width = w;
     s->height = h;
+    if (!total_groups) return;
 
     ID3D11ShaderResourceView *empty[2] = {NULL, NULL};
     ID3D11UnorderedAccessView *none = NULL;
@@ -164,7 +171,7 @@ static void pp_record_wave(UiGpu *g) {
     ID3D11DeviceContext_CSSetConstantBuffers(ctx, 0, 1, &s->dims);
     ID3D11DeviceContext_CSSetShaderResources(ctx, 0, 1, &s->srv);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx, 0, 1, &s->uav, NULL);
-    ID3D11DeviceContext_Dispatch(ctx, (w + 31) / 32, (h + 31) / 32, 1);
+    ID3D11DeviceContext_Dispatch(ctx, gx, gy, 1);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx, 0, 1, &none, NULL);
     ID3D11DeviceContext_CSSetShaderResources(ctx, 0, 1, empty);
     ID3D11DeviceContext_CSSetConstantBuffers(ctx, 0, 1, &no_cb);

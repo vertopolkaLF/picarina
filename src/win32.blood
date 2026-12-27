@@ -148,7 +148,7 @@ pub enum NativeEvent {
     TrayCaptureSettings
     TrayCaptureArea
     TrayCaptureDesktop
-    Screenshot { pub w: u32, pub h: u32, pub preview: RgbaImage }
+    Screenshot { pub w: u32, pub h: u32, pub preview: image.Image }
     ScreenshotCancelled
     ScreenshotFailed
     TrayUpdates
@@ -300,7 +300,7 @@ fn win32_poll_event(mut buf: Vec<u8>) -> NativeEvent needs { Win32Sys } {
     if kind == 14u64 { return .TrayCaptureDesktop }
     if kind == 15u64 {
         let pixels = std.mem.replace(mut buf, [])
-        let preview = RgbaImage {
+        let preview = image.Image {
             w: meta[3].to_u32()
             h: meta[4].to_u32()
             pixels: take_prefix_bytes(move pixels, rc.to_u64())

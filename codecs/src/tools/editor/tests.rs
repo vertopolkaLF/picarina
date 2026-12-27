@@ -384,3 +384,84 @@ fn dialogs_menus_filters_and_crop_actions_in_en_and_ru() {
     ed.action(3000346, &Value::Null).unwrap(); // Ctrl+Z -> Undo
     assert_eq!(ed.doc().src.dimensions(), (128, 128));
 }
+
+#[test]
+fn local_preview_matches_full_composite() {
+    let prefs = json!({});
+    let mut doc = Document::new(RgbaImage::from_fn(641, 403, |x, y| {
+        image::Rgba([x as u8, y as u8, 173, (x + y) as u8])
+    }));
+    let mut arrow = Layer::new(4, "#70ff64");
+    arrow.set(389.75, 212.5, 205.3, 166.7);
+    arrow.m["Bend"] = json!(-27.5);
+    arrow.m["DoubleArrow"] = json!(true);
+    let mut mark = Layer::new(13, "#ffffff");
+    mark.set(194.5, 156.25, 390., 222.);
+    mark.mask = Some(Arc::new(RgbaImage::from_fn(17, 9, |x, y| {
+        image::Rgba([0, 0, 0, (x * 15 + y) as u8])
+    })));
+    mark.m["Style"] = json!({"Clip":true,"InvertMask":true,"UseOverlay":true,"Overlay":"#7ad8ff"});
+    doc.layers = vec![arrow, mark];
+    let mut ed = make_editor(doc, "test".into(), "edit", &prefs);
+    for offset in [0., -240., 540.] {
+        for layer in &mut ed.tab_mut().doc.layers {
+            layer.translate(offset, 0.);
+        }
+        for scale in [0., 0.371, 1., 3.25] {
+            ed.view.scale = scale;
+            ed.cache = None;
+            let actual = ed.viewport().unwrap();
+            let cache = ed.cache.as_ref().unwrap();
+            assert!(Arc::ptr_eq(&cache.base, &ed.doc().src));
+            assert!(cache.patch.is_some());
+            // The generic fallback performs the original float round trip.
+            let mut reference = ed.doc().clone();
+            for layer in &mut reference.layers {
+                layer.m["Style"]["Blend"] = json!("test-normal-fallback");
+            }
+            ed.cache = Some(render::Preview::full(Arc::new(reference.render().unwrap())));
+            assert_eq!(actual, ed.viewport().unwrap());
+        }
+    }
+}
+
+#[test]
+fn raster_reads_fall_back_to_full_preview() {
+    let mut doc = canvas();
+    let mut layer = Layer::new(10, "#ffffff");
+    layer.set(20., 30., 80., 60.);
+    doc.layers.push(layer);
+    let preview = render::Preview::new(&doc).unwrap();
+    assert!(preview.patch.is_none());
+    assert_eq!(*preview.base, doc.render().unwrap());
+}
+
+#[test]
+#[ignore = "release timing: 4K arrow drag, full render vs local preview"]
+fn benchmark_editor_preview_4k() {
+    let prefs = json!({});
+    let mut doc = Document::new(RgbaImage::from_pixel(3840, 2160, image::Rgba([21, 32, 50, 255])));
+    let mut arrow = Layer::new(4, "#ff535f");
+    arrow.set(1700., 925., 2020., 1085.);
+    doc.layers.push(arrow);
+    let mut ed = make_editor(doc, "bench".into(), "edit", &prefs);
+    for local in [false, true] {
+        let mut times = vec![];
+        for i in 0..33 {
+            ed.tab_mut().doc.layers[0].m["EndX"] = json!(2020 + i);
+            ed.cache = None;
+            let start = std::time::Instant::now();
+            if !local {
+                ed.cache = Some(render::Preview::full(Arc::new(ed.doc().render().unwrap())));
+            }
+            std::hint::black_box(ed.viewport().unwrap());
+            if i > 0 {
+                times.push(start.elapsed());
+            }
+        }
+        times.sort();
+        let cache = ed.cache.as_ref().unwrap();
+        let bytes = cache.patch.as_ref().map_or(cache.base.len(), |p| p.2.len());
+        eprintln!("local={local} median={:?} cached_bytes={bytes}", times[times.len() / 2]);
+    }
+}

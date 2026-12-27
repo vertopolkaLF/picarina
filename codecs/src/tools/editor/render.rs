@@ -27,6 +27,26 @@ fn text(x: f64, y: f64, size: f64, s: &str, color: &str, m: &Value) -> String {
         r#"<text x="{x}" y="{y}" font-family="{family}, Segoe UI Emoji, sans-serif" font-weight="{weight}" font-style="{style}" font-size="{size}" fill="{color}" stroke="none">{label}</text>"#
     )
 }
+// Keep the original SVG viewport even when compositing into a local patch.
+// Changing it can affect antialiasing, filters and mask coordinates.
+fn vector_rect(layer: &Layer, w: u32, h: u32) -> (i64, i64, u32, u32) {
+    let [l, t, r, b] = layer.bounds();
+    let pen = num(&layer.m, "Width", 4.).clamp(0.4, 4096.);
+    let size = num(&layer.m, "Size", 22.).clamp(1., 8192.);
+    let bend = num(&layer.m, "Bend", 0.);
+    let mut extra = (pen * 5. + size * 1.6 + bend.abs()).max(5.);
+    match layer.kind() {
+        18 => extra = w.max(h) as f64,
+        20 => extra += size * 5.,
+        _ => (),
+    }
+    let left = (l - extra).floor().clamp(0., w as f64) as i64;
+    let top = (t - extra).floor().clamp(0., h as f64) as i64;
+    let sw = ((r + extra).ceil().clamp(0., w as f64) as i64 - left).max(1) as u32;
+    let sh = ((b + extra).ceil().clamp(0., h as f64) as i64 - top).max(1) as u32;
+    (left, top, sw, sh)
+}
+
 fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
     let m = &layer.m;
     let [x, y, u, v] = layer.coords();
@@ -48,7 +68,6 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
     let length = dx.hypot(dy).max(0.001);
     let bend = num(m, "Bend", 0.);
     let mut body = String::new();
-    let mut extra = (pen * 5. + size * 1.6 + bend.abs()).max(5.);
     match k {
         1 | 13 | 19 => {
             let fill = if k == 19 {
@@ -80,7 +99,6 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
                     }
                 }
             } else if k == 20 {
-                extra += size * 5.;
                 body += &text(cx, cy - 6., size, &format!("{length:.1} px"), &c, m)
             }
         }
@@ -138,17 +156,13 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
             );
         }
         18 => {
-            extra = w.max(h) as f64;
             body = format!(
                 r#"<path fill-rule="evenodd" fill="black" stroke="none" d="M0 0H{w}V{h}H0Z M{l} {t}H{r}V{b}H{l}Z"/>"#
             );
         }
         _ => return Err(tr_editor_error_unsupported_layer(ui_lang()).into()),
     }
-    let left = (l - extra).floor().clamp(0., w as f64) as i64;
-    let top = (t - extra).floor().clamp(0., h as f64) as i64;
-    let sw = ((r + extra).ceil().clamp(0., w as f64) as i64 - left).max(1) as u32;
-    let sh = ((b + extra).ceil().clamp(0., h as f64) as i64 - top).max(1) as u32;
+    let (left, top, sw, sh) = vector_rect(layer, w, h);
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sw}" height="{sh}" viewBox="{left} {top} {sw} {sh}"><g stroke="{c}" stroke-width="{pen}" stroke-linecap="round" stroke-linejoin="round" fill="none">{body}</g></svg>"#
     );
@@ -179,6 +193,9 @@ fn composite(dst: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64, layer: &Layer
     let blend = style["Blend"].as_str().unwrap_or("Normal");
     let overlay = appearance::parse_color(style["Overlay"].as_str().unwrap_or("#FF535F"))
         .unwrap_or([255, 83, 95, 255]);
+    let invert = style["InvertMask"] == true;
+    let clip = style["Clip"] == true;
+    let use_overlay = style["UseOverlay"] == true;
     for (i, j, p) in src.enumerate_pixels() {
         if p[3] == 0 {
             continue;
@@ -194,26 +211,23 @@ fn composite(dst: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64, layer: &Layer
                 i * mask.width() / src.width(),
                 j * mask.height() / src.height(),
             )][3];
-            a *= if style["InvertMask"] == true {
-                255 - k
-            } else {
-                k
-            } as f64
-                / 255.;
+            a *= if invert { 255 - k } else { k } as f64 / 255.;
         }
-        if style["Clip"] == true {
+        if clip {
             a *= d[3] as f64 / 255.;
         }
         let mut out = *p;
         out[3] = a.round() as u8;
+        if blend == "Normal" {
+            if use_overlay {
+                out.0[..3].copy_from_slice(&overlay[..3]);
+            }
+            d.blend(&out);
+            continue;
+        }
         for ch in 0..3 {
             let base = d[ch] as f32 / 255.;
-            let over = if style["UseOverlay"] == true {
-                overlay[ch]
-            } else {
-                p[ch]
-            } as f32
-                / 255.;
+            let over = if use_overlay { overlay[ch] } else { p[ch] } as f32 / 255.;
             let value = match blend {
                 "Multiply" => base * over,
                 "Screen" => 1. - (1. - base) * (1. - over),
@@ -249,7 +263,7 @@ pub(super) fn draw(dst: &mut RgbaImage, layer: &Layer) -> Res<()> {
     let y = t.floor().clamp(0., h as f64) as u32;
     let sw = (r.ceil() as u32).min(w).saturating_sub(x);
     let sh = (b.ceil() as u32).min(h).saturating_sub(y);
-    let (mut piece, left, top) = if m["Style"]["Adjustment"] == true {
+    let (piece, left, top) = if m["Style"]["Adjustment"] == true {
         (dst.clone(), 0, 0)
     } else if k == 9 {
         let Some(img) = &layer.asset else {
@@ -310,9 +324,88 @@ pub(super) fn draw(dst: &mut RgbaImage, layer: &Layer) -> Res<()> {
     } else {
         vector(layer, w, h)?
     };
+    finish(dst, piece, left, top, layer)
+}
+
+fn finish(
+    dst: &mut RgbaImage,
+    mut piece: RgbaImage,
+    left: i64,
+    top: i64,
+    layer: &Layer,
+) -> Res<()> {
+    let m = &layer.m;
     if let Some(effect) = m["Style"]["Effect"].as_str() {
         filter(&mut piece, effect, num(&m["Style"], "Amount", 20.) as i32)?;
     }
     composite(dst, &piece, left, top, layer);
     Ok(())
+}
+
+pub(super) struct Preview {
+    pub base: Arc<RgbaImage>,
+    pub patch: Option<(u32, u32, RgbaImage)>,
+}
+
+impl Preview {
+    pub fn full(base: Arc<RgbaImage>) -> Self {
+        Self { base, patch: None }
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        self.base.dimensions()
+    }
+
+    pub fn new(doc: &Document) -> Res<Self> {
+        if num(&doc.background, "Mode", 0.) != 0. {
+            return Ok(Self::full(Arc::new(doc.render()?)));
+        }
+        let (w, h) = doc.src.dimensions();
+        let mut result = Self::full(doc.src.clone());
+        let visible = doc.layers.iter().filter(|l| l.m["Style"]["Hidden"] != true);
+        let (mut x, mut y, mut right, mut bottom) = (w, h, 0, 0);
+        for layer in visible.clone() {
+            // Raster tools can read outside their bounds. Background frames and
+            // adjustments can change every pixel, including the canvas size.
+            if !matches!(layer.kind(), 1..=8 | 11..=13 | 19 | 20)
+                || layer.m["Style"]["Adjustment"] == true
+            {
+                return Ok(Self::full(Arc::new(doc.render()?)));
+            }
+            let (l, t, sw, sh) = vector_rect(layer, w, h);
+            x = x.min(l as u32);
+            y = y.min(t as u32);
+            right = right.max((l as u32 + sw).min(w));
+            bottom = bottom.max((t as u32 + sh).min(h));
+        }
+        if visible.clone().next().is_none() {
+            return Ok(result);
+        }
+        if x >= right || y >= bottom || (x == 0 && y == 0 && right == w && bottom == h) {
+            return Ok(Self::full(Arc::new(doc.render()?)));
+        }
+
+        let mut patch = RgbaImage::new(right - x, bottom - y);
+        if crate::raster::crop(
+            &doc.src,
+            w,
+            h,
+            x,
+            y,
+            patch.width(),
+            patch.height(),
+            &mut patch,
+        )
+        .is_none()
+        {
+            drop(patch);
+            return Ok(Self::full(Arc::new(doc.render()?)));
+        }
+        for layer in visible {
+            let (piece, left, top) = vector(layer, w, h)?;
+            finish(&mut patch, piece, left - x as i64, top - y as i64, layer)?;
+        }
+        result.patch = Some((x, y, patch));
+        Ok(result)
+    }
 }

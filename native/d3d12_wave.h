@@ -9,8 +9,8 @@ struct PpGpuWave {
     ID3D12Resource *inputs, *palette;
     uint8_t *mapped;
     size_t stride;
-    uint32_t slot;
-    PpWave next, previous[RING_COUNT];
+    uint32_t slot, width, height;
+    PpWave next, surface, previous[RING_COUNT];
 };
 
 static void pp_release_wave(UiGpu *g) {
@@ -36,7 +36,7 @@ static void pp_create_wave(UiGpu *g) {
         .RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV, .NumDescriptors = 1
     };
     D3D12_ROOT_PARAMETER params[] = {
-        { .ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, .Constants = { .Num32BitValues = 2 } },
+        { .ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, .Constants = { .Num32BitValues = 4 } },
         { .ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV, .Descriptor = {0} },
         { .ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, .DescriptorTable = {1, &out} }
     };
@@ -90,6 +90,9 @@ static bool pp_stage_wave(UiGpu *g, uint32_t slot, ID3D12Resource *reuse, uint32
         state->stride = stride;
     }
     memset(state->previous, 0, sizeof(state->previous));
+    state->surface = (PpWave){0};
+    state->width = 0;
+    state->height = 0;
     state->slot = slot;
     state->next = *wave;
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav = {
@@ -110,25 +113,35 @@ static void pp_record_wave(UiGpu *g, uint32_t ri) {
     if (!slot->tex || !slot->pp_computed) return; // Released before present.
     struct PpGpuWave *state = g->pp_wave;
     size_t offset = state->stride * ri;
-    pp_wave_inputs(state->mapped + offset, slot->w, slot->h, &state->next, &state->previous[ri]);
+    bool resized = state->width != slot->w || state->height != slot->h;
+    bool surface_reset = resized || !pp_wave_same_layout(&state->next, &state->surface);
+    bool buffer_reset = resized || !pp_wave_same_layout(&state->next, &state->previous[ri]);
+    uint32_t total_groups = pp_wave_prepare(state->mapped + offset, slot->w, slot->h, &state->next,
+                                            surface_reset ? NULL : &state->surface, buffer_reset);
     // Ring slots have separate tables but write a single texture. Invalidate
     // stale geometry when the viewport scale or sheet bounds change.
     for (uint32_t i = 0; i < RING_COUNT; ++i) {
         PpWave *prev = &state->previous[i];
-        if (!pp_wave_same_layout(&state->next, prev)) prev->scale = 0;
+        if (resized || !pp_wave_same_layout(&state->next, prev)) prev->scale = 0;
     }
     state->previous[ri] = state->next;
+    state->surface = state->next;
+    state->width = slot->w;
+    state->height = slot->h;
+    if (!total_groups) return;
+    uint32_t gx = 0, gy = 0;
+    pp_wave_dispatch_grid(total_groups, &gx, &gy);
+    const uint32_t dims[4] = {slot->w, slot->h, gx, total_groups};
     ID3D12GraphicsCommandList *cmd = g->cmd;
-    const uint32_t dims[] = {slot->w, slot->h};
     barrier_transition(cmd, slot->tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     ID3D12GraphicsCommandList_SetPipelineState(cmd, state->pipeline);
     ID3D12GraphicsCommandList_SetComputeRootSignature(cmd, state->root);
-    ID3D12GraphicsCommandList_SetComputeRoot32BitConstants(cmd, 0, 2, dims, 0);
+    ID3D12GraphicsCommandList_SetComputeRoot32BitConstants(cmd, 0, 4, dims, 0);
     ID3D12GraphicsCommandList_SetComputeRootShaderResourceView(cmd, 1,
         ID3D12Resource_GetGPUVirtualAddress(state->inputs) + offset);
     ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(cmd, 2, srv_gpu(g, SRV_HEAP_CAP));
-    ID3D12GraphicsCommandList_Dispatch(cmd, (slot->w + 31) / 32, (slot->h + 31) / 32, 1);
+    ID3D12GraphicsCommandList_Dispatch(cmd, gx, gy, 1);
     barrier_transition(cmd, slot->tex, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }

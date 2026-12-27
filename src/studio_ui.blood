@@ -35,7 +35,7 @@ fn present_studio_card(mut state: AppState, token: str, move request: StudioRequ
     if media {
         push_result_card(mut state, 0u32, 0u32, .None)
     } else {
-        screenshot_copied(mut state, request.w, request.h, RgbaImage { w: request.pw, h: request.ph, pixels: move pixels })
+        screenshot_copied(mut state, request.w, request.h, image.Image { w: request.pw, h: request.ph, pixels: move pixels })
     }
     state.cards[i].has_capture = true
     state.cards[i].studio_key = token.clone()

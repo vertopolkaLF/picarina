@@ -48,6 +48,7 @@ __asm__(".section .drectve\n"
 #define PP_WM_SET_HOTKEYS (WM_APP + 2)
 #define PP_WM_SET_RECORD  (WM_APP + 3)
 #define PP_WM_SHUTDOWN    (WM_APP + 4)
+#define PP_WM_SYNC_MOUSE  (WM_APP + 5)
 
 #define PP_TIMER_MOD_RECORD 1u
 #define PP_TIMER_TRAY_LEFT  2u
@@ -398,6 +399,13 @@ static int count_bits(uint8_t v) {
     return c;
 }
 
+static void end_shortcut_recording(void) {
+    g_recording = false;
+    // Finish the current hook callback first. A new recording or binding
+    // change can arrive before this message, so recheck on the tray thread.
+    if (g_hwnd) PostMessageW(g_hwnd, PP_WM_SYNC_MOUSE, 0, 0);
+}
+
 static LRESULT CALLBACK kbd_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
     if (nCode < 0) {
         return CallNextHookEx(g_kbd_hook, nCode, wParam, lParam);
@@ -423,13 +431,13 @@ static LRESULT CALLBACK kbd_hook_proc(int nCode, WPARAM wParam, LPARAM lParam) {
             stop_mod_timer();
             g_record_mouse_peak = 0u;
             if (kb->vkCode == VK_ESCAPE && g_mods == 0u) {
-                g_recording = false;
+                end_shortcut_recording();
                 push_event(PP_EV_RECORD_CANCELLED, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
                 return 1;
             }
             uint8_t captured_mods = g_mods;
             uint16_t captured_vk = (uint16_t)kb->vkCode;
-            g_recording = false;
+            end_shortcut_recording();
             push_event(PP_EV_RECORD_CAPTURED, (uint64_t)captured_mods, (uint64_t)captured_vk, 0uLL, 0uLL, NULL, 0u);
             return 1;
         }
@@ -567,7 +575,7 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
                 uint8_t captured_mouse = g_record_mouse_peak;
                 g_record_mouse_peak = 0u;
                 g_record_mouse_mods = 0u;
-                g_recording = false;
+                end_shortcut_recording();
                 push_event(PP_EV_RECORD_CAPTURED, (uint64_t)captured_mods, 0uLL, (uint64_t)captured_mouse, 0uLL, NULL, 0u);
             }
         }
@@ -603,6 +611,24 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 }
 
 // ---- Hidden tray / IPC window procedure ----
+
+// WH_MOUSE_LL wakes the tray thread on every pointer movement, even if we
+// only care about clicks. A click also cancels a modifier-only candidate.
+static void sync_mouse_hook(void) {
+    bool need = g_recording;
+    for (size_t i = 0; !need && i < g_hotkey_count; ++i)
+        need = g_hotkeys[i].mouse_mask || g_hotkeys[i].modifiers_only;
+    if (need && !g_mouse_hook) {
+        g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, GetModuleHandleW(NULL), 0);
+    } else if (!need && g_mouse_hook && UnhookWindowsHookEx(g_mouse_hook)) {
+        g_mouse_hook = NULL;
+        g_mouse_mask = 0;
+        if (g_active_mouse) {
+            g_active_binding_id = 0;
+            g_active_mouse = 0;
+        }
+    }
+}
 
 // A registered shortcut lets the chooser or capture overlay take focus.
 // Keep hook dispatch for mouse chords, modifier-only triggers and unavailable shortcuts.
@@ -709,7 +735,7 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 if (elapsed >= 1000uLL) {
                     uint8_t captured_mods = g_mod_hold_mods;
                     stop_mod_timer();
-                    g_recording = false;
+                    end_shortcut_recording();
                     push_event(PP_EV_RECORD_CAPTURED, (uint64_t)captured_mods, 0uLL, 0uLL, 1uLL, NULL, 0u);
                 } else {
                     push_event(PP_EV_RECORD_LIVE, (uint64_t)g_mod_hold_mods, 0uLL, 0uLL, (uint64_t)elapsed, NULL, 0u);
@@ -737,8 +763,13 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 }
             }
             free(arr);
+            sync_mouse_hook();
             return 0;
         }
+
+        case PP_WM_SYNC_MOUSE:
+            sync_mouse_hook();
+            return 0;
 
         case PP_WM_SET_RECORD: {
             bool en = (wParam != 0u);
@@ -751,6 +782,7 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             g_active_vk = 0u;
             g_active_mouse = 0u;
             stop_mod_timer();
+            sync_mouse_hook();
             return 0;
         }
 
@@ -800,7 +832,6 @@ static DWORD WINAPI win_thread_proc(LPVOID param) {
         g_tray_added = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 
         g_kbd_hook = SetWindowsHookExW(WH_KEYBOARD_LL, kbd_hook_proc, hinst, 0u);
-        g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook_proc, hinst, 0u);
     }
 
     if (g_ready_evt) {

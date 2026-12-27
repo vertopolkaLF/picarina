@@ -63,31 +63,38 @@ fn plan_frame(w: u32, h: u32, f: FrameOptions) -> Frame {
     }
 }
 
-fn crop_frame(img: view RgbaImage, frame: Frame) -> RgbaImage {
-    let pixels: Vec<u8> = Vec.with_capacity(frame.w.to_u64() * frame.h.to_u64() * 4u64)
+fn crop_frame(img: view image.Image, frame: Frame) -> image.Image {
+    let row_bytes = frame.w.to_u64() * 4u64
+    let pixels: Vec<u8> = Vec.with_capacity(row_bytes * frame.h.to_u64())
     let row = 0u32
     while row < frame.h {
         let i = ((frame.y + row).to_u64() * img.w.to_u64() + frame.x.to_u64()) * 4u64
-        let end = i + frame.w.to_u64() * 4u64
-        while i < end {
-            pixels.push(img.pixels[i])
-            i += 1u64
-        }
+        pixels.push_bytes(img.pixels.view_range(i, i + row_bytes))
         row += 1u32
     }
-    RgbaImage { w: frame.w, h: frame.h, pixels: move pixels }
+    image.Image { w: frame.w, h: frame.h, pixels: move pixels }
 }
 
-fn resize_frame(img: view RgbaImage, w: u32, h: u32) -> RgbaImage fails { CodecError } {
-    let src = to_pkg_image(img)
-    let out = try { image.resample(src, w, h, .Lanczos)? } catch {
+fn resize_frame(img: view image.Image, w: u32, h: u32) -> image.Image fails { CodecError } {
+    try { image.resample(img, w, h, .Lanczos)? } catch {
         e => fail CodecError.EncodeFailed { detail: "Resize failed: $e" }
     }
-    RgbaImage { w, h, pixels: move out.pixels }
+}
+
+// Composite after resampling, once per size rather than once per quality.
+// Most screen captures and photographs already have fully opaque pixels.
+fn try_budget(img: view image.Image, target: OutputFormat, opts: ConvertOptions, limit: u64) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+    if OutputFormat.flattens_alpha(target) && !image.opaque_fast(img.pixels.view_of()) {
+        let flat = try { image.flatten_rgba(img, opts.bg_rgb & 0xFFFFFFu32)? } catch {
+            e => fail CodecError.EncodeFailed { detail: "$e" }
+        }
+        return try_quality(flat, target, opts, limit)?
+    }
+    try_quality(img, target, opts, limit)?
 }
 
 // Only return bytes which actually fit. Search quality before sacrificing pixels.
-fn try_budget(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions, limit: u64) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+fn try_quality(img: view image.Image, target: OutputFormat, opts: ConvertOptions, limit: u64) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     let bytes = encode_once(img, target, opts)?
     if limit == 0u64 || bytes.len() <= limit { return move bytes }
     if !OutputFormat.has_quality(target) || (target == .Webp && !opts.webp_lossy) { return [] }
@@ -112,7 +119,7 @@ fn try_budget(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions, l
     move best
 }
 
-fn fit_budget(img: view RgbaImage, frame: Frame, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+fn fit_budget(img: view image.Image, frame: Frame, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     let limit = opts.frame.limit_kb.to_u64() * 1024u64
     let w = frame.out_w
     let h = frame.out_h
@@ -137,7 +144,7 @@ fn fit_budget(img: view RgbaImage, frame: Frame, target: OutputFormat, opts: Con
     fail CodecError.EncodeFailed { detail: "Cannot fit this format within the file size limit" }
 }
 
-pub fn encode_image(img: view RgbaImage, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
+pub fn encode_image(img: view image.Image, target: OutputFormat, opts: ConvertOptions) -> Vec<u8> needs { Win32Sys } fails { CodecError } {
     if img.w == 0u32 || img.h == 0u32 || img.pixels.len() != img.w.to_u64() * img.h.to_u64() * 4u64 {
         fail CodecError.EmptyInput
     }

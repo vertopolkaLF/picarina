@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include "ui_win.h"
 #include "../ui_clips.h"
+#include "ui_icon_sheet.h"
+
+extern void pp_bind_glyph_output(UiText *t, GlyphInst *output);
 
 enum { IMAGE_SLOTS = 256, MAX_GLYPHS = 32768, MAX_CLIPS = UI_CLIP_CAP };
 typedef blood_f32x4 Color;
@@ -304,12 +307,24 @@ static inline Color texel(const UiGpu *g, const Texture *img, int x, int y) {
 }
 static void image_rect(UiGpu *g, const ImageInst *inst) {
     unsigned id = inst->image;
+    bool packed = (id & 0xc0000000u) == 0x40000000u;
+    if (packed) id = pp_icon_slot(id);
     Texture *img = NULL;
     if (id <= IMAGE_SLOTS) img = &g->image[id];
     if ((id & UI_IMAGE_EXTERNAL) && (id & ~UI_IMAGE_EXTERNAL) <= UI_MAX_EXTERNAL)
         img = &g->external[id & ~UI_IMAGE_EXTERNAL];
     if (!img || !img->bgra) return;
     Color r = inst->rect * g->scale, uv = inst->uv, tint = unpack(inst->tint);
+    Color ink = {0};
+    bool palette = pp_palette_icon(inst->image);
+    if (packed) {
+        if (!pp_icon_cell(inst->image, img->w, img->h, &uv)) return;
+        if (palette) {
+            int index = (inst->image >> 11) & 511u;
+            if (index >= img->w || img->h < 256) return;
+            ink = texel(g, img, index, 255);
+        }
+    }
     if (r[2] <= 0 || r[3] <= 0) return;
     Mask m = instance_mask(g,inst->flags,inst->clip);
     Bounds b = bounds(g,m,r[0],r[1],r[0]+r[2],r[1]+r[3]);
@@ -369,6 +384,7 @@ static void image_rect(UiGpu *g, const ImageInst *inst) {
             Color z = texel(g,img,x,y2)*(1.f-u)+texel(g,img,x2,y2)*u;
             Color c = a*(1.f-v)+z*v;
             float alpha = c[3];
+            if (palette) c = ink;
             c *= alpha; c[3] = alpha;
             over(g,row+i,c*tint*coverage(&m,i+.5f,j+.5f));
         }
@@ -581,12 +597,14 @@ UiGpu *ui_gpu_create(const UiWinSurface *surface, uint32_t w, uint32_t h, float 
     g->layered = g->window && (GetWindowLongPtrW(g->window,GWL_EXSTYLE) & WS_EX_LAYERED);
     g->dc = CreateCompatibleDC(NULL);
     g->text = ui_text_create(scale);
-    g->glyphs = malloc(MAX_GLYPHS*sizeof(GlyphInst));
+    // The packaged DirectWrite host commits only the rows of glyphs it emits.
+    g->glyphs = VirtualAlloc(NULL, MAX_GLYPHS*sizeof(GlyphInst), MEM_RESERVE, PAGE_READWRITE);
     g->clips = malloc(MAX_CLIPS*sizeof(ClipRect));
     if (!g->dc || !g->text || !g->glyphs || !g->clips || !ui_gpu_resize(g,w,h,scale)) {
         ui_gpu_destroy(g);
         return NULL;
     }
+    pp_bind_glyph_output(g->text, g->glyphs);
     for (unsigned i = 0; i < 256; i++) g->linear[i] = ui_win_srgb_to_lin((uint8_t)i);
     for (unsigned i = 0; i <= 4096; i++) {
         float v = i/4096.f;
@@ -604,7 +622,8 @@ void ui_gpu_destroy(UiGpu *g) {
     for (unsigned i = 1; i <= IMAGE_SLOTS; ++i) ui_gpu_release_image(g,i);
     for (unsigned i = 1; i <= UI_MAX_EXTERNAL; ++i) ui_gpu_clear_external_texture(g,i);
     clear_background(&g->background);
-    free(g->glyphs); free(g->clips); free(g);
+    if (g->glyphs) VirtualFree(g->glyphs, 0, MEM_RELEASE);
+    free(g->clips); free(g);
 }
 void pp_software_paint(UiGpu *g, HDC dc, const RECT *r) {
     if (!g->ready || g->layered) return;
@@ -615,7 +634,8 @@ static void present(UiGpu *g) {
         for (int i = 0; i < g->w*g->h; i++) {
             uint32_t v = g->pixels[i];
             unsigned a = v >> 24;
-            if (!a || a == 255) continue;
+            if (!a) { g->pixels[i] = 0; continue; }
+            if (a == 255) continue;
             float k = 255.f/a;
             uint32_t r = (encode(g,g->linear[(v>>16)&255]*k)*a+127)/255;
             uint32_t b = (encode(g,g->linear[v&255]*k)*a+127)/255;

@@ -287,7 +287,7 @@ struct Editor<'a> {
     done: bool,
     closed: bool,
     view: surface::View,
-    cache: Option<Arc<RgbaImage>>,
+    cache: Option<render::Preview>,
     fields: Vec<ui::InspectorField>,
 }
 impl Editor<'_> {

@@ -38,6 +38,10 @@ if ($TestOnly) {
     if ($LASTEXITCODE) { throw 'Software renderer test compilation failed' }
     & "$work\SoftwareTests.exe"
     if ($LASTEXITCODE) { throw "Software renderer tests failed ($LASTEXITCODE)" }
+    gcc -Wall -Wextra -std=c23 -O2 -static release/WaveRegionTests.c -o "$work\WaveRegionTests.exe" -lm
+    if ($LASTEXITCODE) { throw 'Wave region test compilation failed' }
+    & "$work\WaveRegionTests.exe"
+    if ($LASTEXITCODE) { throw "Wave region tests failed ($LASTEXITCODE)" }
     gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32 -lwindowscodecs
     if ($LASTEXITCODE) { throw 'Session test compilation failed' }
     & "$work\SessionTests.exe"

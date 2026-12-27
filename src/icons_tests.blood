@@ -10,7 +10,7 @@ test "viewer and capture overlay share the popup palette, settings glyph and sca
     assert ICON_RASTER_PX == 48u64
 }
 
-priv fn alpha_at(img: view RgbaImage, x: u64, y: u64) -> u8 {
+priv fn alpha_at(img: view image.Image, x: u64, y: u64) -> u8 {
     let idx = (y * img.w.to_u64() + x) * 4u64 + 3u64
     img.pixels[idx]
 }

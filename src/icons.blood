@@ -257,23 +257,23 @@ pub fn mingcute_svg_markup(icon: UiIcon, hex_fill: str) -> str {
     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">$body</svg>"
 }
 
-pub fn render_icon_mask(icon: UiIcon, px: u64) -> Option<RgbaImage> {
+pub fn render_icon_mask(icon: UiIcon, px: u64) -> Option<image.Image> {
     let markup = mingcute_svg_markup(icon, "#FFFFFF")
     let raw = std.bytes.of_str(markup)
     try {
         let surf = svg.render(raw.view_of(), px, px)?
-        Option<RgbaImage>.Some(RgbaImage {
+        Option<image.Image>.Some(image.Image {
             w: surf.width.to_u32()
             h: surf.height.to_u32()
             pixels: move surf.pixels
         })
     } catch {
-        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => Option<RgbaImage>.None
+        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => Option<image.Image>.None
     }
 }
 
 /// Applies constant `rgb` to every pixel and preserves alpha verbatim from `mask`.
-pub fn tint_icon_rgba(mask: view RgbaImage, rgb: u32) -> Vec<u8> {
+pub fn tint_icon_rgba(mask: view image.Image, rgb: u32) -> Vec<u8> {
     let r = ((rgb >> 16u32) & 0xFFu32).to_u8()
     let g = ((rgb >> 8u32) & 0xFFu32).to_u8()
     let b = (rgb & 0xFFu32).to_u8()
@@ -290,10 +290,10 @@ pub fn tint_icon_rgba(mask: view RgbaImage, rgb: u32) -> Vec<u8> {
     out
 }
 
-pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<RgbaImage> {
+pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<image.Image> {
     let .Some(mask) = render_icon_mask(icon, px) else { return .None }
     let pixels = tint_icon_rgba(mask, IconTone.rgb(tone, icon))
-    .Some(RgbaImage { w: mask.w, h: mask.h, pixels: move pixels })
+    .Some(image.Image { w: mask.w, h: mask.h, pixels: move pixels })
 }
 
 // Keep a one-pixel gutter around each cell for bilinear samples.
@@ -301,7 +301,7 @@ const ICON_SHEET_WIDTH: u64 = 512u64
 const ICON_PALETTE_HEIGHT: u64 = 256u64
 const ICON_CELL: u64 = ICON_RASTER_PX + 2u64
 
-fn put_icon_cell(mut sheet: [u8], index: u64, mask: view RgbaImage, rgb: u32, width: u64 = ICON_SHEET_WIDTH) {
+fn put_icon_cell(mut sheet: [u8], index: u64, mask: view image.Image, rgb: u32, width: u64 = ICON_SHEET_WIDTH) {
     let cols = width / ICON_CELL
     let start = (index / cols * width + index % cols) * ICON_CELL
     let r = ((rgb >> 16u32) & 255u32).to_u8()
@@ -404,6 +404,13 @@ fn upload_icon_batch(mut win: ui.Window, specs: [IconSpec], pack: bool = PACK_IC
 }
 
 fn upload_card_icons(mut win: ui.Window, mut card: ProgressCard, pack: bool = PACK_ICON_SHEET) needs { ui.WindowHost } {
+    if card.status is .Error { is_no_image: true, .. } {
+        let alert: Vec<IconSpec> = [icon_spec(.Warning, COL_ERR_TEXT), icon_spec(.Close)]
+        let ids = upload_icon_batch(mut win, alert.view_of(), pack)
+        card.icon_warning = ids[0]
+        card.icon_close = ids[1]
+        return
+    }
     let specs: Vec<IconSpec> = [
         icon_spec(.Edit),
         icon_spec(.ChevronRight),
@@ -412,7 +419,6 @@ fn upload_card_icons(mut win: ui.Window, mut card: ProgressCard, pack: bool = PA
     ]
     let copied = card.status is .ScreenshotCopied
     let has_folder = copied && card.result.folder
-    let no_image = card.status is .Error { is_no_image: true, .. }
     if copied {
         // preview_tex may be replaced via win.replace_image, so never tag it.
         if !card.result.recording.is_empty() { card.preview_tex = upload_card_icon(mut win, .Video, COL_TINT) }
@@ -420,7 +426,6 @@ fn upload_card_icons(mut win: ui.Window, mut card: ProgressCard, pack: bool = PA
         if card.result.retry { specs.push(icon_spec(.Warning, COL_ERR_TEXT)) }
         else { specs.push(icon_spec(.CheckmarkCircle, COL_OK_TEXT)) }
     }
-    if no_image { specs.push(icon_spec(.Warning, COL_ERR_TEXT)) }
     let ids = upload_icon_batch(mut win, specs.view_of(), pack)
     card.icon_pencil = ids[0]
     card.icon_chevron = ids[1]
@@ -433,9 +438,7 @@ fn upload_card_icons(mut win: ui.Window, mut card: ProgressCard, pack: bool = PA
             k += 1u64
         }
         card.icon_done = ids[k]
-        k += 1u64
     }
-    if no_image { card.icon_warning = ids[k] }
 }
 
 // A mask is shared by all its tones. Store the exact sRGB colors in the last

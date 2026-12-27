@@ -57,15 +57,10 @@ impl Editor<'_> {
     }
     pub(super) fn viewport(&mut self) -> Res<(RgbaImage, f64)> {
         if self.cache.is_none() {
-            self.cache = Some(
-                if self.doc().layers.is_empty() && num(&self.doc().background, "Mode", 0.) == 0. {
-                    self.doc().src.clone()
-                } else {
-                    Arc::new(self.doc().render()?)
-                },
-            );
+            self.cache = Some(render::Preview::new(self.doc())?);
         }
-        let img = self.cache.as_ref().unwrap();
+        let preview = self.cache.as_ref().unwrap();
+        let img = &preview.base;
         let (z, ox, oy) = self.geometry();
         let v = &self.view;
         let left = ox - ((img.width() - self.doc().src.width()) / 2) as f64 * z;
@@ -77,22 +72,40 @@ impl Editor<'_> {
                 (sx >= 0 && sx < img.width() as i64).then_some((x, sx as u32))
             })
             .collect::<Vec<_>>();
+        // Source columns are monotonic even at fractional zoom.
+        let patch = preview.patch.as_ref().map(|(x, y, pixels)| {
+            let start = columns.partition_point(|&(_, sx)| sx < *x);
+            let end = columns.partition_point(|&(_, sx)| sx < *x + pixels.width());
+            (*x, *y, pixels, start, end)
+        });
         for y in 0..v.h {
             let sy = ((y as f64 + 0.5 - top) / z).floor() as i64;
             if sy < 0 || sy >= img.height() as i64 {
                 continue;
             }
-            for &(x, sx) in &columns {
-                let p = img[(sx, sy as u32)];
-                if p[3] == 255 {
-                    frame[(x, y)] = p;
-                } else {
-                    let c = if (x / 10 + y / 10) % 2 == 0 { 65 } else { 47 };
-                    let mut q = Rgba([c, c, c, 255]);
-                    q.blend(&p);
-                    frame[(x, y)] = q;
+            let sy = sy as u32;
+            let mut span = |cols: &[(u32, u32)], src: &RgbaImage, dx: u32, row: u32| {
+                for &(x, sx) in cols {
+                    let p = src[(sx - dx, row)];
+                    if p[3] == 255 {
+                        frame[(x, y)] = p;
+                    } else {
+                        let c = if (x / 10 + y / 10) % 2 == 0 { 65 } else { 47 };
+                        let mut q = Rgba([c, c, c, 255]);
+                        q.blend(&p);
+                        frame[(x, y)] = q;
+                    }
+                }
+            };
+            if let Some((dx, dy, pixels, start, end)) = patch {
+                if sy >= dy && sy - dy < pixels.height() {
+                    span(&columns[..start], img, 0, sy);
+                    span(&columns[start..end], pixels, dx, sy - dy);
+                    span(&columns[end..], img, 0, sy);
+                    continue;
                 }
             }
+            span(&columns, img, 0, sy);
         }
         if let Some([x, y, u, v]) = self
             .selection

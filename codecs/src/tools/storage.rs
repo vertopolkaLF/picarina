@@ -249,15 +249,33 @@ pub(super) fn unprotect_project(mut bytes: Vec<u8>) -> Res<Vec<u8>> {
     }
 }
 // Keep the version 2 project layout and Windows per-user encryption for existing archives.
-pub(super) fn history(png: &[u8], prefs: &Value) -> Res<()> {
-    let mut bytes = 2i32.to_le_bytes().to_vec();
+pub(super) fn history_bytes(png: std::borrow::Cow<'_, [u8]>) -> Vec<u8> {
     let desc = br#"{"Background":{"Mode":0},"Marks":[]}"#;
-    bytes.push(desc.len() as u8);
-    bytes.extend(desc);
-    bytes.extend((png.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(png);
-    bytes.extend([0; 4]);
-    protect_project(bytes, prefs)
+    let prefix = 9 + desc.len();
+    let len = png.len();
+    let total = prefix + len + 4;
+    let mut bytes = match png {
+        std::borrow::Cow::Owned(mut data) if data.capacity() >= total => {
+            data.resize(total, 0);
+            data.copy_within(..len, prefix);
+            data
+        }
+        data => {
+            let mut out = Vec::with_capacity(total);
+            out.resize(prefix, 0);
+            out.extend_from_slice(&data);
+            out.extend([0; 4]);
+            out
+        }
+    };
+    bytes[..4].copy_from_slice(&2i32.to_le_bytes());
+    bytes[4] = desc.len() as u8;
+    bytes[5..prefix - 4].copy_from_slice(desc);
+    bytes[prefix - 4..prefix].copy_from_slice(&(len as u32).to_le_bytes());
+    bytes
+}
+pub(super) fn history(png: std::borrow::Cow<'_, [u8]>, prefs: &Value) -> Res<()> {
+    protect_project(history_bytes(png), prefs)
 }
 pub(super) fn protect_project(mut bytes: Vec<u8>, prefs: &Value) -> Res<()> {
     let mut protected = Blob {
@@ -287,6 +305,7 @@ pub(super) fn protect_project(mut bytes: Vec<u8>, prefs: &Value) -> Res<()> {
         if CryptProtectData(&input, 0, 0, 0, 0, 1, &mut protected) == 0 {
             return Err(loc::tr_tools_protect(crate::ui_lang()).into());
         }
+        drop(bytes);
         let res = unique(
             &dir,
             &stem,

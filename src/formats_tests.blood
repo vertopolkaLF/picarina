@@ -1,6 +1,6 @@
 namespace picarina
 
-fn make_test_rgba() -> RgbaImage {
+fn make_test_rgba() -> image.Image {
     // 4x4 image with transparency and distinct colors.
     let px: Vec<u8> = []
     let y: u32 = 0u32
@@ -23,7 +23,7 @@ fn make_test_rgba() -> RgbaImage {
         }
         y += 1u32
     }
-    RgbaImage { w: 4u32, h: 4u32, pixels: move px }
+    image.Image { w: 4u32, h: 4u32, pixels: move px }
 }
 
 test "png round trip at levels 0, 6, 9" {
@@ -59,6 +59,41 @@ test "jpeg flattens alpha onto background color" {
         assert decoded.pixels[2] > 200u8
         assert decoded.pixels[3] == 255u8
     }
+}
+
+test "opaque shortcut and alpha tail match compositing the entire frame" {
+    provide { Win32Sys } {
+        let img = image.Image { w: 37u32, h: 29u32, pixels: [] }
+        for i in 0u64..1073u64 {
+            img.pixels.push((i % 251u64).to_u8())
+            img.pixels.push(((i * 113u64) % 256u64).to_u8())
+            img.pixels.push(184u8)
+            img.pixels.push(255u8)
+        }
+        let opts = ConvertOptions { bg_rgb: 0x112233u32, quality: 91u8 }
+        let alphas = [255u8, 137u8, 0u8]
+        for alpha in alphas {
+            img.pixels[4291u64] = alpha
+            let flat = image.flatten_rgba(img, opts.bg_rgb)?
+            let jpeg = encode_image(img, .Jpeg, opts)?
+            let expected = image.jpeg_encode_420(flat, 91u32)?
+            assert jpeg == expected
+            let bmp = encode_image(img, .Bmp, opts)?
+            assert decode_image(bmp.view_of(), .Bmp)?.pixels == flat.pixels
+            let png = encode_image(img, .Png, ConvertOptions { png_compression: 0u8 })?
+            assert decode_image(png.view_of(), .Png)?.pixels == img.pixels
+            assert img.pixels[4291u64] == alpha
+        }
+    }
+}
+
+test "a failed preview never falls back to a full size texture" {
+    let invalid = image.Image { w: 3840u32, h: 2160u32, pixels: [1u8] }
+    assert make_preview_rgba(invalid, 128u32) is .None
+    let img = make_test_rgba()
+    assert make_preview_rgba(img, 0u32) is .None
+    let .Some(preview) = make_preview_rgba(img, 4u32) else { assert false; return }
+    assert preview.pixels == img.pixels
 }
 
 test "bmp writes opaque 24-bit file flattened onto background" {
@@ -111,7 +146,7 @@ test "gif quantizes over 256 colors and preserves transparency" {
             }
             y += 1u32
         }
-        let src = RgbaImage { w: 20u32, h: 20u32, pixels: move px }
+        let src = image.Image { w: 20u32, h: 20u32, pixels: move px }
         let encoded = encode_image(src, .Gif, ConvertOptions.hotkey_default())?
         assert detect_format(encoded.view_of(), "") == .Some(.Gif)
         let decoded = decode_image(encoded.view_of(), .Gif)?

@@ -96,7 +96,7 @@ pub struct ProgressCard {
     pub src_dims: (u32, u32) = zero_dims()
     pub src_format_label: str = ""
     pub src_size: u64 = 0u64
-    pub preview_rgba: Option<RgbaImage> = .None
+    pub preview_rgba: Option<image.Image> = .None
     pub preview_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub preview_uploaded: bool = false
     pub icon_pencil: ui.ImageId = ui.ImageId { raw: 0u32 }
@@ -167,7 +167,7 @@ pub struct ManualConverterState {
     pub source: Option<ImageSource> = .None
     pub stored: Option<StoredImage> = .None
     pub decoded_dims: (u32, u32) = zero_dims()
-    pub preview_rgba: Option<RgbaImage> = .None
+    pub preview_rgba: Option<image.Image> = .None
     pub preview_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub preview_uploaded: bool = false
     pub output_format: OutputFormat = .Png
@@ -205,6 +205,7 @@ pub struct WorkerJob {
     pub manual_output: str = ""
     pub options: ConvertOptions = ConvertOptions.hotkey_default()
     pub card_id: u64
+    pub preview_ready: bool = false
     pub paste_window: u64 = 0u64
     pub source: ImageSource
     pub target: Option<OutputFormat>
@@ -217,17 +218,17 @@ pub struct WorkerJob {
 
 pub enum WorkerResult {
     Progress { pub card_id: u64, pub value: f32 }
+    Preview { pub card_id: u64, pub dims: (u32, u32), pub image: Option<image.Image> }
     Done {
         pub card_id: u64
         pub output_path: str
         pub output_size: u64
         pub target_label: str
         pub dims: (u32, u32)
-        pub preview_rgba: Option<RgbaImage>
-        pub should_paste: bool
-        pub original_source: ImageSource
+        pub original_source: Option<ImageSource>
     }
     Failed { pub card_id: u64, pub message: str }
+    ClipboardOnly { pub card_id: u64, pub message: str, pub path: str, pub original: ImageSource }
     Cancelled { pub card_id: u64 }
 }
 
@@ -249,6 +250,7 @@ pub struct AppState {
     pub window_maximized: bool = false
     pub app_icon_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub postcards_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
+    pub postcards_requested: bool = false
     pub background_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub app_icon_uploaded: bool = false
     pub icons: IconAtlas
@@ -518,11 +520,11 @@ pub fn show_no_image_error(mut state: AppState) {
     })
 }
 
-fn screenshot_copied(mut state: AppState, w: u32, h: u32, move preview: RgbaImage) {
+fn screenshot_copied(mut state: AppState, w: u32, h: u32, move preview: image.Image) {
     push_result_card(mut state, w, h, .Some(move preview))
 }
 
-fn push_result_card(mut state: AppState, w: u32, h: u32, move preview: Option<RgbaImage>) {
+fn push_result_card(mut state: AppState, w: u32, h: u32, move preview: Option<image.Image>) {
     let id = state.next_card_id
     state.next_card_id += 1u64
     state.cards.push(ProgressCard {
@@ -550,25 +552,23 @@ pub fn show_error_card(mut state: AppState, title: str, message: str) {
     })
 }
 
-priv fn clone_preview_opt(p: view Option<RgbaImage>) -> Option<RgbaImage> {
-    match p {
-        .Some(img) => .Some(RgbaImage.clone_img(img))
-        .None => .None
-    }
-}
-
-/// Opens a `Select format and paste` card, or shakes the existing chooser card if already open.
-pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, dims: (u32, u32), preview: Option<RgbaImage>, target_window: u64 = 0u64) {
+fn focus_existing_chooser(mut state: AppState, target_window: u64) -> bool {
     let i: u64 = 0u64
     while i < state.cards.len() {
         if state.cards[i].status is .ChoosingFormat { .. } {
             state.cards[i].shake_remaining_ms = SHAKE_DURATION_MS
             state.cards[i].focus_requested = true
             if target_window != 0u64 { state.cards[i].return_window = target_window }
-            return
+            return true
         }
         i += 1u64
     }
+    false
+}
+
+/// Opens a `Select format and paste` card, or shakes the existing chooser card if already open.
+pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, dims: (u32, u32), move preview: Option<image.Image>, target_window: u64 = 0u64) {
+    if focus_existing_chooser(mut state, target_window) { return }
     let id = state.next_card_id
     state.next_card_id += 1u64
     let allow_file = !source.came_from_file
@@ -582,7 +582,7 @@ pub fn open_format_chooser_card(mut state: AppState, move source: ImageSource, d
         src_dims: dims
         src_format_label: move fmt_label
         src_size: sz
-        preview_rgba: clone_preview_opt(preview)
+        preview_rgba: move preview
         status: .ChoosingFormat { selected_idx: 0u64, allow_file_option: allow_file }
         focus_requested: true
         return_window: target_window
@@ -601,8 +601,6 @@ pub fn start_paste_job(
     mut state: AppState,
     move source: ImageSource,
     target: Option<OutputFormat>,
-    dims: (u32, u32),
-    preview: Option<RgbaImage>,
     fallback_unix: u64,
     options: ConvertOptions = ConvertOptions.hotkey_default(),
 ) {
@@ -615,16 +613,12 @@ pub fn start_paste_job(
         .Some(f) => OutputFormat.label(f)
         .None => "File"
     }
-    let job_src = ImageSource.clone_src(source)
     let job_stem = stem.clone()
     state.cards.push(ProgressCard {
         id
-        source: .Some(move source)
         stem: move stem
-        src_dims: dims
         src_format_label: move fmt_label
         src_size: sz
-        preview_rgba: clone_preview_opt(preview)
         status: .Running { target_label: move target_label, progress: 0.1 }
         should_paste: true
     })
@@ -632,7 +626,7 @@ pub fn start_paste_job(
         lang: state.lang
         options
         card_id: id
-        source: move job_src
+        source: move source
         target
         stem: move job_stem
         temp_dir: card_temp_dir(state.temp_dir, fallback_unix, id)
@@ -695,10 +689,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
         .Some(f) => OutputFormat.label(f)
         .None => "File"
     }
-    let src_opt = match state.cards[ix].source {
-        .Some(s) => Option<ImageSource>.Some(ImageSource.clone_src(s))
-        .None => Option<ImageSource>.None
-    }
+    let src_opt = std.mem.replace(mut state.cards[ix].source, .None)
     let .Some(src) = src_opt else {
         state.cards[ix].status = .Error { message: tr_feedback_missing(state.lang), is_no_image: false }
         state.cards[ix].remaining_ms = ERROR_DURATION_MS
@@ -710,6 +701,7 @@ pub fn confirm_chooser_card(mut state: AppState, card_id: u64, override_idx: Opt
     state.pending_jobs.push(WorkerJob {
         lang: state.lang
         card_id
+        preview_ready: state.cards[ix].preview_rgba is .Some(_)
         paste_window: state.cards[ix].return_window
         source: move src
         target
@@ -858,6 +850,19 @@ pub fn set_card_hover(mut state: AppState, card_id: u64, hovered: bool) {
     state.cards[ix].hovered = hovered
 }
 
+// Only the latest paste needs to outlive its card. When a new paste wins,
+// let the previous card keep its original for a possible rename, without
+// duplicating a full clipboard image in the card, worker and origin cache.
+fn remember_paste(mut state: AppState, id: u64, path: str, move original: ImageSource) {
+    let previous = state.origin_cache.card_id
+    if previous != 0u64 && previous != id {
+        if find_card_index(state, previous) is .Some(ix) {
+            state.cards[ix].source = std.mem.replace(mut state.origin_cache.last_original, .None)
+        }
+    }
+    OriginCache.record_output(mut state.origin_cache, path, move original, id)
+}
+
 /// Applies a completed rename path to the card, `OriginCache`, and clipboard intent.
 pub fn finish_card_rename(mut state: AppState, card_id: u64, new_path: str) {
     let .Some(ix) = find_card_index(state, card_id) else { return }
@@ -868,8 +873,10 @@ pub fn finish_card_rename(mut state: AppState, card_id: u64, new_path: str) {
             state.cards[ix].stem = move stem
             state.cards[ix].status = .Done { target_label: move lbl, output_path: new_path.clone(), output_size }
             if state.cards[ix].should_paste {
-                if state.cards[ix].source is .Some(src) {
-                    OriginCache.record_output(mut state.origin_cache, new_path, src)
+                if state.origin_cache.card_id == card_id {
+                    state.origin_cache.last_output_path_lower = normalize_win_path_lower(new_path)
+                } else if std.mem.replace(mut state.cards[ix].source, .None) is .Some(src) {
+                    remember_paste(mut state, card_id, new_path, move src)
                 }
                 state.pending_clip_write = .Some(new_path.clone())
             }
@@ -960,6 +967,17 @@ fn finish_batch_file(mut conv: ManualConverterState, error: str, output: str = "
     }
 }
 
+fn preview_result(card_id: u64, img: view image.Image) -> WorkerResult {
+    .Preview { card_id, dims: (img.w, img.h), image: make_preview_rgba(img, 128u32) }
+}
+
+fn fail_worker_card(mut state: AppState, card_id: u64, move message: str) {
+    let .Some(ix) = find_card_index(state, card_id) else { return }
+    if state.cards[ix].status is .Cancelled { return }
+    state.cards[ix].status = .Error { message: move message, is_no_image: false }
+    state.cards[ix].remaining_ms = ERROR_DURATION_MS
+}
+
 /// Applies a worker thread result onto matching card state.
 pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
     match move res {
@@ -970,10 +988,18 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
                 state.cards[ix].status = .Running { target_label: move lbl, progress: value }
             }
         }
-        .Done { card_id, output_path, output_size, target_label, dims, preview_rgba, should_paste, original_source } => {
+        .Preview { card_id, dims, image } => {
+            let .Some(ix) = find_card_index(state, card_id) else { return }
+            if state.cards[ix].status is .Running { .. } && state.cards[ix].preview_rgba is .None {
+                state.cards[ix].src_dims = dims
+                state.cards[ix].preview_rgba = move image
+                state.cards[ix].preview_uploaded = false
+            }
+        }
+        .Done { card_id, output_path, output_size, target_label, dims, original_source } => {
             if card_id == 0u64 { finish_batch_file(mut state.converter, "", output_path, state.lang); return }
-            if should_paste {
-                OriginCache.record_output(mut state.origin_cache, output_path, original_source)
+            if move original_source is .Some(src) {
+                remember_paste(mut state, card_id, output_path, move src)
             }
             let .Some(ix) = find_card_index(state, card_id) else { return }
             // Ignore late completion if user already cancelled the card.
@@ -981,21 +1007,18 @@ pub fn apply_worker_result(mut state: AppState, move res: WorkerResult) {
             if dims.0 > 0u32 && dims.1 > 0u32 {
                 state.cards[ix].src_dims = dims
             }
-            if state.cards[ix].preview_rgba is .None {
-                if move preview_rgba is .Some(p) {
-                    state.cards[ix].preview_rgba = .Some(move p)
-                    state.cards[ix].preview_uploaded = false
-                }
-            }
             state.cards[ix].status = .Done { target_label: move target_label, output_path: move output_path, output_size }
             state.cards[ix].remaining_ms = card_done_duration_ms(state.config)
         }
         .Failed { card_id, message } => {
             if card_id == 0u64 { finish_batch_file(mut state.converter, message, "", state.lang); return }
-            let .Some(ix) = find_card_index(state, card_id) else { return }
-            if state.cards[ix].status is .Cancelled { return }
-            state.cards[ix].status = .Error { message: move message, is_no_image: false }
-            state.cards[ix].remaining_ms = ERROR_DURATION_MS
+            fail_worker_card(mut state, card_id, move message)
+        }
+        .ClipboardOnly { card_id, message, path, original } => {
+            // Focus can change between setting CF_HDROP and sending Ctrl+V.
+            // A retry should still use the uncompressed source in that case.
+            remember_paste(mut state, 0u64, path, move original)
+            fail_worker_card(mut state, card_id, move message)
         }
         .Cancelled { card_id } => {
             let .Some(ix) = find_card_index(state, card_id) else { return }
@@ -1172,10 +1195,13 @@ pub fn execute_worker_job(
     move job: WorkerJob,
     is_cancelled: || -> bool,
     emit_progress: |f32| -> (),
+    show_preview: |image.Image| -> (),
     write_file: |str, Vec<u8>| -> bool,
     file_exists: |str| -> bool,
     make_dir: |str| -> bool,
-    clip_write_and_paste: |str| -> bool,
+    wait_keys: || -> bool,
+    copy_file: |str| -> u64,
+    paste_to: |u64| -> bool,
 ) -> WorkerResult needs { Win32Sys } {
     if is_cancelled() { return .Cancelled { card_id: job.card_id } }
     emit_progress(0.25)
@@ -1192,7 +1218,8 @@ pub fn execute_worker_job(
         }
         if is_cancelled() { return .Cancelled { card_id: job.card_id } }
         let dims = (decoded.w, decoded.h)
-        let preview: Option<RgbaImage> = if job.card_id == 0u64 { .None } else { .Some(make_preview_rgba(decoded, 128u32)) }
+        if job.card_id != 0u64 { show_preview(decoded) }
+        if is_cancelled() { return .Cancelled { card_id: job.card_id } }
         emit_progress(0.55)
         let encoded = try {
             encode_image(decoded, target_fmt, job.options)?
@@ -1220,9 +1247,7 @@ pub fn execute_worker_job(
             output_size: out_size
             target_label: OutputFormat.label(target_fmt)
             dims
-            preview_rgba: move preview
-            should_paste: false
-            original_source: move job.source
+            original_source: .None
         }
     }
 
@@ -1230,7 +1255,7 @@ pub fn execute_worker_job(
     let _ = make_dir(job.temp_dir)
     let clean_stem = sanitize_filename_stem(job.stem, job.fallback_unix)
 
-    match job.target {
+    let (path, size, label, dims) = match job.target {
         .None => {
             // Paste as file: write original bytes without re-encoding.
             let ext = if job.source.original_ext.is_empty() {
@@ -1239,31 +1264,19 @@ pub fn execute_worker_job(
                 job.source.original_ext.clone()
             }
             let out_path = join_win_path(job.temp_dir, "$clean_stem.$ext")
-            let raw_copy: Vec<u8> = Vec.with_capacity(job.source.raw_bytes.len())
-            let i: u64 = 0u64
-            while i < job.source.raw_bytes.len() {
-                raw_copy.push(job.source.raw_bytes[i])
-                i += 1u64
-            }
-            let out_size = raw_copy.len()
-            emit_progress(0.75)
-            if !write_file(out_path, raw_copy) {
-                return .Failed { card_id: job.card_id, message: tr_feedback_temp_file(job.lang) }
+            // A missing decoder must never prevent a byte-for-byte file paste.
+            if !job.preview_ready {
+                if (try decode_image(job.source.raw_bytes.view_of(), job.source.input_format)) is .Ok(img) {
+                    show_preview(img)
+                }
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
-            if !clip_write_and_paste(out_path) {
-                return .Failed { card_id: job.card_id, message: tr_feedback_paste(job.lang) }
+            let out_size = job.source.raw_bytes.len()
+            emit_progress(0.75)
+            if !write_file(out_path, job.source.raw_bytes) {
+                return .Failed { card_id: job.card_id, message: tr_feedback_temp_file(job.lang) }
             }
-            .Done {
-                card_id: job.card_id
-                output_path: move out_path
-                output_size: out_size
-                target_label: "File"
-                dims: (0u32, 0u32)
-                preview_rgba: .None
-                should_paste: true
-                original_source: move job.source
-            }
+            (move out_path, out_size, "File", (0u32, 0u32))
         }
         .Some(target_fmt) => {
             let decoded = try {
@@ -1273,7 +1286,8 @@ pub fn execute_worker_job(
             }
             if is_cancelled() { return .Cancelled { card_id: job.card_id } }
             let dims = (decoded.w, decoded.h)
-            let preview = make_preview_rgba(decoded, 128u32)
+            if !job.preview_ready { show_preview(decoded) }
+            if is_cancelled() { return .Cancelled { card_id: job.card_id } }
             emit_progress(0.55)
             let encoded = try {
                 encode_image(decoded, target_fmt, job.options)?
@@ -1287,21 +1301,23 @@ pub fn execute_worker_job(
             if !write_file(out_path, encoded) {
                 return .Failed { card_id: job.card_id, message: tr_feedback_temp_file(job.lang) }
             }
-            if is_cancelled() { return .Cancelled { card_id: job.card_id } }
-            if !clip_write_and_paste(out_path) {
-                return .Failed { card_id: job.card_id, message: tr_feedback_paste(job.lang) }
-            }
-            .Done {
-                card_id: job.card_id
-                output_path: move out_path
-                output_size: out_size
-                target_label: OutputFormat.label(target_fmt)
-                dims
-                preview_rgba: .Some(move preview)
-                should_paste: true
-                original_source: move job.source
-            }
+            (move out_path, out_size, OutputFormat.label(target_fmt), dims)
         }
+    }
+    let card_id = job.card_id
+    if is_cancelled() { return .Cancelled { card_id } }
+    let ready = wait_keys()
+    if is_cancelled() { return .Cancelled { card_id } }
+    let receiver = if ready { copy_file(path) } else { 0u64 }
+    if receiver == 0u64 { return .Failed { card_id, message: tr_feedback_paste(job.lang) } }
+    if is_cancelled() || !paste_to(receiver) {
+        return .ClipboardOnly {
+            card_id, message: tr_feedback_paste(job.lang), path: move path, original: move job.source
+        }
+    }
+    .Done {
+        card_id, output_path: move path, output_size: size, target_label: move label, dims,
+        original_source: .Some(move job.source)
     }
 }
 

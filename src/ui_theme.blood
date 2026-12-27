@@ -787,21 +787,23 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
 
     v.stack("pill_stage", ui.Box { w: .Fill, h: .Fill, style: stage_st }) { mut v =>
         v.stack("pill", ui.Box { w: .Fill, h: .Fill, style: pill_st }) { mut v =>
-            v.canvas_static("fx_c", ui.Size { w: cur_w, h: cur_h }) { mut c =>
-                if dome_a > 0.002 {
-                    paint_double_radial_glow(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, dome_rgb, dome_a * 0.36, dome_a)
-                }
-                if core_a > 0.002 {
-                    paint_radial_fan(mut c, cur_w * 0.5, cur_h + 0.5, cur_w * lerpf(0.42, 0.60, fill), cur_h * lerpf(0.34, 0.74, fill), core_rgb, core_a, 1u64)
-                }
-                if span > 1.0 {
-                    let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
-                    paint_feathered_lip(mut c, cur_w * 0.5, 1.45, top_span, 1.0, top_rgb, top_a, 1.45)
-                } else if top_a > 0.002 {
-                    let clear = c_rgb(top_rgb, 0.0)
-                    let offsets: [f32; 3] = [-2.2, -0.95, 0.3]
-                    let inks: [ui.Color; 3] = [clear, c_rgb(top_rgb, top_a), clear]
-                    paint_round_arc(mut c, cur_h * 0.5, true, 0.88, offsets, inks)
+            if dome_a > 0.002 || core_a > 0.002 || top_a > 0.002 {
+                v.canvas_static("fx_c", ui.Size { w: cur_w, h: cur_h }) { mut c =>
+                    if dome_a > 0.002 {
+                        paint_double_radial_glow(mut c, cur_w * 0.5, cur_h + 3.0, dome_w, dome_h, dome_rgb, dome_a * 0.36, dome_a)
+                    }
+                    if core_a > 0.002 {
+                        paint_radial_fan(mut c, cur_w * 0.5, cur_h + 0.5, cur_w * lerpf(0.42, 0.60, fill), cur_h * lerpf(0.34, 0.74, fill), core_rgb, core_a, 1u64)
+                    }
+                    if span > 1.0 {
+                        let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
+                        paint_feathered_lip(mut c, cur_w * 0.5, 1.45, top_span, 1.0, top_rgb, top_a, 1.45)
+                    } else if top_a > 0.002 {
+                        let clear = c_rgb(top_rgb, 0.0)
+                        let offsets: [f32; 3] = [-2.2, -0.95, 0.3]
+                        let inks: [ui.Color; 3] = [clear, c_rgb(top_rgb, top_a), clear]
+                        paint_round_arc(mut c, cur_h * 0.5, true, 0.88, offsets, inks)
+                    }
                 }
             }
         }

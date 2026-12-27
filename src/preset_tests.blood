@@ -23,7 +23,7 @@ test "preset size limit measures the final bytes and preserves aspect" {
     provide { Win32Sys } {
         let px: Vec<u8> = []
         for i in 0u64..8192u64 { px.push(((i * 79u64 + i / 13u64) % 256u64).to_u8()) }
-        let img = RgbaImage { w: 64u32, h: 32u32, pixels: move px }
+        let img = image.Image { w: 64u32, h: 32u32, pixels: move px }
         let opts = ConvertOptions { quality: 100u8, frame: FrameOptions { limit_kb: 1u32 } }
         let bmp = encode_image(img, .Bmp, opts)?
         assert bmp.len() <= 1024u64

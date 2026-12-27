@@ -19,6 +19,10 @@ static HWND shot_anchor;
 static HWND shot_active;
 static ShotStyle shot_style;
 
+// Only the selector's controls need an offscreen surface. The first one
+// can be created while priming the shortcut or on a cold capture.
+bool pp_win_capture_active(void) { return shot_anchor || shot_active; }
+
 typedef struct ShotTool ShotTool;
 
 typedef enum { SHOT_QUIET, SHOT_HINT, SHOT_SHORTCUTS } ShotHelp;

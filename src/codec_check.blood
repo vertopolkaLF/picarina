@@ -56,7 +56,7 @@ pub fn check_batch(dir: str) -> u8 needs { Win32Sys, std.sys.Fs } {
     update_app(mut state, .ConverterSave, mut cmds)
     for i in 0u64..3u64 {
         let .Some(request) = next_batch_request(mut state.converter) else { return 10u8 }
-        let result = run_worker_request(move request, |_id| false, |_id, _p| ())
+        let result = run_worker_request(move request, |_id| false, |_id, _p| (), |_id, _img| ())
         apply_worker_result(mut state, move result)
     }
     if state.converter.batch.running || state.converter.batch.failed != 1u64 { return 11u8 }
@@ -71,7 +71,7 @@ pub fn check_batch(dir: str) -> u8 needs { Win32Sys, std.sys.Fs } {
     update_app(mut state, .ConverterSave, mut cmds)
     for i in 0u64..3u64 {
         let .Some(request) = next_batch_request(mut state.converter) else { return 15u8 }
-        let result = run_worker_request(move request, |_id| false, |_id, _p| ())
+        let result = run_worker_request(move request, |_id| false, |_id, _p| (), |_id, _img| ())
         apply_worker_result(mut state, move result)
     }
     if state.converter.batch.failed != 1u64 || state.converter.batch.running { return 16u8 }
@@ -107,7 +107,7 @@ pub fn check_batch(dir: str) -> u8 needs { Win32Sys, std.sys.Fs } {
     update_app(mut state, .ConverterSave, mut cmds)
     for i in 0u64..128u64 {
         let .Some(request) = next_batch_request(mut state.converter) else { return 22u8 }
-        apply_worker_result(mut state, run_worker_request(move request, |_id| false, |_id, _p| ()))
+        apply_worker_result(mut state, run_worker_request(move request, |_id| false, |_id, _p| (), |_id, _img| ()))
     }
     if state.converter.batch.failed != 0u64 || state.converter.batch.running { return 23u8 }
     if state.converter.batch.results[127].label != "Series-128.bmp" { return 24u8 }

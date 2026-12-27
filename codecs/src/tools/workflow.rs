@@ -109,7 +109,66 @@ fn fit(img: &RgbaImage, edge: u32) -> RgbaImage {
             edge,
         )
     };
-    image::imageops::thumbnail(img, a, b)
+    if w / a < 8 || h / b < 2 || w > 65535 || h > 65535 {
+        return image::imageops::thumbnail(img, a, b);
+    }
+    // Match image::thumbnail's floating-point boundaries, including odd sizes.
+    let bounds = |i: u32, size: u32, target: u32| {
+        let scale = size as f32 / target as f32;
+        let start = i as f32 * scale;
+        (
+            start.ceil() as usize,
+            ((start + scale).ceil() as u32).min(size) as usize,
+        )
+    };
+    let stride = w as usize * 4;
+    RgbaImage::from_fn(a, b, |x, y| {
+        let (left, right) = bounds(x, w, a);
+        let (top, bottom) = bounds(y, h, b);
+        let n = ((right - left) * (bottom - top)) as u64;
+        let mut sums = [n / 2; 4];
+        for row in img.as_raw()[top * stride..bottom * stride].chunks_exact(stride) {
+            // Each 16-bit lane holds at most 256 samples of one channel.
+            for part in row[left * 4..right * 4].chunks(256 * 8) {
+                let mut pairs = part.chunks_exact(8);
+                let (mut rb, mut ga) = (0u64, 0u64);
+                const MASK: u64 = 0x00ff00ff00ff00ff;
+                for pair in &mut pairs {
+                    let v = u64::from_le_bytes(pair.try_into().unwrap());
+                    rb += v & MASK;
+                    ga += (v >> 8) & MASK;
+                }
+                for (i, v) in [rb, ga].into_iter().enumerate() {
+                    sums[i] += (v & 65535) + ((v >> 32) & 65535);
+                    sums[i + 2] += ((v >> 16) & 65535) + (v >> 48);
+                }
+                for (sum, byte) in sums.iter_mut().zip(pairs.remainder()) {
+                    *sum += *byte as u64;
+                }
+            }
+        }
+        image::Rgba(sums.map(|v| (v / n) as u8))
+    })
+}
+fn thumbnail_png<'a>(
+    img: &RgbaImage,
+    edge: u32,
+    png: Option<&'a [u8]>,
+) -> Res<std::borrow::Cow<'a, [u8]>> {
+    let resized;
+    let thumb = if img.width().max(img.height()) <= edge {
+        if let Some(data) = png {
+            return Ok(std::borrow::Cow::Borrowed(data));
+        }
+        img
+    } else {
+        resized = fit(img, edge);
+        &resized
+    };
+    Ok(std::borrow::Cow::Owned(
+        crate::encode_png(thumb.width(), thumb.height(), thumb)
+            .ok_or(loc::tr_tools_thumb(crate::ui_lang()))?,
+    ))
 }
 fn card(img: &RgbaImage, mut request: Value) -> Res<u32> {
     let thumb = fit(img, 96);
@@ -240,7 +299,7 @@ pub(super) fn workflow(
     let copy = flow["Clipboard"].as_str().unwrap_or("None");
     // Encoding a full-size screenshot dominates CPU time. Share exactly one
     // lossless stream between autosave, clipboard retries and history.
-    let png = if copy == "Image" || (flow["History"] == true && layered_project.is_none()) {
+    let mut png = if copy == "Image" || (flow["History"] == true && layered_project.is_none()) {
         Some(
             crate::encode_png(img.width(), img.height(), img)
                 .ok_or(loc::tr_tools_encode(crate::ui_lang()))?,
@@ -299,10 +358,7 @@ pub(super) fn workflow(
     };
     let mut error = publish(png.as_deref()).err();
     if flow["Thumbnail"] == true {
-        let thumb = fit(
-            img,
-            flow["ThumbnailSize"].as_u64().unwrap_or(320).clamp(1, 8192) as u32,
-        );
+        let edge = flow["ThumbnailSize"].as_u64().unwrap_or(320).clamp(1, 8192) as u32;
         let dir = file
             .as_deref()
             .and_then(Path::parent)
@@ -317,17 +373,19 @@ pub(super) fn workflow(
             dir,
             &format!("{stem}-thumb"),
             "png",
-            &crate::encode_png(thumb.width(), thumb.height(), &thumb)
-                .ok_or(loc::tr_tools_thumb(crate::ui_lang()))?,
+            &thumbnail_png(img, edge, png.as_deref())?,
         )?;
     }
     if let Some(project) = layered_project {
         storage::protect_project(project, prefs)?;
     } else if flow["History"] == true {
-        history(
-            png.as_deref().ok_or(loc::tr_tools_png(crate::ui_lang()))?,
-            prefs,
-        )?
+        let data = if error.is_some() && copy == "Image" {
+            png.as_deref().map(std::borrow::Cow::Borrowed)
+        } else {
+            png.take().map(std::borrow::Cow::Owned)
+        }
+        .ok_or(loc::tr_tools_png(crate::ui_lang()))?;
+        history(data, prefs)?
     }
     // Keep the compressed data only if a retry actually needs it.
     let mut retry = png.filter(|_| error.is_some());
@@ -457,6 +515,85 @@ fn handle_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::borrow::Cow;
+
+    fn legacy_history(png: &[u8]) -> Vec<u8> {
+        let mut bytes = 2i32.to_le_bytes().to_vec();
+        let desc = br#"{"Background":{"Mode":0},"Marks":[]}"#;
+        bytes.push(desc.len() as u8);
+        bytes.extend(desc);
+        bytes.extend((png.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(png);
+        bytes.extend([0; 4]);
+        bytes
+    }
+
+    fn synthetic(w: u32, h: u32) -> RgbaImage {
+        let mut state = 1u32;
+        RgbaImage::from_fn(w, h, |_, _| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            image::Rgba(state.to_le_bytes())
+        })
+    }
+
+    #[test]
+    fn capture_buffers_match_reference() {
+        let source = synthetic(64, 48);
+        let encoded = crate::encode_png(64, 48, &source).unwrap();
+        let reused = thumbnail_png(&source, 64, Some(&encoded)).unwrap();
+        assert_eq!(reused.as_ptr(), encoded.as_ptr());
+        assert_eq!(thumbnail_png(&source, 128, None).unwrap(), encoded);
+        for (w, h, edge) in [(987, 563, 96), (563, 987, 96), (1027, 7, 1), (768, 768, 96)] {
+            let img = synthetic(w, h);
+            let thumb = fit(&img, edge);
+            assert_eq!(thumb, image::imageops::thumbnail(&img, thumb.width(), thumb.height()));
+        }
+        let mut png = vec![127; 1024];
+        let expected = legacy_history(&png);
+        assert_eq!(history_bytes(Cow::Borrowed(&png)), expected);
+        assert_eq!(history_bytes(Cow::Owned(png.clone())), expected);
+        png.reserve(128);
+        let ptr = png.as_ptr();
+        let bytes = history_bytes(Cow::Owned(png));
+        assert_eq!(ptr, bytes.as_ptr());
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    #[ignore = "release benchmark on synthetic 4K RGBA"]
+    fn capture_4k_bench() {
+        use std::{hint::black_box, time::Instant};
+        let img = synthetic(3840, 2160);
+        let png = crate::encode_png(3840, 2160, &img).unwrap();
+        println!("PNG len {} capacity {}", png.len(), png.capacity());
+        for edge in [96, 320] {
+            let baseline = || image::imageops::thumbnail(&img, edge, edge * 9 / 16);
+            assert_eq!(baseline(), fit(&img, edge));
+            let mut times = [Vec::new(), Vec::new()];
+            for i in 0..15 {
+                for k in [i % 2, 1 - i % 2] {
+                    let start = Instant::now();
+                    black_box(if k == 0 { baseline() } else { fit(&img, edge) });
+                    times[k].push(start.elapsed());
+                }
+            }
+            println!("edge {edge} medians {:?}", times.map(|mut t| { t.sort(); t[7] }));
+        }
+        let mut times = [Vec::new(), Vec::new()];
+        for i in 0..15 {
+            for k in [i % 2, 1 - i % 2] {
+                let mut data = Vec::with_capacity(png.capacity());
+                data.extend_from_slice(&png);
+                let start = Instant::now();
+                let result = if k == 0 { legacy_history(&data) } else { history_bytes(Cow::Owned(data)) };
+                times[k].push(start.elapsed());
+                black_box(result);
+            }
+        }
+        println!("history medians {:?}", times.map(|mut t| { t.sort(); t[7] }));
+    }
     #[test]
     fn card_choices_do_not_repeat_save_or_raise_permissions() {
         let p = json!({"Flows":[{"Id":0,"Save":true,"Quick":true,"RunApp":false}]});

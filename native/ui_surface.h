@@ -2,7 +2,7 @@
 #include "blood_paint.h"
 
 // The Blood shell owns each surface for its entire lifetime. Its offscreen
-// viewer controls already have a CPU destination, so use the same scene and
+// viewer and capture controls have a CPU destination, so use the same scene and
 // DirectWrite atlas with a DIB instead of starting a driver for readback.
 // Build.ps1 gives software.c private names alongside the selected GPU backend.
 typedef struct PpRaster PpRaster;
@@ -16,13 +16,18 @@ typedef struct {
 } PpSurface;
 
 extern bool pp_win_viewer_active(void);
+extern bool pp_win_capture_active(void);
 
 static PpSurface *pp_surface_create(const UiWinSurface *surf, uint32_t w, uint32_t h, float scale) {
     PpSurface *s = calloc(1, sizeof(*s));
     if (!s) return NULL;
-    if (surf && surf->kind == UI_WIN_SURFACE_HEADLESS && pp_win_viewer_active())
+    bool panel = surf && surf->kind == UI_WIN_SURFACE_HWND && surf->hwnd &&
+        (GetWindowLongPtrW(surf->hwnd, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == WS_EX_LAYERED;
+    if (panel || (surf && surf->kind == UI_WIN_SURFACE_HEADLESS &&
+        (pp_win_viewer_active() || pp_win_capture_active())))
         s->dib = pp_raster_create(surf, w, h, scale);
-    if (!s->dib) s->device = ui_gpu_create(surf, w, h, scale);
+    // A failed layered attempt is retried with a new DirectComposition HWND.
+    if (!s->dib && !panel) s->device = ui_gpu_create(surf, w, h, scale);
     if (!s->device && !s->dib) {
         free(s);
         return NULL;

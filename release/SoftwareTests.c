@@ -3,6 +3,7 @@
 #include "../native/software.c"
 
 UiText *ui_text_create(float scale) { return (UiText *)(uintptr_t)1; }
+void pp_bind_glyph_output(UiText *t, GlyphInst *output) {}
 void ui_text_destroy(UiText *t) {}
 void ui_text_set_scale(UiText *t, float scale) {}
 void ui_text_begin_frame(UiText *t) {}
@@ -86,6 +87,30 @@ int main(void) {
     }
     quad(g,&q);
     CHECK(!memcmp(expected,g->pixels,sizeof expected));
+
+    // Cards pack tinted images; menus look up the color in the last row.
+    // Both must select the intended cell, with transparent one-pixel gutters.
+    BYTE *sheet = calloc(512*256, 4);
+    CHECK(sheet);
+    for (int y = 1; y <= 48; y++) for (int x = 51; x <= 98; x++) {
+        BYTE *p = sheet + (512*y+x)*4;
+        p[0] = 255;
+        p[3] = 255;
+    }
+    sheet[(512*255+6)*4+1] = 255;
+    CHECK(ui_gpu_upload_image(g, 2, sheet, 512*256*4, 512, 256) == 2);
+    free(sheet);
+    img.rect = (Color){0,0,12,12};
+    img.clip = (Color){0,0,12,12};
+    img.image = 0x40000000u | (1u<<16) | 2u;
+    image_rect(g,&img);
+    CHECK(g->pixels[0] == 0xffff0000u && g->pixels[11*513+11] == 0xffff0000u);
+    img.image = 0x50000000u | (1u<<20) | (6u<<11) | 2u;
+    image_rect(g,&img);
+    CHECK(g->pixels[0] == 0xff00ff00u && g->pixels[11*513+11] == 0xff00ff00u);
+    img.image = 0x40000000u | (99u<<16) | 2u;
+    image_rect(g,&img);
+    CHECK(g->pixels[0] == 0xff00ff00u);
     ui_gpu_destroy(g);
     puts("Software backdrop, channel order, alpha, clipping and gradient tests passed");
     return 0;

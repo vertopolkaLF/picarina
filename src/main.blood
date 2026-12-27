@@ -147,17 +147,16 @@ fn read_clipboard_source(state: view AppState, fallback_unix: u64) -> Option<Ima
     }
 }
 
-fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32), Option<RgbaImage>) needs { Win32Sys } {
-    let decoded_opt: Option<RgbaImage> = try {
-        Option<RgbaImage>.Some(decode_image(src.raw_bytes.view_of(), src.input_format)?)
+fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32), Option<image.Image>) needs { Win32Sys } {
+    let decoded_opt: Option<image.Image> = try {
+        Option<image.Image>.Some(decode_image(src.raw_bytes.view_of(), src.input_format)?)
     } catch {
-        CodecError.UnsupportedFormat { .. } | CodecError.DecodeFailed { .. } | CodecError.EncodeFailed { .. } | CodecError.InvalidSvg | CodecError.EmptyInput => Option<RgbaImage>.None
+        CodecError.UnsupportedFormat { .. } | CodecError.DecodeFailed { .. } | CodecError.EncodeFailed { .. } | CodecError.InvalidSvg | CodecError.EmptyInput => Option<image.Image>.None
     }
     match move decoded_opt {
         .Some(img) => {
             let dims = (img.w, img.h)
-            let prev = make_preview_rgba(img, max_side)
-            (dims, .Some(move prev))
+            (dims, make_preview_rgba(img, max_side))
         }
         .None => ((0u32, 0u32), .None)
     }
@@ -192,12 +191,13 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
         }
         .SelectFormatAndPaste => {
             let target_window = Win32Sys.foreground()
+            if focus_existing_chooser(mut state, target_window) { return }
             let .Some(src) = read_clipboard_source(state, now_unix) else {
                 show_no_image_error(mut state)
                 return
             }
             let (dims, preview) = decode_dims_and_preview(src, 128u32)
-            open_format_chooser_card(mut state, move src, dims, preview, target_window)
+            open_format_chooser_card(mut state, move src, dims, move preview, target_window)
         }
         .PastePreset { id } => {
             let .Some(index) = preset_index(state.config, id) else { return }
@@ -207,24 +207,21 @@ fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win3
                 show_no_image_error(mut state)
                 return
             }
-            let (dims, preview) = decode_dims_and_preview(src, 128u32)
-            start_paste_job(mut state, move src, .Some(format), dims, preview, now_unix, options)
+            start_paste_job(mut state, move src, .Some(format), now_unix, options)
         }
         .PasteAsFormat { format } => {
             let .Some(src) = read_clipboard_source(state, now_unix) else {
                 show_no_image_error(mut state)
                 return
             }
-            let (dims, preview) = decode_dims_and_preview(src, 128u32)
-            start_paste_job(mut state, move src, .Some(format), dims, preview, now_unix)
+            start_paste_job(mut state, move src, .Some(format), now_unix)
         }
         .PasteAsFile => {
             let .Some(src) = read_clipboard_source(state, now_unix) else {
                 show_no_image_error(mut state)
                 return
             }
-            let (dims, preview) = decode_dims_and_preview(src, 128u32)
-            start_paste_job(mut state, move src, .None, dims, preview, now_unix)
+            start_paste_job(mut state, move src, .None, now_unix)
         }
     }
 }
@@ -375,11 +372,7 @@ fn load_converter_source(mut state: AppState, move src: ImageSource) needs { Win
 }
 
 fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs { Win32Sys, std.sys.Fs } {
-    let src_opt: Option<ImageSource> = match state.converter.source {
-        .Some(s) => .Some(ImageSource.clone_src(s))
-        .None => .None
-    }
-    let .Some(src) = src_opt else {
+    let .Some(src) = state.converter.source else {
         state.converter.status_message = tr_feedback_load(state.lang)
         state.converter.status_is_error = true
         return
@@ -430,8 +423,9 @@ fn handle_converter_export(mut state: AppState, copy_to_clipboard: bool) needs {
             state.converter.status_is_error = true
             return
         }
-        OriginCache.record_output(mut state.origin_cache, out_path, src)
         if win32_clipboard_write_file(out_path) {
+            let original = src.clone()
+            remember_paste(mut state, 0u64, out_path, move original)
             state.converter.status_message = tr_feedback_copied(state.lang, ext, stem)
             state.converter.status_is_error = false
         } else {
@@ -454,6 +448,7 @@ fn run_worker_request(
     move request: WorkerRequest,
     cancelled: |u64| -> bool,
     progress: |u64, f32| -> (),
+    show_preview: |u64, image.Image| -> (),
 ) -> WorkerResult needs { Win32Sys, std.sys.Fs } {
     let job = match move request {
         .Card { job } => move job
@@ -479,6 +474,7 @@ fn run_worker_request(
         move job,
         || cancelled(cid),
         |p| { if cid != 0u64 { progress(cid, p) } },
+        |img| show_preview(cid, img),
         |path, data| {
             try {
                 std.sys.Fs.write(path, data)?
@@ -498,12 +494,13 @@ fn run_worker_request(
                 std.sys.IoError { .. } => false
             }
         },
+        || win32_wait_keys_released(2000u32),
         |path| {
-            if !win32_wait_keys_released(2000u32) { return false }
             let receiver = Win32Sys.foreground()
-            if receiver == 0u64 || (target != 0u64 && receiver != target) { return false }
-            win32_clipboard_write_file(path) && Win32Sys.foreground() == receiver && win32_send_ctrl_v()
+            if receiver == 0u64 || (target != 0u64 && receiver != target) { return 0u64 }
+            if win32_clipboard_write_file(path) { receiver } else { 0u64 }
         },
+        |receiver| Win32Sys.foreground() == receiver && win32_send_ctrl_v(),
     )
 }
 
@@ -1293,6 +1290,7 @@ fn sync_settings_host(mut state: AppState, host: u64) {
         state.app_icon_uploaded = false
         state.app_icon_tex = ui.ImageId.none()
         state.postcards_tex = ui.ImageId.none()
+        state.postcards_requested = false
         state.background_tex = ui.ImageId.none()
         state.icons = IconAtlas {}
         state.converter.preview_tex = ui.ImageId.none()
@@ -1315,6 +1313,11 @@ fn sync_settings_host(mut state: AppState, host: u64) {
         for i in 0u64..state.capture_options.editors.len() { state.capture_options.editors[i].focused = false }
     }
     state.settings_host = host
+}
+
+fn needs_postcards(state: view AppState) -> bool {
+    !state.postcards_requested && (state.drag_count > 0u32 ||
+        (state.active_tab == .Convert && state.converter.source is .None && state.converter.batch.paths.is_empty()))
 }
 
 fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
@@ -1351,13 +1354,19 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         if icon_rgba.len() == 64u64 * 64u64 * 4u64 {
             let uploaded = ui.ImageId.none()
             let _ = r.with_window(.Settings) { mut win =>
-                state.postcards_tex = upload_postcards(mut win)
                 uploaded = win.upload_image(icon_rgba.view_of(), 64u64, 64u64)
             }
             state.app_icon_tex = uploaded
             state.app_icon_uploaded = true
             dirty = true
         }
+    }
+    if settings && needs_postcards(state) {
+        let _ = r.with_window(.Settings) { mut win =>
+            state.postcards_requested = true
+            state.postcards_tex = upload_postcards(mut win)
+        }
+        dirty = true
     }
     if settings && !IconAtlas.is_loaded(state.icons) {
         let _ = r.with_window(.Settings) { mut win =>
@@ -1770,6 +1779,10 @@ fn run_ui(mut state: AppState, paint_id: u64) needs { Win32Sys, ui.WindowHost, s
                         let _ = worker_res.try_send(.Progress { card_id: cid, value: p })
                         if wake { Win32Sys.worker_signal() }
                     },
+                    |cid, img| {
+                        let _ = worker_res.try_send(preview_result(cid, img))
+                        if wake { Win32Sys.worker_signal() }
+                    },
                 )
                 let _ = worker_res.try_send(move res)
                 if wake { Win32Sys.worker_signal() }
@@ -1814,7 +1827,9 @@ fn run_ui(mut state: AppState, paint_id: u64) needs { Win32Sys, ui.WindowHost, s
                     .Ok(res) => {
                         // Progress only retargets the card's spring. Its
                         // next tick repaints the actual changed pixels.
-                        if !(res is .Progress { .. }) {
+                        // The thumbnail upload invalidates its card. Neither
+                        // a thumbnail nor a progress sample completes a job.
+                        if !(res is .Progress { .. } | .Preview { .. }) {
                             if state.jobs_in_flight > 0u64 { state.jobs_in_flight -= 1u64 }
                             got_res = true
                         }

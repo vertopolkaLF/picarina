@@ -1,5 +1,8 @@
 // Like the gallery, one viewer owns this state. The OCR thread sees only
 // its own snapshot, even if the user rotates, switches files or closes.
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 #define WM_OCR_READY (WM_APP + 204)
 static const UINT_PTR ocr_timer = 2;
 static const UINT_PTR ocr_progress_timer = 3;
@@ -14,6 +17,7 @@ typedef struct {
     UINT line;
     wchar_t *text;
     OcrCut *cuts;
+    int text_len;
     int letters;
 } OcrWord;
 
@@ -22,7 +26,9 @@ typedef struct {
     UINT w, h;
     BYTE *gray;
     OcrWord *words;
+    OcrCut *cuts_buf;
     int count, capacity;
+    LONG generation;
     bool success;
     unsigned turns;
 } OcrJob;
@@ -30,16 +36,19 @@ typedef struct {
 static struct {
     OcrJob *result;
     void *volatile delivery;
-    bool busy, superseded, whole_words;
+    volatile LONG generation;
+    bool busy, whole_words;
     OcrPosition pressed, anchor, end;
 } ocr = {.pressed.word = -1, .anchor.word = -1};
 
+static inline bool ocr_cancelled(const OcrJob *job) {
+    return InterlockedCompareExchange(&ocr.generation, 0, 0) != job->generation;
+}
+
 static void free_ocr(OcrJob *job) {
     if (!job) return;
-    for (int i = 0; i < job->count; ++i) {
-        free(job->words[i].cuts);
-        free(job->words[i].text);
-    }
+    for (int i = 0; i < job->count; ++i) free(job->words[i].text);
+    free(job->cuts_buf);
     free(job->words);
     free(job->gray);
     free(job);
@@ -47,27 +56,47 @@ static void free_ocr(OcrJob *job) {
 
 static int32_t add_word(void *context, uint32_t line, const float *box, const uint16_t *text, size_t n) {
     OcrJob *job = context;
-    if (!n || n > 65535 || job->count >= 65536) return 0;
+    if (ocr_cancelled(job) || !n || n > 65535 || job->count >= 65536) return 0;
     if (job->count == job->capacity) {
         int capacity = job->capacity ? job->capacity * 2 : 32;
-        OcrWord *words = realloc(job->words, capacity * sizeof(OcrWord));
+        OcrWord *words = realloc(job->words, (size_t)capacity * sizeof(OcrWord));
         if (!words) return 0;
         job->capacity = capacity;
         job->words = words;
     }
-    wchar_t *copy = calloc(n + 1, sizeof(wchar_t));
+    wchar_t *copy = malloc((n + 1) * sizeof(wchar_t));
     if (!copy) return 0;
     memcpy(copy, text, n * sizeof(wchar_t));
+    copy[n] = 0;
     job->words[job->count++] = (OcrWord){
         .left = box[0] / job->w, .top = box[1] / job->h,
-        .right = box[2] / job->w, .bottom = box[3] / job->h, .line = line, .text = copy
+        .right = box[2] / job->w, .bottom = box[3] / job->h,
+        .line = line, .text = copy, .text_len = (int)n
     };
     return 1;
 }
 
+// Glyph advances are no longer needed when column analysis starts.
+typedef struct {
+    int local[768]; // 512 gaps plus two 512-byte contrast arrays.
+    int *heap;
+    size_t capacity;
+} OcrLayoutScratch;
+
+static int *layout_buffer(OcrLayoutScratch *s, size_t bytes) {
+    if (bytes <= sizeof(s->local)) return s->local;
+    if (bytes > s->capacity) {
+        int *p = realloc(s->heap, bytes);
+        if (!p) return NULL;
+        s->heap = p;
+        s->capacity = bytes;
+    }
+    return s->heap;
+}
+
 // Windows OCR supplies only word boxes. Look for low-contrast columns
 // between glyphs in the same bitmap, for both light and dark backgrounds.
-static void refine_cuts(const OcrJob *job, OcrWord *word) {
+static void refine_cuts(const OcrJob *job, OcrWord *word, OcrLayoutScratch *scratch) {
     int left = (int)fmax(0, floor(word->left * job->w));
     // Include one row of background so a solid vertical stroke (l, I)
     // doesn't look like an empty column in a tightly cropped word.
@@ -76,17 +105,34 @@ static void refine_cuts(const OcrJob *job, OcrWord *word) {
     int bottom = (int)fmin(job->h, ceil(word->bottom * job->h) + 1);
     int width = right - left;
     if (!job->gray || width < word->letters * 2 || bottom - top < 3) return;
-    int *gaps = malloc(width * sizeof(int));
+    int *gaps = layout_buffer(scratch, (size_t)width * (sizeof(int) + 2));
     if (!gaps) return;
+    BYTE *col_min = (BYTE *)(gaps + width);
+    BYTE *col_max = col_min + width;
+    const BYTE *row = job->gray + (size_t)top * job->w + left;
+    memcpy(col_min, row, (size_t)width);
+    memcpy(col_max, row, (size_t)width);
+    for (int y = top + 1; y < bottom; ++y) {
+        row += job->w;
+        int x = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+        for (; x + 16 <= width; x += 16) {
+            __m128i v = _mm_loadu_si128((const __m128i *)(row + x));
+            __m128i lo = _mm_loadu_si128((const __m128i *)(col_min + x));
+            __m128i hi = _mm_loadu_si128((const __m128i *)(col_max + x));
+            _mm_storeu_si128((__m128i *)(col_min + x), _mm_min_epu8(lo, v));
+            _mm_storeu_si128((__m128i *)(col_max + x), _mm_max_epu8(hi, v));
+        }
+#endif
+        for (; x < width; ++x) {
+            BYTE v = row[x];
+            if (v < col_min[x]) col_min[x] = v;
+            if (v > col_max[x]) col_max[x] = v;
+        }
+    }
     int count = 0, blank = -1;
     for (int x = 0; x < width; ++x) {
-        int low = 255, high = 0;
-        for (int y = top; y < bottom; ++y) {
-            int v = job->gray[y * job->w + left + x];
-            if (v < low) low = v;
-            if (v > high) high = v;
-        }
-        if (high - low < 24) {
+        if ((int)col_max[x] - (int)col_min[x] < 24) {
             if (blank < 0) blank = x;
         } else if (blank >= 0) {
             if (blank > 0) gaps[count++] = blank + x; // Twice the midpoint.
@@ -104,14 +150,12 @@ static void refine_cuts(const OcrJob *job, OcrWord *word) {
         if (count == word->letters - 1 || fabs(at - expected) < radius)
             cuts[i].fraction = at;
     }
-    free(gaps);
 }
 
-static bool layout_word(const OcrJob *job, OcrWord *word, HDC dc) {
+static void layout_word(const OcrJob *job, OcrWord *word, HDC dc, OcrCut *cuts, OcrLayoutScratch *scratch) {
     const wchar_t *s = word->text;
-    int n = (int)wcslen(s);
-    OcrCut *cuts = word->cuts = calloc(n + 1, sizeof(*cuts));
-    if (!cuts) return false;
+    int n = word->text_len;
+    word->cuts = cuts;
     // Keep UTF-16 pairs, combining marks and joined characters together.
     for (int i = 0; i < n; ++i) {
         WORD type = 0;
@@ -122,29 +166,38 @@ static bool layout_word(const OcrJob *job, OcrWord *word, HDC dc) {
         cuts[word->letters++].offset = i;
     }
     cuts[word->letters] = (OcrCut){n, 1};
-    if (word->letters == 1) return true;
+    if (word->letters == 1) return;
     SIZE extent;
-    int *advances = malloc(n * sizeof(int));
+    int *advances = layout_buffer(scratch, (size_t)n * sizeof(int));
     bool measured = dc && advances && GetTextExtentExPointW(dc, s, n, INT_MAX, NULL, advances, &extent)
                     && extent.cx > 0;
     for (int i = 1; i < word->letters; ++i) {
         cuts[i].fraction = measured ? (double)advances[cuts[i].offset - 1] / extent.cx
                                     : (double)i / word->letters;
     }
-    free(advances);
-    refine_cuts(job, word);
-    return true;
+    refine_cuts(job, word, scratch);
 }
 
 static bool layout_ocr(OcrJob *job) {
     if (!job->count) return true;
+    size_t total_cuts = 0;
+    for (int i = 0; i < job->count; ++i) total_cuts += (size_t)job->words[i].text_len + 1;
+    job->cuts_buf = calloc(total_cuts, sizeof(OcrCut));
+    if (!job->cuts_buf) return false;
     HDC dc = CreateCompatibleDC(NULL);
     HFONT font = CreateFontW(-96, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
                               DEFAULT_PITCH, L"Segoe UI");
     HGDIOBJ old = dc && font ? SelectObject(dc, font) : NULL;
+    OcrLayoutScratch scratch = {0};
+    OcrCut *cursor = job->cuts_buf;
     bool ok = true;
-    for (int i = 0; ok && i < job->count; ++i) ok = layout_word(job, &job->words[i], dc);
+    for (int i = 0; i < job->count; ++i) {
+        if (ocr_cancelled(job)) { ok = false; break; }
+        layout_word(job, &job->words[i], dc, cursor, &scratch);
+        cursor += job->words[i].letters + 1;
+    }
+    free(scratch.heap);
     if (old) SelectObject(dc, old);
     if (font) DeleteObject(font);
     if (dc) DeleteDC(dc);
@@ -153,8 +206,10 @@ static bool layout_ocr(OcrJob *job) {
 
 static DWORD WINAPI run_ocr(void *data) {
     OcrJob *job = data;
-    job->success = pp_viewer_ocr(job->gray, job->w, job->h, job, add_word);
-    if (job->success) job->success = layout_ocr(job);
+    if (!ocr_cancelled(job)) {
+        job->success = pp_viewer_ocr(job->gray, job->w, job->h, job, add_word);
+        if (job->success) job->success = !ocr_cancelled(job) && layout_ocr(job);
+    }
     free(job->gray);
     job->gray = NULL;
     HWND hwnd = job->hwnd;
@@ -177,7 +232,7 @@ static void schedule_ocr(HWND hwnd, Picture *pic) {
     free_ocr(ocr.result);
     ocr.result = NULL;
     ocr.anchor.word = -1;
-    ocr.superseded = ocr.busy;
+    InterlockedIncrement(&ocr.generation);
     pic->bar.ocr = NULL;
     if (gif_playing(pic)) {
         KillTimer(hwnd, ocr_timer);
@@ -195,46 +250,147 @@ static inline BYTE viewer_luma(const BYTE *p, bool white_background) {
     return (BYTE)(white_background ? 255 - (255 - v) * p[3] / 255 : v);
 }
 
+#if defined(__SSE2__) || defined(_M_X64)
+static inline __m128i viewer_luma_4px(__m128i v, __m128i zero, __m128i weights) {
+    __m128i lo = _mm_madd_epi16(_mm_unpacklo_epi8(v, zero), weights);
+    __m128i hi = _mm_madd_epi16(_mm_unpackhi_epi8(v, zero), weights);
+    __m128i bg = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(lo), _mm_castsi128_ps(hi), _MM_SHUFFLE(2, 0, 2, 0)));
+    __m128i r = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(lo), _mm_castsi128_ps(hi), _MM_SHUFFLE(3, 1, 3, 1)));
+    return _mm_srli_epi32(_mm_add_epi32(bg, r), 8);
+}
+#endif
+
+static void gray_bgra(BYTE *dst, const BYTE *src, size_t count, bool white) {
+    size_t i = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i weights = _mm_set_epi16(0, 77, 150, 29, 0, 77, 150, 29);
+    const __m128i opaque = _mm_set1_epi32(255);
+    for (; i + 16 <= count; i += 16, src += 64, dst += 16) {
+        __m128i v0 = _mm_loadu_si128((const __m128i *)src);
+        __m128i v1 = _mm_loadu_si128((const __m128i *)(src + 16));
+        __m128i v2 = _mm_loadu_si128((const __m128i *)(src + 32));
+        __m128i v3 = _mm_loadu_si128((const __m128i *)(src + 48));
+        __m128i all = _mm_and_si128(_mm_and_si128(v0, v1), _mm_and_si128(v2, v3));
+        if (!white || _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpeq_epi32(_mm_srli_epi32(all, 24), opaque))) == 15) {
+            __m128i a = viewer_luma_4px(v0, zero, weights);
+            __m128i b = viewer_luma_4px(v1, zero, weights);
+            __m128i c = viewer_luma_4px(v2, zero, weights);
+            __m128i d = viewer_luma_4px(v3, zero, weights);
+            _mm_storeu_si128((__m128i *)dst, _mm_packus_epi16(_mm_packs_epi32(a, b), _mm_packs_epi32(c, d)));
+        } else {
+            for (int j = 0; j < 16; ++j) dst[j] = viewer_luma(src + 4 * j, true);
+        }
+    }
+#endif
+    for (; i < count; ++i, src += 4) *dst++ = viewer_luma(src, white);
+}
+
 static BYTE *viewer_gray(const Picture *pic, UINT *w, UINT *h, bool white_background) {
     UINT longest = pic->w > pic->h ? pic->w : pic->h;
     double scale = fmin(1, 4096.0 / longest);
     UINT width = (UINT)fmax(1, round(pic->w * scale));
     UINT height = (UINT)fmax(1, round(pic->h * scale));
-    BYTE *gray = malloc(width * height);
+    size_t count = (size_t)width * height;
+    BYTE *gray = malloc(count);
     if (!gray) return NULL;
     // OCR uses the displayed pixels. A QR code often has black modules on
     // transparent paper, so give it a white background. Limit each snapshot to 16 MiB.
     *w = width;
     *h = height;
-    if (pic->blocks && white_background && width == pic->w && height == pic->h) {
-        // Decode sequentially instead of looking up a packed offset per pixel.
-        BYTE block[4 * PIXEL_BLOCK];
-        UINT count = width * height;
-        for (UINT i = 0; i < count; i += PIXEL_BLOCK) {
-            UINT n = count - i < PIXEL_BLOCK ? count - i : PIXEL_BLOCK;
-            UINT tag = pic->blocks[i / PIXEL_BLOCK];
-            const BYTE *p = pic->pixels + 4 * i;
-            if (tag) {
-                memcpy(block, p, 4 * n);
-                restore_colors(pic, tag, block, n);
-                p = block;
+    if (width == pic->w && height == pic->h) {
+        if (!white_background) {
+            gray_bgra(gray, pic->pixels, count, false);
+            return gray;
+        }
+        if (pic->blocks) {
+            // Decode sequentially instead of looking up a packed offset per pixel.
+            BYTE block[4 * PIXEL_BLOCK];
+            for (size_t i = 0; i < count; i += PIXEL_BLOCK) {
+                UINT n = count - i < PIXEL_BLOCK ? (UINT)(count - i) : PIXEL_BLOCK;
+                UINT tag = pic->blocks[i / PIXEL_BLOCK];
+                const BYTE *p = pic->pixels + 4 * i;
+                if (!tag) {
+                    gray_bgra(gray + i, p, n, false);
+                } else {
+                    memcpy(block, p, 4 * n);
+                    restore_colors(pic, tag, block, n);
+                    for (UINT j = 0; j < n; ++j) gray[i + j] = viewer_luma(block + 4 * j, true);
+                }
             }
-            for (UINT j = 0; j < n; ++j) gray[i + j] = viewer_luma(p + 4 * j, true);
+            return gray;
+        }
+        if (!pic->source) {
+            gray_bgra(gray, pic->pixels, count, true);
+            return gray;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            DWORD original;
+            const BYTE *p = pic->pixels + 4 * i;
+            if (p[3] && p[3] != 255) {
+                original = original_bgra(pic, (UINT)i);
+                p = (const BYTE *)&original;
+            }
+            gray[i] = viewer_luma(p, true);
         }
         return gray;
     }
-    for (UINT y = 0; y < height; ++y) {
-        UINT sy = (UINT)((y + 0.5) * pic->h / height);
-        const BYTE *row = pic->pixels + 4 * sy * pic->w;
-        for (UINT x = 0; x < width; ++x) {
-            UINT sx = pic->w == width ? x : (UINT)((x + 0.5) * pic->w / width);
-            DWORD original;
-            const BYTE *p = row + 4 * sx;
-            if (white_background && pic->source && p[3] && p[3] != 255) {
-                original = original_bgra(pic, sy * pic->w + sx);
-                p = (const BYTE *)&original;
+
+    // Precompute horizontal sample coordinates once instead of per pixel.
+    UINT sx_map[4096]; // Width is capped by the snapshot scale.
+    for (UINT x = 0; x < width; ++x)
+        sx_map[x] = pic->w == width ? x : (UINT)((x + 0.5) * pic->w / width);
+
+    if (!white_background) {
+#if defined(__SSE2__) || defined(_M_X64)
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i weights = _mm_set_epi16(0, 77, 150, 29, 0, 77, 150, 29);
+#endif
+        for (UINT y = 0; y < height; ++y) {
+            UINT sy = (UINT)((y + 0.5) * pic->h / height);
+            const BYTE *row = pic->pixels + (size_t)sy * pic->w * 4;
+            BYTE *dst = gray + (size_t)y * width;
+            UINT x = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+            for (; x + 8 <= width; x += 8) {
+                __m128i v0 = _mm_set_epi32((int)read_bgra(row + 4 * (size_t)sx_map[x + 3]),
+                                           (int)read_bgra(row + 4 * (size_t)sx_map[x + 2]),
+                                           (int)read_bgra(row + 4 * (size_t)sx_map[x + 1]),
+                                           (int)read_bgra(row + 4 * (size_t)sx_map[x]));
+                __m128i v1 = _mm_set_epi32((int)read_bgra(row + 4 * (size_t)sx_map[x + 7]),
+                                           (int)read_bgra(row + 4 * (size_t)sx_map[x + 6]),
+                                           (int)read_bgra(row + 4 * (size_t)sx_map[x + 5]),
+                                           (int)read_bgra(row + 4 * (size_t)sx_map[x + 4]));
+                __m128i a = viewer_luma_4px(v0, zero, weights);
+                __m128i b = viewer_luma_4px(v1, zero, weights);
+                _mm_storel_epi64((__m128i *)(dst + x), _mm_packus_epi16(_mm_packs_epi32(a, b), zero));
             }
-            gray[y * width + x] = viewer_luma(p, white_background);
+#endif
+            for (; x < width; ++x) dst[x] = viewer_luma(row + 4 * (size_t)sx_map[x], false);
+        }
+    } else if (!pic->source) {
+        for (UINT y = 0; y < height; ++y) {
+            UINT sy = (UINT)((y + 0.5) * pic->h / height);
+            const BYTE *row = pic->pixels + (size_t)sy * pic->w * 4;
+            BYTE *dst = gray + (size_t)y * width;
+            for (UINT x = 0; x < width; ++x)
+                dst[x] = viewer_luma(row + 4 * (size_t)sx_map[x], true);
+        }
+    } else {
+        for (UINT y = 0; y < height; ++y) {
+            UINT sy = (UINT)((y + 0.5) * pic->h / height);
+            const BYTE *row = pic->pixels + (size_t)sy * pic->w * 4;
+            BYTE *dst = gray + (size_t)y * width;
+            for (UINT x = 0; x < width; ++x) {
+                UINT sx = sx_map[x];
+                DWORD original;
+                const BYTE *p = row + 4 * (size_t)sx;
+                if (p[3] && p[3] != 255) {
+                    original = original_bgra(pic, sy * pic->w + sx);
+                    p = (const BYTE *)&original;
+                }
+                dst[x] = viewer_luma(p, true);
+            }
         }
     }
     return gray;
@@ -246,6 +402,7 @@ static void start_ocr(HWND hwnd, Picture *pic) {
     OcrJob *job = calloc(1, sizeof(*job));
     if (!job) goto failed;
     job->hwnd = hwnd;
+    job->generation = InterlockedCompareExchange(&ocr.generation, 0, 0);
     job->gray = viewer_gray(pic, &job->w, &job->h, false);
     if (!job->gray) goto failed;
     HANDLE thread = CreateThread(NULL, 0, run_ocr, job, 0, NULL);
@@ -266,7 +423,7 @@ static void finish_ocr(HWND hwnd, Picture *pic) {
     KillTimer(hwnd, ocr_progress_timer);
     ocr.busy = false;
     const PpLang lang = pp_ui_lang();
-    if (ocr.superseded) {
+    if (ocr_cancelled(job)) {
         free_ocr(job);
         schedule_ocr(hwnd, pic);
     } else if (!job->success) {
