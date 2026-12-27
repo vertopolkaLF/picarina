@@ -18,8 +18,12 @@ pub fn search_fold(s: str) -> str {
     out.finish()
 }
 
-pub fn settings_language_choice(raw: str) -> str {
-    normalized_language(raw)
+fn settings_language_label(lang: UiLang, code: str) -> str {
+    match code {
+        "auto" => tr_settings_general_language_system(lang)
+        "ru" => tr_settings_general_language_ru(lang)
+        _ => tr_settings_general_language_en(lang)
+    }
 }
 
 pub fn settings_action_label(lang: UiLang, action: HotkeyAction) -> str {

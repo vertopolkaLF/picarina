@@ -1468,7 +1468,7 @@ test "settings search opens from every tab, focuses input and navigates by keybo
     scene.close()
 }
 
-test "sidebar search and hotkey actions match the visible shortcut button height" {
+test "sidebar search reveals the standard button on hover without moving the target" {
     let st = AppState.new(default_config())
     st.active_tab = .Hotkeys
     let layout = ui.key("settings_root").child("layout")
@@ -1484,7 +1484,7 @@ test "sidebar search and hotkey actions match the visible shortcut button height
         let sh = ui.FakeShell {}
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
         let .Some(normal) = scene.rect_of(shortcut.child("pill_stage").child("pill")) else { assert false; return }
-        for id in [search, actions.child("hk_ed_0"), actions.child("hk_dl_0")] {
+        for id in [actions.child("hk_ed_0"), actions.child("hk_dl_0")] {
             let .Some(face) = scene.rect_of(id.child("pill_stage").child("pill")) else { assert false; return }
             assert face.w == normal.h && face.h == normal.h
         }
@@ -1495,6 +1495,33 @@ test "sidebar search and hotkey actions match the visible shortcut button height
         let .Some(close) = scene.rect_of(controls.child("wc_cls")) else { assert false; return }
         assert button.y == close.y && button.h == close.h && button.y + button.h <= nav.y
         assert scene.rect_of(sidebar.child("nav").child("search")) is .None
+        let surface = search.child("surface")
+        assert scene.rect_of(surface) is .None
+        let x = button.x + button.w * 0.5
+        let y = button.y + button.h * 0.5
+        let lens = search.child("face").child("icon")
+        let .Some(rest) = scene.rect_of(lens) else { assert false; return }
+        assert rest.w == 14.0 && rest.h == 14.0
+        assert rest.x + rest.w * 0.5 == x && rest.y + rest.h * 0.5 == y
+        settings_input(mut scene, mut st, .Move { x, y })
+        for i in 1u64..20u64 {
+            settings_input(mut scene, mut st, .Tick { now_ns: i * 16_000_000u64 })
+        }
+        let .Some(face) = scene.rect_of(surface.child("pill_stage").child("pill")) else { assert false; return }
+        assert face.w == normal.h && face.h == normal.h
+        assert face.x + face.w * 0.5 == x && face.y + face.h * 0.5 == y
+        let .Some(hot) = scene.rect_of(lens) else { assert false; return }
+        assert hot.w > rest.w && hot.h == hot.w
+        assert std.f32.abs(hot.x + hot.w * 0.5 - x) < 0.01
+        assert std.f32.abs(hot.y + hot.h * 0.5 - y) < 0.01
+        assert scene.rect_of(surface.child("halo_anc")) is .Some(_)
+        settings_input(mut scene, mut st, .Move { x: 2.0, y: 2.0 })
+        for i in 20u64..42u64 {
+            settings_input(mut scene, mut st, .Tick { now_ns: i * 16_000_000u64 })
+        }
+        assert scene.rect_of(surface) is .None && !st.search.open
+        let .Some(idle) = scene.rect_of(search) else { assert false; return }
+        assert idle.x == button.x && idle.y == button.y && idle.w == button.w && idle.h == button.h
         scene.close()
     }
 }
@@ -2086,7 +2113,7 @@ test "Russian screenshot actions and filenames survive the narrow notification l
     scene.close()
 }
 
-test "settings language buttons fit 740x520 and dispatch persistent choices" {
+test "language select fits the General row, supports keyboard and pointer input and persists choices" {
     let st = AppState.new(default_config())
     st.system_ru = true
 
@@ -2099,18 +2126,45 @@ test "settings language buttons fit 740x520 and dispatch persistent choices" {
     assert st.search_editor.text.value == "ЯзЫк"
     settings_input(mut scene, mut st, .Key { key: .Enter })
     assert st.active_tab == .General && !st.search.open
-    let row = settings_content_body_id().child("sec_behavior").child("behavior_card").child("row_lang").child("lang_opts")
-    for code in ["ru", "en", "auto"] {
-        let .Some(hit) = scene.rect_of(row.child("lang_$code")) else { assert false; return }
-        assert hit.w >= 52.0 && hit.x > 0.0 && hit.x + hit.w <= 740.0
-        assert hit.y > 0.0 && hit.y + hit.h <= 520.0
+    let row = settings_content_body_id().child("sec_behavior").child("behavior_card").child("row_lang")
+    let trigger = row.child("select")
+    let menu = ui.key("settings_root").child("capture_picker").child("place").child("menu")
+    let items = menu.child("viewport").child("items")
+    for choice in [("ru", 2u64), ("en", 1u64), ("auto", 0u64)] {
+        let (code, index) = choice
+        let .Some(hit) = scene.rect_of(trigger) else { assert false; return }
+        let .Some(sub) = scene.rect_of(row.child("labels").child("sub")) else { assert false; return }
+        assert hit.h == CHOICE_H && sub.x + sub.w <= hit.x && hit.x + hit.w <= 740.0
+        assert hit.y <= sub.y && hit.y + hit.h <= 520.0
         st.pending_language = false
         st.pending_config_save = false
-        settings_input(mut scene, mut st, .Activate { id: row.child("lang_$code") })
+        open_capture_list(mut scene, mut st, trigger)
+        assert scene.rect_of(menu.child("track")) is .None
+        let .Some(option) = scene.rect_of(items.child("item_$index")) else { assert false; return }
+        if code == "ru" {
+            settings_input(mut scene, mut st, .Key { key: .Down })
+            settings_input(mut scene, mut st, .Key { key: .Enter })
+        } else {
+            settings_input(mut scene, mut st, .Down { x: option.x + 18.0, y: option.y + 15.0 })
+            settings_input(mut scene, mut st, .Up { x: option.x + 18.0, y: option.y + 15.0 })
+        }
         assert st.config.language == code && st.pending_language && st.pending_config_save
         assert st.lang == resolve_language(code, true)
         assert import_config_json(export_config_json(st.config))?.language == code
+        assert !st.capture_options.pending_write && !st.capture_options.ready
+        capture_frame(mut scene, mut st, 300u64)
+        capture_frame(mut scene, mut st, 520u64)
+        assert st.capture_options.picker is .None && scene.rect_of(trigger) == .Some(hit)
     }
+    st.pending_language = false
+    st.pending_config_save = false
+    open_capture_list(mut scene, mut st, trigger)
+    settings_input(mut scene, mut st, .Key { key: .Down })
+    settings_input(mut scene, mut st, .Key { key: .Escape })
+    capture_frame(mut scene, mut st, 300u64)
+    capture_frame(mut scene, mut st, 520u64)
+    assert st.capture_options.picker is .None && st.config.language == "auto"
+    assert !st.pending_language && !st.pending_config_save
     scene.close()
 }
 

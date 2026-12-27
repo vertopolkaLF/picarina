@@ -105,6 +105,40 @@ test "colored wave fills the lower left and fades diagonally on both layouts" {
     }
 }
 
+test "the moving surface leaves gaps between sparse highlights" {
+    provide { Win32Sys } {
+        let n = 240u64 * 800u64 * 4u64
+        let pixels = std.buf.filled<u8>(n, 0u8)
+        for phase in [0u32, 8000u32, 16000u32, 24000u32] {
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 240u32, 800u32, 1.25, 190.0, SHEET_GAP, phase) == 1i32
+            // Count 12px squares of clear sky and of bright points within
+            // the lower left field, excluding the footer and the sheet.
+            let dark = 0u64
+            let lit = 0u64
+            for tile in 0u64..320u64 {
+                let x = (tile % 16u64) * 12u64
+                let y = 528u64 + (tile / 16u64) * 12u64
+                let peak = 0u8
+                for row in 0u64..12u64 {
+                    let start = ((y + row) * 240u64 + x) * 4u64
+                    for col in 0u64..12u64 {
+                        let offset = start + col * 4u64
+                        let r = pixels.get(offset)
+                        let b = pixels.get(offset + 2u64)
+                        if r > peak { peak = r }
+                        if b > peak { peak = b }
+                    }
+                }
+                if peak <= 60u8 { dark += 1u64 }
+                if peak > 150u8 { lit += 1u64 }
+            }
+            // At least 10% clear sky. Keep a visible highlight even in the
+            // quietest phase, but never light up more than a third of the area.
+            assert dark >= 32u64 && lit >= 8u64 && lit <= 106u64
+        }
+    }
+}
+
 test "sheet backing stays flat across animation frames and leaves rounded corners exposed" {
     provide { Win32Sys } {
         let n = 321u64 * 241u64 * 4u64

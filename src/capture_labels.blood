@@ -222,9 +222,10 @@ fn capture_visible_value(lang: UiLang, key: str, raw: str) -> str {
     capture_label(lang, capture_display(key, raw))
 }
 
-fn capture_picker_caption(lang: UiLang, c: view CaptureOptions, menu: view CapturePicker, i: u64) -> str {
-    if menu.workflow { return menu.choices[i].clone() }
-    let key = c.fields[menu.index].key
+fn capture_picker_caption(lang: UiLang, c: view CaptureOptions, menu: view SettingsPicker, i: u64) -> str {
+    if menu.target is .Language { return settings_language_label(lang, menu.choices[i]) }
+    let .Field { index } = menu.target else { return menu.choices[i].clone() }
+    let key = c.fields[index].key
     if key == "Pattern" || (i > 0u64 && capture_is_named_choice(key)) { return menu.choices[i].clone() }
     capture_label(lang, menu.choices[i])
 }

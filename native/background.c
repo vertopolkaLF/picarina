@@ -32,8 +32,8 @@ int32_t pp_wave_valid(uint32_t w, uint32_t h, const PpWave *wave) {
            wave->margin >= 0 && wave->margin <= 16384;
 }
 
-// R8 indices 1..31 hold the ambient gradient. Four 56-step ramps let
-// neighboring points carry different hues even at the same intensity.
+// One continuous sRGB ramp for the sky and the dots. Only the brightest
+// points reach the rose highlight. Index zero is the flat sheet backing.
 static uint32_t palette[256];
 static atomic_int palette_ready = 0;
 
@@ -50,13 +50,16 @@ const uint8_t *pp_wave_palette(void) {
     if (atomic_load(&palette_ready) == 2) return (const uint8_t *)palette;
     int expected = 0;
     if (atomic_compare_exchange_strong(&palette_ready, &expected, 1)) {
-        const unsigned hues[] = {0xff619b, 0xd883fc, 0xff99c5, 0x9c99ff};
+        static const struct { unsigned level, rgb; } stops[] = {
+            {1,   0x090810}, {44,  0x2e213e}, {112, 0x684e78},
+            {186, 0xb16b91}, {255, 0xe89bb7}
+        };
         palette[0] = 0xff191211;
-        for (unsigned i = 1; i < 32; ++i)
-            palette[i] = blend_ink(0x090810, 0x38204d, i - 1, 30);
-        for (unsigned k = 0; k < 4; ++k)
-            for (unsigned i = 0; i < 56; ++i)
-                palette[32 + k * 56 + i] = blend_ink(0x100b1d, hues[k], i, 55);
+        for (unsigned k = 1; k < sizeof(stops) / sizeof(stops[0]); ++k) {
+            unsigned lo = stops[k-1].level, hi = stops[k].level;
+            for (unsigned i = lo; i <= hi; ++i)
+                palette[i] = blend_ink(stops[k-1].rgb, stops[k].rgb, i - lo, hi - lo);
+        }
         atomic_store(&palette_ready, 2);
     } else {
         while (atomic_load(&palette_ready) != 2) {}
@@ -65,7 +68,7 @@ const uint8_t *pp_wave_palette(void) {
 }
 
 static float wave_extent(int h, float scale) {
-    return fminf(510.f, .63f * h / scale);
+    return fminf(590.f, .73f * h / scale);
 }
 
 static void wave_columns(PpWaveAxis *cols, int w, const PpWave *wave) {
@@ -73,9 +76,9 @@ static void wave_columns(PpWaveAxis *cols, int w, const PpWave *wave) {
     float drift = .6f * sinf(q);
     for (int x = 0; x < w; ++x) {
         float u = (x + .5f) / wave->scale;
-        float a = .026f * u - 2.f * q + drift;
-        float b = -.038f * u + 3.f * q + 1.2f;
-        float c = .054f * u + 4.f * q - drift;
+        float a = WAVE_AX * u - 2.f * q + drift;
+        float b = WAVE_BX * u + 3.f * q + 1.2f;
+        float c = WAVE_CX * u + 4.f * q - drift;
         cols[x] = (PpWaveAxis){u, 1.f, sinf(a), cosf(a), sinf(b), cosf(b), sinf(c), cosf(c)};
     }
 }
@@ -89,12 +92,11 @@ static PpWaveRow wave_geometry(int y, int w, int h, const PpWave *wave) {
     float inset = gap >= 0 && gap < radius ? radius - sqrtf(gap * (2 * radius - gap)) : 0.f;
     float left = wave->sidebar * wave->scale;
     float d = (h - py) / wave->scale;
-    float a = .027f * d - 1.f, b = .019f * d, c = .049f * d;
-    float fade = .22f + .78f * wave_clamp((d - 21.f) / 30.f);
+    float a = WAVE_AY * d - 1.f, b = WAVE_BY * d, c = WAVE_CY * d;
     // Let the raised parts cross behind the last navigation items, with
     // enough contrast left for their labels on the shorter layout.
     float nav_end = h < 580.f * wave->scale ? 316.f : 371.f;
-    fade *= .66f + .34f * wave_clamp((py / wave->scale - nav_end) / 46.f);
+    float fade = .66f + .34f * wave_clamp((py / wave->scale - nav_end) / 46.f);
     return (PpWaveRow){
         .axis = {d, fade, sinf(a), cosf(a), sinf(b), cosf(b), sinf(c), cosf(c)},
         .start = gap < 0 ? w : (int)(left + inset + 1.5f),

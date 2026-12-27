@@ -22,11 +22,17 @@ struct CaptureData {
     recipes: Vec<str> = []
 }
 
-struct CapturePicker {
-    index: u64
+@derive(Copy)
+enum PickerTarget {
+    Field { index: u64 }
+    Workflow
+    Language
+}
+
+struct SettingsPicker {
+    target: PickerTarget
     choices: Vec<str>
     selected: Option<u64> = .None
-    workflow: bool = false
 }
 
 struct CaptureList {
@@ -106,7 +112,7 @@ pub struct CaptureOptions {
     fields: Vec<CaptureField> = []
     editors: Vec<InputEditor> = []
     offset: Option<f32> = .None
-    picker: Option<CapturePicker> = .None
+    picker: Option<SettingsPicker> = .None
     list: CaptureList = CaptureList {}
     // Uncommitted text lives only in its editor. The data model can be
     // persisted at any time without including a partially typed value.
@@ -318,47 +324,48 @@ fn capture_picker(mut c: CaptureOptions, index: u64, move choices: Vec<str>) {
         for i in 0u64..choices.len() { if i == 0u64 && capture_is_named_choice(key) && !capture_value(c, key).is_empty() { continue }
             if choices[i] == display { selected = .Some(i); break } }
     }
-    c.picker = .Some(CapturePicker { index, choices: move choices, selected })
+    c.picker = .Some(SettingsPicker { target: .Field { index }, choices: move choices, selected })
 }
 
 fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
     let picker = std.mem.replace(mut c.picker, .None)
     let .Some(p) = picker else { return false }
     if item >= p.choices.len() { return false }
-    if p.workflow {
-        c.profile = item + 1u64
-        capture_page(mut c, 2u64)
-    } else {
-        capture_pick_field(mut c, p, item)
+    match p.target {
+        .Workflow => {
+            c.profile = item + 1u64
+            capture_page(mut c, 2u64)
+        }
+        .Field { index } => capture_pick_field(mut c, index, item, p.choices[item])
+        .Language => return false
     }
     c.picker = .Some(move p)
     return_capture_list(mut c, item)
     false
 }
 
-fn capture_pick_field(mut c: CaptureOptions, p: view CapturePicker, item: u64) {
-    let key = c.fields[p.index].key.clone()
-    let raw = p.choices[item].clone()
+fn capture_pick_field(mut c: CaptureOptions, index: u64, item: u64, raw: str) {
+    let key = c.fields[index].key.clone()
     if key == "Pattern" {
-        let i = capture_editor(mut c, p.index)
+        let i = capture_editor(mut c, index)
         let _ = c.editors[i].text.paste(raw)
         let updated = c.editors[i].text.value.clone()
-        capture_set(mut c, p.index, updated)
+        capture_set(mut c, index, updated)
     } else if key == "RecordingSource" {
-        capture_set(mut c, p.index, if item == 1u64 { "window" } else { "area" })
+        capture_set(mut c, index, if item == 1u64 { "window" } else { "area" })
     } else if key == "VideoCodec" {
-        capture_set(mut c, p.index, if item == 1u64 { "hevc" } else { "h264" })
+        capture_set(mut c, index, if item == 1u64 { "hevc" } else { "h264" })
     } else if key == "Resolution" {
         let values: Vec<str> = ["native", "1080p", "4k"]
-        capture_set(mut c, p.index, values[item].clone())
+        capture_set(mut c, index, values[item].clone())
     } else if key == "AudioMode" {
         let values: Vec<str> = ["none", "system", "mic", "both"]
-        capture_set(mut c, p.index, values[item].clone())
+        capture_set(mut c, index, values[item].clone())
     } else if key == "OcrScale" {
-        capture_set(mut c, p.index, "$item")
+        capture_set(mut c, index, "$item")
     } else if item == 0u64 && (key == "Recipe" || key == "OcrLanguage" || key == "Audio" || (key == "Format" && c.page == 2u64)) {
-        capture_set(mut c, p.index, "")
-    } else { capture_set(mut c, p.index, raw) }
+        capture_set(mut c, index, "")
+    } else { capture_set(mut c, index, raw) }
 }
 
 fn capture_profile_title(f: view CaptureFlow) -> str {
@@ -402,7 +409,7 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction, lang: UiLang = .
             if field is .Some(index) { return capture_action(mut c, .Edit { index }) }
             let labels: Vec<str> = []
             for i in 1u64..c.data.flows.len() { labels.push(capture_profile_title(c.data.flows[i])) }
-            c.picker = .Some(CapturePicker { choices: move labels, index: 0u64, selected: .Some(c.profile - 1u64), workflow: true })
+            c.picker = .Some(SettingsPicker { target: .Workflow, choices: move labels, selected: .Some(c.profile - 1u64) })
             return false
         }
         .New { duplicate } => {

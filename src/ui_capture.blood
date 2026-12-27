@@ -84,10 +84,16 @@ fn capture_choice_label(key: str, raw: str) -> str {
     raw.clone()
 }
 
-fn capture_dropdown(state: view AppState, mut v: ui.View<Msg>, label: str, width: f32, field: Option<u64>) {
+fn settings_dropdown(state: view AppState, mut v: ui.View<Msg>, label: str, width: f32, target: PickerTarget) {
     let trigger = v.scope_id().child("select")
-    let open = state.capture_options.picker is .Some(_) && state.capture_options.list.anchor is .Some(_) && state.capture_options.list.trigger == trigger
-    draw_select(mut v, state.btn_fx, state.icons, label, width, open, .CaptureOption { action: .Open { trigger, field } })
+    let c = state.capture_options
+    let open = c.picker is .Some(_) && c.list.anchor is .Some(_) && c.list.trigger == trigger
+    let msg: Msg = match target {
+        .Language => .OpenLanguagePicker { trigger }
+        .Field { index } => .CaptureOption { action: .Open { trigger, field: .Some(index) } }
+        .Workflow => .CaptureOption { action: .Open { trigger, field: .None } }
+    }
+    draw_select(mut v, state.btn_fx, state.icons, label, width, open, move msg)
 }
 
 fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
@@ -108,7 +114,7 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
         match f.kind {
             .Switch => draw_pill_switch(mut v, state.btn_fx, "switch", value == "true", .CaptureOption { action })
             .Number => settings_stepper(mut v, state, "number", capture_stepper(state.lang, f), .Capture { index }, value, c.editors)
-            .Choice => capture_dropdown(state, mut v, capture_choice_label(f.key, capture_visible_value(state.lang, f.key, value)), std.num.min<f32>(width, 198.0), .Some(index))
+            .Choice => settings_dropdown(state, mut v, capture_choice_label(f.key, capture_visible_value(state.lang, f.key, value)), std.num.min<f32>(width, 198.0), .Field { index })
             .Color => {
                 let color = parse_hex_rgb(value) ?? 0u32
                 v.row("color", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
@@ -156,7 +162,7 @@ fn draw_capture_options(state: view AppState, mut v: ui.View<Msg>) {
     if c.page == 2u64 {
         v.row("workflows", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             let room = settings_group_width(v.width()) - 238.0
-            capture_dropdown(state, mut v, capture_profile_title(c.data.flows[c.profile]), room, .None)
+            settings_dropdown(state, mut v, capture_profile_title(c.data.flows[c.profile]), room, .Workflow)
             v.spacer("push", .Fill, .Fixed { pt: 1.0 })
             draw_btn_secondary(mut v, state.btn_fx, "new", tr_capture_other_new(state.lang), .CaptureOption { action: .New { duplicate: false } })
             draw_btn_secondary(mut v, state.btn_fx, "duplicate", tr_capture_other_duplicate(state.lang), .CaptureOption { action: .New { duplicate: true } })
@@ -235,7 +241,7 @@ fn choice_space(row: f32, last: f32, above: f32, below: f32) -> (f32, f32) {
     (before * CHOICE_H, std.num.min<f32>(b, 10.0 - before) * CHOICE_H)
 }
 
-fn capture_menu_layout(vp: ui.Size, anchor: ui.Rect, width: f32, menu: view CapturePicker, list: view CaptureList) -> ChoiceWindow {
+fn capture_menu_layout(vp: ui.Size, anchor: ui.Rect, width: f32, menu: view SettingsPicker, list: view CaptureList) -> ChoiceWindow {
     let last = menu.choices.len() - 1u64
     let selected = menu.selected ?? 0u64
     let above = std.f32.floor(std.num.max<f32>(0.0, anchor.y - list.header_bottom - 15.0) / CHOICE_H)
@@ -315,13 +321,13 @@ fn draw_capture_scrollbar(mut v: ui.View<Msg>, height: f32, offset: f32, limit: 
     }
 }
 
-fn draw_capture_picker(state: view AppState, mut v: ui.View<Msg>) {
+fn draw_settings_picker(state: view AppState, mut v: ui.View<Msg>) {
     let c = state.capture_options
     let .Some(menu) = c.picker else { return }
     let .Some(anchor) = c.list.anchor else { return }
     let count = menu.choices.len()
     if count == 0u64 { return }
-    let key = if menu.workflow { "" } else { c.fields[menu.index].key.clone() }
+    let key = if menu.target is .Field { index } { c.fields[index].key.clone() } else { "" }
     let width = anchor.w
     if !c.list.morph {
         width = std.num.max<f32>(width, 156.0)

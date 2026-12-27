@@ -28,6 +28,7 @@ pub enum Msg {
     WindowStartDrag
     WindowMinimize
     WindowToggleMaximize
+    OpenLanguagePicker { pub trigger: ui.Id }
     SetLanguage { pub language: str }
     AdjustUiScale { pub delta: i32 }
     SelectTab { pub tab: SettingsTab }
@@ -129,7 +130,16 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Noop => ()
         .TrayMenu { action } => update_tray_menu(mut state, action, mut cmds)
         .StudioDialog { id, action } => edit_studio_dialog(mut state, id, action)
-        .CaptureOption { action } => update_capture_options(mut state, action, mut cmds)
+        .CaptureOption { action } => {
+            if action is .Pick { item } && state.capture_options.picker is .Some(menu) && menu.target is .Language {
+                if state.capture_options.list.returning is .Some(_) || item >= menu.choices.len() { return }
+                let language = menu.choices[item].clone()
+                return_capture_list(mut state.capture_options, item)
+                update_app(mut state, .SetLanguage { language: move language }, mut cmds)
+            } else {
+                update_capture_options(mut state, action, mut cmds)
+            }
+        }
         .CommitCaptureInput => {
             if state.duration_editor.focused { duration_input(mut state, .Blur) }
             commit_capture_input(mut state)
@@ -157,6 +167,19 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .WindowToggleMaximize => {
             state.pending_window_toggle_max = true
+        }
+        .OpenLanguagePicker { trigger } => {
+            if state.active_tab != .General || state.capture_options.picker is .Some(_) { return }
+            let choices: Vec<str> = ["auto", "en", "ru"]
+            let current = normalized_language(state.config.language)
+            let selected = 0u64
+            for i in 0u64..choices.len() {
+                if choices[i] == current { selected = i; break }
+            }
+            state.capture_options.list = CaptureList { trigger, morph: true }
+            state.capture_options.picker = .Some(SettingsPicker {
+                target: .Language, choices: move choices, selected: .Some(selected)
+            })
         }
         .SetLanguage { language } => {
             let next = normalized_language(language)

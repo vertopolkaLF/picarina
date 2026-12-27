@@ -174,7 +174,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
         if state.search.destination is .Some(target) {
             draw_search_highlight(mut v, target, state.search.strength)
         }
-        if state.active_tab == .Capture && state.capture_options.picker is .Some(_) { draw_capture_picker(state, mut v) }
+        if state.capture_options.picker is .Some(_) { draw_settings_picker(state, mut v) }
         if state.confirm_reset_open {
             draw_reset_modal(state, mut v)
         }
@@ -260,6 +260,26 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
     }
 }
 
+priv fn draw_sidebar_search(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas) {
+    // The full target stays clickable and excluded from window dragging at rest.
+    let size = BUTTON_HEIGHT + 2.0 * PILL_INSET
+    v.stack("search", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
+        let (h, p, fill) = neon_interaction(mut v, fx, .OpenSearch)
+        let reveal = std.num.max<f32>(h, fill)
+        if reveal > 0.002 {
+            let fade = v.style(ui.Style { opacity: reveal })
+            v.stack("surface", ui.Box { w: .Fill, h: .Fill, style: fade }) { mut v =>
+                draw_pill_surface(mut v, pal_btn_secondary(), BUTTON_HEIGHT, BUTTON_HEIGHT, h, p, fill, true)
+            }
+        }
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let glyph = lerpf(lerpf(14.0, 16.0, reveal), 14.4, p)
+            draw_icon_crossfade(mut v, "icon", IconAtlas.get(icons, .Search, .Muted),
+                IconAtlas.get(icons, .Search, .Primary), reveal, glyph, glyph)
+        }
+    }
+}
+
 priv fn draw_quit_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view IconAtlas, lang: UiLang = .En) {
     // Grow towards the version label, keeping the power glyph under the pointer.
     let hovered = v.hover_within(v.scope_id().child("foot_quit"))
@@ -328,7 +348,7 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
         ) { mut v =>
             draw_brand_mark(mut v, "sb_icon", state.app_icon_tex, 28.0)
             v.text_box("sb_name", "Picarina", .Fill, .Hug, brand_lbl_st)
-            draw_settings_icon_btn(mut v, state, "search", .Search, .Neutral, .OpenSearch)
+            draw_sidebar_search(mut v, state.btn_fx, state.icons)
         }
 
         v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: if v.height() < 580.0 { 3.0 } else { 5.0 } }) { mut v =>
@@ -522,14 +542,8 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     v.col("sec_behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: sec_st }) { mut v =>
         draw_section_heading(mut v, "sh_behavior", tr_settings_general_section_behavior(lang))
         draw_grouped_card(mut v, "behavior_card") { mut v =>
-            let choice = settings_language_choice(state.config.language)
-            v.col("row_lang", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                draw_setting_row(mut v, "language", state.icons, .Globe, lang_title, lang_sub) { mut _v => () }
-                v.row("lang_opts", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 16.0, bottom: 14.0, specified: true }, gap: 6.0, align: .Center }) { mut v =>
-                    draw_shortcut_button(mut v, state.btn_fx, "lang_auto", tr_settings_general_language_system(lang), "", choice == "auto", false, .SetLanguage { language: "auto" })
-                    draw_shortcut_button(mut v, state.btn_fx, "lang_en", tr_settings_general_language_en(lang), "", choice == "en", false, .SetLanguage { language: "en" })
-                    draw_shortcut_button(mut v, state.btn_fx, "lang_ru", tr_settings_general_language_ru(lang), "", choice == "ru", false, .SetLanguage { language: "ru" })
-                }
+            draw_setting_row(mut v, "row_lang", state.icons, .Globe, lang_title, lang_sub) { mut v =>
+                settings_dropdown(state, mut v, settings_language_label(lang, state.config.language), 174.0, .Language)
             }
             draw_hairline(mut v, "sep_auto")
             draw_setting_row(
