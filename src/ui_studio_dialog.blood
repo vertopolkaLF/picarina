@@ -90,7 +90,7 @@ pub enum StudioDialogAction {
     Toggle { pub index: u64 }
     Picker { pub index: u64 }
     Back
-    Select { pub index: u64 }
+    Select { pub field: u64, pub index: u64 }
 }
 
 fn studio_window_title(d: view StudioDialog) -> str {
@@ -173,9 +173,12 @@ fn edit_studio_dialog(mut state: AppState, id: u64, action: StudioDialogAction) 
         .Picker { index } => {
             if index < state.dialogs[i].form.fields.len() { state.dialogs[i].picker = .Some(index) }
         }
-        .Select { index } => {
-            let .Some(field) = state.dialogs[i].picker else { return }
-            if index < state.dialogs[i].form.fields[field].choices.len() {
+        .Select { field, index } => {
+            if field >= state.dialogs[i].form.fields.len() || index >= state.dialogs[i].form.fields[field].choices.len() { return }
+            if state.dialogs[i].form.fields[field].kind == "targets" {
+                // The worker only needs the final selection on confirmation.
+                state.dialogs[i].form.fields[field].value = "$index"
+            } else if state.dialogs[i].picker == .Some(field) {
                 state.dialogs[i].form.fields[field].value = "$index"
                 state.dialogs[i].reply = 20u32
                 state.dialogs[i].picker = .None
@@ -423,7 +426,7 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                         state.dialogs[i].gallery.clear()
                         let total = 0u64
                         for f in state.dialogs[i].form.fields {
-                            if (f.kind == "history" || (f.kind == "image" && w == 0u64)) && f.min > 0i32 && f.max > 0i32 && f.min <= 1024i32 && f.max <= 1024i32 {
+                            if f.kind == "image" && w == 0u64 && f.min > 0i32 && f.max > 0i32 && f.min <= 1024i32 && f.max <= 1024i32 {
                                 total += f.min.to_u64() * f.max.to_u64() * 4u64
                             }
                         }
@@ -435,7 +438,7 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                                 for j in 0u64..state.dialogs[i].form.fields.len() {
                                     let f = state.dialogs[i].form.fields[j]
                                     let tex = ui.ImageId.none()
-                                    if (f.kind == "history" || (f.kind == "image" && w == 0u64)) && f.min > 0i32 && f.max > 0i32 && f.min <= 1024i32 && f.max <= 1024i32 {
+                                    if f.kind == "image" && w == 0u64 && f.min > 0i32 && f.max > 0i32 && f.min <= 1024i32 && f.max <= 1024i32 {
                                         let end = offset + f.min.to_u64() * f.max.to_u64() * 4u64
                                         tex = win.upload_image(data.view_of()[offset..end], f.min.to_u64(), f.max.to_u64())
                                         offset = end
@@ -496,10 +499,31 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
     dirty
 }
 
+fn draw_studio_choices(mut v: ui.View<Msg>, d: view StudioDialog, field: u64) {
+    let f = d.form.fields[field]
+    let label = v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_TEXT)) })
+    v.col("items", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        for j in 0u64..f.choices.len() {
+            let active = f.value == "$j"
+            let style = v.style(ui.Style { bg: .Some(c_rgb(if active { 0x2B4267u32 } else { COL_CONTROL })),
+                hover_bg: .Some(c_rgb(if active { 0x334F7Au32 } else { COL_CONTROL_HOVER })),
+                border: .Some(c_rgb(COL_ACCENT, if active { 0.85 } else { 0.0 })), border_w: 1.0, radius: 9.0 })
+            v.row("item_$j", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 10.0), style }) { mut v =>
+                v.on_click(.StudioDialog { id: d.id, action: .Select { field, index: j } })
+                v.text_box("label", f.choices[j], .Fill, .Hug, label)
+            }
+        }
+    }
+}
+
 fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDialog, index: u64, lang: UiLang = .En) {
     let f = d.form.fields[index]
     let id = d.id
     let label = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })
+    if f.kind == "targets" {
+        draw_studio_choices(mut v, d, index)
+        return
+    }
     if f.kind == "range" {
         draw_trim_range(mut v, d, index)
         return
@@ -542,36 +566,6 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
         v.row("layers_$index", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
             for j in 0u64..d.layer_icons.len() {
                 draw_icon_btn(mut v, fx, "layer_$j", d.layer_icons[j], if j == 3u64 { .Danger } else { .Neutral }, editor_command(id, 100u32 + f.min.to_u32() + j.to_u32()))
-            }
-        }
-        return
-    }
-    if f.kind == "history" {
-        let base = try { std.num.parse_u64(f.value)? } catch { _ => return }
-        let surface = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 14.0 })
-        v.row("tile_$index", ui.Box { w: .Fill, h: .Hug, gap: 18.0, align: .Center, pad: ui.Insets.all(14.0), style: surface }) { mut v =>
-            v.row("image", ui.Box { w: .Fixed { pt: 140.0 }, h: .Fixed { pt: 90.0 }, align: .Center, justify: .Center }) { mut v =>
-                v.on_click(.StudioDialog { id, action: .Answer { code: 100u32 + base.to_u32() } })
-                if index < d.gallery.len() && d.gallery[index].raw != 0u32 {
-                    let size = preview_fit((f.min.to_u32(), f.max.to_u32()), ui.Size { w: 140.0, h: 90.0 })
-                    v.image("thumbnail", size, d.gallery[index])
-                }
-            }
-            v.col("details", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-                v.text_box("date", f.label, .Fill, .Hug, label)
-                let captions: Vec<str> = [tr_dialog_open(lang), tr_dialog_copy(lang), tr_dialog_save_as(lang), tr_dialog_pin(lang), tr_dialog_delete(lang)]
-                let per_row = if v.width() < (if lang == .Ru { 790.0 } else { 650.0 }) { 2u64 } else { 5u64 }
-                for row in 0u64..((4u64 / per_row) + 1u64) {
-                    v.row("actions_$row", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                        for col in 0u64..per_row {
-                            let j = row * per_row + col
-                            if j >= captions.len() { break }
-                            let msg = Msg.StudioDialog { id, action: .Answer { code: 100u32 + (base + j).to_u32() } }
-                            if j == 4u64 { draw_btn_danger(mut v, fx, "delete", captions[j], move msg) }
-                            else { draw_btn_secondary(mut v, fx, "action_$j", captions[j], move msg) }
-                        }
-                    }
-                }
             }
         }
         return
@@ -691,19 +685,9 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
             draw_icon_btn(mut v, state.btn_fx, "close", d.close_icon, .Danger, .StudioDialog { id, action: .Answer { code: 5u32 } })
         }
         if d.picker is .Some(field) {
-            let f = d.form.fields[field]
             v.key(.Escape, ui.Mods {}, .StudioDialog { id, action: .Back })
             v.scroll("choices", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.col("items", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                    for j in 0u64..f.choices.len() {
-                        let active = f.value == "$j"
-                        let style = v.style(ui.Style { bg: .Some(c_rgb(if active { COL_ACCENT } else { COL_CONTROL })), hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)), radius: 9.0 })
-                        v.row("item_$j", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 10.0), style }) { mut v =>
-                            v.on_click(.StudioDialog { id, action: .Select { index: j } })
-                            v.text_box("label", f.choices[j], .Fill, .Hug, v.style(ui.Style { font: font_body(), color: .Some(c_rgb(COL_TEXT)) }))
-                        }
-                    }
-                }
+                draw_studio_choices(mut v, d, field)
             }
             draw_btn_secondary(mut v, state.btn_fx, "back", tr_dialog_back(state.lang), .StudioDialog { id, action: .Back })
             return

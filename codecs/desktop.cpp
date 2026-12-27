@@ -56,7 +56,11 @@ bool append(List *list, RECT rect, const wchar_t *name, bool primary, HWND hwnd 
 BOOL CALLBACK window_cb(HWND hwnd, LPARAM data) {
     auto *list = reinterpret_cast<List *>(data);
     if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || hwnd == GetShellWindow() ||
-        GetPropW(hwnd, L"Picarina.Card"))
+        GetPropW(hwnd, L"Picarina.Card") || GetPropW(hwnd, L"Picarina.TrayMenu"))
+        return TRUE;
+    // Match the area selector: click-through overlays aren't capture targets.
+    const auto ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((ex & WS_EX_TRANSPARENT) && (ex & WS_EX_LAYERED))
         return TRUE;
     wchar_t cls[128] = {}, name[256] = {};
     GetClassNameW(hwnd, cls, 128);

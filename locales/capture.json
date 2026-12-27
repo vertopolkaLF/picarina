@@ -55,10 +55,6 @@
     "en": "Filename",
     "ru": "Имя файла"
   },
-  "capture.field.history_limit": {
-    "en": "History limit",
-    "ru": "Лимит истории"
-  },
   "capture.field.name": {
     "en": "Name",
     "ru": "Название"
@@ -106,10 +102,6 @@
   "capture.field.print": {
     "en": "Print",
     "ru": "Печать"
-  },
-  "capture.field.keep_editable_history_including_originals": {
-    "en": "Keep editable history including originals",
-    "ru": "Хранить оригиналы для правки"
   },
   "capture.field.show_completion_preview": {
     "en": "Show completion preview",
@@ -803,10 +795,6 @@
     "en": "Could not list Windows microphones.",
     "ru": "Не удалось получить список микрофонов Windows."
   },
-  "capture.note.saving": {
-    "en": "Editable history keeps original pixels, including areas covered by annotations.",
-    "ru": "История хранит исходные пиксели, даже под пометками."
-  },
   "capture.note.program": {
     "en": "Use a trusted program. Quote {{file}} or {{folder}} in its arguments and enable saving.",
     "ru": "Выбирайте надёжную программу. Заключите {{file}} или {{folder}} в кавычки и включите сохранение."
@@ -919,10 +907,6 @@
     "en": "Pin to screen",
     "ru": "Закрепить"
   },
-  "capture.shot.editable_history": {
-    "en": "Editable history",
-    "ru": "История"
-  },
   "capture.shot.show_in_explorer": {
     "en": "Show in Explorer",
     "ru": "В Проводнике"
@@ -946,10 +930,6 @@
   "capture.shot.run_local_app": {
     "en": "Run local app",
     "ru": "Программа"
-  },
-  "capture.shot.history_retains_original_pixels_including_covered_areas": {
-    "en": "History retains original pixels, including covered areas.",
-    "ru": "В истории остаётся оригинал, даже под пометками."
   },
   "capture.shot.file_and_path_actions_save_a_copy": {
     "en": "File and path actions save a copy.",

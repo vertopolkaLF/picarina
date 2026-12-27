@@ -255,7 +255,12 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             )
         }
         "inspect" | "borderless" => {
-            let target = capture::pick_region(2, fg, true)?;
+            let action = if cmd == "inspect" {
+                tr_util_inspect_action(lang)
+            } else {
+                tr_util_borderless_title(lang)
+            };
+            let target = capture::select_target(2, fg, Some(("", action)))?;
             if cmd == "borderless" {
                 return borderless(target.window);
             }
@@ -266,7 +271,7 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             output(tr_util_inspect_title(lang), &format_window_info(&info, lang))
         }
         "monitor-test" => {
-            let r = capture::pick_region(1, fg, true)?;
+            let r = capture::select_target(1, fg, Some(("", tr_util_action_start(lang))))?;
             dialog(
                 json!({"panel":3,"title":tr_util_monitor_test_title(lang),"px":r.x,"py":r.y,"rw":r.w,"rh":r.h,"overlay":{}}),
                 None,

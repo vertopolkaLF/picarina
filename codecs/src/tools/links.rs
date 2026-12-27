@@ -32,7 +32,6 @@ fn parse(url: &str) -> Res<(String, u32, Option<Value>)> {
         "ocr" => "ocr",
         "load/clipboard" => "clipboard",
         "load/file" => "file",
-        "history" => "history",
         k if k == "grab/delayed" || k.starts_with("grab/delayed=") => {
             delay = k
                 .split_once('=')
@@ -46,7 +45,7 @@ fn parse(url: &str) -> Res<(String, u32, Option<Value>)> {
     let selected = if let Some(then) = then {
         if matches!(
             cmd,
-            "editor" | "capture-settings" | "history" | "ocr" | "append"
+            "editor" | "capture-settings" | "ocr" | "append"
         ) {
             return Err(loc::tr_tools_no_args(crate::ui_lang()).into());
         }
@@ -80,7 +79,7 @@ pub(super) fn open(url: &str, external: bool, prefs: &Value) -> Res<()> {
         if flow.is_none()
             && !matches!(
                 cmd.as_str(),
-                "editor" | "capture-settings" | "history" | "clipboard" | "file" | "append"
+                "editor" | "capture-settings" | "clipboard" | "file" | "append"
             )
         {
             flow = Some(json!({"Editor":true,"Clipboard":"None","Notify":false}));
@@ -90,7 +89,7 @@ pub(super) fn open(url: &str, external: bool, prefs: &Value) -> Res<()> {
         std::thread::sleep(std::time::Duration::from_secs(delay as u64));
     }
     match cmd.as_str() {
-        "editor" | "capture-settings" | "history" => dispatch(&cmd, prefs, fg),
+        "editor" | "capture-settings" => dispatch(&cmd, prefs, fg),
         "file" | "clipboard" => {
             let img = if cmd == "file" {
                 load(&pick(IMAGES)?)?
@@ -123,6 +122,7 @@ mod tests {
     fn validate_commands() {
         for url in [
             "file://bad",
+            "picarina://history",
             "picarina://host@grab/area",
             "picarina://load/file?file=x",
             "picarina://show?then=save",

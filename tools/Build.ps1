@@ -211,6 +211,17 @@ static DWRITE_FONT_WEIGHT map_weight('
     [IO.File]::WriteAllText("$ui\win\viewer_raster.inc", $raster, $utf8)
     Copy-Item native\ui_surface.h "$ui\win"
     $shell = [IO.File]::ReadAllText("$ui\win\shell_win.c")
+    # Our tool subclass removes the entire frame in WM_NCCALCSIZE. Adding it
+    # back during UI scaling grows the HWND without growing the scene.
+    $shell = Replace-HostFragment $shell '    (void)AdjustWindowRectExForDpi(&rc, style, FALSE, ex_style, dpi);
+    s->resizing_programmatic_depth++;' '    if (!GetPropW(s->hwnd, L"Picarina.ToolProc"))
+        (void)AdjustWindowRectExForDpi(&rc, style, FALSE, ex_style, dpi);
+    s->resizing_programmatic_depth++;'
+    # On the HWND fallback, click-through HUDs need per-pixel alpha too.
+    # SetLayeredWindowAttributes would block UpdateLayeredWindow.
+    $shell = Replace-HostFragment $shell '        if (!use_dcomp && s->ignores_mouse) {
+            (void)SetLayeredWindowAttributes(hwnd, 0u, 255u, LWA_ALPHA);
+        }' ''
     # Short-lived cards and menus have no reason to start a graphics driver.
     # Try a per-pixel alpha DIB first. Keep both stock fallbacks, as well as
     # the normal GPU path for Settings, pins, recording and all other tools.

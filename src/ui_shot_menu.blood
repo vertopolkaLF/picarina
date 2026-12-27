@@ -99,15 +99,16 @@ fn draw_shot_custom(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card
             .ShotMenuEdit { card_id, edit: .File { index } }
         }
     }
-    let labels: Vec<str> = [tr_capture_shot_edit_first(lang), tr_capture_shot_save_thumbnail(lang), tr_capture_shot_pin_to_screen(lang), tr_capture_shot_print(lang), tr_capture_shot_editable_history(lang), tr_capture_shot_show_in_explorer(lang), tr_capture_shot_analyze_colors(lang), tr_capture_shot_show_preview(lang), tr_capture_shot_show_ocr_text(lang), tr_capture_shot_show_qr_contents(lang), tr_capture_shot_run_local_app(lang)]
-    let rows = if menu.has_program { 6u64 } else { 5u64 }
+    let labels: Vec<str> = [tr_capture_shot_edit_first(lang), tr_capture_shot_save_thumbnail(lang), tr_capture_shot_pin_to_screen(lang), tr_capture_shot_print(lang), tr_capture_shot_show_in_explorer(lang), tr_capture_shot_analyze_colors(lang), tr_capture_shot_show_preview(lang), tr_capture_shot_show_ocr_text(lang), tr_capture_shot_show_qr_contents(lang), tr_capture_shot_run_local_app(lang)]
+    let count = if menu.has_program { labels.len() } else { labels.len() - 1u64 }
+    let rows = (count + 1u64) / 2u64
     v.col("switches", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
         for row in 0u64..rows {
             v.row("row_$row", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, gap: 20.0, align: .Center }) { mut v =>
                 for col in 0u64..2u64 {
                     let index = row * 2u64 + col
-                    if index < labels.len() {
-                        let checked = (menu.flags & (1u32 << index.to_u32())) != 0u32
+                    if index < count {
+                        let checked = (menu.flags & shot_flag(index)) != 0u32
                         v.row("option_$index", ui.Box { w: .Fixed { pt: 168.0 }, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
                             let label = fit_label(mut v, labels[index], font_medium(11.0), 122.0)
                             v.text("label", label, hint)
@@ -118,8 +119,7 @@ fn draw_shot_custom(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState, card
             }
         }
     }
-    let note = if (menu.flags & 16u32) != 0u32 { tr_capture_shot_history_retains_original_pixels_including_covered_areas(lang) }
-        else if (menu.flags & 1056u32) != 0u32 || (menu.clipboard >= 2u64 && menu.clipboard <= 4u64) { tr_capture_shot_file_and_path_actions_save_a_copy(lang) }
+    let note = if (menu.flags & 1056u32) != 0u32 || (menu.clipboard >= 2u64 && menu.clipboard <= 4u64) { tr_capture_shot_file_and_path_actions_save_a_copy(lang) }
         else { tr_capture_shot_these_choices_apply_to_this_screenshot_only(lang) }
     v.text("note", note, hint)
     v.row("commands", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>

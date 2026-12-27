@@ -66,7 +66,6 @@ pub(super) fn choice(id: u32, prefs: &Value, source: &Value) -> Res<Value> {
                 "Thumbnail",
                 "Pin",
                 "Print",
-                "History",
                 "Reveal",
                 "Analyze",
                 "Notify",
@@ -77,6 +76,8 @@ pub(super) fn choice(id: u32, prefs: &Value, source: &Value) -> Res<Value> {
             .iter()
             .enumerate()
             {
+                // Bit 4 is retired. Preserve all later one-shot action IDs.
+                let bit = if bit < 4 { bit } else { bit + 1 };
                 f[*key] =
                     json!(id & (1 << bit) != 0 && (*key != "RunApp" || source["RunApp"] == true));
             }
@@ -235,7 +236,6 @@ pub(super) fn workflow(
     }
     let mut flow = selected.unwrap_or_else(|| prefs["Flows"][0].clone());
     let mut direct = None;
-    let mut layered_project = None;
     let pos = Some((frame.x, frame.y));
     match cmd {
         "capture-pin" => return recognition::pin(&frame.img, pos, prefs),
@@ -279,12 +279,9 @@ pub(super) fn workflow(
             if flow["Editor"] == true
                 || matches!(cmd, "capture-edit" | "annotate" | "scroll" | "scroll-up")
             {
-                let Some((img, project)) =
-                    editor::edit_capture(frame.img, cmd, prefs, flow["History"] == true)?
-                else {
+                let Some(img) = editor::edit_capture(frame.img, cmd, prefs)? else {
                     return Ok(());
                 };
-                layered_project = project;
                 frame.img = img;
             }
         }
@@ -297,9 +294,8 @@ pub(super) fn workflow(
     }
     let img = &frame.img;
     let copy = flow["Clipboard"].as_str().unwrap_or("None");
-    // Encoding a full-size screenshot dominates CPU time. Share exactly one
-    // lossless stream between autosave, clipboard retries and history.
-    let mut png = if copy == "Image" || (flow["History"] == true && layered_project.is_none()) {
+    // Reuse the clipboard PNG for autosave and retries.
+    let png = if copy == "Image" {
         Some(
             crate::encode_png(img.width(), img.height(), img)
                 .ok_or(loc::tr_tools_encode(crate::ui_lang()))?,
@@ -375,17 +371,6 @@ pub(super) fn workflow(
             "png",
             &thumbnail_png(img, edge, png.as_deref())?,
         )?;
-    }
-    if let Some(project) = layered_project {
-        storage::protect_project(project, prefs)?;
-    } else if flow["History"] == true {
-        let data = if error.is_some() && copy == "Image" {
-            png.as_deref().map(std::borrow::Cow::Borrowed)
-        } else {
-            png.take().map(std::borrow::Cow::Owned)
-        }
-        .ok_or(loc::tr_tools_png(crate::ui_lang()))?;
-        history(data, prefs)?
     }
     // Keep the compressed data only if a retry actually needs it.
     let mut retry = png.filter(|_| error.is_some());
@@ -515,19 +500,6 @@ fn handle_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::borrow::Cow;
-
-    fn legacy_history(png: &[u8]) -> Vec<u8> {
-        let mut bytes = 2i32.to_le_bytes().to_vec();
-        let desc = br#"{"Background":{"Mode":0},"Marks":[]}"#;
-        bytes.push(desc.len() as u8);
-        bytes.extend(desc);
-        bytes.extend((png.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(png);
-        bytes.extend([0; 4]);
-        bytes
-    }
-
     fn synthetic(w: u32, h: u32) -> RgbaImage {
         let mut state = 1u32;
         RgbaImage::from_fn(w, h, |_, _| {
@@ -550,15 +522,6 @@ mod tests {
             let thumb = fit(&img, edge);
             assert_eq!(thumb, image::imageops::thumbnail(&img, thumb.width(), thumb.height()));
         }
-        let mut png = vec![127; 1024];
-        let expected = legacy_history(&png);
-        assert_eq!(history_bytes(Cow::Borrowed(&png)), expected);
-        assert_eq!(history_bytes(Cow::Owned(png.clone())), expected);
-        png.reserve(128);
-        let ptr = png.as_ptr();
-        let bytes = history_bytes(Cow::Owned(png));
-        assert_eq!(ptr, bytes.as_ptr());
-        assert_eq!(bytes, expected);
     }
 
     #[test]
@@ -566,8 +529,6 @@ mod tests {
     fn capture_4k_bench() {
         use std::{hint::black_box, time::Instant};
         let img = synthetic(3840, 2160);
-        let png = crate::encode_png(3840, 2160, &img).unwrap();
-        println!("PNG len {} capacity {}", png.len(), png.capacity());
         for edge in [96, 320] {
             let baseline = || image::imageops::thumbnail(&img, edge, edge * 9 / 16);
             assert_eq!(baseline(), fit(&img, edge));
@@ -581,18 +542,6 @@ mod tests {
             }
             println!("edge {edge} medians {:?}", times.map(|mut t| { t.sort(); t[7] }));
         }
-        let mut times = [Vec::new(), Vec::new()];
-        for i in 0..15 {
-            for k in [i % 2, 1 - i % 2] {
-                let mut data = Vec::with_capacity(png.capacity());
-                data.extend_from_slice(&png);
-                let start = Instant::now();
-                let result = if k == 0 { legacy_history(&data) } else { history_bytes(Cow::Owned(data)) };
-                times[k].push(start.elapsed());
-                black_box(result);
-            }
-        }
-        println!("history medians {:?}", times.map(|mut t| { t.sort(); t[7] }));
     }
     #[test]
     fn card_choices_do_not_repeat_save_or_raise_permissions() {
@@ -602,6 +551,11 @@ mod tests {
         assert_eq!(f["Clipboard"], "Image");
         let f = choice(65536 + 1024, &p, &p["Flows"][0]).unwrap();
         assert_eq!(f["RunApp"], false);
+        let f = choice(65536 | 16 | 32 | 128, &p, &p["Flows"][0]).unwrap();
+        assert_eq!(f["Reveal"], true);
+        assert_eq!(f["Notify"], true);
+        assert_eq!(f["Analyze"], false);
+        assert!(f.get("History").is_none());
         assert!(choice(65536 + 7 * 2048, &p, &p["Flows"][0]).is_err());
         assert!(choice(1045, &p, &p["Flows"][0]).is_err());
     }

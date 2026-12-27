@@ -83,14 +83,6 @@
     "en": "Edit clipboard",
     "ru": "Изменить из буфера"
   },
-  "tray.task_22": {
-    "en": "Capture history",
-    "ru": "История снимков"
-  },
-  "tray.task_23": {
-    "en": "Restore previous",
-    "ru": "Восстановить предыдущий"
-  },
   "tray.task_24": {
     "en": "Pin clipboard",
     "ru": "Закрепить из буфера"
@@ -303,6 +295,18 @@
     "en": "Capture workflow {count}",
     "ru": "Сценарий захвата {count}"
   },
+  "tray.customize": {
+    "en": "Customize",
+    "ru": "Настроить"
+  },
+  "tray.quick_access": {
+    "en": "Quick access",
+    "ru": "Быстрый доступ"
+  },
+  "tray.done": {
+    "en": "Done",
+    "ru": "Готово"
+  },
   "tray.tools": {
     "en": "Capture tools",
     "ru": "Инструменты захвата"
@@ -354,10 +358,6 @@
   "tray.editor": {
     "en": "Image editor...",
     "ru": "Редактор изображений…"
-  },
-  "tray.history": {
-    "en": "Capture history",
-    "ru": "История снимков"
   },
   "tray.capture_settings": {
     "en": "Capture settings...",

@@ -145,7 +145,7 @@ const IMAGES:&str="Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.s
 fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
     let lang = crate::ui_lang();
     match cmd {
-        "editor" | "project" | "history" | "restore" => editor::open(cmd, prefs),
+        "editor" | "project" => editor::open(cmd, prefs),
         "clipboard" | "remove-background" | "beautify" | "effects" => {
             let mut img = if cmd == "clipboard" {
                 clipboard_image()?

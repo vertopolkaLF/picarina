@@ -26,8 +26,8 @@ static const StudioTask studio_tasks[] = {
     {L"ruler", L"Screen ruler", L"Capture"}, // 19
     {L"editor", L"Image editor...", L"Images"}, // 20
     {L"clipboard", L"Edit clipboard", L"Images"}, // 21
-    {L"history", L"Capture history", L"Images"}, // 22
-    {L"restore", L"Restore previous", L"Images"}, // 23
+    {NULL, NULL, NULL}, // 22 reserved
+    {NULL, NULL, NULL}, // 23 reserved
     {L"pin-clipboard", L"Pin clipboard", L"Images"}, // 24
     {L"pin-file", L"Pin image file...", L"Images"}, // 25
     {L"unpin", L"Close all pins", L"Images"}, // 26
@@ -200,12 +200,12 @@ static void studio_emit_group(studio_buf_t *b, const wchar_t *name, bool tray, c
     if (!wcscmp(name, L"Workflows") && studio_named_profile_entries(b, workflows_path)) return;
     for (unsigned i = 1; i < ARRAYSIZE(studio_tasks); ++i) {
         const StudioTask *t = &studio_tasks[i];
-        if (wcscmp(t->group, name)) continue;
+        if (!t->key || wcscmp(t->group, name)) continue;
         // Keep --play and saved bindings, but don't offer playback as a Studio action.
         if (i == 41) continue;
         // The two native capture actions have dedicated controls in both UIs.
         if (i == 60 || i == 61) continue;
-        if (tray && (i == 1 || i == 11 || i == 16 || i == 20 || i == 22 || i == 54)) continue;
+        if (tray && (i == 1 || i == 11 || i == 16 || i == 20 || i == 54)) continue;
         studio_buf_append_task(b, name, i, t->title);
     }
 }
@@ -245,7 +245,7 @@ static bool studio_run(unsigned task, HWND foreground) {
     if (task > STUDIO_PROFILE_BASE + 3 && task <= STUDIO_PROFILE_BASE + STUDIO_PROFILE_MAX) {
         swprintf(profile, ARRAYSIZE(profile), L"workflow-%u", task - STUDIO_PROFILE_BASE);
         key = profile;
-    } else if (task && task < ARRAYSIZE(studio_tasks)) key = studio_tasks[task].key;
+    } else if (task && task < ARRAYSIZE(studio_tasks) && studio_tasks[task].key) key = studio_tasks[task].key;
     else return false;
     swprintf(args, ARRAYSIZE(args), L"--task %ls %llu", key,
              (unsigned long long)(uintptr_t)foreground);
@@ -287,7 +287,7 @@ int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, s
         return task ? pp_win_studio(task) : 0;
     }
     for (unsigned i = 1; i < ARRAYSIZE(studio_tasks); ++i) {
-        if (!wcscmp(studio_tasks[i].key, command)) return pp_win_studio(i);
+        if (studio_tasks[i].key && !wcscmp(studio_tasks[i].key, command)) return pp_win_studio(i);
     }
     return -1;
 }

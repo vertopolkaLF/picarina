@@ -215,7 +215,6 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
 
 fn capture_group_note(lang: UiLang, group: str) -> str {
     match group {
-        "Saving" => tr_capture_note_saving(lang)
         "Local action" => tr_capture_note_program(lang)
         "GIF and video tools" => tr_capture_note_ffmpeg(lang)
         "MP4" => tr_capture_note_audio(lang)

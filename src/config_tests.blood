@@ -65,6 +65,18 @@ test "tray click defaults, custom actions and disabled buttons survive profile i
     assert normalized.tray_actions.left == .CaptureArea
 }
 
+test "tray quick access distinguishes old profiles from an intentionally empty list" {
+    let cfg = import_config_json("{\"schema_version\":1}")?
+    assert cfg.tray_pins == default_tray_pins()
+    cfg.tray_pins = ["task:1045", "group:System", "task:1045", "", "settings"]
+    let saved = import_config_json(export_config_json(cfg))?
+    assert saved.tray_pins.len() == 3u64
+    assert saved.tray_pins[0] == "task:1045" && saved.tray_pins[1] == "group:System" && saved.tray_pins[2] == "settings"
+    assert clone_config(saved).tray_pins == saved.tray_pins
+    cfg.tray_pins = []
+    assert import_config_json(export_config_json(cfg))?.tray_pins.is_empty()
+}
+
 test "config ui scale is clamped" {
     let cfg = default_config()
     cfg.ui_scale_milli = 2000u32

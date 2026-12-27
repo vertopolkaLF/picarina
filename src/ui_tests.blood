@@ -39,20 +39,31 @@ test "startup and shutdown arguments cannot open capture tools" {
 test "additional capture tasks round-trip through settings and use screenshot hotkeys" {
     let st = AppState.new(default_config())
     for id in 1u32..76u32 {
+        if retired_studio_task(id) { continue }
         open_hotkey_editor_new(mut st)
         st.hk_editor.recording = false
         st.hk_editor.action_kind = .Studio { task: id }
         st.hk_editor.mods = MOD_ALT
         st.hk_editor.vk = 0x31u16 + id.to_u16()
         save_hotkey_editor(mut st)
-        let action = st.config.hotkeys[id.to_u64()].action
+        let action = st.config.hotkeys[st.config.hotkeys.len() - 1u64].action
         assert action == HotkeyAction.Studio { task: id }
         assert action_label(action) != "Capture tools"
     }
     let cfg = import_config_json(export_config_json(st.config))?
     assert cfg == st.config
     let bytes = pack_hotkeys_for_win32(cfg)
-    for n in 1u64..76u64 { assert bytes[n * 16u64 + 11u64] == 2u8 }
+    for n in 1u64..cfg.hotkeys.len() { assert bytes[n * 16u64 + 11u64] == 2u8 }
+}
+
+test "retired tool shortcuts are removed without reassigning other commands" {
+    let cfg = default_config()
+    cfg.hotkeys[0].action = .Studio { task: 22u32 }
+    cfg.tray_actions.middle = .StudioTask { task: 23u32 }
+    cfg.tray_pins = ["task:22", "task:23", "task:24"]
+    let saved = import_config_json(export_config_json(cfg))?
+    assert saved.hotkeys.is_empty() && saved.tray_actions.middle == .Disabled
+    assert saved.tray_pins.len() == 1u64 && saved.tray_pins[0] == "task:24"
 }
 
 test "custom workflow shortcuts keep their stable number" {
@@ -129,6 +140,7 @@ test "More actions expands the same card, pauses expiry and runs one-shot choice
     }
     assert id == 1u64 && choice == (65536u32 | 16384u32 | 2048u32 | 4u32)
     assert capture_lookup(prefs.data.flows[0].values, "Pin") == "false"
+    assert shot_flag(4u64) == 32u32 && shot_flag(9u64) == 1024u32
 }
 
 test "paged screenshot workflows use stable IDs and Back restores expiration" {
@@ -199,12 +211,42 @@ test "Studio dialog choices and inputs return values without changing global set
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
     assert scene.rect_of(ui.key("dialog_1").child("buttons").child("button_1")) is .Some(_)
     edit_studio_dialog(mut st, 1u64, .Picker { index: 1u64 })
-    edit_studio_dialog(mut st, 1u64, .Select { index: 1u64 })
+    edit_studio_dialog(mut st, 1u64, .Select { field: 1u64, index: 1u64 })
     edit_studio_dialog(mut st, 1u64, .Toggle { index: 2u64 })
     st.dialogs[0].editors[0].text.set("5")
     assert studio_form_response(st.dialogs[0]) == "[\"5\",\"1\",\"true\"]"
     edit_studio_dialog(mut st, 1u64, .Answer { code: 5u32 })
     assert st.dialogs[0].reply == 5u32
+}
+
+test "Pointer halo and independent click pulses use transparent click-through HUDs" {
+    let st = AppState.new(default_config())
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", panel: 4u32, title: "Pointer", body: "",
+        width: 480u32, height: 280u32, fields: [], buttons: [] })
+    st.dialogs[0].handle = 1u64
+    st.dialogs[0].panel.pulses[0] = PointerPulse { x: -80.0, y: 100.0, progress: 0.5 }
+    let shell = ui.app.Shell.new<WinId, Msg>()
+    floating_tool_spec(mut shell, st.dialogs[0])
+    assert shell.len() == 2u64
+    for i in 0u64..2u64 {
+        let .OverlayHud { ignores_mouse, visible, origin, .. } = shell.items[i].spec.kind else { assert false; return }
+        assert ignores_mouse && visible
+        if i == 1u64 { assert origin == .Some(ui.app.Point.new(-80.0, 100.0)) }
+    }
+}
+
+test "Window targets are visible immediately and only submitted on confirmation" {
+    let st = AppState.new(default_config())
+    open_studio_dialog(mut st, "test", StudioForm { kind: "dialog", title: "Choose window", body: "",
+        width: 580u32, height: 240u32, buttons: ["Cancel", "Inspect"],
+        fields: [StudioField { kind: "targets", label: "", value: "0", choices: ["First", "Second"] }] })
+    let scene = ui.Scene.open<Msg>(512u64, 580.0, 240.0)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+    let rows = ui.key("dialog_1").child("viewport").child("fields").child("items")
+    assert scene.rect_of(rows.child("item_1")) is .Some(_)
+    edit_studio_dialog(mut st, 1u64, .Select { field: 0u64, index: 1u64 })
+    assert st.dialogs[0].reply == 0u32 && studio_form_response(st.dialogs[0]) == "[\"1\"]"
 }
 
 test "Studio queues strokes after inspector edits and before the next command" {

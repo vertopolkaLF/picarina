@@ -286,7 +286,7 @@ fn project_save_load_roundtrip_and_localized_errors() {
         std::process::id()
     ));
     project::write_to_path(&doc, &tmp, UiLang::Ru).unwrap();
-    let from_disk = project::read_lang(&tmp, false, UiLang::Ru).unwrap();
+    let from_disk = project::read_lang(&tmp, UiLang::Ru).unwrap();
     let _ = std::fs::remove_file(&tmp);
     assert_eq!(doc.render().unwrap(), from_disk.render().unwrap());
 
@@ -343,14 +343,8 @@ fn dialogs_menus_filters_and_crop_actions_in_en_and_ru() {
     assert_eq!(open_ru["buttons"][0], "Закрыть");
     assert_eq!(open_ru["fields"][0]["label"], "Открыть проект со слоями");
 
-    let hist_ru = project::history_dialog_model(UiLang::Ru, &["2026-12-26   19:00:00".into()], 0);
-    assert_eq!(hist_ru["title"], "История снимков");
-    assert_eq!(hist_ru["fields"][0]["label"], "Снимок");
-    assert_eq!(
-        hist_ru["buttons"],
-        json!(["Закрыть", "Удалить", "Закрепить", "Сохранить как", "Копировать", "Открыть"])
-    );
-
+    assert_eq!(open_ru["fields"].as_array().unwrap().len(), 5);
+    assert_eq!(actions::file_menu_options(UiLang::En)[10], "Close tab");
     assert_eq!(actions::file_menu_options(UiLang::Ru)[0], "Открыть изображение");
     assert_eq!(actions::layer_menu_options(UiLang::Ru)[8], "Свойства слоя");
     assert_eq!(actions::backdrop_fields(UiLang::Ru, &json!({}))[0]["label"], "Стиль");

@@ -118,19 +118,29 @@ fn pixels(r: Rect, cursor: bool) -> Res<Frame> {
         action: 0,
     })
 }
-pub(super) fn pick_region(kind: i32, fg: isize, choose: bool) -> Res<Rect> {
-    select_target(kind, fg, choose, loc::tr_tools_covered(crate::ui_lang()))
+fn pick_region(kind: i32, fg: isize, choose: bool) -> Res<Rect> {
+    let lang = crate::ui_lang();
+    select_target(
+        kind,
+        fg,
+        choose.then(|| (loc::tr_tools_covered(lang), loc::tr_tools_capture(lang))),
+    )
 }
 
 pub(super) fn recording_window() -> Res<Rect> {
-    let r = select_target(2, 0, true, loc::tr_tools_window_hint(crate::ui_lang()))?;
+    let lang = crate::ui_lang();
+    let r = select_target(
+        2,
+        0,
+        Some((loc::tr_tools_window_hint(lang), loc::tr_dialog_choose(lang))),
+    )?;
     if r.window == 0 {
         return Err(loc::tr_tools_closed(crate::ui_lang()).into());
     }
     Ok(r)
 }
 
-fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
+pub(super) fn select_target(kind: i32, fg: isize, prompt: Option<(&str, &str)>) -> Res<Rect> {
     let lang = crate::ui_lang();
     let mut rects = vec![Rect::default(); 512];
     let mut names = vec![0u16; 512 * 256];
@@ -150,9 +160,9 @@ fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
     if n == 0 {
         return Err(loc::tr_tools_no_target(lang).into());
     }
-    if !choose {
+    let Some((body, action)) = prompt else {
         return Ok(rects[0]);
-    }
+    };
     let names = names
         .chunks_exact(256)
         .take(n)
@@ -163,8 +173,13 @@ fn select_target(kind: i32, fg: isize, choose: bool, body: &str) -> Res<Rect> {
     } else {
         loc::tr_tools_window(lang)
     };
+    let height = 150 + if body.is_empty() { 0 } else { 44 } + 44 * n.min(8);
     let (code, val) = dialog(
-        json!({"title":title,"height":285,"body":body,"fields":[{"kind":"choice","choices":names,"value":"0"}],"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_capture(lang)]}),
+        json!({
+            "title": title, "height": height, "body": body,
+            "fields": [{"kind": "targets", "choices": names, "value": "0"}],
+            "buttons": [loc::tr_tools_cancel(lang), action]
+        }),
         None,
     )?;
     if code != 11 {

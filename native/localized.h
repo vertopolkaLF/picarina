@@ -444,13 +444,6 @@ static inline const wchar_t * tr_capture_field_highlight_clicks_during_recording
     return L"Highlight clicks during recording";
 }
 
-static inline const wchar_t * tr_capture_field_history_limit(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Лимит истории";
-    }
-    return L"History limit";
-}
-
 static inline const wchar_t * tr_capture_field_image_count(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Число снимков";
@@ -477,13 +470,6 @@ static inline const wchar_t * tr_capture_field_join_ocr_lines_with_spaces(PpLang
         return L"Соединять строки пробелами";
     }
     return L"Join OCR lines with spaces";
-}
-
-static inline const wchar_t * tr_capture_field_keep_editable_history_including_originals(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Хранить оригиналы для правки";
-    }
-    return L"Keep editable history including originals";
 }
 
 static inline const wchar_t * tr_capture_field_maximum_height(PpLang lang) {
@@ -1033,13 +1019,6 @@ static inline const wchar_t * tr_capture_note_program(PpLang lang) {
         return L"Выбирайте надёжную программу. Заключите {file} или {folder} в кавычки и включите сохранение.";
     }
     return L"Use a trusted program. Quote {file} or {folder} in its arguments and enable saving.";
-}
-
-static inline const wchar_t * tr_capture_note_saving(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"История хранит исходные пиксели, даже под пометками.";
-    }
-    return L"Editable history keeps original pixels, including areas covered by annotations.";
 }
 
 static inline const wchar_t * tr_capture_other_after_capture(PpLang lang) {
@@ -1724,25 +1703,11 @@ static inline const wchar_t * tr_capture_shot_edit_first(PpLang lang) {
     return L"Edit first";
 }
 
-static inline const wchar_t * tr_capture_shot_editable_history(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"История";
-    }
-    return L"Editable history";
-}
-
 static inline const wchar_t * tr_capture_shot_file_and_path_actions_save_a_copy(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Для файла или пути будет сохранена копия.";
     }
     return L"File and path actions save a copy.";
-}
-
-static inline const wchar_t * tr_capture_shot_history_retains_original_pixels_including_covered_areas(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"В истории остаётся оригинал, даже под пометками.";
-    }
-    return L"History retains original pixels, including covered areas.";
 }
 
 static inline const wchar_t * tr_capture_shot_no_extra_file(PpLang lang) {
@@ -2622,41 +2587,6 @@ static inline const wchar_t * tr_dialog_choose(PpLang lang) {
     return L"Choose";
 }
 
-static inline const wchar_t * tr_dialog_copy(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Копировать";
-    }
-    return L"Copy";
-}
-
-static inline const wchar_t * tr_dialog_delete(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Удалить";
-    }
-    return L"Delete";
-}
-
-static inline const wchar_t * tr_dialog_open(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Открыть";
-    }
-    return L"Open";
-}
-
-static inline const wchar_t * tr_dialog_pin(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Закрепить";
-    }
-    return L"Pin";
-}
-
-static inline const wchar_t * tr_dialog_save_as(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Сохранить как";
-    }
-    return L"Save as";
-}
-
 static inline const wchar_t * tr_editor_action_apply(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Применить";
@@ -2711,13 +2641,6 @@ static inline const wchar_t * tr_editor_action_ok(PpLang lang) {
         return L"ОК";
     }
     return L"OK";
-}
-
-static inline const wchar_t * tr_editor_action_open(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Открыть";
-    }
-    return L"Open";
 }
 
 static inline const wchar_t * tr_editor_action_resize(PpLang lang) {
@@ -2935,20 +2858,6 @@ static inline const wchar_t * tr_editor_blend_subtract(PpLang lang) {
         return L"Вычитание";
     }
     return L"Subtract";
-}
-
-static inline const wchar_t * tr_editor_confirm_delete_capture_body(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Удалить этот снимок безвозвратно?";
-    }
-    return L"Permanently delete this capture?";
-}
-
-static inline const wchar_t * tr_editor_confirm_delete_capture_title(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Удалить снимок";
-    }
-    return L"Delete capture";
 }
 
 static inline const wchar_t * tr_editor_confirm_discard_all(PpLang lang) {
@@ -3418,13 +3327,6 @@ static inline const wchar_t * tr_editor_field_bold(PpLang lang) {
     return L"Bold";
 }
 
-static inline const wchar_t * tr_editor_field_capture(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Снимок";
-    }
-    return L"Capture";
-}
-
 static inline const wchar_t * tr_editor_field_color(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Цвет";
@@ -3635,13 +3537,6 @@ static inline const wchar_t * tr_editor_file_save_as(PpLang lang) {
     return L"Save as";
 }
 
-static inline const wchar_t * tr_editor_file_save_history(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Сохранить в историю";
-    }
-    return L"Save to history";
-}
-
 static inline const wchar_t * tr_editor_file_save_project(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Сохранить проект";
@@ -3768,13 +3663,6 @@ static inline const wchar_t * tr_editor_hint_select(PpLang lang) {
     return L"Click a layer to select it. Drag it to reposition.";
 }
 
-static inline const wchar_t * tr_editor_history_empty(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Сохранённых снимков пока нет.";
-    }
-    return L"No saved captures yet.";
-}
-
 static inline const wchar_t * tr_editor_layer_delete(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Удалить";
@@ -3869,13 +3757,6 @@ static inline const wchar_t * tr_editor_open_capture_area(PpLang lang) {
     return L"Capture area";
 }
 
-static inline const wchar_t * tr_editor_open_capture_history(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"История снимков";
-    }
-    return L"Capture history";
-}
-
 static inline const wchar_t * tr_editor_open_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Открыть изображение";
@@ -3944,13 +3825,6 @@ static inline const wchar_t * tr_editor_status_project_saved(PpLang lang) {
     return L"Project saved";
 }
 
-static inline const wchar_t * tr_editor_status_saved_history(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Сохранено в историю";
-    }
-    return L"Saved to history";
-}
-
 static inline int tr_editor_status_saved_path(PpLang lang, const wchar_t *p_path, wchar_t *out, size_t cap) {
     if (!out || !cap) return -1;
     int written;
@@ -4006,13 +3880,6 @@ static inline const wchar_t * tr_editor_tab_image_default(PpLang lang) {
         return L"Изображение 1";
     }
     return L"Image 1";
-}
-
-static inline const wchar_t * tr_editor_tab_previous_capture(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Предыдущий снимок";
-    }
-    return L"Previous capture";
 }
 
 static inline const wchar_t * tr_editor_tab_untitled(PpLang lang) {
@@ -8105,9 +7972,9 @@ static inline const wchar_t * tr_settings_general_screenshots_button(PpLang lang
 
 static inline const wchar_t * tr_settings_general_screenshots_subtitle(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Сохранение, история, запись экрана и действия после снимка.";
+        return L"Сохранение и действия после снимка.";
     }
-    return L"Saving, history, recording and actions after capture.";
+    return L"Saving and actions after capture.";
 }
 
 static inline const wchar_t * tr_settings_general_screenshots_title(PpLang lang) {
@@ -8641,9 +8508,9 @@ static inline const wchar_t * tr_settings_search_background_chooser(PpLang lang)
 
 static inline const wchar_t * tr_settings_search_capture(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки";
+        return L"захват скриншоты снимки съёмка сценарии редактор после захвата ocr текст настройки";
     }
-    return L"capture screenshots workflow editor history after capture ocr settings";
+    return L"capture screenshots workflow editor after capture ocr settings";
 }
 
 static inline const wchar_t * tr_settings_search_card_duration(PpLang lang) {
@@ -9610,13 +9477,6 @@ static inline const wchar_t * tr_tools_decode(PpLang lang) {
     return L"Cannot decode this image";
 }
 
-static inline const wchar_t * tr_tools_decrypt(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Не удалось расшифровать эту запись истории.";
-    }
-    return L"Cannot decrypt this history entry.";
-}
-
 static inline const wchar_t * tr_tools_delay_range(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Укажите задержку от 1 до 300 секунд.";
@@ -9970,13 +9830,6 @@ finish:
     return written;
 }
 
-static inline const wchar_t * tr_tools_protect(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Не удалось защитить историю снимков";
-    }
-    return L"Cannot protect capture history";
-}
-
 static inline const wchar_t * tr_tools_qr(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Содержимое QR-кода";
@@ -10199,6 +10052,13 @@ static inline const wchar_t * tr_tray_check(PpLang lang) {
     return L"Check for updates...";
 }
 
+static inline const wchar_t * tr_tray_customize(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Настроить";
+    }
+    return L"Customize";
+}
+
 static inline const wchar_t * tr_tray_data(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Текст и данные";
@@ -10211,6 +10071,13 @@ static inline const wchar_t * tr_tray_desktop(PpLang lang) {
         return L"Снимок рабочего стола";
     }
     return L"Capture full desktop";
+}
+
+static inline const wchar_t * tr_tray_done(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Готово";
+    }
+    return L"Done";
 }
 
 static inline const wchar_t * tr_tray_edit(PpLang lang) {
@@ -10232,13 +10099,6 @@ static inline const wchar_t * tr_tray_extras(PpLang lang) {
         return L"Дополнительно";
     }
     return L"Extras";
-}
-
-static inline const wchar_t * tr_tray_history(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"История снимков";
-    }
-    return L"Capture history";
 }
 
 static inline const wchar_t * tr_tray_image_tools(PpLang lang) {
@@ -10267,6 +10127,13 @@ static inline const wchar_t * tr_tray_paste(PpLang lang) {
         return L"Вставить как PNG";
     }
     return L"Paste as PNG";
+}
+
+static inline const wchar_t * tr_tray_quick_access(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Быстрый доступ";
+    }
+    return L"Quick access";
 }
 
 static inline const wchar_t * tr_tray_quit(PpLang lang) {
@@ -10393,20 +10260,6 @@ static inline const wchar_t * tr_tray_task_21(PpLang lang) {
         return L"Изменить из буфера";
     }
     return L"Edit clipboard";
-}
-
-static inline const wchar_t * tr_tray_task_22(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"История снимков";
-    }
-    return L"Capture history";
-}
-
-static inline const wchar_t * tr_tray_task_23(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Восстановить предыдущий";
-    }
-    return L"Restore previous";
 }
 
 static inline const wchar_t * tr_tray_task_24(PpLang lang) {
@@ -11854,6 +11707,13 @@ static inline const wchar_t * tr_util_index_title(PpLang lang) {
         return L"Индекс папки";
     }
     return L"Folder index";
+}
+
+static inline const wchar_t * tr_util_inspect_action(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Показать сведения";
+    }
+    return L"Inspect";
 }
 
 static inline const wchar_t * tr_util_inspect_error_unavailable(PpLang lang) {

@@ -108,6 +108,7 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
                 .into(),
         );
     }
+    data.as_object_mut().unwrap().remove("HistoryLimit");
     // Migrate before both the settings form and the recorder apply defaults.
     if data["AudioMode"].is_null() && data["Audio"].as_str().is_some_and(|s| !s.is_empty()) {
         data["AudioMode"] = json!("mic");
@@ -128,6 +129,7 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
                 crate::localized::tr_capture_validation_invalid_workflow(crate::ui_lang()).into(),
             );
         }
+        f.as_object_mut().unwrap().remove("History");
         if i < 4 {
             f["Id"] = json!(i);
         }
@@ -187,7 +189,6 @@ fn active(f: &Value) -> bool {
         "SaveAs",
         "Pin",
         "Print",
-        "History",
         "Thumbnail",
         "Reveal",
         "Beautify",
@@ -435,6 +436,13 @@ mod tests {
         assert_eq!(back["Flows"][1]["Editor"], true);
         assert_eq!(back["NextFlowId"], 46);
         back["Flows"][0]["History"] = json!(true);
+        back["HistoryLimit"] = json!(30);
+        assert!(!active(&back["Flows"][0]));
+        write(&root, "Capture.json", &serde_json::to_vec(&back).unwrap()).unwrap();
+        let mut back = read(&root).unwrap();
+        assert!(back.get("HistoryLimit").is_none());
+        assert!(back["Flows"][0].get("History").is_none());
+        back["Flows"][0]["Save"] = json!(true);
         assert!(active(&back["Flows"][0]));
         fs::remove_dir_all(root).unwrap();
     }

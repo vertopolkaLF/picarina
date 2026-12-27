@@ -352,20 +352,19 @@ fn open_dialog_model(lang: UiLang) -> Value {
         tr_editor_open_paste_clipboard(lang),
         tr_editor_open_capture_area(lang),
         tr_editor_open_new_canvas(lang),
-        tr_editor_open_capture_history(lang),
     ]
     .iter()
     .enumerate()
     .map(|(i, title)| json!({"kind":"button","label":title,"value":i.to_string()}))
     .collect::<Vec<_>>();
-    json!({"title":tr_editor_title(lang),"body":tr_editor_open_body(lang),"fields":fields,"allow_drop":true,"paste":true,"buttons":[tr_editor_action_close(lang)],"height":575})
+    json!({"title":tr_editor_title(lang),"body":tr_editor_open_body(lang),"fields":fields,"allow_drop":true,"paste":true,"buttons":[tr_editor_action_close(lang)],"height":515})
 }
 fn load_document(path: &Path) -> Res<Document> {
     if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("picarina"))
     {
-        project::read(path, false)
+        project::read(path)
     } else {
         Ok(Document::new(load(path)?))
     }
@@ -382,7 +381,6 @@ pub(super) fn open_path(path: PathBuf, prefs: &Value) -> Res<()> {
 pub(super) fn open(cmd: &str, prefs: &Value) -> Res<()> {
     let lang = ui_lang();
     match cmd {
-        "history" | "restore" => project::browse(prefs, cmd == "restore"),
         "project" => open_path(pick(&project_filter(lang))?, prefs),
         _ => {
             let (c, v) = dialog(open_dialog_model(lang), None)?;
@@ -393,7 +391,6 @@ pub(super) fn open(cmd: &str, prefs: &Value) -> Res<()> {
                 102 | 31 => clipboard_image()?,
                 103 => grab(5)?.img,
                 104 => actions::blank(lang)?,
-                105 => return project::browse(prefs, false),
                 _ => return Ok(()),
             };
             edit(doc, None, "edit", prefs).map(|_| ())
@@ -426,23 +423,13 @@ pub(super) fn edit_capture(
     img: RgbaImage,
     mode: &str,
     prefs: &Value,
-    keep_layers: bool,
-) -> Res<Option<(RgbaImage, Option<Vec<u8>>)>> {
-    let Some(doc) = run_document(
+) -> Res<Option<RgbaImage>> {
+    run(
         Document::new(img),
         tr_editor_tab_capture(ui_lang()).into(),
         mode,
         prefs,
-    )?
-    else {
-        return Ok(None);
-    };
-    let archive = if keep_layers {
-        Some(project::pack(&doc)?)
-    } else {
-        None
-    };
-    Ok(Some((doc.render()?, archive)))
+    )
 }
 
 fn run_document(doc: Document, name: String, mode: &str, prefs: &Value) -> Res<Option<Document>> {

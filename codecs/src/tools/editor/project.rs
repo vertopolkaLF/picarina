@@ -1,4 +1,4 @@
-//! Versioned project records compatible with existing .picarina files and protected history.
+//! Versioned project records compatible with existing .picarina files.
 use super::*;
 use std::io::{Read, Write};
 const LIMIT: usize = 192 * 1024 * 1024;
@@ -117,6 +117,7 @@ fn asset(dst: &mut Vec<u8>, img: Option<&RgbaImage>, lang: UiLang) -> Res<()> {
     }
     Ok(())
 }
+#[cfg(test)]
 pub(super) fn pack(doc: &Document) -> Res<Vec<u8>> {
     pack_lang(doc, ui_lang())
 }
@@ -144,22 +145,15 @@ pub(super) fn pack_lang(doc: &Document, lang: UiLang) -> Res<Vec<u8>> {
     }
     Ok(out)
 }
-pub(super) fn read(path: &Path, encrypted: bool) -> Res<Document> {
-    read_lang(path, encrypted, ui_lang())
+pub(super) fn read(path: &Path) -> Res<Document> {
+    read_lang(path, ui_lang())
 }
-pub(super) fn read_lang(path: &Path, encrypted: bool, lang: UiLang) -> Res<Document> {
+pub(super) fn read_lang(path: &Path, lang: UiLang) -> Res<Document> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > LIMIT as u64 + 1048576 {
         return Err(tr_editor_error_project_too_large(lang).into());
     }
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    unpack_lang(
-        &if encrypted {
-            storage::unprotect_project(data)?
-        } else {
-            data
-        },
-        lang,
-    )
+    unpack_lang(&data, lang)
 }
 pub(super) fn write(doc: &Document, lang: UiLang) -> Res<()> {
     let path = choose_save(&project_filter(lang), "Image.picarina")?;
@@ -180,121 +174,4 @@ pub(super) fn write_to_path(doc: &Document, path: &Path, lang: UiLang) -> Res<()
         let _ = std::fs::remove_file(tmp);
         e.to_string()
     })
-}
-pub(super) fn entries() -> Vec<PathBuf> {
-    let mut entries: Vec<_> = std::fs::read_dir(data_dir().join("History"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|f| f.path())
-        .filter(|p| p.extension().is_some_and(|s| s == "pic"))
-        .collect();
-    entries.sort_by(|a, b| b.cmp(a));
-    entries
-}
-pub(super) fn history_dialog_model(lang: UiLang, labels: &[String], index: usize) -> Value {
-    json!({
-        "title": tr_editor_open_capture_history(lang),
-        "width": 670,
-        "height": 481,
-        "fields": [
-            {"kind": "choice", "label": tr_editor_field_capture(lang), "value": index.to_string(), "choices": labels},
-            {"kind": "image", "min": 380, "max": 210, "value": "210"}
-        ],
-        "buttons": [
-            tr_editor_action_close(lang),
-            tr_editor_layer_delete(lang),
-            tr_editor_bar_pin(lang),
-            tr_editor_file_save_as(lang),
-            tr_editor_bar_copy(lang),
-            tr_editor_action_open(lang),
-        ]
-    })
-}
-pub(super) fn browse(prefs: &Value, restore: bool) -> Res<()> {
-    let lang = ui_lang();
-    loop {
-        let files = entries();
-        if files.is_empty() {
-            return editor_report(
-                lang,
-                tr_editor_open_capture_history(lang),
-                tr_editor_history_empty(lang),
-            );
-        }
-        if restore {
-            return run(
-                read_lang(&files[0], true, lang)?,
-                tr_editor_tab_previous_capture(lang).into(),
-                "edit",
-                prefs,
-            )
-            .map(|_| ());
-        }
-        let labels = files
-            .iter()
-            .map(|p| {
-                p.file_stem()
-                    .unwrap()
-                    .to_string_lossy()
-                    .split('-')
-                    .next()
-                    .unwrap_or("")
-                    .to_owned()
-            })
-            .map(|s| {
-                if s.len() >= 14 && s.is_ascii() {
-                    format!(
-                        "{}-{}-{}   {}:{}:{}",
-                        &s[..4],
-                        &s[4..6],
-                        &s[6..8],
-                        &s[8..10],
-                        &s[10..12],
-                        &s[12..14]
-                    )
-                } else {
-                    s
-                }
-            })
-            .collect::<Vec<_>>();
-        let mut index = 0;
-        let mut doc = read_lang(&files[0], true, lang)?;
-        let mut preview = image::imageops::thumbnail(&doc.render()?, 380, 210);
-        let (code, _) = live(
-            history_dialog_model(lang, &labels, 0),
-            Some(&preview.clone()),
-            |_, v| {
-                let next = index_of(&v[0]).min(files.len() - 1);
-                if next != index {
-                    doc = read_lang(&files[next], true, lang)?;
-                    index = next;
-                    preview = image::imageops::thumbnail(&doc.render()?, 380, 210);
-                }
-                Ok(Some((
-                    history_dialog_model(lang, &labels, index),
-                    Some(preview.clone()),
-                )))
-            },
-        )?;
-        match code {
-            11 => {
-                if confirm(
-                    lang,
-                    tr_editor_confirm_delete_capture_title(lang),
-                    tr_editor_confirm_delete_capture_body(lang),
-                    tr_editor_layer_delete(lang),
-                )? {
-                    std::fs::remove_file(&files[index]).map_err(|e| e.to_string())?
-                }
-            }
-            12 => recognition::pin(&doc.render()?, None, prefs)?,
-            13 => {
-                save_as(&doc.render()?, prefs)?;
-            }
-            14 => copy_image(&doc.render()?)?,
-            15 => return run(doc, labels[index].clone(), "edit", prefs).map(|_| ()),
-            _ => return Ok(()),
-        }
-    }
 }

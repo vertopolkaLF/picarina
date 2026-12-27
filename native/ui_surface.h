@@ -22,7 +22,7 @@ static PpSurface *pp_surface_create(const UiWinSurface *surf, uint32_t w, uint32
     PpSurface *s = calloc(1, sizeof(*s));
     if (!s) return NULL;
     bool panel = surf && surf->kind == UI_WIN_SURFACE_HWND && surf->hwnd &&
-        (GetWindowLongPtrW(surf->hwnd, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == WS_EX_LAYERED;
+        (GetWindowLongPtrW(surf->hwnd, GWL_EXSTYLE) & WS_EX_LAYERED);
     if (panel || (surf && surf->kind == UI_WIN_SURFACE_HEADLESS &&
         (pp_win_viewer_active() || pp_win_capture_active())))
         s->dib = pp_raster_create(surf, w, h, scale);

@@ -113,7 +113,7 @@ pub(super) fn backdrop_ratio_labels(lang: UiLang) -> [&'static str; 6] {
     ]
 }
 
-pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 13] {
+pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 11] {
     [
         tr_editor_open_image(lang),
         tr_editor_open_new_canvas(lang),
@@ -122,8 +122,6 @@ pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 13] {
         tr_editor_file_save_project(lang),
         tr_editor_file_save_as(lang),
         tr_editor_file_print(lang),
-        tr_editor_file_save_history(lang),
-        tr_editor_open_capture_history(lang),
         tr_editor_file_recognize_text(lang),
         tr_editor_file_remove_background(lang),
         tr_editor_file_analyze_colors(lang),
@@ -328,19 +326,14 @@ impl Editor<'_> {
             }
             5 => self.save_to(true)?,
             6 => print_image(&self.doc().render()?)?,
-            7 => {
-                storage::protect_project(project::pack_lang(self.doc(), lang)?, self.prefs)?;
-                self.status = tr_editor_status_saved_history(lang).into()
-            }
-            8 => project::browse(self.prefs, false)?,
-            9 => recognition::review(&self.doc().render()?, self.prefs)?,
-            10 => {
+            7 => recognition::review(&self.doc().render()?, self.prefs)?,
+            8 => {
                 let mut img = (*self.doc().src).clone();
                 segmentation::choose(&mut img, self.prefs)?;
                 self.change().src = Arc::new(img);
             }
-            11 => appearance::analyze(&self.doc().render()?)?,
-            12 => self.close(self.active)?,
+            9 => appearance::analyze(&self.doc().render()?)?,
+            10 => self.close(self.active)?,
             _ => (),
         }
         Ok(())

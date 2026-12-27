@@ -25,6 +25,10 @@ In **Settings** > **General** > **Tray icon**, choose what happens when you left
 
 By default, double-click opens Settings and right-click opens the menu. The other two clicks do nothing. **Shift + right-click** always opens the menu. To make a single left-click respond immediately, set double-click to **Do nothing**.
 
+Choose **Customize** in the tray menu. Use the plus button beside any command, workflow or submenu to move it to **Quick access**. Click a submenu's name to browse its commands. Use the up and down buttons to reorder shortcuts or the minus button to return an item to its original section. Changes are saved immediately. Choose **Done** to run commands again.
+
+If you remove the four default shortcuts, find **Paste as PNG** under **Images**, **Capture area** under **Capture**, **Record screen** under **Video and GIF**, and **Recognize text** under **Capture** > **Text and QR**.
+
 ## Take a screenshot
 
 Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Click the desktop to capture the monitor under the pointer, including its taskbar. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
@@ -54,7 +58,7 @@ Open **Settings** and choose **Viewer**, **Capture**, **Recording** or **Convert
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
-Right-click the tray icon for **Record screen** or **Recognize text**. Open **Capture** for **Capture and edit** and **Capture settings**, or **Images** for **Image editor** and **Capture history**. Use **Video and GIF** for video tools. **Extras** contains batch and system utilities and the manual update check. Available updates appear directly in the tray menu.
+Right-click the tray icon for **Record screen** or **Recognize text**. Open **Capture** for **Capture and edit** and **Capture settings**, or **Images** for **Image editor**. Use **Video and GIF** for video tools. **Extras** contains batch and system utilities and the manual update check. Available updates appear directly in the tray menu.
 
 Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 
@@ -68,7 +72,7 @@ Picarina runs editing and advanced capture tasks in short-lived native workers. 
 
 In the main window, choose **Capture** (Ctrl+4). The tray command **Capture** > **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
 
-Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
+Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Editable projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
 **Record screen** sits at the top level of the tray menu next to capture. It records a selected area or window to MP4 using the built-in `clot-win` recorder compiled into `picarina_codecs.dll`, with no FFmpeg or standalone `clot.exe` required. Region selection and the countdown stay the same, pause works without stitching segments, running the command again finishes the recording, and closing the bar cancels it. Window mode uses Windows Graphics Capture and never falls back to desktop capture. Open **Recording** (Ctrl+5) in Settings. The **General** section includes the audio source (`none`, `system`, `mic`, `both`), microphone selection, native resolution (default) or a 1080p or 4K limit, H.264 or HEVC, click zoom and click highlights. System audio captures the entire audio device, and HEVC depends on an available encoder.
 

@@ -181,19 +181,31 @@ fn panel_action(mut d: StudioDialog, action: PanelAction) {
     }
 }
 
+// HUD windows have no DWM backdrop, including on the first frame of a click.
+fn pointer_window(p: view FloatingTool, x: f32, y: f32, visible: bool) -> ui.app.WindowKind {
+    .OverlayHud {
+        size: ui.app.Size.new(p.w, p.h)
+        origin: .Some(ui.app.Point.new(x, y))
+        ignores_mouse: true, visible
+    }
+}
+
 fn floating_tool_spec(mut sh: ui.app.Shell<WinId, Msg>, d: view StudioDialog) {
     let p = d.panel
     let id = d.id
     let pointer = d.form.panel == 4u32
-    sh.window_with(.Studio { id }, studio_window_title(d), ui.app.WindowSpec {
-        kind: .FloatingPanel {
+    let visible = d.handle != 0u64 && !d.hidden
+    let kind: ui.app.WindowKind = if pointer { pointer_window(p, p.x, p.y, visible) } else {
+        .FloatingPanel {
             size: ui.app.Size.new(p.w, p.h)
             origin: .Some(ui.app.Point.new(p.x, p.y))
             focus: if d.form.panel == 3u32 { .Activating } else { .NoKey }
-            ignores_mouse: pointer
             close: .Hide
-            visible: d.handle != 0u64 && !d.hidden
+            visible
         }
+    }
+    sh.window_with(.Studio { id }, studio_window_title(d), ui.app.WindowSpec {
+        kind
         theme: .Dark
         screen_share_private: d.form.panel == 2u32
     })
@@ -203,11 +215,7 @@ fn floating_tool_spec(mut sh: ui.app.Shell<WinId, Msg>, d: view StudioDialog) {
             let pulse = p.pulses[j]
             if pulse.progress >= 1.0 { continue }
             sh.window_with(.Pulse { id, index: j }, "Picarina pointer $id $j", ui.app.WindowSpec {
-                kind: .FloatingPanel {
-                    size: ui.app.Size.new(p.w, p.h)
-                    origin: .Some(ui.app.Point.new(pulse.x, pulse.y))
-                    focus: .NoKey, ignores_mouse: true, visible: true
-                }
+                kind: pointer_window(p, pulse.x, pulse.y, true)
             })
         }
     }

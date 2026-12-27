@@ -31,10 +31,6 @@
     "en": "OK",
     "ru": "ОК"
   },
-  "editor.action.open": {
-    "en": "Open",
-    "ru": "Открыть"
-  },
   "editor.action.resize": {
     "en": "Resize",
     "ru": "Изменить"
@@ -158,14 +154,6 @@
   "editor.blend.subtract": {
     "en": "Subtract",
     "ru": "Вычитание"
-  },
-  "editor.confirm.delete_capture_body": {
-    "en": "Permanently delete this capture?",
-    "ru": "Удалить этот снимок безвозвратно?"
-  },
-  "editor.confirm.delete_capture_title": {
-    "en": "Delete capture",
-    "ru": "Удалить снимок"
   },
   "editor.confirm.discard_all": {
     "en": "One or more images have unsaved changes.",
@@ -431,10 +419,6 @@
     "en": "Bold",
     "ru": "Полужирный"
   },
-  "editor.field.capture": {
-    "en": "Capture",
-    "ru": "Снимок"
-  },
   "editor.field.color": {
     "en": "Color",
     "ru": "Цвет"
@@ -555,10 +539,6 @@
     "en": "Save as",
     "ru": "Сохранить как"
   },
-  "editor.file.save_history": {
-    "en": "Save to history",
-    "ru": "Сохранить в историю"
-  },
   "editor.file.save_project": {
     "en": "Save project",
     "ru": "Сохранить проект"
@@ -631,10 +611,6 @@
     "en": "Click a layer to select it. Drag it to reposition.",
     "ru": "Нажмите на слой, чтобы выбрать его. Перетащите для перемещения."
   },
-  "editor.history.empty": {
-    "en": "No saved captures yet.",
-    "ru": "Сохранённых снимков пока нет."
-  },
   "editor.layer.delete": {
     "en": "Delete",
     "ru": "Удалить"
@@ -683,10 +659,6 @@
     "en": "Capture area",
     "ru": "Снять область"
   },
-  "editor.open.capture_history": {
-    "en": "Capture history",
-    "ru": "История снимков"
-  },
   "editor.open.image": {
     "en": "Open image",
     "ru": "Открыть изображение"
@@ -723,10 +695,6 @@
     "en": "Project saved",
     "ru": "Проект сохранён"
   },
-  "editor.status.saved_history": {
-    "en": "Saved to history",
-    "ru": "Сохранено в историю"
-  },
   "editor.status.saved_path": {
     "en": "Saved {path}",
     "ru": "Сохранено: {path}"
@@ -750,10 +718,6 @@
   "editor.tab.image_default": {
     "en": "Image 1",
     "ru": "Изображение 1"
-  },
-  "editor.tab.previous_capture": {
-    "en": "Previous capture",
-    "ru": "Предыдущий снимок"
   },
   "editor.tab.untitled": {
     "en": "Untitled",

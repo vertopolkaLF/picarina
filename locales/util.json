@@ -495,6 +495,10 @@
     "en": "Folder index",
     "ru": "Индекс папки"
   },
+  "util.inspect.action": {
+    "en": "Inspect",
+    "ru": "Показать сведения"
+  },
   "util.inspect.error_unavailable": {
     "en": "This window is no longer available.",
     "ru": "Это окно больше недоступно."

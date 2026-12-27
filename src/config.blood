@@ -80,8 +80,21 @@ fn normalize_tray_actions(actions: TrayActions) -> TrayActions {
         let action = tray_action(actions, click)
         // Submenu page numbers only exist for the lifetime of a popup.
         if action is .Submenu { .. } | .Exit { continue }
-        if action is .StudioTask { task } && !(task >= 1u32 && task <= 75u32 || task > 1003u32 && task <= 61000u32) { continue }
+        if action is .StudioTask { task } && !(task >= 1u32 && task <= 75u32 && !retired_studio_task(task) || task > 1003u32 && task <= 61000u32) { continue }
         set_tray_action(mut result, click, action)
+    }
+    result
+}
+
+fn default_tray_pins() -> Vec<str> {
+    ["paste_png", "capture_area", "task:11", "task:16"]
+}
+
+fn copy_tray_pins(pins: [str]) -> Vec<str> {
+    let result: Vec<str> = []
+    for key in pins {
+        if key == "task:22" || key == "task:23" { continue }
+        if !key.is_empty() && !result.contains(key) { result.push(key.clone()) }
     }
     result
 }
@@ -120,6 +133,7 @@ pub struct AppConfig {
     pub card_duration_secs: u32 = 3u32
     pub viewer: ViewerOptions = ViewerOptions {}
     pub tray_actions: TrayActions = TrayActions {}
+    pub tray_pins: Vec<str> = default_tray_pins()
     pub ui_scale_milli: u32 = 1000u32
     pub menu_formats: u32 = 511u32
     pub presets: Vec<ExportPreset> = starter_presets()
@@ -172,6 +186,7 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: cfg.card_duration_secs
         tray_actions: cfg.tray_actions
+        tray_pins: copy_tray_pins(cfg.tray_pins.view_of())
         ui_scale_milli: cfg.ui_scale_milli
         menu_formats: cfg.menu_formats
         presets: clone_presets(cfg)
@@ -222,6 +237,8 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
     let j: u64 = 0u64
     while j < cfg.hotkeys.len() {
         let b = cfg.hotkeys[j]
+        j += 1u64
+        if b.action is .Studio { task } && retired_studio_task(task) { continue }
         let id = b.id
         if id == 0u64 || seen.contains(id) {
             id = next_id
@@ -238,7 +255,6 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
             modifiers_only: b.modifiers_only
             action: b.action
         })
-        j += 1u64
     }
     AppConfig {
         language: normalized_language(cfg.language)
@@ -249,6 +265,7 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: dur
         tray_actions: normalize_tray_actions(cfg.tray_actions)
+        tray_pins: copy_tray_pins(cfg.tray_pins.view_of())
         ui_scale_milli: scale
         menu_formats: cfg.menu_formats
         presets: move cfg.presets

@@ -438,13 +438,6 @@ pub fn tr_capture_field_highlight_clicks_during_recording(lang: UiLang) -> str {
     "Highlight clicks during recording"
 }
 
-pub fn tr_capture_field_history_limit(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Лимит истории"
-    }
-    "History limit"
-}
-
 pub fn tr_capture_field_image_count(lang: UiLang) -> str {
     if lang == .Ru {
         return "Число снимков"
@@ -471,13 +464,6 @@ pub fn tr_capture_field_join_ocr_lines_with_spaces(lang: UiLang) -> str {
         return "Соединять строки пробелами"
     }
     "Join OCR lines with spaces"
-}
-
-pub fn tr_capture_field_keep_editable_history_including_originals(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Хранить оригиналы для правки"
-    }
-    "Keep editable history including originals"
 }
 
 pub fn tr_capture_field_maximum_height(lang: UiLang) -> str {
@@ -1017,13 +1003,6 @@ pub fn tr_capture_note_program(lang: UiLang) -> str {
         return "Выбирайте надёжную программу. Заключите {file} или {folder} в кавычки и включите сохранение."
     }
     "Use a trusted program. Quote {file} or {folder} in its arguments and enable saving."
-}
-
-pub fn tr_capture_note_saving(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "История хранит исходные пиксели, даже под пометками."
-    }
-    "Editable history keeps original pixels, including areas covered by annotations."
 }
 
 pub fn tr_capture_other_after_capture(lang: UiLang) -> str {
@@ -1698,25 +1677,11 @@ pub fn tr_capture_shot_edit_first(lang: UiLang) -> str {
     "Edit first"
 }
 
-pub fn tr_capture_shot_editable_history(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "История"
-    }
-    "Editable history"
-}
-
 pub fn tr_capture_shot_file_and_path_actions_save_a_copy(lang: UiLang) -> str {
     if lang == .Ru {
         return "Для файла или пути будет сохранена копия."
     }
     "File and path actions save a copy."
-}
-
-pub fn tr_capture_shot_history_retains_original_pixels_including_covered_areas(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "В истории остаётся оригинал, даже под пометками."
-    }
-    "History retains original pixels, including covered areas."
 }
 
 pub fn tr_capture_shot_no_extra_file(lang: UiLang) -> str {
@@ -2541,41 +2506,6 @@ pub fn tr_dialog_choose(lang: UiLang) -> str {
     "Choose"
 }
 
-pub fn tr_dialog_copy(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Копировать"
-    }
-    "Copy"
-}
-
-pub fn tr_dialog_delete(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Удалить"
-    }
-    "Delete"
-}
-
-pub fn tr_dialog_open(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Открыть"
-    }
-    "Open"
-}
-
-pub fn tr_dialog_pin(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Закрепить"
-    }
-    "Pin"
-}
-
-pub fn tr_dialog_save_as(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Сохранить как"
-    }
-    "Save as"
-}
-
 pub fn tr_editor_action_apply(lang: UiLang) -> str {
     if lang == .Ru {
         return "Применить"
@@ -2630,13 +2560,6 @@ pub fn tr_editor_action_ok(lang: UiLang) -> str {
         return "ОК"
     }
     "OK"
-}
-
-pub fn tr_editor_action_open(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Открыть"
-    }
-    "Open"
 }
 
 pub fn tr_editor_action_resize(lang: UiLang) -> str {
@@ -2854,20 +2777,6 @@ pub fn tr_editor_blend_subtract(lang: UiLang) -> str {
         return "Вычитание"
     }
     "Subtract"
-}
-
-pub fn tr_editor_confirm_delete_capture_body(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Удалить этот снимок безвозвратно?"
-    }
-    "Permanently delete this capture?"
-}
-
-pub fn tr_editor_confirm_delete_capture_title(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Удалить снимок"
-    }
-    "Delete capture"
 }
 
 pub fn tr_editor_confirm_discard_all(lang: UiLang) -> str {
@@ -3332,13 +3241,6 @@ pub fn tr_editor_field_bold(lang: UiLang) -> str {
     "Bold"
 }
 
-pub fn tr_editor_field_capture(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Снимок"
-    }
-    "Capture"
-}
-
 pub fn tr_editor_field_color(lang: UiLang) -> str {
     if lang == .Ru {
         return "Цвет"
@@ -3549,13 +3451,6 @@ pub fn tr_editor_file_save_as(lang: UiLang) -> str {
     "Save as"
 }
 
-pub fn tr_editor_file_save_history(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Сохранить в историю"
-    }
-    "Save to history"
-}
-
 pub fn tr_editor_file_save_project(lang: UiLang) -> str {
     if lang == .Ru {
         return "Сохранить проект"
@@ -3682,13 +3577,6 @@ pub fn tr_editor_hint_select(lang: UiLang) -> str {
     "Click a layer to select it. Drag it to reposition."
 }
 
-pub fn tr_editor_history_empty(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Сохранённых снимков пока нет."
-    }
-    "No saved captures yet."
-}
-
 pub fn tr_editor_layer_delete(lang: UiLang) -> str {
     if lang == .Ru {
         return "Удалить"
@@ -3773,13 +3661,6 @@ pub fn tr_editor_open_capture_area(lang: UiLang) -> str {
     "Capture area"
 }
 
-pub fn tr_editor_open_capture_history(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "История снимков"
-    }
-    "Capture history"
-}
-
 pub fn tr_editor_open_image(lang: UiLang) -> str {
     if lang == .Ru {
         return "Открыть изображение"
@@ -3843,13 +3724,6 @@ pub fn tr_editor_status_project_saved(lang: UiLang) -> str {
     "Project saved"
 }
 
-pub fn tr_editor_status_saved_history(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Сохранено в историю"
-    }
-    "Saved to history"
-}
-
 pub fn tr_editor_status_saved_path(lang: UiLang, p_path: str) -> str {
     if lang == .Ru {
         return "Сохранено: ${p_path}"
@@ -3890,13 +3764,6 @@ pub fn tr_editor_tab_image_default(lang: UiLang) -> str {
         return "Изображение 1"
     }
     "Image 1"
-}
-
-pub fn tr_editor_tab_previous_capture(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Предыдущий снимок"
-    }
-    "Previous capture"
 }
 
 pub fn tr_editor_tab_untitled(lang: UiLang) -> str {
@@ -7644,9 +7511,9 @@ pub fn tr_settings_general_screenshots_button(lang: UiLang) -> str {
 
 pub fn tr_settings_general_screenshots_subtitle(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Сохранение, история, запись экрана и действия после снимка."
+        return "Сохранение и действия после снимка."
     }
-    "Saving, history, recording and actions after capture."
+    "Saving and actions after capture."
 }
 
 pub fn tr_settings_general_screenshots_title(lang: UiLang) -> str {
@@ -8165,9 +8032,9 @@ pub fn tr_settings_search_background_chooser(lang: UiLang) -> str {
 
 pub fn tr_settings_search_capture(lang: UiLang) -> str {
     if lang == .Ru {
-        return "захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки"
+        return "захват скриншоты снимки съёмка сценарии редактор после захвата ocr текст настройки"
     }
-    "capture screenshots workflow editor history after capture ocr settings"
+    "capture screenshots workflow editor after capture ocr settings"
 }
 
 pub fn tr_settings_search_card_duration(lang: UiLang) -> str {
@@ -9129,13 +8996,6 @@ pub fn tr_tools_decode(lang: UiLang) -> str {
     "Cannot decode this image"
 }
 
-pub fn tr_tools_decrypt(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Не удалось расшифровать эту запись истории."
-    }
-    "Cannot decrypt this history entry."
-}
-
 pub fn tr_tools_delay_range(lang: UiLang) -> str {
     if lang == .Ru {
         return "Укажите задержку от 1 до 300 секунд."
@@ -9479,13 +9339,6 @@ pub fn tr_tools_progress(lang: UiLang, p_i: str, p_n: str) -> str {
     "Saved ${p_i} of ${p_n}"
 }
 
-pub fn tr_tools_protect(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Не удалось защитить историю снимков"
-    }
-    "Cannot protect capture history"
-}
-
 pub fn tr_tools_qr(lang: UiLang) -> str {
     if lang == .Ru {
         return "Содержимое QR-кода"
@@ -9703,6 +9556,13 @@ pub fn tr_tray_check(lang: UiLang) -> str {
     "Check for updates..."
 }
 
+pub fn tr_tray_customize(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Настроить"
+    }
+    "Customize"
+}
+
 pub fn tr_tray_data(lang: UiLang) -> str {
     if lang == .Ru {
         return "Текст и данные"
@@ -9715,6 +9575,13 @@ pub fn tr_tray_desktop(lang: UiLang) -> str {
         return "Снимок рабочего стола"
     }
     "Capture full desktop"
+}
+
+pub fn tr_tray_done(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Готово"
+    }
+    "Done"
 }
 
 pub fn tr_tray_edit(lang: UiLang) -> str {
@@ -9736,13 +9603,6 @@ pub fn tr_tray_extras(lang: UiLang) -> str {
         return "Дополнительно"
     }
     "Extras"
-}
-
-pub fn tr_tray_history(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "История снимков"
-    }
-    "Capture history"
 }
 
 pub fn tr_tray_image_tools(lang: UiLang) -> str {
@@ -9771,6 +9631,13 @@ pub fn tr_tray_paste(lang: UiLang) -> str {
         return "Вставить как PNG"
     }
     "Paste as PNG"
+}
+
+pub fn tr_tray_quick_access(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Быстрый доступ"
+    }
+    "Quick access"
 }
 
 pub fn tr_tray_quit(lang: UiLang) -> str {
@@ -9897,20 +9764,6 @@ pub fn tr_tray_task_21(lang: UiLang) -> str {
         return "Изменить из буфера"
     }
     "Edit clipboard"
-}
-
-pub fn tr_tray_task_22(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "История снимков"
-    }
-    "Capture history"
-}
-
-pub fn tr_tray_task_23(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Восстановить предыдущий"
-    }
-    "Restore previous"
 }
 
 pub fn tr_tray_task_24(lang: UiLang) -> str {
@@ -11288,6 +11141,13 @@ pub fn tr_util_index_title(lang: UiLang) -> str {
         return "Индекс папки"
     }
     "Folder index"
+}
+
+pub fn tr_util_inspect_action(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Показать сведения"
+    }
+    "Inspect"
 }
 
 pub fn tr_util_inspect_error_unavailable(lang: UiLang) -> str {

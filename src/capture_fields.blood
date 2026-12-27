@@ -84,7 +84,6 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
             fields.push(capture_field("Saving", "Format", "File type", .Choice))
             fields.push(capture_field("Saving", "Quality", "Quality", .Number, 1i32, 100i32))
             fields.push(capture_field("Saving", "Pattern", "Filename", .Pattern))
-            fields.push(capture_field("Saving", "HistoryLimit", "History limit", .Number, 1i32, 200i32))
         }
         1u64 | 2u64 => {
             fields.push(capture_field("Actions", "Name", "Name", .Text))
@@ -102,7 +101,6 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
             fields.push(capture_field("Output", "Reveal", "Show saved file in Explorer", .Switch))
             fields.push(capture_field("Output", "Pin", "Pin to screen", .Switch))
             fields.push(capture_field("Output", "Print", "Print", .Switch))
-            fields.push(capture_field("Output", "History", "Keep editable history including originals", .Switch))
             fields.push(capture_field("Output", "Notify", "Show completion preview", .Switch))
             fields.push(capture_field("Inspection", "Analyze", "Show color analysis", .Switch))
             fields.push(capture_field("Inspection", "ShowText", "Show recognized text", .Switch))

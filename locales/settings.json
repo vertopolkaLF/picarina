@@ -529,8 +529,8 @@
     "ru": "Настройки захвата"
   },
   "settings.general.screenshots.subtitle": {
-    "en": "Saving, history, recording and actions after capture.",
-    "ru": "Сохранение, история, запись экрана и действия после снимка."
+    "en": "Saving and actions after capture.",
+    "ru": "Сохранение и действия после снимка."
   },
   "settings.general.screenshots.title": {
     "en": "Screenshots",
@@ -844,8 +844,8 @@
     "ru": "запись экрана видео mp4 gif звук микрофон подсветка мыши курсора клики"
   },
   "settings.search.capture": {
-    "en": "capture screenshots workflow editor history after capture ocr settings",
-    "ru": "захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки"
+    "en": "capture screenshots workflow editor after capture ocr settings",
+    "ru": "захват скриншоты снимки съёмка сценарии редактор после захвата ocr текст настройки"
   },
   "settings.search.card_duration": {
     "en": "card duration time visibility seconds popup",

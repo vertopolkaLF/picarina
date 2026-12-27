@@ -34,9 +34,9 @@ def check_commands():
     tray = json.loads((root / "locales/tray.json").read_text(encoding="utf-8"))
     dispatcher = (root / "codecs/src/tools.rs").read_text(encoding="utf-8")
     commands = re.findall(r'\{L"([^"]+)", L"([^"]+)", L"[^"]+"\}, // (\d+)', header)
-    assert len(commands) >= 75
-    for index, (key, caption, number) in enumerate(commands, start=1):
-        assert index == int(number)
+    ids = [int(number) for _, _, number in commands]
+    assert ids == [i for i in range(1, 76) if i not in (22, 23)]
+    for key, caption, number in commands:
         entry = tray[f"tray.task_{number}"]
         assert entry["en"].rstrip(".") == caption.rstrip(".") and entry["ru"].strip(), key
         assert f"{number}u32 => tr_tray_task_{number}(lang)" in labels, key
@@ -154,9 +154,9 @@ def check_frames(bench, image, folder, language="en"):
         assert result.convert("RGB").tobytes() == ImageChops.invert(image).tobytes()
     with Image.open(folder / f"{stem} (2)-thumb.png") as thumb:
         assert max(thumb.size) == 96
-    archive, = (profile / "History").glob("*.pic")
-    assert archive.stat().st_size > 100 and b"PNG" + bytes([13, 10, 26, 10]) not in archive.read_bytes()
-    print("Native frame, exact PNG, cards, pin, OCR, unique naming, filters, thumbnail and protected history passed")
+    # Even a profile from an older version must only produce the requested files.
+    assert not (profile / "History").exists()
+    print("Native frame, exact PNG, cards, pin, OCR, unique naming, filters and thumbnail passed")
 
 
 def check_editor(bench, output=None, expected=(48, 96, 164), language="en"):
@@ -235,15 +235,6 @@ def main(exe, output, live, language="en", frames_only=False):
         check_frames(bench, img, folder, language)
         if frames_only:
             return
-        # Reopen the actual DPAPI-encrypted archive on this isolated desktop.
-        restored = bench.launch("--restore")
-        try:
-            assert win32event.WaitForSingleObject(restored.process, 10000) == 0
-            assert win32process.GetExitCodeProcess(restored.process) == 0
-            check_editor(bench, expected=(207, 159, 91), language=language)
-            print("Encrypted capture history reopened with the expected pixels")
-        finally:
-            win32api.CloseHandle(restored.process)
         native = bench.launch("--edit", str(sample))
         try:
             assert win32event.WaitForSingleObject(native.process, 10000) == 0

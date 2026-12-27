@@ -315,14 +315,6 @@
     "en": "Choose an output folder",
     "ru": "Выберите папку для сохранения"
   },
-  "tools.decrypt": {
-    "en": "Cannot decrypt this history entry.",
-    "ru": "Не удалось расшифровать эту запись истории."
-  },
-  "tools.protect": {
-    "en": "Cannot protect capture history",
-    "ru": "Не удалось защитить историю снимков"
-  },
   "tools.link": {
     "en": "Invalid Picarina link",
     "ru": "Некорректная ссылка Picarina"

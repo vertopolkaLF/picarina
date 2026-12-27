@@ -108,11 +108,7 @@ fn snapshot(model: &mut Value, img: Option<&RgbaImage>) -> Res<Vec<u8>> {
             }
         }
     }
-    if let Some(img) = img.filter(|_| {
-        !model["fields"]
-            .as_array()
-            .is_some_and(|f| f.iter().any(|v| v["kind"] == "history"))
-    }) {
+    if let Some(img) = img {
         model["pw"] = json!(img.width());
         model["ph"] = json!(img.height());
     }

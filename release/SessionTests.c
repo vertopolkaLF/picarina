@@ -166,8 +166,8 @@ static int test_capture_menu(void) {
         CHECK(seen_record_in_video == (tray == 0));
         CHECK(seen_gif_in_video);
         for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
-            bool hidden = task == 41 || task == 60 || task == 61;
-            bool on_root = task == 1 || task == 11 || task == 16 || task == 20 || task == 22 || task == 54;
+            bool hidden = task == 22 || task == 23 || task == 41 || task == 60 || task == 61;
+            bool on_root = task == 1 || task == 11 || task == 16 || task == 20 || task == 54;
             CHECK(counts[task] == (unsigned)(!hidden && !(tray && on_root)));
         }
     }
@@ -733,9 +733,12 @@ int main(int argc, char **argv) {
     CHECK(test_hidden_settings() == 0);
     const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
                                  L"update-failed",L"ui-session",L"grab",L"settings"};
+    CHECK(!studio_tasks[22].key && !studio_tasks[23].key);
+    CHECK(!studio_run(22, NULL) && !studio_run(23, NULL));
     for (size_t i=1;i<ARRAYSIZE(studio_tasks);++i) {
+        if (!studio_tasks[i].key) continue;
         for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i].key,reserved[k]));
-        for (size_t j=1;j<i;++j) CHECK(wcscmp(studio_tasks[i].key,studio_tasks[j].key));
+        for (size_t j=1;j<i;++j) CHECK(!studio_tasks[j].key || wcscmp(studio_tasks[i].key,studio_tasks[j].key));
     }
     CHECK(test_record_frame() == 0);
     CHECK(test_profile_menu() == 0);
