@@ -1,4 +1,5 @@
 #pragma once
+#include "blood_paint.h"
 
 // The Blood shell owns each surface for its entire lifetime. Its offscreen
 // viewer controls already have a CPU destination, so use the same scene and
@@ -11,6 +12,7 @@ void pp_raster_destroy(PpRaster *g);
 typedef struct {
     UiGpu *device;
     PpRaster *dib;
+    uint32_t strip;
 } PpSurface;
 
 extern bool pp_win_viewer_active(void);
@@ -40,6 +42,18 @@ static void pp_surface_destroy(PpSurface *s) {
 #define PP_SURFACE_CALL(op, s, ...) ((s) && (s)->dib ? \
     pp_raster_##op((s)->dib __VA_OPT__(,) __VA_ARGS__) : \
     ui_gpu_##op((s) ? (s)->device : NULL __VA_OPT__(,) __VA_ARGS__))
+
+// As on the GPU, keep one strip slot on the surface. Passing its ID through
+// the scene avoids copying a monitor-wide payload into the Blood item buffer.
+static void pp_raster_prepare(PpSurface *s, BloodPaint *frame) {
+    for (size_t i = 0; i < frame->count; ++i) {
+        BloodItem *item = frame->items + i;
+        if (item->kind != 2 || !item->data || item->length > 2 * 1024 * 1024) continue;
+        uint32_t slot = pp_raster_upload_image(s->dib, s->strip, item->data, item->length, item->a, item->b);
+        if (slot) item->texture = s->strip = slot;
+        break;
+    }
+}
 
 static int32_t pp_raster_blit(PpRaster *g, HDC target, const RECT *r) {
     if (!g->ready || !target || !r) return 0;

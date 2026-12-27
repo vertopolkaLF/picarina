@@ -525,7 +525,9 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                     initial_size: ui.app.Size.new(900.0, 640.0)
                     min: .Some(ui.app.Size.new(740.0, 520.0))
                     close: .Hide
-                    visible: true
+                    // Let the host route the resize from scale and placement
+                    // before it submits the first onscreen layout.
+                    visible: state.settings_ready
                 }
                 theme: .Dark
             },
@@ -895,12 +897,14 @@ fn flush_side_effects(
         }
         match move ev {
             .None => break
-            .TrayMenu { x, y, foreground, update_available, title } => {
-                open_tray_menu_native(mut state, x, y, foreground, update_available, title)
-            }
-            .TrayOpenSettings => {
-                state.settings_visible = true
-                state.pending_focus_settings = true
+            .TrayClick { button, x, y, foreground, update_available, title } => {
+                let action = tray_click_action(state.config.tray_actions, button)
+                if action == .ShowMenu {
+                    open_tray_menu_native(mut state, x, y, foreground, update_available, title)
+                } else if tray_command(action, foreground) is .Some(cmd) {
+                    close_tray_menu(mut state, false)
+                    run_tray_command(mut state, mut r, cmd)
+                }
             }
             .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
             .TrayCaptureSettings => state.pending_capture_tab = true
@@ -1056,9 +1060,9 @@ fn flush_side_effects(
         let id = try { state.pending_release_shots.pop()? } catch { NotFound => 0u64 }
         let _ = Win32Sys.shot_card(id, 5u32)
     }
-    if state.pending_studio_menu {
-        state.pending_studio_menu = false
-        open_studio_picker_native(mut state, Win32Sys.foreground())
+    if state.pending_action_picker is .Some(mode) {
+        state.pending_action_picker = .None
+        open_action_picker_native(mut state, mode, Win32Sys.foreground())
         dirty = true
     }
     if sync_tray_menu(mut state, mut r) { dirty = true }
@@ -1104,9 +1108,15 @@ fn flush_side_effects(
     if url_opt is .Some(url) {
         let _ = win32_open_url(url)
     }
-    if state.pending_focus_settings && state.settings_visible && r.is_open(.Settings) {
-        state.pending_focus_settings = false
-        let _ = win32_focus_window_by_title(SETTINGS_TITLE)
+    // Focusing a hidden window calls ShowWindow, including on a tray launch.
+    if state.pending_focus_settings && state.settings_visible && state.settings_ready &&
+        r.window_handle(.Settings) == state.settings_host {
+        let _ = r.with_window(.Settings) { mut win =>
+            if !win.has_pending_submit() {
+                state.pending_focus_settings = false
+                let _ = win32_focus_window_by_title(SETTINGS_TITLE)
+            }
+        }
     }
     if sync_window_controls(mut state, mut r) { dirty = true }
 
@@ -1273,6 +1283,9 @@ fn bind_converter_preview(mut state: AppState, tex: ui.ImageId) {
 // Image IDs and input focus belong to the old host. Preserve the user's
 // edits, source and decoded preview so a new window can use them again.
 fn sync_settings_host(mut state: AppState, host: u64) {
+    // Called once per runner turn. Resize events from setup are routed
+    // after drawing, so only the next turn can use the restored viewport.
+    state.settings_ready = host != 0u64 && state.settings_host == host
     if state.settings_host == host { return }
     if state.settings_host != 0u64 {
         state.settings_frameless_applied = false
@@ -1312,11 +1325,17 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         state.drag_count = count
         dirty = true
     }
+    let was_ready = state.settings_ready
     sync_settings_host(mut state, r.window_handle(.Settings))
     let settings = state.settings_visible && state.settings_host != 0u64
+    if settings && !was_ready {
+        // Don't idle between mounting, processing WM_SIZE and showing.
+        r.wake_now()
+    }
     if settings && !state.settings_frameless_applied {
         if win32_setup_frameless(SETTINGS_TITLE) {
             state.settings_frameless_applied = true
+            state.pending_focus_settings = true
             dirty = true
         }
     }
@@ -1543,6 +1562,7 @@ fn refresh_shell_labels(state: view AppState, language_changed: bool) -> bool ne
 // Keep the live UI responsive even if the profile is read-only. Explorer must
 // only see persisted preferences, including after a later successful retry.
 fn persist_ui_config(mut state: AppState) -> (bool, bool) needs { std.sys.Fs, Win32Sys } {
+    let _ = Win32Sys.set_tray_clicks(tray_click_mask(state.config.tray_actions))
     let saved = try {
         save_config(state.config_path, state.config)?
         true
@@ -1565,6 +1585,7 @@ fn sync_language(mut state: AppState, inherited: Option<UiLang> = .None) needs {
         let mode = state.tray_menu.mode
         state.tray_menu.pages = localized_tray_pages(mode, state.tray_menu.raw_studio, state.tray_menu.update_available, state.config, state.lang)
         if mode == .StudioPicker { state.tray_menu.title = tr_tray_tools(state.lang) }
+        if mode is .ActionPicker { click } { state.tray_menu.title = tray_click_label(state.lang, click) }
     }
 }
 

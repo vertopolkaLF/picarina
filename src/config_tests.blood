@@ -24,6 +24,31 @@ test "config without ui_scale_milli keeps default scale" {
     assert decoded.background_chooser
 }
 
+test "tray click defaults, custom actions and disabled buttons survive profile import" {
+    let cfg = import_config_json("{\"schema_version\":1}")?
+    assert cfg.tray_actions == TrayActions {}
+    assert tray_click_mask(cfg.tray_actions) == 10u32
+    assert tray_click_action(cfg.tray_actions, 2u32) == .OpenSettings
+    assert tray_click_action(cfg.tray_actions, 8u32) == .ShowMenu
+    cfg.tray_actions = TrayActions {
+        left: .CaptureArea, double_left: .Disabled, middle: .StudioTask { task: 1045u32 }, right: .PastePng
+    }
+    let copy = clone_config(cfg)
+    let decoded = import_config_json(export_config_json(copy))?
+    assert decoded.tray_actions == cfg.tray_actions
+    assert tray_click_mask(decoded.tray_actions) == 13u32
+    assert tray_click_action(decoded.tray_actions, 0u32) == .ShowMenu
+    assert tray_click_action(decoded.tray_actions, 1u32) == .CaptureArea
+    assert tray_click_action(decoded.tray_actions, 2u32) == .Disabled
+    assert tray_click_action(decoded.tray_actions, 4u32) == .StudioTask { task: 1045u32 }
+    assert tray_click_action(decoded.tray_actions, 8u32) == .PastePng
+    cfg.tray_actions.right = .Submenu { page: 7u64 }
+    cfg.tray_actions.middle = .StudioTask { task: 999u32 }
+    let normalized = normalize_config(move cfg)
+    assert normalized.tray_actions.right == .ShowMenu && normalized.tray_actions.middle == .Disabled
+    assert normalized.tray_actions.left == .CaptureArea
+}
+
 test "config ui scale is clamped" {
     let cfg = default_config()
     cfg.ui_scale_milli = 2000u32

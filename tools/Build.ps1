@@ -92,8 +92,8 @@ fn application_main() -> u8 {'
         # Inactive Windows desktops deny CAPTUREBLT. Only the test build injects
         # a deterministic source, keeping the selector, pipe and dispatcher intact.
         $capture = "$work\app\native\screenshot.h"
-        $frame = 'BitBlt(s->original.dc, 0, 0, s->w, s->h, screen, s->x, s->y, SRCCOPY | CAPTUREBLT)'
-        $testFrame = 'PatBlt(s->original.dc, 0, 0, s->w, s->h, WHITENESS)'
+        $frame = 'BitBlt(s->original.dc, x, y, w, h, screen, s->x+x, s->y+y, SRCCOPY | CAPTUREBLT)'
+        $testFrame = '((void)screen, PatBlt(s->original.dc, x, y, w, h, WHITENESS))'
         $source = Replace-HostFragment ([IO.File]::ReadAllText($capture)) $frame $testFrame
         [IO.File]::WriteAllText($capture,$source,$utf8)
     }
@@ -197,7 +197,9 @@ struct BloodPaint;
 extern void pp_gpu_prepare_paint(UiGpu *, struct BloodPaint *);
 void pp_ui_prepare_paint(uint64_t host, struct BloodPaint *frame) {
     BORROW_SHELL(s, host);
-    if (s && s->gpu && s->gpu->device) pp_gpu_prepare_paint(s->gpu->device, frame);
+    if (!s || !s->gpu || !frame) return;
+    if (s->gpu->dib) pp_raster_prepare(s->gpu, frame);
+    else pp_gpu_prepare_paint(s->gpu->device, frame);
 }
 extern int32_t pp_gpu_finish_paint(UiGpu *, HDC, const RECT *);
 int32_t pp_ui_finish_paint(uint64_t host, HDC target, const RECT *rect) {

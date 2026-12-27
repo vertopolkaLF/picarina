@@ -23,6 +23,15 @@ typedef struct ShotTool ShotTool;
 typedef enum { SHOT_QUIET, SHOT_HINT, SHOT_SHORTCUTS } ShotHelp;
 
 typedef struct {
+    ShotPanel card, lens;
+    RECT grid, drawn, previous, badge;
+    POINT origin, focus, sampled;
+    int level, wheel, from_side, target_side;
+    bool valid, temporary;
+    ULONGLONG updated, zoom_start;
+} ShotPicker;
+
+typedef struct {
     ShotSurface original, frame;
     HRGN dirty;
     PTP_WORK prefill;
@@ -49,6 +58,7 @@ typedef struct {
     unsigned dispatch_depth;
     bool style_ready, destroyed;
     ShotStyle ui;
+    ShotPicker picker;
 } Screenshot;
 
 // Only the thumbnail crosses the UI event boundary. Never read the clipboard
@@ -81,6 +91,10 @@ static bool shot_surface(ShotSurface *s, HDC screen, int w, int h) {
     return s->dc && s->bitmap && SelectObject(s->dc, s->bitmap);
 }
 
+static bool shot_read_pixels(Screenshot *s, HDC screen, int x, int y, int w, int h) {
+    return BitBlt(s->original.dc, x, y, w, h, screen, s->x+x, s->y+y, SRCCOPY | CAPTUREBLT) && GdiFlush();
+}
+
 static bool shot_finish_prefill(Screenshot *s, const RECT *selection);
 
 static void shot_free(Screenshot *s) {
@@ -88,6 +102,8 @@ static void shot_free(Screenshot *s) {
     if (s->probe) shot_probe_send(s->probe, NULL);
     shot_release_surface(&s->original);
     shot_release_surface(&s->frame);
+    shot_release_surface(&s->picker.card.image);
+    shot_release_surface(&s->picker.lens.image);
     if (s->dirty) DeleteObject(s->dirty);
     if (s->guides) DeleteObject(s->guides);
     free(s->lens_pixels);
@@ -96,6 +112,7 @@ static void shot_free(Screenshot *s) {
         shot_release_surface(&s->ui.shortcuts.image);
         s->ui.shortcuts.image = (ShotSurface){0};
         s->ui.shortcuts.stamp = 0;
+        s->ui.shortcuts.h = 45*s->ui.unit;
         shot_style = s->ui;
     } else shot_release_style(&s->ui);
     free(s);
@@ -213,8 +230,6 @@ static bool shot_target_bounds(const Screenshot *s, RECT *r) {
 
 static RECT shot_selection(const Screenshot *s) {
     if (s->fixed) return s->region;
-    if (!s->dragging && s->mode==1)
-        return (RECT){s->pointer.x,s->pointer.y,s->pointer.x+1,s->pointer.y+1};
     if (s->dragging) {
         POINT p = s->pointer;
         if (s->square) {
@@ -334,7 +349,6 @@ static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
 
 static const wchar_t *shot_label(const Screenshot *s) {
     const PpLang lang = pp_ui_lang();
-    if (s->mode==1 && !s->dragging) return tr_capture_overlay_pixel(lang);
     if (s->dragging || s->fixed) return tr_capture_overlay_area(lang);
     RECT target;
     if (shot_monitor_fallback(s) && !shot_target_bounds(s, &target)) return tr_capture_overlay_monitor(lang);
@@ -411,8 +425,9 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
 static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
     const PpLang lang = s->ui.lang;
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
-    const struct { const wchar_t *key, *action; } keys[] = {
-        {tr_capture_overlay_click(lang), s->mode == 1 ? tr_capture_overlay_pick_color(lang) : s->auto_detect || shot_monitor_fallback(s) ? tr_capture_overlay_select_target(lang) : tr_capture_overlay_select_window(lang)}, {tr_capture_overlay_space(lang), tr_capture_overlay_this_monitor(lang)},
+    typedef struct { const wchar_t *key, *action; } Shortcut;
+    const Shortcut capture_keys[] = {
+        {tr_capture_overlay_click(lang), s->auto_detect || shot_monitor_fallback(s) ? tr_capture_overlay_select_target(lang) : tr_capture_overlay_select_window(lang)}, {tr_capture_overlay_space(lang), tr_capture_overlay_this_monitor(lang)},
         {tr_capture_overlay_drag(lang), tr_capture_overlay_select_area(lang)}, {L"Enter", tr_capture_overlay_all_screens(lang)},
         {s->auto_detect ? tr_capture_overlay_wheel(lang) : NULL, tr_capture_overlay_change_level(lang)}, {L"Esc", tr_capture_overlay_cancel(lang)},
         {L"Shift", tr_capture_overlay_window_square(lang)}, {L"F1", tr_capture_overlay_hide_shortcuts(lang)},
@@ -422,6 +437,16 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
         {L"L / Z", tr_capture_overlay_lens_zoom(lang)}, {L"Tab", tr_capture_overlay_copy_color(lang)},
         {L"F3", tr_capture_overlay_annotate_first(lang)}, {L"Ctrl", tr_capture_overlay_slow_move(lang)}
     };
+    const Shortcut picker_keys[] = {
+        {tr_capture_overlay_click(lang), tr_capture_overlay_pick_color(lang)}, {tr_capture_overlay_wheel(lang), tr_capture_overlay_lens_zoom(lang)},
+        {tr_capture_overlay_drag(lang), tr_capture_overlay_average_color(lang)}, {L"Z", tr_capture_overlay_hold_zoom(lang)},
+        {L"Tab", tr_capture_overlay_copy_color(lang)}, {tr_capture_overlay_arrows(lang), tr_capture_overlay_move_by_1_px(lang)},
+        {L"Shift+Tab", tr_capture_overlay_text_color(lang)}, {L"Esc", tr_capture_overlay_cancel(lang)},
+        {tr_capture_overlay_space(lang), tr_capture_overlay_this_monitor(lang)}, {L"Enter", tr_capture_overlay_all_screens(lang)}
+    };
+    bool picker = s->mode == 1;
+    const Shortcut *keys = picker ? picker_keys : capture_keys;
+    int key_count = picker ? ARRAYSIZE(picker_keys) : ARRAYSIZE(capture_keys);
     ShotStyle *ui = &s->ui;
     const NativePalette *p = &ui->palette;
     bool compact = s->help == SHOT_HINT;
@@ -438,7 +463,7 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
         (s->adjust << 9) + (s->auto_detect << 10) + (s->workflow << 11) +
         ((shot_pipe || s->tool) << 12) + ((unsigned)lang << 13);
     if (panel->stamp == stamp) {
-        shot_place(dc, panel, x, y);
+        if (dc) shot_place(dc, panel, x, y);
         return placed;
     }
     x = y = panel->pad;
@@ -452,7 +477,7 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
     if (compact) {
         shot_text(&paint, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
                   s->fixed ? tr_capture_overlay_adjust_area(lang) : s->action == SHOT_EDIT ? tr_capture_overlay_capture_and_edit(lang) :
-                  s->mode==1 ? tr_capture_overlay_pick_a_color(lang) : s->mode==2 ? tr_capture_overlay_scrolling_capture(lang) :
+                  s->mode==2 ? tr_capture_overlay_scrolling_capture(lang) :
                   s->mode==3 ? tr_capture_overlay_record_screen(lang) : s->mode==4 ? tr_capture_overlay_record_gif(lang) :
                   s->mode==5 ? tr_capture_overlay_capture_and_edit(lang) : s->mode==6 ? tr_capture_overlay_recognize_text(lang) :
                   s->mode==7 ? tr_capture_overlay_scan_qr_code(lang) : s->mode==8 ? tr_capture_overlay_pin_area(lang) :
@@ -460,7 +485,6 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
                   s->action == SHOT_QR ? tr_capture_overlay_scan_qr_code(lang) : tr_capture_overlay_capture_area(lang), p->text, DT_LEFT);
         shot_text(&paint, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
                   s->fixed ? tr_capture_overlay_drag_to_adjust_enter_to_finish(lang) :
-                  s->mode==1 ? tr_capture_overlay_click_a_pixel_or_drag_for_average(lang) :
                   s->adjust ? tr_capture_overlay_select_an_area_then_press_enter(lang) :
                   shot_monitor_fallback(s) && !s->auto_detect ? tr_capture_overlay_click_window_or_screen_or_drag(lang) :
                   !s->auto_detect ? tr_capture_overlay_click_a_window_or_drag_an_area(lang) :
@@ -469,11 +493,12 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
         shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
         shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, tr_capture_overlay_shortcuts(lang), p->secondary, DT_LEFT);
     } else {
-        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u}, tr_capture_overlay_capture_shortcuts(lang), p->text, DT_LEFT);
+        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u},
+                  picker ? tr_capture_overlay_pick_a_color(lang) : tr_capture_overlay_capture_shortcuts(lang), p->text, DT_LEFT);
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
         bp_rect(&paint, divider, native_color(p->rim), 0);
         int slot = 0;
-        for (int i = 0; i < (int)ARRAYSIZE(keys); ++i) {
+        for (int i = 0; i < key_count; ++i) {
             if (!keys[i].key) continue;
             int col = x + 2*u + (slot%2)*w/2, top = y + 8*u + (slot/2)*4*u;
             ++slot;
@@ -491,7 +516,7 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
         panel->image = (ShotSurface){0};
         if (!shot_prepare_card(panel, ui)) return (RECT){0};
     }
-    shot_place(dc, panel, placed.left, placed.top);
+    if (dc) shot_place(dc, panel, placed.left, placed.top);
     return placed;
 }
 
@@ -564,6 +589,8 @@ static void shot_finish(HWND hwnd, Screenshot *s, const RECT *area) {
     if (!s->destroyed) DestroyWindow(hwnd);
 }
 
+#include "screenshot_picker.h"
+
 static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -579,6 +606,7 @@ static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPAR
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
     if (s->closing) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (s->mode == 1 && picker_dispatch(hwnd, s, msg, wp, lp)) return 0;
     POINT p = shot_point(s, (POINT){(short)LOWORD(lp), (short)HIWORD(lp)});
     switch (msg) {
     case WM_TIMER:
@@ -657,12 +685,6 @@ static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPAR
         } else if (s->pressed) {
             shot_motion(hwnd, s, p, wp);
             RECT r = shot_selection(s);
-            if (s->mode==1 && !s->dragging && (wp & MK_SHIFT)) {
-                InflateRect(&r,8,8);
-                RECT bounds={0,0,s->w,s->h};
-                IntersectRect(&r,&r,&bounds);
-                s->action=SHOT_TEXT_COLOR;
-            }
             s->pressed = s->dragging = s->square = false;
             ReleaseCapture();
             if (IsRectEmpty(&r)) { shot_hover(hwnd, s, p); InvalidateRect(hwnd, NULL, FALSE); }
@@ -876,10 +898,10 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
     s->tool = tool;
     s->mode = tool ? tool->mode : shot_mode;
     s->windows.taskbar_is_desktop = shot_monitor_fallback(s);
-    if (s->mode==1) {
-        s->adjust=false;
-        s->cursor=false;
-        s->action=SHOT_COLOR;
+    bool picker = !desktop && s->mode == 1;
+    if (picker) {
+        s->auto_detect = s->adjust = s->cursor = false;
+        s->action = SHOT_COLOR;
     }
     s->x = GetSystemMetrics(SM_XVIRTUALSCREEN);
     s->y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -893,8 +915,7 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
     shot_hidden_at = 0;
     HDC screen = GetDC(NULL);
     ok = ok && screen && shot_surface(&s->original, screen, s->w, s->h) &&
-         BitBlt(s->original.dc, 0, 0, s->w, s->h, screen, s->x, s->y, SRCCOPY | CAPTUREBLT) &&
-         GdiFlush();
+         (picker || shot_read_pixels(s, screen, 0, 0, s->w, s->h));
     if (ok) shot_cursor(s);
     if (ok && !desktop) {
         s->dirty = CreateRectRgn(0, 0, 0, 0);
@@ -903,7 +924,7 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
     if (screen) ReleaseDC(NULL, screen);
     if (cloaked) EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, 0);
     if (ok && !desktop && s->mode != 1) EnumWindows(shot_window, (LPARAM)&s->windows);
-    HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, name, L"Picarina Screenshot",
+    HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (picker ? WS_EX_LAYERED : 0), name, L"Picarina Screenshot",
         WS_POPUP, s->x, s->y, s->w, s->h, NULL, NULL, wc.hInstance, NULL) : NULL;
     if (hwnd && !desktop) {
         BOOL disable = TRUE;
@@ -925,6 +946,8 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
         shot_style.lang == pp_ui_lang() && !memcmp(&shot_style.palette, theme, sizeof(NativePalette))) {
         s->ui = shot_style;
         shot_style = (ShotStyle){0};
+        // The picker and area selector share cached paint, but use different glyphs.
+        shot_set_glyph(&s->ui, icon, icon_len);
     } else {
         shot_release_style(&shot_style);
         shot_style = (ShotStyle){0};
@@ -937,7 +960,7 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
         }
     }
     s->style_ready = true;
-    shot_init_loupe(s);
+    if (!picker) shot_init_loupe(s);
     SetLastError(ERROR_SUCCESS);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)s);
     if (GetLastError() != ERROR_SUCCESS) {
@@ -946,6 +969,10 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
         return 0;
     }
     shot_active = hwnd;
+    if (picker) {
+        SendMessageW(hwnd, PICKER_START, 0, 0);
+        return 1;
+    }
     if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
     if (s->auto_detect) s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);

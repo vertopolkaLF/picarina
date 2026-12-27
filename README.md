@@ -19,6 +19,12 @@ Open **Settings**, then **General** and **Language**. Choose **English**, **Ру
 
 The tray and settings update immediately. Reopen a viewer or tool that was already running to pick up the new language. The language used for OCR stays independent.
 
+## Tray icon
+
+In **Settings** > **General** > **Tray icon**, choose what happens when you left-click, double-click, middle-click or right-click the icon. Pick a command, a workflow, **Show tray menu** or **Do nothing**. Changes apply immediately.
+
+By default, double-click opens Settings and right-click opens the menu. The other two clicks do nothing. **Shift + right-click** always opens the menu. To make a single left-click respond immediately, set double-click to **Do nothing**.
+
 ## Take a screenshot
 
 Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Click the desktop to capture the monitor under the pointer, including its taskbar. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
@@ -30,11 +36,17 @@ Right-click the Picarina tray icon and choose **Capture area**. Hover to highlig
 
 Automatic selection uses native window bounds and Windows UI Automation. Apps that don't expose individual controls may only highlight a panel or the entire window.
 
-Choose **Capture full desktop** in the tray to copy all monitors immediately. Assign either action under **Settings** > **Hotkeys** > **Quick setup**. Both shortcuts start unassigned.
+Choose **Capture** > **Capture full desktop** in the tray to copy all monitors immediately. Assign either action under **Settings** > **Hotkeys** > **Quick setup**. Both shortcuts start unassigned.
 
 When you assign a shortcut that opens the area selector, Picarina prepares its graphics device, fonts and controls in the tray. This uses some extra memory while idle so the selector can open immediately. Picarina reads the screen only when you request a capture. Opening a file in the standalone viewer still leaves the tray app closed if it was not running.
 
 Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed. Open **More actions** to run a workflow on that frame or use **Choose actions** for a one-time combination. The card stays open while you choose. **Esc** goes back.
+
+## Pick a screen color
+
+Choose **Capture** > **Screen color picker** in the tray. A swatch and HEX value follow the pointer, even over playing video. Scroll up to freeze and enlarge a small patch. Move over the grid or use the arrow keys, then click to copy the pixel in your configured format. Scroll all the way down or leave the grid to resume live sampling.
+
+Drag without zoom to average an area. **Shift+click** samples contrasting text nearby. Press **F1** for shortcuts or **Esc** to cancel.
 
 ## Capture and editing tools
 
@@ -42,7 +54,9 @@ Open **Settings** and choose **Viewer**, **Capture** or **Converter**. Switches 
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
-Right-click the tray icon for **Capture and edit**, **Record screen**, **Recognize text**, **Image editor**, **Capture history** and **Capture settings**. Video, batch and system utilities live under **Extras**. Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
+Right-click the tray icon for **Record screen** or **Recognize text**. Open **Capture** for **Capture and edit** and **Capture settings**, or **Images** for **Image editor** and **Capture history**. Use **Video and GIF** for video tools. **Extras** contains batch and system utilities and the manual update check. Available updates appear directly in the tray menu.
+
+Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 
 | To do this | Use |
 | --- | --- |
@@ -52,13 +66,13 @@ Right-click the tray icon for **Capture and edit**, **Record screen**, **Recogni
 | Grab text or a QR code | Press **O** or **Q** during area capture and select the content. |
 | Assign an action or named workflow | Open **Settings** > **Hotkeys** > **Add hotkey** > **More capture tools**. |
 
-In the main window, choose **Capture** (Ctrl+4). The tray command **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
+In the main window, choose **Capture** (Ctrl+4). The tray command **Capture** > **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
 
 Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
 **Record screen** sits at the top level of the tray menu next to capture. It records a selected area or window to MP4 using the built-in `clot-win` recorder compiled into `picarina_codecs.dll`, with no FFmpeg or standalone `clot.exe` required. Region selection and the countdown stay the same, pause works without stitching segments, running the command again finishes the recording, and closing the bar cancels it. Window mode uses Windows Graphics Capture and never falls back to desktop capture. Settings under **Capture** > **Recording** include the audio source (`none`, `system`, `mic`, `both`), microphone selection, native resolution (default) or a 1080p or 4K limit, H.264 or HEVC, click zoom and click highlights. System audio captures the entire audio device, and HEVC depends on an available encoder.
 
-Under **Extras**, use **Image utilities** for image contact sheets and **Video and GIF** for **Record GIF**, video conversion, trimming and video thumbnails. GIF recording, video conversion, trimming and video thumbnails still require a local FFmpeg installation.
+Choose **Extras** > **Image utilities** for image contact sheets. Choose **Video and GIF** directly from the tray menu for **Record GIF**, video conversion, trimming and video thumbnails. GIF recording, video conversion, trimming and video thumbnails still require a local FFmpeg installation.
 
 See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy, optional dependencies and workflow examples.
 

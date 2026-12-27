@@ -919,6 +919,42 @@
     "en": "Viewer",
     "ru": "Просмотр"
   },
+  "settings.tray.disabled": {
+    "en": "Do nothing",
+    "ru": "Ничего не делать"
+  },
+  "settings.tray.double": {
+    "en": "Double left-click",
+    "ru": "Двойной щелчок ЛКМ"
+  },
+  "settings.tray.fallback": {
+    "en": "Shift + right-click always opens the menu.",
+    "ru": "Shift + ПКМ всегда открывает меню."
+  },
+  "settings.tray.left": {
+    "en": "Left-click",
+    "ru": "Левая кнопка"
+  },
+  "settings.tray.menu": {
+    "en": "Show tray menu",
+    "ru": "Открыть меню трея"
+  },
+  "settings.tray.middle": {
+    "en": "Middle-click",
+    "ru": "Средняя кнопка"
+  },
+  "settings.tray.right": {
+    "en": "Right-click",
+    "ru": "Правая кнопка"
+  },
+  "settings.tray.search": {
+    "en": "notification area system tray icon mouse button click action",
+    "ru": "область уведомлений значок иконка трее мышь кнопка клик щелчок действие"
+  },
+  "settings.tray.title": {
+    "en": "Tray icon",
+    "ru": "Значок в трее"
+  },
   "settings.viewer.default_viewer.button": {
     "en": "Choose defaults",
     "ru": "Выбрать форматы"

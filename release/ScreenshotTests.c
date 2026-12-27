@@ -14,6 +14,8 @@ static HDC paint_dc;
 static unsigned presents;
 static POINT rim, caption;
 static bool check_frame, complete, cancel_in_paint;
+static COLORREF sample_color = CLR_INVALID;
+static unsigned live_reads, frozen_reads;
 
 static HDC test_begin_paint(HWND hwnd, PAINTSTRUCT *ps) {
     paint_dc = BeginPaint(hwnd, ps);
@@ -33,8 +35,15 @@ static BOOL synthetic_blit(HDC dst, int x, int y, int w, int h, HDC src, int sx,
                    GetPixel(src, sx + caption.x - x, sy + caption.y - y) == RGB(21, 24, 31);
     }
     if (!(op & CAPTUREBLT)) return BitBlt(dst, x, y, w, h, src, sx, sy, op);
-    return PatBlt(dst, 0, 0, w, h, BLACKNESS) &&
-        SetPixelV(dst, 8, 9, RGB(11, 22, 33)) && SetPixelV(dst, 10, 10, RGB(44, 55, 66));
+    if (w == 1 && h == 1 && sample_color != CLR_INVALID) {
+        ++live_reads;
+        return SetPixelV(dst, x, y, sample_color);
+    }
+    ++frozen_reads;
+    RECT area = {x,y,x+w,y+h};
+    return PatBlt(dst, x, y, w, h, BLACKNESS) &&
+        (!PtInRect(&area, (POINT){8,9}) || SetPixelV(dst, 8, 9, RGB(11, 22, 33))) &&
+        (!PtInRect(&area, (POINT){10,10}) || SetPixelV(dst, 10, 10, RGB(44, 55, 66)));
 }
 #define BeginPaint test_begin_paint
 #define BitBlt synthetic_blit
@@ -668,6 +677,127 @@ static int test_tool_commands(void) {
     return 0;
 }
 
+static HWND start_picker(void) {
+    return pp_win_capture_tool(18, theme, ARRAYSIZE(theme), test_icon, sizeof(test_icon),
+                               font_path, font_len) ? shot_active : NULL;
+}
+
+// Inspect the actual private --grab reply without launching a clipboard worker.
+static int picker_reply(HWND hwnd, WPARAM keys, LPARAM point, int x, int y, int w, int h, int action, int rgb) {
+    HANDLE reader;
+    CHECK(CreatePipe(&reader, &shot_pipe, NULL, 4096));
+    shot_sent = false;
+    SendMessageW(hwnd, WM_LBUTTONUP, keys, point);
+    CloseHandle(shot_pipe);
+    shot_pipe = NULL;
+    CHECK(!shot_active && !IsWindow(hwnd) && !GetCapture() && shot_sent && !copied);
+    int32_t data[512] = {0};
+    DWORD n;
+    CHECK(ReadFile(reader, data, sizeof(data), &n, NULL) && n == (5+w*h)*4u);
+    CloseHandle(reader);
+    CHECK(data[0] == x && data[1] == y && data[2] == w && data[3] == h && data[4] == action);
+    CHECK((data[5]&0xffffff) == rgb);
+    MSG quit;
+    PeekMessageW(&quit, NULL, WM_QUIT, WM_QUIT, PM_REMOVE);
+    uint64_t meta[5];
+    CHECK(!shot_poll(meta, NULL, 0) && meta[0] == PP_EV_SHOT_CANCELLED);
+    return 0;
+}
+
+static int test_screen_picker(void) {
+    for (int side = 3*PICKER_CELLS; side <= 16*PICKER_CELLS; ++side) {
+        for (int k = 0; k < side; ++k) {
+            int cell = picker_index(k, side);
+            CHECK(cell >= 0 && cell < PICKER_CELLS);
+            CHECK(k >= picker_edge(cell, side) && k < picker_edge(cell+1, side));
+        }
+    }
+    RECT monitor = {0,200,1920,1280}, clipped;
+    POINT corners[] = {{0,200},{1919,200},{0,1279},{1919,1279}};
+    for (int u = 6; u <= 19; ++u) for (int i = 0; i < 4; ++i) {
+        RECT box = picker_card_bounds(corners[i], monitor, u);
+        CHECK(IntersectRect(&clipped, &box, &monitor) && EqualRect(&clipped, &box));
+        CHECK(!PtInRect(&box, corners[i]));
+    }
+    sample_color = RGB(125, 44, 12);
+    live_reads = frozen_reads = 0;
+    HWND hwnd = start_picker();
+    CHECK(hwnd && GetCapture() == hwnd && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED));
+    Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    int ox = s->x, oy = s->y;
+    CHECK(s->mode == 1 && !s->probe && !s->prefill && !s->lens_pixels && s->help == SHOT_QUIET);
+    CHECK(live_reads == 1 && !frozen_reads);
+    LPARAM at = MAKELPARAM(320, 310);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, at);
+    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    int u = s->ui.unit;
+    RECT card = picker_card_bounds(s->pointer, shot_monitor(s), u);
+    size_t chip = (size_t)(card.top+3*u)*s->w + card.left+3*u;
+    CHECK(s->frame.pixels[chip] == 0xff7d2c0c && !s->frame.pixels[310*s->w+320]);
+    sample_color = RGB(1, 202, 255);
+    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    CHECK(s->frame.pixels[chip] == 0xff01caff && !frozen_reads);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    sample_color = RGB(255, 0, 0);
+    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    CHECK(!picker_reply(hwnd, 0, at, ox+320, oy+310, 1, 1, SHOT_COLOR, 0x01caff));
+
+    hwnd = start_picker();
+    CHECK(hwnd);
+    s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    ShotPicker *p = &s->picker;
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(8, 9));
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), 0);
+    CHECK(!p->level && !frozen_reads);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), 0);
+    CHECK(p->level == 1 && picker_pixel(s).x == 8 && picker_pixel(s).y == 9);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 3*WHEEL_DELTA), 0);
+    p->zoom_start -= PICKER_ZOOM_MS;
+    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    CHECK(p->level == PICKER_LEVELS && frozen_reads == 1 && p->card.stamp == 0x0b1621+1);
+    RECT grid = p->grid;
+    int cell = p->target_side/PICKER_CELLS;
+    CHECK(grid.right-grid.left == p->target_side);
+    int x = grid.left + (10-p->origin.x)*cell, y = grid.top + (10-p->origin.y)*cell;
+    at = MAKELPARAM(x+cell-1, y+cell-1);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, at);
+    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    CHECK(EqualRect(&p->grid, &grid) && picker_pixel(s).x == 10 && picker_pixel(s).y == 10);
+    CHECK(p->card.stamp == 0x2c3742+1 && s->frame.pixels[(y+1)*s->w+x+1] == 0xff2c3742);
+    CHECK(s->frame.pixels[y*s->w+x] == 0xffffffff && frozen_reads == 1);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    CHECK(!picker_reply(hwnd, 0, at, ox+10, oy+10, 1, 1, SHOT_COLOR, 0x2c3742));
+
+    hwnd = start_picker();
+    CHECK(hwnd);
+    s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    at = MAKELPARAM(8, 9);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, at);
+    SendMessageW(hwnd, WM_KEYDOWN, 'Z', 0);
+    CHECK(s->picker.level && s->picker.temporary);
+    SendMessageW(hwnd, WM_KEYUP, 'Z', 0);
+    CHECK(!s->picker.level && s->picker.card.stamp == 0xff0000+1);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(11, 11));
+    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    CHECK(s->dragging && s->picker.card.stamp == 0x090c10+1);
+    CHECK(!picker_reply(hwnd, 0, MAKELPARAM(11, 11), ox+8, oy+9, 3, 2, SHOT_COLOR, 0x0b1621));
+
+    hwnd = start_picker();
+    CHECK(hwnd);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON | MK_SHIFT, at);
+    CHECK(!picker_reply(hwnd, MK_SHIFT, at, ox, oy+1, 17, 17, SHOT_TEXT_COLOR, 0));
+    sample_color = CLR_INVALID;
+    shot_sent = false;
+    hwnd = start_picker();
+    CHECK(hwnd);
+    SendMessageW(hwnd, WM_RBUTTONDOWN, 0, 0);
+    CHECK(!shot_active && !GetCapture() && !copied);
+    uint64_t meta[5];
+    CHECK(!shot_poll(meta, NULL, 0) && meta[0] == PP_EV_SHOT_CANCELLED);
+    return 0;
+}
+
 static int test_resident_capture(void) {
     CHECK(!shot_active && !shot_anchor && !shot_style.unit);
     pp_win_prepare_capture(theme, ARRAYSIZE(theme), test_icon, sizeof(test_icon), font_path, font_len);
@@ -743,6 +873,8 @@ int main(int argc, char **argv) {
     CHECK(!test_style());
     test_lang = PP_LANG_EN;
     CHECK(!test_loupe());
+    CHECK(!test_screen_picker());
+    if (argc == 2 && !strcmp(argv[1], "--picker-only")) return 0;
     CHECK(!test_resident_capture());
     CHECK(!test_window_selection(false));
     CHECK(!test_precision());

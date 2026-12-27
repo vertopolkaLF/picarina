@@ -40,6 +40,7 @@ pub shareable extern service Win32Sys {
     fn wait_event(timeout_ms: u32) -> i32 = "pp_win_wait_event"
     fn end_local_ui() = "pp_win_end_local_ui"
     fn set_hotkeys(packed: [u8], count: u32) -> i32 = "pp_win_set_hotkeys"
+    fn set_tray_clicks(mask: u32) -> i32 = "pp_win_set_tray_clicks"
     fn set_recording(enabled: i32) -> i32 = "pp_win_set_recording"
     fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
@@ -142,8 +143,7 @@ pub struct WorkArea {
 
 pub enum NativeEvent {
     None
-    TrayMenu { pub x: i32, pub y: i32, pub foreground: u64, pub update_available: bool, pub title: str }
-    TrayOpenSettings
+    TrayClick { pub button: u32, pub x: i32, pub y: i32, pub foreground: u64, pub update_available: bool, pub title: str }
     TrayPastePng
     TrayCaptureSettings
     TrayCaptureArea
@@ -213,6 +213,27 @@ pub fn win32_shutdown() needs { Win32Sys } {
     let _ = Win32Sys.shutdown()
 }
 
+// Match the button flags in pp_win.c. Disabled clicks should not start a UI session.
+fn tray_click_mask(actions: TrayActions) -> u32 {
+    let mask = 0u32
+    if actions.left != .Disabled { mask = mask | 1u32 }
+    if actions.double_left != .Disabled { mask = mask | 2u32 }
+    if actions.middle != .Disabled { mask = mask | 4u32 }
+    if actions.right != .Disabled { mask = mask | 8u32 }
+    mask
+}
+
+fn tray_click_action(actions: TrayActions, button: u32) -> TrayItemAction {
+    match button {
+        0u32 => .ShowMenu
+        1u32 => actions.left
+        2u32 => actions.double_left
+        4u32 => actions.middle
+        8u32 => actions.right
+        _ => .Disabled
+    }
+}
+
 pub fn win32_set_hotkeys(cfg: view AppConfig) -> bool needs { Win32Sys } {
     let packed = pack_hotkeys_for_win32(cfg)
     Win32Sys.set_hotkeys(packed.view_of(), cfg.hotkeys.len().to_u32()) != 0i32
@@ -236,7 +257,6 @@ fn win32_poll_event(mut buf: Vec<u8>) -> NativeEvent needs { Win32Sys } {
     if rc < 0i64 { return .None }
     let kind = meta[0]
     if kind == 0u64 { return .None }
-    if kind == 1u64 { return .TrayOpenSettings }
     if kind == 2u64 { return .TrayPastePng }
     if kind == 3u64 { return .TrayUpdates }
     if kind == 4u64 { return .TrayExit }
@@ -266,11 +286,12 @@ fn win32_poll_event(mut buf: Vec<u8>) -> NativeEvent needs { Win32Sys } {
     if kind == 10u64 {
         let n = rc.to_u64()
         let title = if n > 0u64 { bytes_to_str_lossy(buf.view_of()[0u64..n]) } else { "" }
-        return .TrayMenu {
+        return .TrayClick {
+            button: (meta[4] >> 1u64).to_u32()
             x: u32_bits_to_i32(meta[1].to_u32())
             y: u32_bits_to_i32(meta[2].to_u32())
             foreground: meta[3]
-            update_available: meta[4] != 0u64
+            update_available: (meta[4] & 1u64) != 0u64
             title: move title
         }
     }
@@ -304,9 +325,10 @@ fn native_palette(scale: u32) -> Vec<u32> {
         tile.top, tile.bottom, tile.rim, tile.glow, tile.glyph]
 }
 
-fn capture_assets() -> (Vec<u8>, Vec<u8>) needs { Win32Sys, std.sys.Fs } {
+fn capture_assets(picker: bool = false) -> (Vec<u8>, Vec<u8>) needs { Win32Sys, std.sys.Fs } {
     let icon: Vec<u8> = []
-    if render_icon_mask(.CaptureArea, ICON_RASTER_PX) is .Some(mask) {
+    let glyph = if picker { UiIcon.Eyedropper } else { UiIcon.CaptureArea }
+    if render_icon_mask(glyph, ICON_RASTER_PX) is .Some(mask) {
         icon = move mask.pixels
     }
     (move icon, std.bytes.of_str(bundled_font_dir()))
@@ -320,13 +342,13 @@ fn prepare_capture_paint(scale: u32) needs { Win32Sys, std.sys.Fs } {
 
 fn win32_capture_tool(task: u32, scale: u32) -> bool needs { Win32Sys, std.sys.Fs } {
     let theme = native_palette(scale)
-    let (icon, fonts) = capture_assets()
+    let (icon, fonts) = capture_assets(task == 18u32)
     Win32Sys.capture_tool(task, theme.view_of(), icon.view_of(), fonts.view_of()) != 0i32
 }
 
 fn win32_screenshot(desktop: bool, scale: u32, pipe_mode: i32 = -1i32) -> bool needs { Win32Sys, std.sys.Fs } {
     let theme = native_palette(scale)
-    let (icon, fonts) = if desktop { (Vec<u8>.new(), Vec<u8>.new()) } else { capture_assets() }
+    let (icon, fonts) = if desktop { (Vec<u8>.new(), Vec<u8>.new()) } else { capture_assets(pipe_mode == 1i32) }
     if pipe_mode >= 0i32 { return Win32Sys.grab(pipe_mode, theme.view_of(), icon.view_of(), fonts.view_of()) != 0i32 }
     Win32Sys.screenshot(if desktop { 1i32 } else { 0i32 }, theme.view_of(), icon.view_of(), fonts.view_of()) != 0i32
 }

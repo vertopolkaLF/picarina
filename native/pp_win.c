@@ -50,6 +50,13 @@ __asm__(".section .drectve\n"
 #define PP_WM_SHUTDOWN    (WM_APP + 4)
 
 #define PP_TIMER_MOD_RECORD 1u
+#define PP_TIMER_TRAY_LEFT  2u
+
+// Shared with tray_click_mask in Blood. Zero always requests the menu.
+enum { TRAY_LEFT = 1, TRAY_DOUBLE = 2, TRAY_MIDDLE = 4, TRAY_RIGHT = 8 };
+static LONG tray_clicks = TRAY_DOUBLE | TRAY_RIGHT;
+static bool tray_left_pending, tray_skip_left_up;
+static POINT tray_left_point;
 
 #define PP_COPYDATA_CMD 0x5050434DuLL
 
@@ -612,6 +619,51 @@ static UINT win_hotkey_mods(uint8_t mods) {
            ((mods & PP_MOD_WIN) ? MOD_WIN : 0u);
 }
 
+int32_t pp_win_set_tray_clicks(uint32_t mask) {
+    if (in_session) return session_call(SESSION_TRAY_CLICKS, (int)mask) && session->result;
+    InterlockedExchange(&tray_clicks, (LONG)mask);
+    return 1;
+}
+
+static void emit_tray_click(unsigned click, POINT pt) {
+    push_event(PP_EV_TRAY_CLICK, (uint32_t)pt.x, (uint32_t)pt.y, 0, click, NULL, 0);
+}
+
+static void tray_mouse(HWND hwnd, LPARAM message, POINT pt, bool shift) {
+    LONG enabled = InterlockedCompareExchange(&tray_clicks, 0, 0);
+    switch (message) {
+    case WM_LBUTTONDOWN:
+        tray_skip_left_up = false;
+        break;
+    case WM_LBUTTONDBLCLK:
+        if (enabled & TRAY_DOUBLE) {
+            KillTimer(hwnd, PP_TIMER_TRAY_LEFT);
+            tray_left_pending = false;
+            tray_skip_left_up = true;
+            emit_tray_click(TRAY_DOUBLE, pt);
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (tray_skip_left_up) { tray_skip_left_up = false; break; }
+        if (!(enabled & TRAY_LEFT)) break;
+        // Only wait for a second press when it has a distinct binding.
+        if ((enabled & TRAY_DOUBLE) && SetTimer(hwnd, PP_TIMER_TRAY_LEFT, GetDoubleClickTime(), NULL)) {
+            tray_left_pending = true;
+            tray_left_point = pt;
+        } else emit_tray_click(TRAY_LEFT, pt);
+        break;
+    case WM_MBUTTONUP:
+        if (enabled & TRAY_MIDDLE) emit_tray_click(TRAY_MIDDLE, pt);
+        break;
+    case WM_RBUTTONUP:
+        if (shift || (enabled & TRAY_RIGHT)) emit_tray_click(shift ? 0 : TRAY_RIGHT, pt);
+        break;
+    case WM_CONTEXTMENU:
+        emit_tray_click(0, pt);
+        break;
+    }
+}
+
 static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_HOTKEY: {
@@ -622,18 +674,13 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             push_event(PP_EV_HOTKEY_FIRED, hk->id, 0uLL, 0uLL, 0uLL, NULL, 0u);
             return 0;
         }
-        case PP_WM_TRAY:
-            if (lParam == WM_LBUTTONDBLCLK) {
-                push_event(PP_EV_TRAY_OPEN_SETTINGS, 0uLL, 0uLL, 0uLL, 0uLL, NULL, 0u);
-                return 0;
-            }
-            if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
-                POINT pt = {0};
-                GetCursorPos(&pt);
-                push_event(PP_EV_TRAY_MENU, (uint32_t)pt.x, (uint32_t)pt.y, 0, 0, NULL, 0);
-                return 0;
-            }
+        case PP_WM_TRAY: {
+            if (lParam == WM_MOUSEMOVE) return 0;
+            POINT pt = {0};
+            GetCursorPos(&pt);
+            tray_mouse(hwnd, lParam, pt, GetAsyncKeyState(VK_SHIFT) < 0);
             return 0;
+        }
 
         case WM_COPYDATA: {
             const COPYDATASTRUCT *cds = (const COPYDATASTRUCT *)lParam;
@@ -646,6 +693,12 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
 
         case WM_TIMER:
+            if (wParam == PP_TIMER_TRAY_LEFT) {
+                KillTimer(hwnd, PP_TIMER_TRAY_LEFT);
+                if (tray_left_pending) emit_tray_click(TRAY_LEFT, tray_left_point);
+                tray_left_pending = false;
+                return 0;
+            }
             if (wParam == PP_TIMER_MOD_RECORD && g_recording && g_mod_timer_running) {
                 refresh_mods_with_event(0, false);
                 if (g_mods != g_mod_hold_mods) {
@@ -1058,7 +1111,7 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
     }
     if (!meta || meta_cap < 5u) return 0;
     int64_t length = in_session ? session_poll(meta, buf, buf_cap) : poll_queued_event(meta, buf, buf_cap);
-    if (length >= 0 && meta[0] == PP_EV_TRAY_MENU) {
+    if (length >= 0 && meta[0] == PP_EV_TRAY_CLICK) {
         HWND fg = GetForegroundWindow();
         if (fg && GetPropW(fg, L"Picarina.TrayMenu")) fg = NULL;
         meta[3] = (uint64_t)(uintptr_t)fg;
@@ -1079,8 +1132,8 @@ static int64_t poll_queued_event(uint64_t *meta, uint8_t *buf, size_t buf_cap) {
     meta[1] = front->a;
     meta[2] = front->b;
     meta[3] = front->c;
-    bool menu = front->kind == PP_EV_TRAY_MENU;
-    meta[4] = menu ? update_available : front->d;
+    bool menu = front->kind == PP_EV_TRAY_CLICK;
+    meta[4] = menu ? (front->d << 1) | update_available : front->d;
     int64_t length = menu ? copy_wide_to_utf8_buf(update_title, buf, buf_cap)
                           : copy_bytes_to_buf(front->payload, front->payload_len, buf, buf_cap);
     if (length < 0) {
@@ -1630,6 +1683,10 @@ int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len
         // A hidden tray launch can consume the first SW_SHOW with the
         // launcher's SW_HIDE. Only reveal on an explicit user open request.
         ShowWindow(found, SW_SHOW);
+    }
+    if (found == g_settings_hwnd) {
+        BOOL cloak = FALSE;
+        DwmSetWindowAttribute(found, DWMWA_CLOAK, &cloak, sizeof(cloak));
     }
     SetForegroundWindow(found);
     return 1;
@@ -2300,6 +2357,15 @@ int64_t pp_win_tool_drop(uint64_t handle, uint8_t *dst, size_t cap) {
     return n;
 }
 
+static void prepare_settings_placement(HWND hwnd) {
+    // SetWindowPlacement can show even a hidden HWND. Keep it cloaked
+    // through the first present, just like the floating cards.
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    if (session && session->placement.length == sizeof(WINDOWPLACEMENT))
+        SetWindowPlacement(hwnd, &session->placement);
+}
+
 int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     HWND hwnd = find_own_window_by_title(title_utf8, title_len);
     if (!hwnd) {
@@ -2316,8 +2382,7 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     enable_window_drop(hwnd);
 
     apply_frameless_style(hwnd);
-    if (session && session->placement.length == sizeof(WINDOWPLACEMENT))
-        SetWindowPlacement(hwnd, &session->placement);
+    prepare_settings_placement(hwnd);
     return 1;
 }
 

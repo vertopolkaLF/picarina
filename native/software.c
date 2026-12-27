@@ -313,15 +313,39 @@ static void image_rect(UiGpu *g, const ImageInst *inst) {
     if (r[2] <= 0 || r[3] <= 0) return;
     Mask m = instance_mask(g,inst->flags,inst->clip);
     Bounds b = bounds(g,m,r[0],r[1],r[0]+r[2],r[1]+r[3]);
+    if (b.l >= b.r || b.t >= b.b) return;
+    bool plain = !m.rounded && uv[0] == 0 && uv[1] == 0 && uv[2] == 1 && uv[3] == 1 &&
+        tint[0] == 1 && tint[1] == 1 && tint[2] == 1 && tint[3] == 1;
     // The settings backdrop is generated at device resolution. Its logical
     // bounds may round by half a device pixel at fractional DPI. Copy it
     // directly instead of bilinear sampling and blending four texels per pixel.
-    if (img->opaque && img->w == g->w && img->h == g->h && !m.rounded &&
+    if (plain && img->opaque && img->w == g->w && img->h == g->h &&
         b.l == 0 && b.t == 0 && b.r == g->w && b.b == g->h &&
-        r[0] == 0 && r[1] == 0 && fabsf(r[2]-g->w) <= .5f && fabsf(r[3]-g->h) <= .5f &&
-        uv[0] == 0 && uv[1] == 0 && uv[2] == 1 && uv[3] == 1 &&
-        tint[0] == 1 && tint[1] == 1 && tint[2] == 1 && tint[3] == 1) {
+        r[0] == 0 && r[1] == 0 && fabsf(r[2]-g->w) <= .5f && fabsf(r[3]-g->h) <= .5f) {
         memcpy(g->pixels, img->bgra, (size_t)g->w*g->h*4);
+        return;
+    }
+    // The viewer has already filtered the filmstrip to its final size.
+    // Copy opaque tiles, skip transparent gaps and blend only partial alpha.
+    if (plain && r[2] == img->w && r[3] == img->h && r[0] == floorf(r[0]) && r[1] == floorf(r[1])) {
+        int x = b.l - (int)r[0], width = b.r - b.l;
+        for (int j = b.t; j < b.b; ++j) {
+            int y = j - (int)r[1];
+            const uint8_t *src = img->bgra + 4*((size_t)y*img->w + x);
+            uint32_t *dst = g->pixels + (size_t)j*g->w + b.l;
+            if (img->opaque) {
+                memcpy(dst, src, (size_t)width*4);
+                continue;
+            }
+            for (int i = 0; i < width; ++i) {
+                uint8_t a = src[4*i+3];
+                if (a == 255) memcpy(dst+i, src+4*i, 4);
+                else if (a) {
+                    Color c = texel(g, img, x+i, y);
+                    over(g, dst+i, (Color){c[0]*c[3], c[1]*c[3], c[2]*c[3], c[3]});
+                }
+            }
+        }
         return;
     }
     // Pixel inspection on pins can opt out of smoothing. Only change

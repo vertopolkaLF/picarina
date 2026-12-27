@@ -74,6 +74,7 @@ static int child(const char *handle) {
     uint8_t mode[2] = {0};
     CHECK(pp_win_load_session(mode, sizeof(mode)) == 2);
     CHECK(pp_win_set_ui_lang(mode[1] == 'w'));
+    CHECK(pp_win_set_tray_clicks(mode[1] == 'w' ? TRAY_MIDDLE : TRAY_DOUBLE | TRAY_RIGHT));
     CHECK(pp_ui_lang() == (mode[1] == 'w' ? PP_LANG_RU : PP_LANG_EN));
     unsigned index = mode[0], slot = index % 2;
     CHECK(index < sizeof(sizes) / sizeof(*sizes));
@@ -263,6 +264,46 @@ static int test_hotkey_recording(void) {
     return 0;
 }
 
+static int test_tray_clicks(void) {
+    HWND hwnd = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(hwnd);
+    POINT pt = {-172, 480};
+    uint64_t meta[5];
+    uint8_t buf[128];
+    CHECK(pp_win_set_tray_clicks(TRAY_LEFT | TRAY_DOUBLE | TRAY_MIDDLE | TRAY_RIGHT));
+    tray_mouse(hwnd, WM_LBUTTONUP, pt, false);
+    CHECK(tray_left_pending && !pp_win_wait_event(0));
+    tray_mouse(hwnd, WM_LBUTTONDBLCLK, pt, false);
+    tray_mouse(hwnd, WM_LBUTTONUP, pt, false);
+    tray_wnd_proc(hwnd, WM_TIMER, PP_TIMER_TRAY_LEFT, 0);
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) > 0 && meta[0] == PP_EV_TRAY_CLICK);
+    CHECK(meta[4] == (TRAY_DOUBLE << 1) && !pp_win_wait_event(0));
+
+    tray_mouse(hwnd, WM_LBUTTONUP, pt, false);
+    tray_wnd_proc(hwnd, WM_TIMER, PP_TIMER_TRAY_LEFT, 0);
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) > 0 && meta[4] == (TRAY_LEFT << 1));
+    CHECK((int32_t)meta[1] == pt.x && meta[2] == (uint32_t)pt.y);
+    tray_mouse(hwnd, WM_MBUTTONUP, pt, false);
+    tray_mouse(hwnd, WM_RBUTTONUP, pt, false);
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) > 0 && meta[4] == (TRAY_MIDDLE << 1));
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) > 0 && meta[4] == (TRAY_RIGHT << 1));
+
+    CHECK(pp_win_set_tray_clicks(TRAY_LEFT));
+    tray_mouse(hwnd, WM_LBUTTONUP, pt, false);
+    CHECK(!tray_left_pending && pp_win_poll_event(meta, 5, buf, sizeof(buf)) > 0 && meta[4] == (TRAY_LEFT << 1));
+    CHECK(pp_win_set_tray_clicks(0));
+    tray_mouse(hwnd, WM_LBUTTONUP, pt, false);
+    tray_mouse(hwnd, WM_LBUTTONDBLCLK, pt, false);
+    tray_mouse(hwnd, WM_MBUTTONUP, pt, false);
+    tray_mouse(hwnd, WM_RBUTTONUP, pt, false);
+    CHECK(!pp_win_wait_event(0));
+    tray_mouse(hwnd, WM_RBUTTONUP, pt, true);
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) > 0 && meta[0] == PP_EV_TRAY_CLICK && !meta[4]);
+    CHECK(pp_win_set_tray_clicks(TRAY_DOUBLE | TRAY_RIGHT));
+    CHECK(DestroyWindow(hwnd));
+    return 0;
+}
+
 static int test_local_queue(void) {
     HANDLE waits[2] = {0};
     uint64_t meta[5] = {0};
@@ -289,7 +330,7 @@ static int test_local_queue(void) {
     // A new notification after draining must survive a higher-priority preview.
     update_available = true;
     wcscpy(update_title, L"Test");
-    push_event(PP_EV_TRAY_MENU, 11, 22, 0, 0, NULL, 0);
+    push_event(PP_EV_TRAY_CLICK, 11, 22, 0, 0, NULL, 0);
     shot_result.kind = PP_EV_SCREENSHOT;
     shot_result.width = 320;
     shot_result.height = 200;
@@ -299,10 +340,10 @@ static int test_local_queue(void) {
     CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) == 4 && !memcmp(buf, "RGBA", 4));
     CHECK(meta[0] == PP_EV_SCREENSHOT && meta[1] == 320 && meta[2] == 200 && meta[3] == 1 && meta[4] == 1);
     CHECK(pp_wait_for_ui(waits, 0, 0, NULL) == WAIT_OBJECT_0 && pp_win_wait_event(0) == 1);
-    CHECK(pp_win_poll_event(meta, 5, buf, 3) == -4 && meta[0] == PP_EV_TRAY_MENU);
+    CHECK(pp_win_poll_event(meta, 5, buf, 3) == -4 && meta[0] == PP_EV_TRAY_CLICK);
     CHECK(pp_win_wait_event(0) == 1);
     CHECK(pp_win_poll_event(meta, 5, buf, 4) == 4 && !memcmp(buf, "Test", 4));
-    CHECK(meta[0] == PP_EV_TRAY_MENU && meta[1] == 11 && meta[2] == 22 && !meta[3] && meta[4] == 1);
+    CHECK(meta[0] == PP_EV_TRAY_CLICK && meta[1] == 11 && meta[2] == 22 && !meta[3] && meta[4] == 1);
     update_available = false;
     wcscpy(update_title, L"Picarina");
     CHECK(!pp_win_poll_event(meta, 5, buf, sizeof(buf)) && meta[0] == PP_EV_NONE);
@@ -594,6 +635,22 @@ static int test_hidden_settings(void) {
     ShowWindow(hwnd, SW_MINIMIZE);
     CHECK(IsIconic(hwnd));
     CHECK(pp_win_focus_window_by_title(title, sizeof(title) - 1) && !IsIconic(hwnd));
+    ShowWindow(hwnd, SW_HIDE);
+    // Restoring geometry can show the HWND before the first frame.
+    CHECK(session_init());
+    session->placement = (WINDOWPLACEMENT){.length = sizeof(WINDOWPLACEMENT),
+        .showCmd = SW_SHOWNORMAL, .rcNormalPosition = {42, 38, 562, 398}};
+    prepare_settings_placement(hwnd);
+    RECT before, after;
+    CHECK(GetWindowRect(hwnd, &before) && EqualRect(&before, &session->placement.rcNormalPosition));
+    DWORD cloak = 0;
+    CHECK(SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloak, sizeof(cloak))));
+    CHECK(cloak & DWM_CLOAKED_APP);
+    CHECK(pp_win_focus_window_by_title(title, sizeof(title) - 1));
+    CHECK(GetWindowRect(hwnd, &after) && EqualRect(&before, &after));
+    CHECK(SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloak, sizeof(cloak))));
+    CHECK(!(cloak & DWM_CLOAKED_APP));
+    session_close();
     g_settings_hwnd = NULL;
     CHECK(DestroyWindow(hwnd));
     CHECK(SetThreadDesktop(original));
@@ -635,6 +692,7 @@ int main(int argc, char **argv) {
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;
     CHECK(test_hotkey_recording() == 0);
+    CHECK(test_tray_clicks() == 0);
     CHECK(test_local_queue() == 0);
     CHECK(test_local_images() == 0);
     for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
@@ -644,12 +702,14 @@ int main(int argc, char **argv) {
         CHECK(pp_win_wait_event(0) == 1);
         CHECK(pp_win_save_session(mode, 2) && pp_win_run_session() == 0);
         CHECK(pp_ui_lang() == PP_LANG_RU);
+        CHECK(tray_clicks == TRAY_MIDDLE);
         wchar_t tag[4];
         CHECK(GetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", tag, ARRAYSIZE(tag)) == 2 && !wcscmp(tag, L"ru"));
         CHECK(pp_win_wait_event(0) == 0);
         mode[1] = 'r';
         CHECK(pp_win_save_session(mode, 2) && pp_win_run_session() == 0);
         CHECK(pp_ui_lang() == PP_LANG_EN);
+        CHECK(tray_clicks == (TRAY_DOUBLE | TRAY_RIGHT));
         CHECK(GetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", tag, ARRAYSIZE(tag)) == 2 && !wcscmp(tag, L"en"));
         if (sizes[i] > PP_SESSION_CAP) {
             size_t n = sizes[i];

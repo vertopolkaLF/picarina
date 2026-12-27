@@ -524,6 +524,30 @@ test "portrait converter preview and landscape card preserve aspect ratio and ce
     assert std.f32.abs(image_rect.y + image_rect.h * 0.5 - box.y - box.h * 0.5) < 0.5
 }
 
+priv fn settings_first_frame_visible(st: AppState) -> bool {
+    let shell = ui.app.Shell.new<WinId, Msg>()
+    run_shell_spec(st, mut shell)
+    let .Standard { visible, .. } = shell.items[0].spec.kind else { assert false; return false }
+    visible
+}
+
+test "settings starts hidden until the host has processed the restored size" {
+    let st = AppState.new(default_config())
+    st.config.ui_scale_milli = 1200u32
+    st.pending_focus_settings = true
+    assert !settings_first_frame_visible(st)
+    sync_settings_host(mut st, 11u64)
+    assert !settings_first_frame_visible(st)
+    sync_settings_host(mut st, 11u64)
+    assert settings_first_frame_visible(st)
+    sync_settings_host(mut st, 0u64)
+    assert !settings_first_frame_visible(st)
+    sync_settings_host(mut st, 12u64)
+    assert !settings_first_frame_visible(st)
+    sync_settings_host(mut st, 12u64)
+    assert settings_first_frame_visible(st)
+}
+
 priv fn first_panel_visible(st: AppState) -> bool {
     let shell = ui.app.Shell.new<WinId, Msg>()
     run_shell_spec(st, mut shell)
@@ -1330,7 +1354,7 @@ test "btn_fx press, drag-out cancel, click release, and keyboard activate" {
     // 2. End-to-end Scene test on Export JSON ("btn_exp") and Import JSON ("btn_imp")
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
-    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 1200.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
@@ -2251,6 +2275,29 @@ test "language select fits the General row, supports keyboard and pointer input 
     capture_frame(mut scene, mut st, 520u64)
     assert st.capture_options.picker is .None && st.config.language == "auto"
     assert !st.pending_language && !st.pending_config_save
+    scene.close()
+}
+
+test "tray click selectors fit narrow settings and open the correct picker" {
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 1100.0)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let card = settings_content_body_id().child("sec_tray").child("tray_card")
+    for click in tray_clicks() {
+        let row = card.child(tray_click_key(click))
+        let id = row.child("select")
+        let .Some(hit) = scene.rect_of(id) else { assert false; return }
+        let .Some(title) = scene.rect_of(row.child("labels").child("title")) else { assert false; return }
+        assert title.x + title.w <= hit.x && hit.x + hit.w <= 740.0
+        settings_input(mut scene, mut st, .Activate { id })
+        assert st.pending_action_picker == .Some(.ActionPicker { click })
+        st.pending_action_picker = .None
+    }
+    let search = build_settings_search(st)
+    filter_settings(mut search, "tray icon")
+    assert search.results.len() == 4u64
     scene.close()
 }
 

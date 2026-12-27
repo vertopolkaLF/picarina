@@ -19,7 +19,6 @@ extern "C" {
 
 // Event kinds returned in meta[0] by pp_win_poll_event.
 #define PP_EV_NONE               0u
-#define PP_EV_TRAY_OPEN_SETTINGS 1u
 #define PP_EV_TRAY_PASTE_PNG     2u
 #define PP_EV_TRAY_CHECK_UPDATES 3u
 #define PP_EV_TRAY_EXIT          4u
@@ -28,7 +27,7 @@ extern "C" {
 #define PP_EV_RECORD_LIVE        7u
 #define PP_EV_RECORD_CAPTURED    8u
 #define PP_EV_RECORD_CANCELLED   9u
-#define PP_EV_TRAY_MENU         10u
+#define PP_EV_TRAY_CLICK        10u
 #define PP_EV_IMAGE_DROP        11u
 #define PP_EV_CHOOSER_KEY       12u
 #define PP_EV_TRAY_REGION       13u
@@ -80,6 +79,7 @@ void pp_win_end_local_ui(void);
 int32_t pp_win_session_update(int32_t action, const uint8_t *version, size_t len, uint8_t *result, size_t cap);
 
 int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count);
+int32_t pp_win_set_tray_clicks(uint32_t mask);
 int32_t pp_win_set_recording(int32_t enabled);
 int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t buf_cap);
 

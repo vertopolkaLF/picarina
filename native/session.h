@@ -4,7 +4,7 @@
 // The tray owns the hooks, single-instance endpoint and updater. Shortcuts run
 // on the main thread. A disposable UI process can also use the same queue and
 // image store through inherited handles. The hook thread never waits on the UI.
-enum { SESSION_POLL, SESSION_KEYS, SESSION_RECORD, SESSION_UPDATE, SESSION_STORE, SESSION_LOAD, SESSION_LANGUAGE };
+enum { SESSION_POLL, SESSION_KEYS, SESSION_RECORD, SESSION_UPDATE, SESSION_STORE, SESSION_LOAD, SESSION_LANGUAGE, SESSION_TRAY_CLICKS };
 #define PP_SESSION_MAGIC 0x50505331u
 #define PP_SESSION_CAP (128u * 1024u) // one UTF-8 Windows path + command
 
@@ -291,8 +291,7 @@ static int64_t serve_request(DWORD pid) {
         if (arg < 0 || (size_t)arg > sizeof(session->data)) return 0;
         int64_t n = poll_queued_event(session->meta, session->data, (size_t)arg);
         session->last_vk = InterlockedCompareExchange(&g_last_fired_vk_shared, 0, 0);
-        if (session->meta[0] == PP_EV_HOTKEY_FIRED || session->meta[0] == PP_EV_TRAY_OPEN_SETTINGS ||
-            session->meta[0] == PP_EV_TRAY_MENU ||
+        if (session->meta[0] == PP_EV_HOTKEY_FIRED || session->meta[0] == PP_EV_TRAY_CLICK ||
             (session->meta[0] == PP_EV_IPC_COMMAND &&
              ((n == 13 && !memcmp(session->data,"open-settings",13)) ||
               (n == 16 && !memcmp(session->data,"capture-settings",16)))))
@@ -306,6 +305,8 @@ static int64_t serve_request(DWORD pid) {
         return pp_win_set_recording(arg);
     case SESSION_LANGUAGE:
         return pp_win_set_ui_lang(arg);
+    case SESSION_TRAY_CLICKS:
+        return pp_win_set_tray_clicks((uint32_t)arg);
     case SESSION_UPDATE:
         return pp_win_update_control(arg, session->data, strnlen((char *)session->data, 40), session->data, 64);
     case SESSION_STORE:

@@ -154,6 +154,12 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
         tr_settings_general_background_chooser_title, tr_settings_general_background_chooser_subtitle, tr_settings_search_background_chooser)
     index_setting(mut s, lang, .General, behavior.child("row_dur"),
         tr_settings_general_card_duration_title, tr_settings_general_card_duration_subtitle, tr_settings_search_card_duration)
+    let tray = body.child("sec_tray").child("tray_card")
+    for click in tray_clicks() {
+        let tags = "${tr_settings_tray_search(.En)} ${tr_settings_tray_search(.Ru)} ${tray_click_label(.En, click)} ${tray_click_label(.Ru, click)}"
+        add_search(mut s, lang, .General, tray.child(tray_click_key(click)), tray_click_label(lang, click),
+            tags, .None, tr_settings_tray_title(lang))
+    }
     index_setting(mut s, lang, .General, cfg.child("row_exp"),
         tr_settings_general_export_title, tr_settings_general_export_subtitle, tr_settings_search_export)
     index_setting(mut s, lang, .General, cfg.child("row_imp"),

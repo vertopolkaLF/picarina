@@ -38,6 +38,54 @@ pub struct HotkeyBinding {
     pub action: HotkeyAction
 }
 
+@derive(Copy, Eq, Show)
+pub enum TrayClick {
+    Left
+    Double
+    Middle
+    Right
+}
+
+fn tray_clicks() -> Vec<TrayClick> { [.Left, .Double, .Middle, .Right] }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct TrayActions {
+    pub left: TrayItemAction = .Disabled
+    pub double_left: TrayItemAction = .OpenSettings
+    pub middle: TrayItemAction = .Disabled
+    pub right: TrayItemAction = .ShowMenu
+}
+
+fn tray_action(actions: TrayActions, click: TrayClick) -> TrayItemAction {
+    match click {
+        .Left => actions.left
+        .Double => actions.double_left
+        .Middle => actions.middle
+        .Right => actions.right
+    }
+}
+
+fn set_tray_action(mut actions: TrayActions, click: TrayClick, action: TrayItemAction) {
+    match click {
+        .Left => actions.left = action
+        .Double => actions.double_left = action
+        .Middle => actions.middle = action
+        .Right => actions.right = action
+    }
+}
+
+fn normalize_tray_actions(actions: TrayActions) -> TrayActions {
+    let result = TrayActions {}
+    for click in tray_clicks() {
+        let action = tray_action(actions, click)
+        // Submenu page numbers only exist for the lifetime of a popup.
+        if action is .Submenu { .. } | .Exit { continue }
+        if action is .StudioTask { task } && !(task >= 1u32 && task <= 75u32 || task > 1003u32 && task <= 61000u32) { continue }
+        set_tray_action(mut result, click, action)
+    }
+    result
+}
+
 @derive(Eq, Show, std.Json)
 pub struct AppConfig {
     pub language: str = "en"
@@ -46,6 +94,7 @@ pub struct AppConfig {
     pub launch_with_windows: bool = true
     pub background_chooser: bool = true
     pub card_duration_secs: u32 = 3u32
+    pub tray_actions: TrayActions = TrayActions {}
     pub ui_scale_milli: u32 = 1000u32
     pub menu_formats: u32 = 511u32
     pub presets: Vec<ExportPreset> = starter_presets()
@@ -96,6 +145,7 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
         background_chooser: cfg.background_chooser
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: cfg.card_duration_secs
+        tray_actions: cfg.tray_actions
         ui_scale_milli: cfg.ui_scale_milli
         menu_formats: cfg.menu_formats
         presets: clone_presets(cfg)
@@ -171,6 +221,7 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
         background_chooser: cfg.background_chooser
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: dur
+        tray_actions: normalize_tray_actions(cfg.tray_actions)
         ui_scale_milli: scale
         menu_formats: cfg.menu_formats
         presets: move cfg.presets

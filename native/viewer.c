@@ -21,11 +21,21 @@
 
 static NativePalette viewer_theme;
 static NativeFonts viewer_fonts;
+static bool viewer_fonts_pending;
 
 void pp_win_viewer_theme(const uint32_t *theme, size_t count, const uint8_t *fonts, size_t fonts_len) {
     if (!theme || count != sizeof(viewer_theme)/sizeof(*theme)) return;
     memcpy(&viewer_theme, theme, sizeof(viewer_theme));
-    native_load_fonts(&viewer_fonts, fonts, fonts_len);
+    // Copy the paths before the Blood buffers expire. GDI needs only the
+    // medium and semibold faces, and can load them during the first decode.
+    native_font_files(&viewer_fonts, fonts, fonts_len, 2);
+    viewer_fonts_pending = true;
+}
+
+static void register_viewer_fonts(void) {
+    if (!viewer_fonts_pending) return;
+    native_register_fonts(&viewer_fonts);
+    viewer_fonts_pending = false;
 }
 
 typedef struct {
@@ -176,6 +186,7 @@ static int viewer_font_px(UINT dpi, bool bold) {
 }
 
 static void status_dpi(StatusBar *bar, UINT dpi) {
+    register_viewer_fonts();
     release_status_fonts(bar);
     bar->dpi = dpi;
     int u = MulDiv(8, dpi, 96);
@@ -361,7 +372,24 @@ static void image_spans(const Picture *pic, RECT client, Span *x, Span *y) {
 }
 
 static void toggle_screen(HWND hwnd, Picture *pic);
-static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail);
+static IWICImagingFactory *open_imaging(void) {
+    if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return NULL;
+    IWICImagingFactory *factory = NULL;
+    if (FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_IWICImagingFactory, (void **)&factory))) {
+        CoUninitialize();
+        return NULL;
+    }
+    return factory;
+}
+
+static void close_imaging(IWICImagingFactory *factory) {
+    if (!factory) return;
+    IWICImagingFactory_Release(factory);
+    CoUninitialize();
+}
+
+static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool thumbnail);
 #include "viewer_pixels.h"
 #include "viewer_scale.h"
 static void rotate_ocr(HWND hwnd, Picture *pic);
@@ -962,8 +990,8 @@ static WICBitmapTransformOptions jpeg_orientation(IWICBitmapFrameDecode *frame) 
 
 // Decode straight into a top-down DIB. Release the decoder (and its file
 // handle) before showing the window so the original can be moved or deleted.
-static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail) {
-    IWICImagingFactory *factory = NULL;
+static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool thumbnail) {
+    if (!factory) return 0;
     IWICBitmapDecoder *decoder = NULL;
     IWICBitmapFrameDecode *frame = NULL;
     IWICBitmapScaler *scaler = NULL;
@@ -971,10 +999,7 @@ static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail) {
     IWICFormatConverter *converter = NULL;
     GUID container;
     int status = 0;
-    if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return 0;
 #define TRY_WIC(expr) do { if (FAILED(expr)) goto done; } while (0)
-    TRY_WIC(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
-                             &IID_IWICImagingFactory, (void **)&factory));
     TRY_WIC(IWICImagingFactory_CreateDecoderFromFilename(factory, path, NULL, GENERIC_READ,
                             WICDecodeMetadataCacheOnDemand, &decoder));
     TRY_WIC(IWICBitmapDecoder_GetContainerFormat(decoder, &container));
@@ -1034,8 +1059,6 @@ done:
     if (scaler) IWICBitmapScaler_Release(scaler);
     if (frame) IWICBitmapFrameDecode_Release(frame);
     if (decoder) IWICBitmapDecoder_Release(decoder);
-    if (factory) IWICImagingFactory_Release(factory);
-    CoUninitialize();
     return status;
 }
 
@@ -1049,6 +1072,7 @@ bool pp_win_viewer_active(void) { return viewer_active; }
 // Open the Blood surface and load its fonts while WIC decodes the image.
 // No window, desktop pixels or message loop are needed for this first call.
 static void prepare_viewer_controls(void) {
+    register_viewer_fonts();
     HDC dc = CreateCompatibleDC(NULL);
     if (!dc) return;
     BloodPaint ui;
@@ -1088,13 +1112,13 @@ static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
             status = first.status;
         } else {
             gallery.first = NULL;
-            status = prepare_first_image(name, &pic, native);
+            status = prepare_local_image(name, &pic, native);
         }
         CloseHandle(done);
     } else
 #endif
     {
-        status = prepare_first_image(name, &pic, native);
+        status = prepare_local_image(name, &pic, native);
     }
     if (status != 0) {
         HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

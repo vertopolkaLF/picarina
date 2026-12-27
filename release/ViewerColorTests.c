@@ -243,6 +243,38 @@ static int test_sample_update(void) {
     return 0;
 }
 
+// New tiles arrive independently. Repainting one tile and its selection ring
+// must produce the same strip as one full paint, including the empty gaps.
+static int test_gallery_update(void) {
+    Picture pic = {.bar.dpi = 120};
+    RECT strip = {0, 9, 1281, 9 + dp(&pic, 82)};
+    Overlay actual, expected;
+    CHECK(test_surface(&actual, strip.right, strip.bottom));
+    CHECK(test_surface(&expected, strip.right, strip.bottom));
+    DWORD colors[] = {0xff1273c8, 0xff88e019, 0xffc54538, 0xff194266};
+    gallery.total = 3;
+    gallery.wanted = 1;
+    gallery.hover = 2;
+    for (int i = 0; i < 3; ++i) {
+        paint_gallery(actual.dc, strip, &pic);
+        gallery.cache[i] = (Thumbnail){i + 1, (BYTE *)colors, 2, 2};
+        RECT tile = gallery_tile_damage(strip, &pic, i);
+        CHECK(IntersectClipRect(actual.dc, tile.left, tile.top, tile.right, tile.bottom) > NULLREGION);
+        paint_gallery(actual.dc, strip, &pic);
+        SelectClipRgn(actual.dc, NULL);
+        paint_gallery(expected.dc, strip, &pic);
+        CHECK(GdiFlush());
+        size_t start = (size_t)strip.top * strip.right;
+        CHECK(!memcmp(actual.bits + start, expected.bits + start, (strip.bottom - strip.top) * strip.right * 4));
+    }
+    memset(gallery.cache, 0, sizeof(gallery.cache));
+    gallery.total = gallery.wanted = 0;
+    gallery.hover = -1;
+    release_overlay(&actual);
+    release_overlay(&expected);
+    return 0;
+}
+
 // Inspect the very first composition, before the message pump, tooltip
 // creation or folder worker can make a second paint hide a regression.
 static int test_first_frame(void) {
@@ -703,6 +735,7 @@ int32_t pp_win_viewer_tests(int32_t gpu_only) {
     CHECK(test_panel_pixels() == 0);
     CHECK(test_toolbar_layout() == 0);
     CHECK(test_sample_update() == 0);
+    CHECK(test_gallery_update() == 0);
     CHECK(test_viewer_localization() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x"};
     CHECK(layout_word(&(OcrJob){0}, &joined, NULL));

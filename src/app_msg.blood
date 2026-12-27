@@ -71,6 +71,7 @@ pub enum Msg {
     SetEditorTargetFormat { pub format: OutputFormat }
     SaveHotkeyEditor
     ChooseStudioTask
+    ChooseTrayAction { pub click: TrayClick }
 
     // Manual converter
     OpenPreset { pub id: Option<u64> }
@@ -381,7 +382,8 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.hk_editor.target_format = format
             state.hk_editor.format_scroll = .None
         }
-        .ChooseStudioTask => state.pending_studio_menu = true
+        .ChooseStudioTask => state.pending_action_picker = .Some(.StudioPicker)
+        .ChooseTrayAction { click } => state.pending_action_picker = .Some(.ActionPicker { click })
         .SaveHotkeyEditor => save_hotkey_editor(mut state)
         .EditOutput { edit } => edit_output(mut state, move edit)
         .ConverterOpenFile => {

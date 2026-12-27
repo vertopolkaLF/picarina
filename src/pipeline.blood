@@ -243,6 +243,7 @@ pub struct AppState {
     pub work_area: WorkArea
     pub settings_visible: bool = true
     pub settings_host: u64 = 0u64
+    pub settings_ready: bool = false
     pub drag_count: u32 = 0u32
     pub settings_frameless_applied: bool = false
     pub window_maximized: bool = false
@@ -303,7 +304,7 @@ pub struct AppState {
     pub dialogs: Vec<StudioDialog> = []
     pub pending_studio_dismiss: Vec<str> = []
     pub pending_release_shots: Vec<u64> = []
-    pub pending_studio_menu: bool = false
+    pub pending_action_picker: Option<TrayMenuMode> = .None
     pub tray_menu: TrayMenuState = TrayMenuState {}
     pub pending_recording: Option<bool> = .None
     pub pending_clipboard_read_for_converter: bool = false

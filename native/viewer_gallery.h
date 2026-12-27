@@ -14,13 +14,20 @@ typedef struct {
 
 typedef struct { wchar_t *path; FILETIME modified; } GalleryFile;
 
-static int prepare_first_image(const wchar_t *path, Picture *pic, bool native) {
-    int status = native ? decode_wic(path, pic, false) : 1;
+static int prepare_first_image(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool native) {
+    int status = native ? decode_wic(factory, path, pic, false) : 1;
     if (status == 1 && !prepare_pixels(pic, !native)) {
         if (pic->owned) free(pic->pixels);
         pic->pixels = NULL;
         return -1;
     }
+    return status;
+}
+
+static int prepare_local_image(const wchar_t *path, Picture *pic, bool native) {
+    IWICImagingFactory *factory = native ? open_imaging() : NULL;
+    int status = prepare_first_image(factory, path, pic, native);
+    close_imaging(factory);
     return status;
 }
 
@@ -172,12 +179,16 @@ static void deliver_image(Picture *image) {
 // A positive job is a selection, a negative job is a thumbnail. Return
 // the signed UTF-8 path length to Blood only when WIC has no decoder.
 int32_t pp_win_gallery_next(uint8_t *path, size_t cap) {
+    // Keep the factory on this thread across neighbouring files. Release it
+    // before returning to Blood, which can resume on a different thread.
+    IWICImagingFactory *factory = open_imaging();
+    int32_t result = 0;
     while (WaitForSingleObject(gallery.wake, INFINITE) == WAIT_OBJECT_0 && !gallery.stop) {
 #ifdef PP_CHROME_ATLAS
         FirstDecode *first = gallery.first;
         if (first) {
             gallery.first = NULL;
-            first->status = prepare_first_image(first->path, first->pic, true);
+            first->status = prepare_first_image(factory, first->path, first->pic, true);
             SetEvent(first->done);
             continue;
         }
@@ -191,7 +202,7 @@ int32_t pp_win_gallery_next(uint8_t *path, size_t cap) {
         DWORD attr = GetFileAttributesW(file);
         // Browsing past a cloud placeholder must not download the file.
         bool offline = job < 0 && (attr & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS));
-        int status = offline ? -1 : decode_wic(file, &image, job < 0);
+        int status = offline ? -1 : decode_wic(factory, file, &image, job < 0);
         if (status == 1 && !prepare_image(&image, NULL, job > 0, NULL)) {
             free(image.pixels);
             image.pixels = NULL;
@@ -200,11 +211,15 @@ int32_t pp_win_gallery_next(uint8_t *path, size_t cap) {
             free(image.pixels);
             image.pixels = NULL;
             int n = WideCharToMultiByte(CP_UTF8, 0, file, (int)wcslen(file), (char *)path, (int)cap, NULL, NULL);
-            if (n) return job < 0 ? -n : n;
+            if (n) {
+                result = job < 0 ? -n : n;
+                break;
+            }
         }
         deliver_image(&image);
     }
-    return 0;
+    close_imaging(factory);
+    return result;
 }
 
 void pp_win_gallery_supply(const uint8_t *rgba, size_t size, uint32_t w, uint32_t h,
@@ -275,16 +290,22 @@ static RECT gallery_tile(RECT strip, const Picture *pic, int index) {
     return (RECT){left, top, left + w, top + h};
 }
 
+static RECT gallery_tile_damage(RECT strip, const Picture *pic, int index) {
+    RECT tile = gallery_tile(strip, pic, index);
+    int margin = dp(pic, 2) + 1;
+    InflateRect(&tile, margin, margin);
+    IntersectRect(&tile, &strip, &tile);
+    return tile;
+}
+
 static void redraw_gallery_item(HWND hwnd, Picture *pic, RECT strip, int index) {
     if (pic->inspect.mode || index == -1) return;
     if (index == -2) strip.right = dp(pic, 46);
     else if (index == -3) strip.left = strip.right - dp(pic, 46);
     else {
         if (index < 0 || index >= gallery.total || abs(index - gallery.wanted) > strip_radius(strip, pic)) return;
-        RECT tile = gallery_tile(strip, pic, index);
-        int margin = dp(pic, 2) + 1;
-        InflateRect(&tile, margin, margin);
-        if (!IntersectRect(&strip, &strip, &tile)) return;
+        strip = gallery_tile_damage(strip, pic, index);
+        if (IsRectEmpty(&strip)) return;
     }
     viewer_redraw(hwnd, pic, &strip);
 }
@@ -474,8 +495,20 @@ static void fill_thumbnail_tile(BYTE *out, int stride, const Thumbnail *thumb, i
 
 static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
     const COLORREF base = native_color(viewer_theme.deep);
+    // A decoded neighbour only replaces one placeholder. Keep the original
+    // strip coordinates for layout and limit the scratch surface to that tile.
+    RECT panel = strip, clip;
+    if (gallery.total && GetClipBox(dc, &clip) == SIMPLEREGION && clip.right - clip.left <= dp(pic, 86)) {
+        POINT center = {(clip.left + clip.right) / 2, (clip.top + clip.bottom) / 2};
+        int index = tile_at(strip, pic, center);
+        if (index >= 0) {
+            RECT damage = gallery_tile_damage(strip, pic, index);
+            Thumbnail *thumb = &gallery.cache[index % THUMB_SLOTS];
+            if (thumb->item == index + 1 && thumb->pixels && EqualRect(&clip, &damage)) panel = clip;
+        }
+    }
     BloodPaint ui = {0};
-    bp_begin(&ui, strip, base);
+    bp_begin(&ui, panel, base);
     if (!gallery.total && !gallery.preview.pixels) {
         (void)bp_finish(&ui, dc);
         return;

@@ -263,6 +263,7 @@ fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.s
     let prepared_scale = 0u32
     let prepared_lang = state.lang
     loop {
+        let _ = Win32Sys.set_tray_clicks(tray_click_mask(state.config.tray_actions))
         let capture = has_capture_shortcut(state.config)
         if capture && (prepared_scale != state.config.ui_scale_milli || prepared_lang != state.lang) {
             prepare_capture_paint(state.config.ui_scale_milli)

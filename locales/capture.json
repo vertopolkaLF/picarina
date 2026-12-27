@@ -1043,6 +1043,18 @@
     "en": "Pick color",
     "ru": "Взять цвет"
   },
+  "capture.overlay.average_color": {
+    "en": "Average color",
+    "ru": "Средний цвет"
+  },
+  "capture.overlay.hold_zoom": {
+    "en": "Hold to zoom",
+    "ru": "Удерживать для зума"
+  },
+  "capture.overlay.text_color": {
+    "en": "Text color",
+    "ru": "Цвет текста"
+  },
   "capture.overlay.select_target": {
     "en": "Select target",
     "ru": "Выбор цели"

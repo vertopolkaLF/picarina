@@ -41,7 +41,7 @@ python tools/ViewerOcrTests.py dist/picarina.exe
 
 The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, OCR review, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
 
-The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document, and `picarina_codecs.dll` also includes the `clot-win` MP4 screen recording backend (no separate `clot.exe` is shipped; HEVC depends on an available encoder, and system audio captures the entire audio device). Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg remains an optional local dependency for GIF recording (`Record GIF` under `Extras` / `Video and GIF`), video conversion, video trimming, and video thumbnails; ONNX models remain optional for background removal.
+The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document, and `picarina_codecs.dll` also includes the `clot-win` MP4 screen recording backend (no separate `clot.exe` is shipped; HEVC depends on an available encoder, and system audio captures the entire audio device). Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg remains an optional local dependency for GIF recording (`Record GIF` under `Video and GIF`), video conversion, video trimming, and video thumbnails; ONNX models remain optional for background removal.
 
 The updater checks the latest public release. When the repository has no releases, the check reports that no updates are available.
 
@@ -54,6 +54,8 @@ Use `picarina.exe --register-viewer` to refresh registration or `picarina.exe --
 The installer offers to add **View with Picarina** and **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
 
 Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a single file directly. Run `python tools/ViewerTests.py dist/picarina.exe` to check window sizing, pinning, zoom, pan and reset. The native viewer suite in Release.ps1 also checks opacity, source-pixel measurements, sampling, contrast and asynchronous QR decoding with a private clipboard stub. To measure the time from process launch through the first successful GDI image paint, run `python tools/ViewerBench.py dist/picarina.exe`. Both tools use an inactive desktop and can run alongside the tray. The benchmark excludes Explorer and monitor refresh latency.
+
+To compare two builds, run `python tools/ViewerBench.py dist/picarina.exe --baseline path/to/previous/picarina.exe --cycles 10`. Each pair opens the same JPEG or PNG with the same command line. The benchmark alternates which build runs first and reports the median time to the first completed image, including the toolbar and selected thumbnail.
 
 The submenu supports PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL (JXL) output. Picarina can open all of these formats plus SVG. It saves copies beside the originals and adds a suffix if a name is taken.
 
@@ -86,7 +88,7 @@ The viewer toolbar and filmstrip use unmodified SVGs from [MingCute](https://git
 
 Use `tools/Build.ps1` to build without an installer. `Release.ps1` calls the same script. It verifies the versions in `package.lock`, copies dependencies to a temporary workspace under `dist`, and adjusts DirectWrite clipping to preserve glyph overhang. The shared package cache stays unchanged.
 
-Blood UI renders settings, dialogs and translucent cards with Direct3D 11 and presents them through DirectComposition when available. The renderer prefers hardware and falls back to WARP if it cannot create a hardware device. Native viewer and capture controls use the same renderer offscreen. Only standalone tests use `native/software.c`.
+Blood UI renders settings, dialogs and translucent cards with Direct3D 11 and presents them through DirectComposition when available. The renderer prefers hardware and falls back to WARP if it cannot create a hardware device. Capture controls use the same renderer offscreen. The standalone viewer renders its Blood control scenes directly to a CPU bitmap using `native/software.c` and the same DirectWrite text layout. This lets it prepare controls while the gallery worker decodes the image, without waiting for a graphics driver. If the bitmap surface cannot be created, the viewer uses the selected Direct3D backend.
 
 The normal build and release scripts use the [Direct3D 11 host](../native/d3d11/README.md). Install FXC from the Windows SDK to compile the custom shaders. To build a Direct3D 12 fallback with DXC, run `tools/Build.ps1 -Renderer D3D12 -Output dist/d3d12/picarina.exe`. Each executable links one backend.
 

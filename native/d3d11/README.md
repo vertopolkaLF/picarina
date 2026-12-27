@@ -33,7 +33,9 @@ The driver alternates execution order. Each process creates the General settings
 
 The snapshot owns device sharing and recovery, the flip chain, staging, clipping, instance streams, GPU completion, the stock shaders and PNG output. The Blood API, window handles, DirectComposition visuals, message pump and input continue to come from the locked Blood UI package.
 
-`../UiD3D11.ps1` validates the locked UI hash and installs a fixed Windows manifest in the temporary build workspace. It does not parse Direct3D 12 source. The `UI11_CUSTOM_HOST` build flag enables the adapter in this directory. The adapter owns the icon sheet, text and scene memory policies, animated palette, native GDI paint bridge and viewer strip. The shader in `ui11_image.hlsl` supplies the custom image sampler and direct backdrop lookup. FXC compiles the shader variants offline. Users do not need a shader compiler.
+`../UiD3D11.ps1` validates the locked UI hash and installs a fixed Windows manifest in the temporary build workspace. It does not parse Direct3D 12 source. The `UI11_CUSTOM_HOST` build flag enables the adapter in this directory. The adapter owns the icon sheet, text and scene memory policies, animated palette and native GDI paint bridge. The shader in `ui11_image.hlsl` supplies the custom image sampler and direct backdrop lookup. FXC compiles the shader variants offline. Users do not need a shader compiler.
+
+The Windows shell chooses a backend once per surface in `../ui_surface.h`. Only the standalone viewer's offscreen controls request the software renderer. Its DIB can be blitted straight to the layered window, avoiding hardware initialization and GPU readback. Settings, capture and renderer benchmarks keep the selected Direct3D backend. The viewer can also use that backend if the software surface fails to initialize.
 
 To import a reviewed release from a local checkout, run the following in Picarina. Omit `-Check` on the first command to update the snapshot. Review the diff, then run both renderer smoke tests and the gap checks above.
 

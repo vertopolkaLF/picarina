@@ -27,20 +27,29 @@ static inline HFONT native_font(int u, int half_points, int weight, const wchar_
 
 typedef struct { wchar_t files[3][1024]; } NativeFonts;
 
-static inline void native_load_fonts(NativeFonts *ui, const uint8_t *fonts, size_t fonts_len) {
-    // Use the packaged faces privately: the app's DirectWrite slots aren't
-    // visible to GDI, and installing fonts system-wide isn't necessary.
+static inline void native_font_files(NativeFonts *ui, const uint8_t *fonts, size_t fonts_len, size_t count) {
     wchar_t dir[960];
     int n = fonts && fonts_len && fonts_len < 4096 ? MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
         (const char *)fonts, (int)fonts_len, dir, ARRAYSIZE(dir)-1) : 0;
     if (n) {
         dir[n] = 0;
         const wchar_t *weights[] = {L"Medium", L"SemiBold", L"Bold"};
-        for (unsigned i = 0; i < ARRAYSIZE(weights); ++i) {
+        for (unsigned i = 0; i < count && i < ARRAYSIZE(weights); ++i) {
             swprintf(ui->files[i], ARRAYSIZE(ui->files[i]), L"%ls\\GoogleSans-%ls.ttf", dir, weights[i]);
-            if (!AddFontResourceExW(ui->files[i], FR_PRIVATE, NULL)) ui->files[i][0] = 0;
         }
     }
+}
+
+// DirectWrite's private font slots aren't visible to GDI.
+static inline void native_register_fonts(NativeFonts *ui) {
+    for (unsigned i = 0; i < ARRAYSIZE(ui->files); ++i)
+        if (ui->files[i][0] && !AddFontResourceExW(ui->files[i], FR_PRIVATE, NULL))
+            ui->files[i][0] = 0;
+}
+
+static inline void native_load_fonts(NativeFonts *ui, const uint8_t *fonts, size_t fonts_len) {
+    native_font_files(ui, fonts, fonts_len, ARRAYSIZE(ui->files));
+    native_register_fonts(ui);
 }
 
 static inline void native_unload_fonts(NativeFonts *ui) {

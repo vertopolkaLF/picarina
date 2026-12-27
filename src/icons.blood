@@ -6,7 +6,7 @@ namespace picarina
 // dark fringes under GPU bilinear filtering.
 
 pub const ICON_RASTER_PX: u64 = 48u64
-pub const UI_ICON_COUNT: u64 = 43u64
+pub const UI_ICON_COUNT: u64 = 44u64
 pub const ICON_TONE_COUNT: u64 = 4u64
 
 @derive(Copy, Eq, Show)
@@ -102,6 +102,7 @@ pub enum UiIcon {
     Speaker
     SpeakerOff
     Keyboard
+    Eyedropper
 }
 
 pub fn all_ui_icons() -> Vec<UiIcon> {
@@ -149,6 +150,7 @@ pub fn all_ui_icons() -> Vec<UiIcon> {
         .Speaker,
         .SpeakerOff,
         .Keyboard,
+        .Eyedropper,
     ]
 }
 
@@ -197,11 +199,13 @@ pub fn UiIcon.index(icon: UiIcon) -> u64 {
         .Speaker => 40u64
         .SpeakerOff => 41u64
         .Keyboard => 42u64
+        .Eyedropper => 43u64
     }
 }
 
 priv fn mingcute_body(icon: UiIcon, hex_fill: str) -> str {
     match icon {
+        .Eyedropper => "<path fill=\"$hex_fill\" fill-rule=\"evenodd\" d=\"M20.477 3.511a3 3 0 0 0-4.243 0l-1.533 1.533a2.991 2.991 0 0 0-3.41.581l-.713.714a2 2 0 0 0 0 2.829l-6.486 6.485a3 3 0 0 0-.878 2.122v1.8a1.2 1.2 0 0 0 1.2 1.2h1.8a3 3 0 0 0 2.12-.88l6.486-6.484a2 2 0 0 0 2.829 0l.714-.715a2.991 2.991 0 0 0 .581-3.41l1.533-1.532a3 3 0 0 0 0-4.243M5.507 17.068l6.485-6.486 1.414 1.414-6.485 6.486a1 1 0 0 1-.707.293h-1v-1a1 1 0 0 1 .293-.707\"/>"
         .Keyboard => "<rect x=\"1.5\" y=\"4.5\" width=\"21\" height=\"15\" rx=\"3.2\" fill=\"none\" stroke=\"$hex_fill\" stroke-width=\"1.7\"/><path stroke=\"$hex_fill\" stroke-width=\"1.7\" stroke-linecap=\"round\" d=\"M5.5 9h.15M9.75 9h.15M14 9h.15M18.25 9h.15M5.5 12.3h.15M9.75 12.3h.15M14 12.3h.15M18.25 12.3h.15M8.2 15.6h7.6\"/>"
         .Microphone => "<path fill=\"$hex_fill\" d=\"M8 6a4 4 0 0 1 8 0v5a4 4 0 1 1-8 0ZM4 11a1.2 1.2 0 0 1 2.4 0 5.6 5.6 0 0 0 11.2 0 1.2 1.2 0 0 1 2.4 0 8 8 0 0 1-6.8 7.91V21a1.2 1.2 0 0 1-2.4 0v-2.09A8 8 0 0 1 4 11Z\"/>"
         .MicrophoneOff => "<path fill=\"$hex_fill\" d=\"M8 5.3a4 4 0 0 1 8 .7v5a4 4 0 0 1-.15 1.1ZM8 10l5 5a4 4 0 0 1-5-4ZM4 11a1.2 1.2 0 0 1 2.4 0 5.6 5.6 0 0 0 8.7 4.7l1.75 1.75a8 8 0 0 1-3.65 1.46V21a1.2 1.2 0 0 1-2.4 0v-2.09A8 8 0 0 1 4 11ZM18.9 15l-1.8-1.8a6 6 0 0 0 .5-2.2 1.2 1.2 0 0 1 2.4 0 8 8 0 0 1-1.1 4ZM2 3.5 3.5 2 22 20.5 20.5 22Z\"/>"

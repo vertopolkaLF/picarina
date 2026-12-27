@@ -51,6 +51,27 @@ int main(void) {
     image_rect(g,&img);
     CHECK(g->pixels[7]==direct[7] && g->pixels[1]==0xffd14f15);
 
+    // A 1:1 thumbnail sheet can start before the visible rows and columns.
+    // It may contain transparent gaps, opaque tiles and partially covered edges.
+    data[20+4+3] = 0;
+    data[20+8+3] = 128;
+    CHECK(store(g->image+1,data,sizeof data,4,2,20,false));
+    img.image = 1;
+    img.rect = (Color){-1,-1,4,2};
+    img.clip = (Color){0,0,3,1};
+    for (int i = 0; i < 8; ++i) g->pixels[i] = 0xff081422;
+    uint32_t half = g->pixels[1];
+    Color edge = texel(g,g->image+1,2,1);
+    over(g,&half,(Color){edge[0]*edge[3],edge[1]*edge[3],edge[2]*edge[3],edge[3]});
+    image_rect(g,&img);
+    CHECK(g->pixels[0]==0xff081422 && g->pixels[1]==half && g->pixels[2]==direct[7]);
+    for (int i = 3; i < 8; ++i) CHECK(g->pixels[i]==0xff081422);
+    data[3] = data[20+4+3] = data[20+8+3] = 255;
+    CHECK(store(g->image+1,data,sizeof data,4,2,20,false));
+    img.clip = (Color){1,0,1,1};
+    image_rect(g,&img);
+    CHECK(g->pixels[0]==0xff081422 && g->pixels[1]==direct[6] && g->pixels[2]==direct[7]);
+
     // Repeated colors, collisions, transparent black and changing gradient rows.
     CHECK(ui_gpu_resize(g,513,12,1));
     QuadInst q = {.rect={0,0,513,12},.kind=5};

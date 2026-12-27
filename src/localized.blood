@@ -1236,6 +1236,13 @@ pub fn tr_capture_overlay_arrows(lang: UiLang) -> str {
     "Arrows"
 }
 
+pub fn tr_capture_overlay_average_color(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Средний цвет"
+    }
+    "Average color"
+}
+
 pub fn tr_capture_overlay_button(lang: UiLang) -> str {
     if lang == .Ru {
         return "Кнопка"
@@ -1367,6 +1374,13 @@ pub fn tr_capture_overlay_hide_shortcuts(lang: UiLang) -> str {
         return "Скрыть подсказки"
     }
     "Hide shortcuts"
+}
+
+pub fn tr_capture_overlay_hold_zoom(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Удерживать для зума"
+    }
+    "Hold to zoom"
 }
 
 pub fn tr_capture_overlay_image(lang: UiLang) -> str {
@@ -1563,6 +1577,13 @@ pub fn tr_capture_overlay_text(lang: UiLang) -> str {
         return "Текст"
     }
     "Text"
+}
+
+pub fn tr_capture_overlay_text_color(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Цвет текста"
+    }
+    "Text color"
 }
 
 pub fn tr_capture_overlay_text_field(lang: UiLang) -> str {
@@ -8294,6 +8315,69 @@ pub fn tr_settings_tabs_viewer(lang: UiLang) -> str {
         return "Просмотр"
     }
     "Viewer"
+}
+
+pub fn tr_settings_tray_disabled(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Ничего не делать"
+    }
+    "Do nothing"
+}
+
+pub fn tr_settings_tray_double(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Двойной щелчок ЛКМ"
+    }
+    "Double left-click"
+}
+
+pub fn tr_settings_tray_fallback(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Shift + ПКМ всегда открывает меню."
+    }
+    "Shift + right-click always opens the menu."
+}
+
+pub fn tr_settings_tray_left(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Левая кнопка"
+    }
+    "Left-click"
+}
+
+pub fn tr_settings_tray_menu(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Открыть меню трея"
+    }
+    "Show tray menu"
+}
+
+pub fn tr_settings_tray_middle(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Средняя кнопка"
+    }
+    "Middle-click"
+}
+
+pub fn tr_settings_tray_right(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Правая кнопка"
+    }
+    "Right-click"
+}
+
+pub fn tr_settings_tray_search(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "область уведомлений значок иконка трее мышь кнопка клик щелчок действие"
+    }
+    "notification area system tray icon mouse button click action"
+}
+
+pub fn tr_settings_tray_title(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Значок в трее"
+    }
+    "Tray icon"
 }
 
 pub fn tr_settings_viewer_default_viewer_button(lang: UiLang) -> str {

@@ -128,6 +128,12 @@ static bool shot_prepare_card(ShotPanel *panel, const ShotStyle *ui) {
     return true;
 }
 
+static void shot_set_glyph(ShotStyle *ui, const uint8_t *icon, size_t icon_len) {
+    if (!icon || icon_len != 48*48*4) return;
+    ui->tile = (ShotPanel){.w=4*ui->unit, .h=4*ui->unit};
+    for (int i = 0; i < 48*48; ++i) ui->glyph[i] = icon[i*4 + 3];
+}
+
 static bool shot_init_style(ShotStyle *ui, int dpi, const uint8_t *icon, size_t icon_len,
                             const uint8_t *fonts, size_t fonts_len) {
     NativePalette p = ui->palette;
@@ -148,9 +154,6 @@ static bool shot_init_style(ShotStyle *ui, int dpi, const uint8_t *icon, size_t 
     // Keycaps and the icon are drawn directly from geometry and the alpha mask.
     ui->keycap = (ShotPanel){.w=7*u, .h=3*u, .pad=u/2};
     ui->micro = (ShotPanel){.w=4*u, .h=3*u, .pad=u/2};
-    if (icon && icon_len == 48*48*4) {
-        ui->tile = (ShotPanel){.w=4*u, .h=4*u};
-        for (int i = 0; i < 48*48; ++i) ui->glyph[i] = icon[i*4 + 3];
-    }
+    shot_set_glyph(ui, icon, icon_len);
     return true;
 }

@@ -1252,6 +1252,13 @@ static inline const wchar_t * tr_capture_overlay_arrows(PpLang lang) {
     return L"Arrows";
 }
 
+static inline const wchar_t * tr_capture_overlay_average_color(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Средний цвет";
+    }
+    return L"Average color";
+}
+
 static inline const wchar_t * tr_capture_overlay_button(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Кнопка";
@@ -1383,6 +1390,13 @@ static inline const wchar_t * tr_capture_overlay_hide_shortcuts(PpLang lang) {
         return L"Скрыть подсказки";
     }
     return L"Hide shortcuts";
+}
+
+static inline const wchar_t * tr_capture_overlay_hold_zoom(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Удерживать для зума";
+    }
+    return L"Hold to zoom";
 }
 
 static inline const wchar_t * tr_capture_overlay_image(PpLang lang) {
@@ -1579,6 +1593,13 @@ static inline const wchar_t * tr_capture_overlay_text(PpLang lang) {
         return L"Текст";
     }
     return L"Text";
+}
+
+static inline const wchar_t * tr_capture_overlay_text_color(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Цвет текста";
+    }
+    return L"Text color";
 }
 
 static inline const wchar_t * tr_capture_overlay_text_field(PpLang lang) {
@@ -8770,6 +8791,69 @@ static inline const wchar_t * tr_settings_tabs_viewer(PpLang lang) {
         return L"Просмотр";
     }
     return L"Viewer";
+}
+
+static inline const wchar_t * tr_settings_tray_disabled(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Ничего не делать";
+    }
+    return L"Do nothing";
+}
+
+static inline const wchar_t * tr_settings_tray_double(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Двойной щелчок ЛКМ";
+    }
+    return L"Double left-click";
+}
+
+static inline const wchar_t * tr_settings_tray_fallback(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Shift + ПКМ всегда открывает меню.";
+    }
+    return L"Shift + right-click always opens the menu.";
+}
+
+static inline const wchar_t * tr_settings_tray_left(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Левая кнопка";
+    }
+    return L"Left-click";
+}
+
+static inline const wchar_t * tr_settings_tray_menu(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Открыть меню трея";
+    }
+    return L"Show tray menu";
+}
+
+static inline const wchar_t * tr_settings_tray_middle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Средняя кнопка";
+    }
+    return L"Middle-click";
+}
+
+static inline const wchar_t * tr_settings_tray_right(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Правая кнопка";
+    }
+    return L"Right-click";
+}
+
+static inline const wchar_t * tr_settings_tray_search(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"область уведомлений значок иконка трее мышь кнопка клик щелчок действие";
+    }
+    return L"notification area system tray icon mouse button click action";
+}
+
+static inline const wchar_t * tr_settings_tray_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Значок в трее";
+    }
+    return L"Tray icon";
 }
 
 static inline const wchar_t * tr_settings_viewer_default_viewer_button(PpLang lang) {

@@ -22,10 +22,13 @@ priv const TRAY_MIN_SURFACE_H_PT: f32 = 160.0
 pub enum TrayMenuMode {
     Tray
     StudioPicker
+    ActionPicker { pub click: TrayClick }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum TrayItemAction {
+    Disabled
+    ShowMenu
     PastePng
     CaptureArea
     CaptureDesktop
@@ -80,6 +83,7 @@ pub struct TrayMenuItem {
     pub tone: TrayItemTone = .Normal
     pub separator_before: bool = false
     pub hotkey_hint: str = ""
+    pub checked: bool = false
 }
 
 pub struct TrayMenuPage {
@@ -174,6 +178,38 @@ pub fn tray_action_hotkey(cfg: view AppConfig, action: TrayItemAction) -> str {
     ""
 }
 
+fn tray_click_key(click: TrayClick) -> str {
+    match click {
+        .Left => "left"
+        .Double => "double_left"
+        .Middle => "middle"
+        .Right => "right"
+    }
+}
+
+fn tray_click_label(lang: UiLang, click: TrayClick) -> str {
+    match click {
+        .Left => tr_settings_tray_left(lang)
+        .Double => tr_settings_tray_double(lang)
+        .Middle => tr_settings_tray_middle(lang)
+        .Right => tr_settings_tray_right(lang)
+    }
+}
+
+fn tray_action_caption(lang: UiLang, action: TrayItemAction) -> (UiIcon, str) {
+    match action {
+        .Disabled | .Exit | .Submenu { .. } => (UiIcon.Minus, tr_settings_tray_disabled(lang))
+        .ShowMenu => (UiIcon.Mica, tr_settings_tray_menu(lang))
+        .OpenSettings => (UiIcon.General, tr_tray_settings(lang))
+        .PastePng => (UiIcon.Convert, tr_tray_paste(lang))
+        .CaptureArea => (UiIcon.CaptureArea, tr_tray_task_60(lang))
+        .CaptureDesktop => (UiIcon.Desktop, tr_tray_desktop(lang))
+        .CaptureSettings => (UiIcon.Sliders, tr_tray_task_54(lang))
+        .CheckUpdates => (UiIcon.Refresh, tr_tray_check(lang))
+        .StudioTask { task } => (studio_task_icon("", task), studio_task_label_lang(lang, task))
+    }
+}
+
 priv fn studio_group_icon(group: str) -> UiIcon {
     match group {
         "Capture" => .CaptureArea
@@ -195,7 +231,8 @@ priv fn studio_task_icon(group: str, task: u32) -> UiIcon {
         8u32 | 9u32 | 22u32 | 66u32 => .Timer
         11u32 => .Video
         16u32 | 17u32 | 49u32 | 59u32 | 63u32 | 64u32 | 74u32 | 75u32 => .Search
-        18u32 | 34u32 | 36u32 | 43u32 | 68u32 | 71u32 => .Mica
+        18u32 => .Eyedropper
+        34u32 | 36u32 | 43u32 | 68u32 | 71u32 => .Mica
         23u32 => .Reset
         26u32 => .Close
         54u32 => .Sliders
@@ -203,8 +240,23 @@ priv fn studio_task_icon(group: str, task: u32) -> UiIcon {
     }
 }
 
-priv fn build_group_items(entries: [RawStudioEntry], group: str, cfg: view AppConfig, lang: UiLang) -> Vec<TrayMenuItem> {
+priv fn tray_shortcut(cfg: view AppConfig, label: str, icon: UiIcon, action: TrayItemAction) -> TrayMenuItem {
+    TrayMenuItem { label: label.clone(), icon, action, hotkey_hint: tray_action_hotkey(cfg, action) }
+}
+
+priv fn build_group_items(entries: [RawStudioEntry], group: str, cfg: view AppConfig, lang: UiLang, mode: TrayMenuMode) -> Vec<TrayMenuItem> {
     let items: Vec<TrayMenuItem> = []
+    // The tray and click picker use the compact payload. The hotkey picker includes these tasks.
+    if mode != .StudioPicker && group == "Capture" {
+        items.push(tray_shortcut(cfg, tr_tray_desktop(lang), .Desktop, .CaptureDesktop))
+        items.push(tray_shortcut(cfg, tr_tray_edit(lang), .Edit, .StudioTask { task: 1u32 }))
+        items.push(tray_shortcut(cfg, tr_tray_capture_settings(lang), .Sliders, .CaptureSettings))
+    }
+    if mode != .StudioPicker && group == "Images" {
+        items.push(tray_shortcut(cfg, tr_tray_editor(lang), .Edit, .StudioTask { task: 20u32 }))
+        items.push(tray_shortcut(cfg, tr_tray_history(lang), .Timer, .StudioTask { task: 22u32 }))
+    }
+    let separate = !items.is_empty()
     for e in entries {
         if e.group != group { continue }
         let action = TrayItemAction.StudioTask { task: e.task }
@@ -217,16 +269,19 @@ priv fn build_group_items(entries: [RawStudioEntry], group: str, cfg: view AppCo
             icon: studio_task_icon(group, e.task)
             action
             tone: .Normal
-            separator_before: false
+            separator_before: separate
             hotkey_hint: move hint
         })
+        separate = false
     }
     items
 }
 
 priv fn tray_group_label(lang: UiLang, group: str) -> str {
     match group {
+        "Images" => tr_tray_images(lang)
         "Video and GIF" => tr_tray_video(lang)
+        "Workflows" => tr_tray_workflows(lang)
         "Image utilities" => tr_tray_image_tools(lang)
         "Text and data" => tr_tray_data(lang)
         "System" => tr_tray_system(lang)
@@ -247,8 +302,8 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
     })
 
     // Build Capture + nested Text and QR.
-    let capture_items = build_group_items(parsed.entries.view_of(), "Capture", cfg, lang)
-    let text_qr_items = build_group_items(parsed.entries.view_of(), "Text and QR", cfg, lang)
+    let capture_items = build_group_items(parsed.entries.view_of(), "Capture", cfg, lang, mode)
+    let text_qr_items = build_group_items(parsed.entries.view_of(), "Text and QR", cfg, lang, mode)
     let capture_page_id: Option<u64> = if !capture_items.is_empty() || !text_qr_items.is_empty() {
         let cap_id = pages.len()
         pages.push(TrayMenuPage { id: cap_id, title: tr_tray_capture(lang), parent: .Some(0u64), items: [] })
@@ -267,32 +322,30 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
         .Some(cap_id)
     } else { .None }
 
-    // Build Images.
-    let image_items = build_group_items(parsed.entries.view_of(), "Images", cfg, lang)
-    let images_page_id: Option<u64> = if !image_items.is_empty() {
+    let main_groups: Vec<str> = ["Images", "Video and GIF", "Workflows"]
+    let main_pages: Vec<TrayMenuItem> = []
+    for group in main_groups {
+        let items = build_group_items(parsed.entries.view_of(), group, cfg, lang, mode)
+        if items.is_empty() { continue }
         let id = pages.len()
-        pages.push(TrayMenuPage { id, title: tr_tray_images(lang), parent: .Some(0u64), items: move image_items })
-        .Some(id)
-    } else { .None }
+        pages.push(TrayMenuPage { id, title: tray_group_label(lang, group), parent: .Some(0u64), items: move items })
+        main_pages.push(TrayMenuItem {
+            label: tray_group_label(lang, group)
+            icon: studio_group_icon(group)
+            action: .Submenu { page: id }
+        })
+    }
 
-    // Build Workflows.
-    let workflow_items = build_group_items(parsed.entries.view_of(), "Workflows", cfg, lang)
-    let workflows_page_id: Option<u64> = if !workflow_items.is_empty() {
-        let id = pages.len()
-        pages.push(TrayMenuPage { id, title: tr_tray_workflows(lang), parent: .Some(0u64), items: move workflow_items })
-        .Some(id)
-    } else { .None }
-
-    // Build Extras (Video and GIF, Image utilities, Text and data, System).
-    let extra_groups: Vec<str> = ["Video and GIF", "Image utilities", "Text and data", "System"]
+    let extra_groups: Vec<str> = ["Image utilities", "Text and data", "System"]
     let extras_items: Vec<TrayMenuItem> = []
     let extras_page_id: Option<u64> = .None
     let extra_children: Vec<(str, Vec<TrayMenuItem>)> = []
     for g in extra_groups {
-        let g_items = build_group_items(parsed.entries.view_of(), g, cfg, lang)
+        let g_items = build_group_items(parsed.entries.view_of(), g, cfg, lang, mode)
         if !g_items.is_empty() { extra_children.push((g.clone(), move g_items)) }
     }
-    if !extra_children.is_empty() {
+    let manual_check = mode is .ActionPicker { .. } || (mode == .Tray && !update_available)
+    if !extra_children.is_empty() || manual_check {
         let ex_id = pages.len()
         pages.push(TrayMenuPage { id: ex_id, title: tr_tray_extras(lang), parent: .Some(0u64), items: [] })
         for child in move extra_children {
@@ -306,16 +359,29 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
                 tone: .Normal
             })
         }
+        if manual_check {
+            extras_items.push(TrayMenuItem {
+                label: tr_tray_check(lang)
+                icon: .Refresh
+                action: .CheckUpdates
+                separator_before: !extras_items.is_empty()
+            })
+        }
         pages[ex_id].items = move extras_items
         extras_page_id = .Some(ex_id)
     }
 
-    if mode == .Tray {
+    if mode is .ActionPicker { .. } {
+        root_items.push(TrayMenuItem { label: tr_settings_tray_disabled(lang), icon: .Minus, action: .Disabled })
+        root_items.push(TrayMenuItem { label: tr_settings_tray_menu(lang), icon: .Mica, action: .ShowMenu })
+    }
+    if mode != .StudioPicker {
         let paste_act = TrayItemAction.PastePng
         root_items.push(TrayMenuItem {
             label: tr_tray_paste(lang)
             icon: .Convert
             action: paste_act
+            separator_before: mode != .Tray
             tone: .Accent
             hotkey_hint: tray_action_hotkey(cfg, paste_act)
         })
@@ -325,40 +391,13 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
             icon: .CaptureArea
             action: area_act
             tone: .Accent
-            separator_before: true
             hotkey_hint: tray_action_hotkey(cfg, area_act)
         })
-        let desk_act = TrayItemAction.CaptureDesktop
-        root_items.push(TrayMenuItem {
-            label: tr_tray_desktop(lang)
-            icon: .Desktop
-            action: desk_act
-            hotkey_hint: tray_action_hotkey(cfg, desk_act)
-        })
-        let edit_cap_act = TrayItemAction.StudioTask { task: 1u32 }
-        root_items.push(TrayMenuItem {
-            label: tr_tray_edit(lang)
-            icon: .Edit
-            action: edit_cap_act
-            hotkey_hint: tray_action_hotkey(cfg, edit_cap_act)
-        })
-        let record_act = TrayItemAction.StudioTask { task: 11u32 }
-        root_items.push(TrayMenuItem {
-            label: tr_tray_record(lang)
-            icon: .Video
-            action: record_act
-            hotkey_hint: tray_action_hotkey(cfg, record_act)
-        })
-        let ocr_act = TrayItemAction.StudioTask { task: 16u32 }
-        root_items.push(TrayMenuItem {
-            label: tr_tray_ocr(lang)
-            icon: .Search
-            action: ocr_act
-            hotkey_hint: tray_action_hotkey(cfg, ocr_act)
-        })
+        root_items.push(tray_shortcut(cfg, tr_tray_record(lang), .Video, .StudioTask { task: 11u32 }))
+        root_items.push(tray_shortcut(cfg, tr_tray_ocr(lang), .Search, .StudioTask { task: 16u32 }))
     }
 
-    let first_studio = mode == .Tray
+    let first_studio = mode != .StudioPicker
     if capture_page_id is .Some(pid) {
         root_items.push(TrayMenuItem {
             label: tr_tray_capture(lang)
@@ -368,22 +407,9 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
         })
         first_studio = false
     }
-    if images_page_id is .Some(pid) {
-        root_items.push(TrayMenuItem {
-            label: tr_tray_images(lang)
-            icon: .Explorer
-            action: .Submenu { page: pid }
-            separator_before: first_studio
-        })
-        first_studio = false
-    }
-    if workflows_page_id is .Some(pid) {
-        root_items.push(TrayMenuItem {
-            label: tr_tray_workflows(lang)
-            icon: .Hotkeys
-            action: .Submenu { page: pid }
-            separator_before: first_studio
-        })
+    for item in move main_pages {
+        item.separator_before = first_studio
+        root_items.push(move item)
         first_studio = false
     }
     if extras_page_id is .Some(pid) {
@@ -395,29 +421,7 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
         })
     }
 
-    if mode == .Tray {
-        let editor_act = TrayItemAction.StudioTask { task: 20u32 }
-        root_items.push(TrayMenuItem {
-            label: tr_tray_editor(lang)
-            icon: .Edit
-            action: editor_act
-            separator_before: true
-            hotkey_hint: tray_action_hotkey(cfg, editor_act)
-        })
-        let hist_act = TrayItemAction.StudioTask { task: 22u32 }
-        root_items.push(TrayMenuItem {
-            label: tr_tray_history(lang)
-            icon: .Timer
-            action: hist_act
-            hotkey_hint: tray_action_hotkey(cfg, hist_act)
-        })
-        let cap_set_act = TrayItemAction.CaptureSettings
-        root_items.push(TrayMenuItem {
-            label: tr_tray_capture_settings(lang)
-            icon: .Sliders
-            action: cap_set_act
-            hotkey_hint: tray_action_hotkey(cfg, cap_set_act)
-        })
+    if mode != .StudioPicker {
         let open_set_act = TrayItemAction.OpenSettings
         root_items.push(TrayMenuItem {
             label: tr_tray_settings(lang)
@@ -426,22 +430,34 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
             separator_before: true
             hotkey_hint: tray_action_hotkey(cfg, open_set_act)
         })
-        root_items.push(TrayMenuItem {
-            label: if update_available { tr_tray_update(lang) } else { tr_tray_check(lang) }
-            icon: .Refresh
-            action: .CheckUpdates
-            tone: if update_available { .Success } else { .Normal }
-        })
+    }
+    if mode == .Tray {
+        if update_available {
+            root_items.push(TrayMenuItem {
+                label: tr_tray_update(lang)
+                icon: .Refresh
+                action: .CheckUpdates
+                tone: .Success
+            })
+        }
         root_items.push(TrayMenuItem {
             label: tr_tray_quit(lang)
             icon: .Power
             action: .Exit
             tone: .Danger
-            separator_before: true
         })
     }
 
     pages[0].items = move root_items
+    if mode is .ActionPicker { click } {
+        let current = tray_action(cfg.tray_actions, click)
+        for p in 0u64..pages.len() {
+            for i in 0u64..pages[p].items.len() {
+                pages[p].items[i].hotkey_hint = ""
+                pages[p].items[i].checked = pages[p].items[i].action == current
+            }
+        }
+    }
     pages
 }
 
@@ -456,7 +472,8 @@ pub fn open_tray_menu(
     title: str,
     raw_studio: str,
 ) {
-    let resolved_title = if mode == .StudioPicker { tr_tray_tools(state.lang) } else if title.is_empty() {
+    let resolved_title = if mode is .ActionPicker { click } { tray_click_label(state.lang, click) }
+        else if mode == .StudioPicker { tr_tray_tools(state.lang) } else if title.is_empty() {
         "Picarina v$APP_VERSION"
     } else { title.clone() }
     let has_update = update_available || !state.updates.available.is_empty()
@@ -622,53 +639,48 @@ priv fn activate_tray_item(mut state: AppState, index: u64, mut cmds: ui.Cmds<Ms
     if page_idx >= state.tray_menu.pages.len() { return }
     if index >= state.tray_menu.pages[page_idx].items.len() { return }
     let action = state.tray_menu.pages[page_idx].items[index].action
+    if action is .Submenu { page } {
+        if page < state.tray_menu.pages.len() {
+            state.tray_menu.current_page = page
+            state.tray_menu.selected = if state.tray_menu.pages[page].items.is_empty() { .None } else { .Some(0u64) }
+            state.tray_menu.scroll_y = 0.0
+            cmds.animate(tray_menu_list_body_id(page), ui.Prop.Y, 0.0, TOKEN_UI)
+        }
+        return
+    }
+    if state.tray_menu.mode is .ActionPicker { click } {
+        if tray_action(state.config.tray_actions, click) != action {
+            set_tray_action(mut state.config.tray_actions, click, action)
+            state.pending_config_save = true
+        }
+        close_tray_menu(mut state, true)
+        return
+    }
+    if state.tray_menu.mode == .StudioPicker && action is .StudioTask { task } {
+        state.tray_menu.pending_command = .Some(.PickStudioTask { task })
+        close_tray_menu(mut state, true)
+        return
+    }
+    state.tray_menu.pending_command = tray_command(action, state.tray_menu.foreground)
+    let restore = match action {
+        .PastePng | .CaptureDesktop => true
+        .StudioTask { task } => !is_capture_tool(task)
+        _ => false
+    }
+    close_tray_menu(mut state, restore)
+}
+
+fn tray_command(action: TrayItemAction, foreground: u64) -> Option<TrayCommand> {
     match action {
-        .Submenu { page } => {
-            if page < state.tray_menu.pages.len() {
-                state.tray_menu.current_page = page
-                state.tray_menu.selected = if state.tray_menu.pages[page].items.is_empty() { .None } else { .Some(0u64) }
-                state.tray_menu.scroll_y = 0.0
-                cmds.animate(tray_menu_list_body_id(page), ui.Prop.Y, 0.0, TOKEN_UI)
-            }
-        }
-        .PastePng => {
-            state.tray_menu.pending_command = .Some(.PastePng)
-            close_tray_menu(mut state, true)
-        }
-        .CaptureArea => {
-            state.tray_menu.pending_command = .Some(.CaptureArea)
-            close_tray_menu(mut state, false)
-        }
-        .CaptureDesktop => {
-            state.tray_menu.pending_command = .Some(.CaptureDesktop)
-            close_tray_menu(mut state, true)
-        }
-        .CaptureSettings => {
-            state.tray_menu.pending_command = .Some(.CaptureSettings)
-            close_tray_menu(mut state, false)
-        }
-        .OpenSettings => {
-            state.tray_menu.pending_command = .Some(.OpenSettings)
-            close_tray_menu(mut state, false)
-        }
-        .CheckUpdates => {
-            state.tray_menu.pending_command = .Some(.CheckUpdates)
-            close_tray_menu(mut state, false)
-        }
-        .Exit => {
-            state.tray_menu.pending_command = .Some(.Exit)
-            close_tray_menu(mut state, false)
-        }
-        .StudioTask { task } => {
-            let fg = state.tray_menu.foreground
-            if state.tray_menu.mode == .StudioPicker {
-                state.tray_menu.pending_command = .Some(.PickStudioTask { task })
-                close_tray_menu(mut state, true)
-            } else {
-                state.tray_menu.pending_command = .Some(.RunStudioTask { task, foreground: fg })
-                close_tray_menu(mut state, !is_capture_tool(task))
-            }
-        }
+        .Disabled | .ShowMenu | .Submenu { .. } => .None
+        .PastePng => .Some(.PastePng)
+        .CaptureArea => .Some(.CaptureArea)
+        .CaptureDesktop => .Some(.CaptureDesktop)
+        .CaptureSettings => .Some(.CaptureSettings)
+        .OpenSettings => .Some(.OpenSettings)
+        .CheckUpdates => .Some(.CheckUpdates)
+        .Exit => .Some(.Exit)
+        .StudioTask { task } => .Some(.RunStudioTask { task, foreground })
     }
 }
 
@@ -676,7 +688,7 @@ pub fn update_tray_menu(mut state: AppState, action: TrayMenuMsg, mut cmds: ui.C
     if !state.tray_menu.open { return }
     let ui_sc = ui_scale_factor(state.config.ui_scale_milli)
     match action {
-        .Close => close_tray_menu(mut state, state.tray_menu.mode == .StudioPicker)
+        .Close => close_tray_menu(mut state, state.tray_menu.mode != .Tray)
         .Focused => state.tray_menu.focused_once = true
         .Blur => {
             if state.tray_menu.focused_once {
@@ -703,7 +715,7 @@ pub fn update_tray_menu(mut state: AppState, action: TrayMenuMsg, mut cmds: ui.C
                     cmds.animate(tray_menu_list_body_id(parent), ui.Prop.Y, 0.0, TOKEN_UI)
                     ensure_selected_visible(mut state.tray_menu, ui_sc, mut cmds)
                 } else {
-                    close_tray_menu(mut state, state.tray_menu.mode == .StudioPicker)
+                    close_tray_menu(mut state, state.tray_menu.mode != .Tray)
                 }
             }
         }
@@ -941,7 +953,7 @@ priv fn draw_tray_item_row(mut v: ui.View<Msg>, menu: view TrayMenuState, item: 
     }
     let lbl_st = v.style(ui.Style { font: font_button(), color: .Some(c_rgb(text_col)) })
     let has_sub = item.action is .Submenu { .. }
-    let right_reserve = if has_sub {
+    let right_reserve = if has_sub || item.checked {
         22.0
     } else if !item.hotkey_hint.is_empty() {
         std.num.min<f32>(112.0, std.f32.ceil(v.measure_text(item.hotkey_hint, font_keycap(10.0))) + 18.0)
@@ -960,6 +972,8 @@ priv fn draw_tray_item_row(mut v: ui.View<Msg>, menu: view TrayMenuState, item: 
         }
         if has_sub {
             draw_icon_tex(mut v, "sub", menu.icons.chevron_right, 14.0, 12.0)
+        } else if item.checked {
+            draw_icon_tex(mut v, "checked", tray_icon_for(menu.icons, .Checkmark, .Accent), 16.0, 14.0)
         } else if !item.hotkey_hint.is_empty() {
             draw_tray_hotkey_badge(mut v, "hk", item.hotkey_hint)
         }
@@ -1066,10 +1080,43 @@ pub fn open_tray_menu_native(
     open_tray_menu(mut state, .Tray, ax, ay, mon, foreground, update_available, title, raw)
 }
 
-pub fn open_studio_picker_native(mut state: AppState, foreground: u64) needs { Win32Sys } {
+pub fn open_action_picker_native(mut state: AppState, mode: TrayMenuMode, foreground: u64) needs { Win32Sys } {
     let (ax, ay, mon) = win32_tray_monitor_area(0i32, 0i32, true)
-    let raw = win32_studio_menu_data(false)
-    open_tray_menu(mut state, .StudioPicker, ax, ay, mon, foreground, false, "Capture tools", raw)
+    let raw = win32_studio_menu_data(mode != .StudioPicker)
+    open_tray_menu(mut state, mode, ax, ay, mon, foreground, false, "", raw)
+}
+
+fn run_tray_command(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, cmd: TrayCommand) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
+    match cmd {
+        .PastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+        .CaptureArea => trigger_hotkey_action(mut state, .CaptureArea)
+        .CaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
+        .CaptureSettings => state.pending_capture_tab = true
+        .OpenSettings => {
+            state.settings_visible = true
+            state.pending_focus_settings = true
+        }
+        .CheckUpdates => {
+            state.settings_visible = true
+            state.pending_focus_settings = true
+            select_settings_tab(mut state, mut r, .About)
+            state.updates.check = state.updates.available.is_empty()
+        }
+        .Exit => state.quit_requested = true
+        .RunStudioTask { task, foreground } => {
+            if task == 54u32 {
+                state.pending_capture_tab = true
+            } else if is_capture_tool(task) {
+                trigger_hotkey_action(mut state, .Studio { task })
+            } else if Win32Sys.studio_for_window(task, foreground) == 0i32 {
+                show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_copy_capture(state.lang))
+            }
+        }
+        .PickStudioTask { task } => {
+            if task > 0u32 { state.hk_editor.action_kind = .Studio { task } }
+            state.pending_focus_settings = true
+        }
+    }
 }
 
 pub fn sync_tray_menu(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
@@ -1083,36 +1130,7 @@ pub fn sync_tray_menu(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
     if state.tray_menu.pending_command is .Some(cmd) {
         state.tray_menu.pending_command = .None
         dirty = true
-        match cmd {
-            .PastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
-            .CaptureArea => trigger_hotkey_action(mut state, .CaptureArea)
-            .CaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
-            .CaptureSettings => state.pending_capture_tab = true
-            .OpenSettings => {
-                state.settings_visible = true
-                state.pending_focus_settings = true
-            }
-            .CheckUpdates => {
-                state.settings_visible = true
-                state.pending_focus_settings = true
-                select_settings_tab(mut state, mut r, .About)
-                state.updates.check = state.updates.available.is_empty()
-            }
-            .Exit => state.quit_requested = true
-            .RunStudioTask { task, foreground } => {
-                if task == 54u32 {
-                    state.pending_capture_tab = true
-                } else if is_capture_tool(task) {
-                    trigger_hotkey_action(mut state, .Studio { task })
-                } else if Win32Sys.studio_for_window(task, foreground) == 0i32 {
-                    show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_copy_capture(state.lang))
-                }
-            }
-            .PickStudioTask { task } => {
-                if task > 0u32 { state.hk_editor.action_kind = .Studio { task } }
-                state.pending_focus_settings = true
-            }
-        }
+        run_tray_command(mut state, mut r, cmd)
     }
 
     if !state.tray_menu.open { return dirty }
@@ -1213,35 +1231,34 @@ test "tray menu builds full hierarchy with workflows, Extras and hotkey badges" 
     assert st.tray_menu.open && !session_idle(st) && st.tray_menu.open_upward
     assert st.tray_menu.pages.len() == 10u64
     let root = st.tray_menu.pages[0]
-    assert root.items.len() == 16u64
+    assert root.items.len() == 12u64
     assert root.items[0].action == .PastePng
     assert root.items[1].action == .CaptureArea && root.items[1].hotkey_hint == "Ctrl + Shift + A"
-    assert root.items[3].action == .StudioTask { task: 1u32 }
-    assert root.items[4].label == "Record screen..." && root.items[4].icon == .Video
-    assert root.items[4].action == .StudioTask { task: 11u32 } && root.items[4].hotkey_hint == "Ctrl + Shift + R"
-    assert root.items[5].action == .StudioTask { task: 16u32 }
-    assert root.items[6].label == "Capture"
-    assert root.items[7].label == "Images"
-    assert root.items[8].label == "Workflows"
-    assert root.items[9].label == "Extras"
-    assert root.items[14].label == "Update available..." && root.items[14].tone == .Success
-    assert root.items[15].action == .Exit && root.items[15].tone == .Danger
+    assert root.items[2].label == "Record screen..." && root.items[2].icon == .Video
+    assert root.items[2].action == .StudioTask { task: 11u32 } && root.items[2].hotkey_hint == "Ctrl + Shift + R"
+    assert root.items[3].action == .StudioTask { task: 16u32 }
+    assert root.items[4].label == "Capture"
+    assert root.items[5].label == "Images"
+    assert root.items[6].label == "Video and GIF" && root.items[6].icon == .Video
+    assert root.items[7].label == "Workflows"
+    assert root.items[8].label == "Extras"
+    assert root.items[10].label == "Update available..." && root.items[10].tone == .Success
+    assert root.items[11].action == .Exit && root.items[11].tone == .Danger
     // Root menu fits cleanly without scrolling on a standard work area.
     assert tray_menu_max_scroll(st.tray_menu, 1.0) == 0.0
     // Workflows preserve custom names (& unescaped) and stable IDs plus assigned hotkeys.
-    let .Submenu { page: wf_page } = root.items[8].action else { assert false; return }
+    let .Submenu { page: wf_page } = root.items[7].action else { assert false; return }
     assert st.tray_menu.pages[wf_page].items.len() == 2u64
     assert st.tray_menu.pages[wf_page].items[1].label == "45. Фото & Art"
     assert st.tray_menu.pages[wf_page].items[1].action == .StudioTask { task: 1045u32 }
     assert st.tray_menu.pages[wf_page].items[1].hotkey_hint == "Alt + R"
-    // Extras contains all 4 nested submenus; Video and GIF keeps Record GIF and omits Record screen.
-    let .Submenu { page: ex_page } = root.items[9].action else { assert false; return }
-    assert st.tray_menu.pages[ex_page].items.len() == 4u64
-    assert st.tray_menu.pages[ex_page].items[0].label == "Video and GIF" && st.tray_menu.pages[ex_page].items[0].icon == .Video
-    assert st.tray_menu.pages[ex_page].items[1].label == "Image utilities"
-    assert st.tray_menu.pages[ex_page].items[2].label == "Text and data"
-    assert st.tray_menu.pages[ex_page].items[3].label == "System"
-    let .Submenu { page: vid_page } = st.tray_menu.pages[ex_page].items[0].action else { assert false; return }
+    let .Submenu { page: ex_page } = root.items[8].action else { assert false; return }
+    assert st.tray_menu.pages[ex_page].items.len() == 3u64
+    assert st.tray_menu.pages[ex_page].items[0].label == "Image utilities"
+    assert st.tray_menu.pages[ex_page].items[1].label == "Text and data"
+    assert st.tray_menu.pages[ex_page].items[2].label == "System"
+    let .Submenu { page: vid_page } = root.items[6].action else { assert false; return }
+    assert st.tray_menu.pages[vid_page].parent == .Some(0u64)
     let has_gif = false
     for item in st.tray_menu.pages[vid_page].items {
         assert item.action != .StudioTask { task: 11u32 }
@@ -1277,23 +1294,27 @@ test "tray menu renders in Blood UI scene, navigates submenus via keyboard and m
     let body0 = tray_menu_list_body_id(0u64)
     assert scene.rect_of(body0.child("item_0")) is .Some(_)
     assert scene.rect_of(body0.child("item_4")) is .Some(_)
-    assert scene.rect_of(body0.child("item_9")) is .Some(_)
-    assert scene.rect_of(body0.child("item_15")) is .Some(_)
-    // Verify the full 16-item root fits inside the surface with no scroll overlay.
+    assert scene.rect_of(body0.child("item_8")) is .Some(_)
+    assert st.tray_menu.pages[0].items.len() == 11u64
+    assert tray_menu_surface_height(st.tray_menu, 1.5) == 397.0
+    // All eleven rows fit without a scroll overlay.
     let .Some(surface_r) = scene.rect_of(ui.key("tray_menu").child("surface")) else { assert false; return }
-    let .Some(exit_r) = scene.rect_of(body0.child("item_15")) else { assert false; return }
+    let .Some(exit_r) = scene.rect_of(body0.child("item_10")) else { assert false; return }
     assert exit_r.y + exit_r.h <= surface_r.y + surface_r.h
     assert scene.rect_of(ui.key("tray_menu").child("surface").child("list_vp").child("scroll_overlay")) is .None
 
-    tray_scene_input(mut scene, mut st, .Activate { id: body0.child("item_9") })
+    tray_scene_input(mut scene, mut st, .Activate { id: body0.child("item_8") })
     let ex_page = st.tray_menu.current_page
     assert ex_page != 0u64 && st.tray_menu.pages[ex_page].title == "Extras"
-    // Keyboard: jump to End (System), Right opens System submenu, Enter runs Network monitor (task 52).
+    // The manual update check follows System when no update is pending.
     let (_, _, w2, h2) = tray_menu_window_rect(st.tray_menu, 1.0)
     let scene2 = ui.Scene.open<Msg>(4096u64, w2, h2)
     let _ = scene2.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
     tray_scene_input(mut scene2, mut st, .Key { key: .End })
     assert st.tray_menu.selected == .Some(3u64)
+    assert st.tray_menu.pages[ex_page].items[3].action == .CheckUpdates
+    tray_scene_input(mut scene2, mut st, .Key { key: .Up })
+    assert st.tray_menu.selected == .Some(2u64)
     tray_scene_input(mut scene2, mut st, .Key { key: .Right })
     let sys_page = st.tray_menu.current_page
     assert st.tray_menu.pages[sys_page].title == "System"
@@ -1318,7 +1339,7 @@ test "studio picker mode shows all Studio tasks and updates hotkey editor choice
     let raw = sample_studio_menu_payload(false, "Дополнительно")
     open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 55u64, false, "Capture tools", raw)
     assert st.tray_menu.open && !st.tray_menu.open_upward
-    assert st.tray_menu.pages[0].items.len() == 4u64
+    assert st.tray_menu.pages[0].items.len() == 5u64
     let (_, _, w, h) = tray_menu_window_rect(st.tray_menu, 1.0)
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(4096u64, w, h)
@@ -1340,21 +1361,16 @@ test "studio picker mode shows all Studio tasks and updates hotkey editor choice
     assert !st.tray_menu.open
     assert st.tray_menu.pending_command == .Some(.PickStudioTask { task: 16u32 })
 
-    // Record screen (task 11) remains pickable in hotkey settings via Extras -> Video and GIF.
+    // Record screen (task 11) remains pickable in hotkey settings via Video and GIF.
     open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 55u64, false, "Capture tools", raw)
     let scene4 = ui.Scene.open<Msg>(4096u64, w, h)
     let _ = scene4.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
-    tray_scene_input(mut scene4, mut st, .Activate { id: tray_menu_list_body_id(0u64).child("item_3") })
-    let ex_page = st.tray_menu.current_page
-    assert st.tray_menu.pages[ex_page].title == "Extras"
-    let scene5 = ui.Scene.open<Msg>(4096u64, w2, h2)
-    let _ = scene5.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
-    tray_scene_input(mut scene5, mut st, .Activate { id: tray_menu_list_body_id(ex_page).child("item_0") })
+    tray_scene_input(mut scene4, mut st, .Activate { id: tray_menu_list_body_id(0u64).child("item_2") })
     let vid_page = st.tray_menu.current_page
     assert st.tray_menu.pages[vid_page].title == "Video and GIF"
-    let scene6 = ui.Scene.open<Msg>(4096u64, w2, h2)
-    let _ = scene6.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
-    tray_scene_input(mut scene6, mut st, .Activate { id: tray_menu_list_body_id(vid_page).child("item_0") })
+    let scene5 = ui.Scene.open<Msg>(4096u64, w2, h2)
+    let _ = scene5.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    tray_scene_input(mut scene5, mut st, .Activate { id: tray_menu_list_body_id(vid_page).child("item_0") })
     assert !st.tray_menu.open
     assert st.tray_menu.pending_command == .Some(.PickStudioTask { task: 11u32 })
 }
@@ -1370,10 +1386,9 @@ test "clicking Record screen on tray root routes real pointer click to task 11" 
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
     let body0 = tray_menu_list_body_id(0u64)
     let .Some(area_r) = scene.rect_of(body0.child("item_1")) else { assert false; return }
-    let .Some(edit_r) = scene.rect_of(body0.child("item_3")) else { assert false; return }
-    let .Some(rec_r) = scene.rect_of(body0.child("item_4")) else { assert false; return }
-    let .Some(ocr_r) = scene.rect_of(body0.child("item_5")) else { assert false; return }
-    assert area_r.y < edit_r.y && edit_r.y + edit_r.h <= rec_r.y + 0.1 && rec_r.y + rec_r.h <= ocr_r.y + 0.1
+    let .Some(rec_r) = scene.rect_of(body0.child("item_2")) else { assert false; return }
+    let .Some(ocr_r) = scene.rect_of(body0.child("item_3")) else { assert false; return }
+    assert area_r.y + area_r.h <= rec_r.y + 0.1 && rec_r.y + rec_r.h <= ocr_r.y + 0.1
     assert rec_r.h == TRAY_ROW_H_PT
     let cx = rec_r.x + rec_r.w * 0.5
     let cy = rec_r.y + rec_r.h * 0.5
@@ -1433,26 +1448,71 @@ test "tray menu scrolls long submenus and dispatches every root action" {
     update_tray_menu(mut st, .Back, mut cmds)
     assert st.tray_menu.current_page == 0u64 && st.tray_menu.selected == .Some(wf_idx)
 
-    // Verify root actions map cleanly to their exact TrayCommand.
+    let raw = sample_studio_menu_payload(true, "Extras")
     let checks: Vec<(u64, TrayCommand)> = [
         (0u64, .PastePng),
         (1u64, .CaptureArea),
-        (2u64, .CaptureDesktop),
-        (3u64, .RunStudioTask { task: 1u32, foreground: 42u64 }),
-        (4u64, .RunStudioTask { task: 11u32, foreground: 42u64 }),
-        (5u64, .RunStudioTask { task: 16u32, foreground: 42u64 }),
-        (7u64, .RunStudioTask { task: 20u32, foreground: 42u64 }),
-        (8u64, .RunStudioTask { task: 22u32, foreground: 42u64 }),
-        (9u64, .CaptureSettings),
-        (10u64, .OpenSettings),
-        (11u64, .CheckUpdates),
-        (12u64, .Exit),
+        (2u64, .RunStudioTask { task: 11u32, foreground: 42u64 }),
+        (3u64, .RunStudioTask { task: 16u32, foreground: 42u64 }),
+        (9u64, .OpenSettings),
+        (10u64, .Exit),
     ]
     for c in checks {
-        open_tray_menu(mut st, .Tray, 1200.0, 380.0, small_mon, 42u64, false, "Picarina v0.1.0", long_raw)
+        open_tray_menu(mut st, .Tray, 1200.0, 380.0, small_mon, 42u64, false, "Picarina v0.1.0", raw)
         update_tray_menu(mut st, .ActivateItem { index: c.0 }, mut cmds)
         assert !st.tray_menu.open && st.tray_menu.pending_command == .Some(c.1)
     }
+}
+
+test "tray submenu shortcuts dispatch the original commands" {
+    let st = AppState.new(default_config())
+    let cmds = ui.Cmds.new<Msg>()
+    let raw = sample_studio_menu_payload(true, "Extras")
+    let checks: Vec<(u64, u64, TrayCommand)> = [
+        (4u64, 0u64, .CaptureDesktop),
+        (4u64, 1u64, .RunStudioTask { task: 1u32, foreground: 42u64 }),
+        (4u64, 2u64, .CaptureSettings),
+        (5u64, 0u64, .RunStudioTask { task: 20u32, foreground: 42u64 }),
+        (5u64, 1u64, .RunStudioTask { task: 22u32, foreground: 42u64 }),
+        (6u64, 0u64, .RunStudioTask { task: 12u32, foreground: 42u64 }),
+        (8u64, 3u64, .CheckUpdates),
+    ]
+    for c in checks {
+        open_tray_menu(mut st, .Tray, 1200.0, 900.0, WorkArea {}, 42u64, false, "Picarina", raw)
+        update_tray_menu(mut st, .ActivateItem { index: c.0 }, mut cmds)
+        assert st.tray_menu.current_page != 0u64
+        update_tray_menu(mut st, .ActivateItem { index: c.1 }, mut cmds)
+        assert !st.tray_menu.open && st.tray_menu.pending_command == .Some(c.2)
+    }
+}
+
+test "tray action picker assigns a nested workflow without running it and marks the selection" {
+    let st = AppState.new(default_config())
+    let cmds = ui.Cmds.new<Msg>()
+    let raw = sample_studio_menu_payload(true, "Extras")
+    let mode = TrayMenuMode.ActionPicker { click: .Middle }
+    open_tray_menu(mut st, mode, 400.0, 300.0, WorkArea {}, 10u64, true, "", raw)
+    assert st.tray_menu.pages[0].items[0].checked
+    let workflow = 0u64
+    for i in 0u64..st.tray_menu.pages[0].items.len() {
+        let item = st.tray_menu.pages[0].items[i]
+        assert item.action != .Exit && item.action != .CheckUpdates && item.hotkey_hint.is_empty()
+        if item.label == "Workflows" { workflow = i }
+    }
+    update_tray_menu(mut st, .ActivateItem { index: workflow }, mut cmds)
+    let page = st.tray_menu.current_page
+    assert page != 0u64 && !st.pending_config_save
+    update_tray_menu(mut st, .ActivateItem { index: 1u64 }, mut cmds)
+    assert !st.tray_menu.open && st.tray_menu.pending_command is .None && st.pending_config_save
+    assert tray_command(st.config.tray_actions.middle, 42u64) == .Some(.RunStudioTask { task: 1045u32, foreground: 42u64 })
+    assert st.config.tray_actions.left == .Disabled && st.config.tray_actions.right == .ShowMenu
+    st.pending_config_save = false
+    open_tray_menu(mut st, mode, 400.0, 300.0, WorkArea {}, 10u64, false, "", raw)
+    assert !st.tray_menu.pages[0].items[0].checked && st.tray_menu.pages[page].items[1].checked
+    update_tray_menu(mut st, .Close, mut cmds)
+    assert !st.pending_config_save && st.config.tray_actions.middle == .StudioTask { task: 1045u32 }
+    update_app(mut st, .ConfirmResetSettings, mut cmds)
+    assert st.config.tray_actions == TrayActions {}
 }
 
 test "native studio menu data covers every Studio task with zero duplicates" {
@@ -1475,9 +1535,9 @@ test "native studio menu data covers every Studio task with zero duplicates" {
             assert e.task != 60u32 && e.task != 61u32
             assert pick_ids.insert(e.task)
         }
-        // Studio picker includes the 6 tasks promoted to tray root.
+        // Studio picker includes the 6 tasks placed explicitly in the tray.
         assert pick_ids.contains(1u32) && pick_ids.contains(11u32) && pick_ids.contains(16u32) && pick_ids.contains(20u32) && pick_ids.contains(22u32) && pick_ids.contains(54u32)
-        // Record GIF and other Extras tasks remain present in both modes.
+        // Record GIF and Extras tasks remain present in both modes.
         assert tray_ids.contains(12u32) && pick_ids.contains(12u32)
         assert tray_ids.contains(41u32) && tray_ids.contains(69u32) && tray_ids.contains(45u32) && tray_ids.contains(52u32)
         // Building the full Blood UI menu tree from live native data succeeds in both modes,
@@ -1496,7 +1556,7 @@ test "native studio menu data covers every Studio task with zero duplicates" {
             }
         }
         open_tray_menu(mut st, .StudioPicker, 400.0, 200.0, WorkArea {}, 0u64, false, "Capture tools", pick_raw)
-        assert st.tray_menu.pages.len() == 10u64 && st.tray_menu.pages[0].items.len() == 4u64
+        assert st.tray_menu.pages.len() == 10u64 && st.tray_menu.pages[0].items.len() == 5u64
     }
 }
 
@@ -1507,10 +1567,11 @@ test "language tray preserves task IDs hotkeys and custom workflow labels" {
     let en = localized_tray_pages(.Tray, raw, false, cfg, .En)
     let ru = localized_tray_pages(.Tray, raw, false, cfg, .Ru)
     assert ru.len() == en.len()
-    assert ru[0].items[15].label == "Выход"
-    assert ru[0].items[9].label == "Дополнительно"
-    assert ru[0].items[4].label == "Запись экрана…"
-    let .Submenu { page } = ru[0].items[8].action else { assert false; return }
+    assert ru[0].items[10].label == "Выход"
+    assert ru[0].items[6].label == "Видео и GIF"
+    assert ru[0].items[8].label == "Дополнительно"
+    assert ru[0].items[2].label == "Запись экрана…"
+    let .Submenu { page } = ru[0].items[7].action else { assert false; return }
     assert ru[page].items[0].label == "1. Review"
     assert ru[page].items[2].label == long_name
     for i in 0u64..ru.len() {
