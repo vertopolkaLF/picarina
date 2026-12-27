@@ -14,7 +14,9 @@ Install Blood and the project dependencies, Python 3, Windows PowerShell and Inn
 
 The codec library requires stable Rust for `x86_64-pc-windows-msvc`, Visual Studio with C++ tools (and the Windows SDK), CMake, Ninja, NASM, and Perl. If Perl is missing from `PATH`, the script looks for it in Git for Windows. `tools/Codecs.ps1` builds the dependencies pinned in `codecs/Cargo.lock`. The built-in MP4 screen recorder from `clot-win` is integrated via Git subtree in `codecs/vendor/clot` and compiled directly into `picarina_codecs.dll`, so MP4 recording does not require FFmpeg or a standalone `clot.exe`. Keep `picarina_codecs.dll` and `Codecs-LICENSES.txt` beside the executable when moving the app.
 
-Run these commands from the repository root.
+For local changes, run `python tools/Check.py` from the repository root. It runs the build, Blood tests, native session tests and localization tests in parallel. The default output is `dist/check/picarina.exe`. Use `--output path/to/picarina.exe` to choose another location. The command reports each result and exits with an error if any step fails. It leaves the running tray app alone.
+
+For full release verification and packaging, run these commands from the repository root.
 
 ```powershell
 blood test
@@ -51,7 +53,7 @@ Setup registers the viewer under the current user's **Default apps** and **Open 
 
 Use `picarina.exe --register-viewer` to refresh registration or `picarina.exe --viewer-defaults` to register and open Windows Settings. Before removing a portable copy, run `picarina.exe --unregister-viewer`. Uninstalling a copy leaves registration owned by another path intact.
 
-The installer offers to add **View with Picarina** and **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
+The installer offers to add **Convert with Picarina** for the current user. In either build, you can toggle **File Explorer menu** under **General** in the **Behavior** section. On Windows 11, select **Show more options** to open the classic context menu.
 
 Run `picarina.exe "photo.jpg"` or `picarina.exe --view "photo.jpg"` to view a single file directly. Run `python tools/ViewerTests.py dist/picarina.exe` to check window sizing, pinning, zoom, pan and reset. The native viewer suite in Release.ps1 also checks opacity, source-pixel measurements, sampling, contrast and asynchronous QR decoding with a private clipboard stub. To measure the time from process launch through the first successful GDI image paint, run `python tools/ViewerBench.py dist/picarina.exe`. Both tools use an inactive desktop and can run alongside the tray. The benchmark excludes Explorer and monitor refresh latency.
 

@@ -78,7 +78,7 @@ See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy
 
 ## View images
 
-Right-click an image and choose **View with Picarina**, or use **Open with** and select **Picarina**. By default, the image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
+Right-click an image, choose **Open with** and select **Picarina**. By default, the image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
 
 Press **E** to open the displayed image in the editor. Changes are saved as a copy by default.
 

@@ -7525,9 +7525,9 @@ pub fn tr_settings_general_card_duration_title(lang: UiLang) -> str {
 
 pub fn tr_settings_general_explorer_menu_subtitle(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Показывать «Просмотр» и «Конвертировать» для изображений."
+        return "Показывать «Конвертировать в Picarina» в меню изображений."
     }
-    "Show View and Convert on images."
+    "Show Convert with Picarina when you right-click an image."
 }
 
 pub fn tr_settings_general_explorer_menu_title(lang: UiLang) -> str {
@@ -8186,9 +8186,9 @@ pub fn tr_settings_search_empty(lang: UiLang) -> str {
 
 pub fn tr_settings_search_explorer_menu(lang: UiLang) -> str {
     if lang == .Ru {
-        return "проводник контекстное меню правый клик просмотр конвертировать picarina"
+        return "проводник контекстное меню правый клик конвертировать picarina"
     }
-    "file explorer context menu right click view convert with picarina"
+    "file explorer context menu right click convert with picarina"
 }
 
 pub fn tr_settings_search_export(lang: UiLang) -> str {
@@ -8924,13 +8924,6 @@ pub fn tr_shell_undo(lang: UiLang) -> str {
         return "Отменить\tCtrl+Z"
     }
     "Undo\tCtrl+Z"
-}
-
-pub fn tr_shell_view(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Открыть в Picarina"
-    }
-    "View with Picarina"
 }
 
 pub fn tr_tools_action(lang: UiLang) -> str {

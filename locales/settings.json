@@ -461,8 +461,8 @@
     "ru": "Длительность уведомлений"
   },
   "settings.general.explorer_menu.subtitle": {
-    "en": "Show View and Convert on images.",
-    "ru": "Показывать «Просмотр» и «Конвертировать» для изображений."
+    "en": "Show Convert with Picarina when you right-click an image.",
+    "ru": "Показывать «Конвертировать в Picarina» в меню изображений."
   },
   "settings.general.explorer_menu.title": {
     "en": "File Explorer menu",
@@ -844,8 +844,8 @@
     "ru": "Настройки не найдены"
   },
   "settings.search.explorer_menu": {
-    "en": "file explorer context menu right click view convert with picarina",
-    "ru": "проводник контекстное меню правый клик просмотр конвертировать picarina"
+    "en": "file explorer context menu right click convert with picarina",
+    "ru": "проводник контекстное меню правый клик конвертировать picarina"
   },
   "settings.search.export": {
     "en": "export json backup save config",

@@ -3,10 +3,6 @@
     "en": "Convert with Picarina",
     "ru": "Конвертировать в Picarina"
   },
-  "shell.view": {
-    "en": "View with Picarina",
-    "ru": "Открыть в Picarina"
-  },
   "shell.description": {
     "en": "Open individual images and SVG files with Picarina.",
     "ru": "Открывайте изображения и SVG-файлы в Picarina."

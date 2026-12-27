@@ -21,8 +21,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-en.ExplorerMenu=Add View and Convert commands to the File Explorer context menu
-ru.ExplorerMenu=Добавить команды просмотра и конвертации в контекстное меню Проводника
+en.ExplorerMenu=Add Convert with Picarina to the File Explorer context menu
+ru.ExplorerMenu=Добавить «Конвертировать в Picarina» в контекстное меню Проводника
 en.ViewerDefaults=Choose image types for Picarina in Windows Settings
 ru.ViewerDefaults=Выбрать типы изображений для Picarina в параметрах Windows
 

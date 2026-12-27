@@ -72,80 +72,78 @@ static bool write_menu(HKEY key, const wchar_t *exe) {
            RegSetValueExW(key, L"FormatMask", 0, REG_DWORD, (const BYTE *)&menu_mask, sizeof(menu_mask)) == ERROR_SUCCESS;
 }
 
-static bool write_view_menu(HKEY key, const wchar_t *exe) {
-    wchar_t value[MAX_PATH * 2 + 64];
-    swprintf(value, ARRAYSIZE(value), L"\"%ls\",0", exe);
-    if (!menu_string(key, NULL, L"MUIVerb", tr_shell_view(pp_ui_lang())) ||
-        !menu_string(key, NULL, L"Icon", value) ||
-        !menu_string(key, NULL, L"MultiSelectModel", L"Single")) return false;
-    swprintf(value, ARRAYSIZE(value), L"\"%ls\" --view \"%%1\"", exe);
-    return menu_string(key, L"command", NULL, value) &&
-           menu_string(key, NULL, L"PicarinaPath", exe);
-}
-
-// Check ownership before removal so uninstalling a second copy leaves the active one alone.
-static bool verb_entries(HKEY root, const wchar_t *exe, int mode, unsigned count, bool viewer) {
+// Only remove verbs owned by this copy, including the old standalone View command.
+static bool remove_menu_entries(HKEY root, const wchar_t *exe, const wchar_t *verb, bool *changed) {
     bool ok = true;
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned i = 0; i < ARRAYSIZE(menu_inputs); ++i) {
         wchar_t path[128], owner[MAX_PATH * 2];
         swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\SystemFileAssociations\\.%ls\\shell\\Picarina.%ls",
-                 menu_inputs[i], viewer ? L"View" : L"Convert");
-        if (mode == 1) {
-            HKEY key;
-            if (RegCreateKeyExW(root, path, 0, NULL, 0, KEY_WRITE | KEY_READ | DELETE, NULL, &key, NULL) != ERROR_SUCCESS)
-                return false;
-            bool written = viewer ? write_view_menu(key, exe) : write_menu(key, exe);
-            RegCloseKey(key);
-            if (!written) return false;
-        } else {
-            DWORD size = sizeof(owner);
-            LONG result = RegGetValueW(root, path, L"PicarinaPath", RRF_RT_REG_SZ, NULL, owner, &size);
-            if (result != ERROR_SUCCESS || _wcsicmp(owner, exe)) {
-                if (mode < 0) return false;
-                if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND && result != ERROR_PATH_NOT_FOUND)
-                    ok = false;
-                continue;
-            }
-            if (mode == -2) {
-                HKEY key;
-                if (result != ERROR_SUCCESS || RegOpenKeyExW(root, path, 0, KEY_READ, &key)) return false;
-                wchar_t caption[128];
-                DWORD bytes = sizeof(caption);
-                const wchar_t *expected = viewer ? tr_shell_view(pp_ui_lang()) : tr_shell_convert(pp_ui_lang());
-                bool current = !RegGetValueW(key, NULL, L"MUIVerb", RRF_RT_REG_SZ, NULL, caption, &bytes) &&
-                               !wcscmp(caption, expected) && (viewer || menu_current(key));
-                RegCloseKey(key);
-                if (!current) return false;
-            }
-            if (mode == 0 && RegDeleteTreeW(root, path) != ERROR_SUCCESS) ok = false;
+                 menu_inputs[i], verb);
+        DWORD size = sizeof(owner);
+        LONG result = RegGetValueW(root, path, L"PicarinaPath", RRF_RT_REG_SZ, NULL, owner, &size);
+        if (result == ERROR_FILE_NOT_FOUND || result == ERROR_PATH_NOT_FOUND) continue;
+        if (result != ERROR_SUCCESS) {
+            ok = false;
+        } else if (!_wcsicmp(owner, exe)) {
+            if (RegDeleteTreeW(root, path) == ERROR_SUCCESS) *changed = true;
+            else ok = false;
         }
     }
     return ok;
 }
 
 static bool menu_entries(HKEY root, const wchar_t *exe, int mode, unsigned count) {
-    // Older builds only registered Convert. Recognize that opt-in during
-    // startup, then include the viewer when checking for a complete menu.
-    bool ok = verb_entries(root, exe, mode, count, false);
-    if (mode == -1) return ok;
-    return verb_entries(root, exe, mode, count, true) && ok;
+    for (unsigned i = 0; i < count; ++i) {
+        wchar_t path[128], owner[MAX_PATH * 2];
+        swprintf(path, ARRAYSIZE(path), L"Software\\Classes\\SystemFileAssociations\\.%ls\\shell\\Picarina.Convert",
+                 menu_inputs[i]);
+        HKEY key;
+        if (mode == 1) {
+            if (RegCreateKeyExW(root, path, 0, NULL, 0, KEY_WRITE | KEY_READ | DELETE, NULL, &key, NULL) != ERROR_SUCCESS)
+                return false;
+            bool written = write_menu(key, exe);
+            RegCloseKey(key);
+            if (!written) return false;
+        } else {
+            DWORD size = sizeof(owner);
+            if (RegGetValueW(root, path, L"PicarinaPath", RRF_RT_REG_SZ, NULL, owner, &size) ||
+                _wcsicmp(owner, exe)) return false;
+            if (mode == -2) {
+                if (RegOpenKeyExW(root, path, 0, KEY_READ, &key)) return false;
+                wchar_t caption[128];
+                DWORD bytes = sizeof(caption);
+                bool current = !RegGetValueW(key, NULL, L"MUIVerb", RRF_RT_REG_SZ, NULL, caption, &bytes) &&
+                               !wcscmp(caption, tr_shell_convert(pp_ui_lang())) && menu_current(key);
+                RegCloseKey(key);
+                if (!current) return false;
+            }
+        }
+    }
+    return true;
 }
 
-static bool explorer_menu(HKEY root, const wchar_t *exe, int mode) {
-    return menu_entries(root, exe, mode, ARRAYSIZE(menu_inputs));
+static bool explorer_menu(HKEY root, const wchar_t *exe, int mode, bool *changed) {
+    const unsigned count = ARRAYSIZE(menu_inputs);
+    *changed = false;
+    if (mode < 0) return menu_entries(root, exe, mode, count);
+    // Clean up even when Convert is already current or has been disabled.
+    bool ok = remove_menu_entries(root, exe, L"View", changed);
+    if (mode == 0) return remove_menu_entries(root, exe, L"Convert", changed) && ok;
+    if (mode == 2 || mode == 3) {
+        if (!menu_entries(root, exe, -1, mode == 2 ? 8 : count)) return mode == 2 && ok;
+        if (menu_entries(root, exe, -2, count)) return ok;
+    }
+    *changed = true;
+    return menu_entries(root, exe, 1, count) && ok;
 }
 
 int32_t pp_win_explorer_menu(int32_t mode) {
     wchar_t exe[MAX_PATH * 2];
     DWORD n = GetModuleFileNameW(NULL, exe, ARRAYSIZE(exe));
     if (!n || n >= ARRAYSIZE(exe)) return 0;
-    if (mode == 2 || mode == 3) {
-        if (!menu_entries(HKEY_CURRENT_USER, exe, -1, mode == 2 ? 8 : ARRAYSIZE(menu_inputs))) return mode == 2;
-        if (explorer_menu(HKEY_CURRENT_USER, exe, -2)) return 1;
-        mode = 1;
-    }
-    bool ok = explorer_menu(HKEY_CURRENT_USER, exe, mode);
-    if (mode != -1) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    bool changed;
+    bool ok = explorer_menu(HKEY_CURRENT_USER, exe, mode, &changed);
+    if (changed) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
     return ok;
 }
 

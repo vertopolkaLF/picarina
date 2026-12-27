@@ -42,10 +42,7 @@ if ($TestOnly) {
     if ($LASTEXITCODE) { throw 'Wave region test compilation failed' }
     & "$work\WaveRegionTests.exe"
     if ($LASTEXITCODE) { throw "Wave region tests failed ($LASTEXITCODE)" }
-    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/SessionTests.c -o "$work\SessionTests.exe" -luser32 -lshell32 -ladvapi32 -lgdi32 -lole32 -loleaut32 -ldwmapi -luuid -lcomdlg32 -lcomctl32 -lcrypt32 -lwindowscodecs
-    if ($LASTEXITCODE) { throw 'Session test compilation failed' }
-    & "$work\SessionTests.exe"
-    if ($LASTEXITCODE) { throw "Session tests failed ($LASTEXITCODE)" }
+    & "$PSScriptRoot\SessionTests.ps1" -Work $work
     gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ScreenshotTests.c -o "$work\ScreenshotTests.exe" -luser32 -lgdi32 -ldwmapi -lole32 -lcomctl32
     if ($LASTEXITCODE) { throw 'Screenshot test compilation failed' }
     & "$work\ScreenshotTests.exe"

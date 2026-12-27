@@ -7986,9 +7986,9 @@ static inline const wchar_t * tr_settings_general_card_duration_title(PpLang lan
 
 static inline const wchar_t * tr_settings_general_explorer_menu_subtitle(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Показывать «Просмотр» и «Конвертировать» для изображений.";
+        return L"Показывать «Конвертировать в Picarina» в меню изображений.";
     }
-    return L"Show View and Convert on images.";
+    return L"Show Convert with Picarina when you right-click an image.";
 }
 
 static inline const wchar_t * tr_settings_general_explorer_menu_title(PpLang lang) {
@@ -8662,9 +8662,9 @@ static inline const wchar_t * tr_settings_search_empty(PpLang lang) {
 
 static inline const wchar_t * tr_settings_search_explorer_menu(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"проводник контекстное меню правый клик просмотр конвертировать picarina";
+        return L"проводник контекстное меню правый клик конвертировать picarina";
     }
-    return L"file explorer context menu right click view convert with picarina";
+    return L"file explorer context menu right click convert with picarina";
 }
 
 static inline const wchar_t * tr_settings_search_export(PpLang lang) {
@@ -9400,13 +9400,6 @@ static inline const wchar_t * tr_shell_undo(PpLang lang) {
         return L"Отменить\tCtrl+Z";
     }
     return L"Undo\tCtrl+Z";
-}
-
-static inline const wchar_t * tr_shell_view(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Открыть в Picarina";
-    }
-    return L"View with Picarina";
 }
 
 static inline const wchar_t * tr_tools_action(PpLang lang) {
