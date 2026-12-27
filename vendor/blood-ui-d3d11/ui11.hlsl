@@ -105,7 +105,10 @@ float4 unpack_f16x4(uint2 v) {
 
 float4 to_ndc(float2 pt) {
     float2 vp = max(viewport_pt, float2(1.0, 1.0));
-    return float4((pt.x / vp.x) * 2.0 - 1.0, 1.0 - (pt.y / vp.y) * 2.0, 0.0, 1.0);
+    // Apply the exact power-of-two scale before the viewport division.
+    // This keeps edge interpolation close to the original SM6 renderer.
+    float2 xy = (pt * 2.0) / vp;
+    return float4(xy.x - 1.0, 1.0 - xy.y, 0.0, 1.0);
 }
 
 // Per-instance scissor clip in points: all-zero is none, and one with no area hides the instance.
@@ -639,16 +642,27 @@ StrokeVOut stroke_vs(uint vid : SV_VertexID, uint inst_id : SV_InstanceID) {
 
 float2 bezier_at(float2 p0, float2 p1, float2 p2, float t) {
     float m = 1.0 - t;
-    return m * m * p0 + 2.0 * m * t * p1 + t * t * p2;
+    return t * t * p2 + m * m * p0 + 2.0 * t * m * p1;
+}
+
+// Evaluate the residual in the same order as the SM6 reference. Forming
+// the whole curve position first loses low bits near a subpixel edge.
+float2 bezier_delta(float2 p, float2 p0, float2 p1, float2 p2, float t) {
+    float m = 1.0 - t;
+    return (t * t * p2 - p) + m * m * p0 + (2.0 * t * m) * p1;
 }
 
 float bezier_t(float2 p, float2 p0, float2 p1, float2 p2) {
-    float t = 0.5;
+    // The first of five projection steps starts at t=1/2. Its derivative
+    // is exactly the chord. Combine the endpoints before the quarter scale.
+    float2 chord = p2 - p0;
+    float2 midpoint_delta = (0.5 * p1 - p) + 0.25 * (p0 + p2);
+    float t = saturate(0.5 - dot(midpoint_delta, chord) / (dot(chord, chord) + 1e-5));
     [unroll]
-    for (int i = 0; i < 5; i++) {
+    for (int i = 1; i < 5; i++) {
         float m = 1.0 - t;
         float2 db = 2.0 * m * (p1 - p0) + 2.0 * t * (p2 - p1);
-        t = saturate(t - dot(bezier_at(p0, p1, p2, t) - p, db) / (dot(db, db) + 1e-5));
+        t = saturate(t - dot(bezier_delta(p, p0, p1, p2, t), db) / (dot(db, db) + 1e-5));
     }
     return t;
 }

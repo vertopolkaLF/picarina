@@ -144,7 +144,9 @@ static size_t zlib_deflate_fixed(const uint8_t *src, size_t n, uint8_t *out, siz
 }
 
 static bool write_png_rgba(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
-    if (!path || !rgba || w == 0u || h == 0u || (size_t)w > (SIZE_MAX - 1u) / 4u) return false;
+    // PNG output always comes from a D3D11 texture. Enforce the same
+    // dimension limit before computing the four-byte row and filter byte.
+    if (!path || !rgba || !w || !h || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) return false;
     int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
     if (wlen <= 0) return false;
     size_t bpr = (size_t)w * 4u;

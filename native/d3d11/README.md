@@ -17,6 +17,8 @@ python tools\RecordPanelGap.py --renderer D3D12
 
 The smoke test uses GCC, WARP and a real hardware adapter. It creates no HWND. It checks odd-width readback, layers, glyphs, the compute backdrop, slot replacement, device recovery and DirectComposition swapchain resize. D3D11 additionally checks idle completion, shared-device concurrent frames and clipped outline coverage. Use `-DebugLayer` with the Windows Graphics Tools installed to validate resource bindings.
 
+The upstream smoke test counts handles for the entire process, so its diagnostic executable uses a fixed WARP worker count. The normal build keeps parallel software rasterization. The standalone library tests check waitable handle lifetime across 512 resizes on parallel WARP.
+
 For a paired offscreen measurement, install Python 3.10+ with psutil and run the following from the project root.
 
 ```powershell

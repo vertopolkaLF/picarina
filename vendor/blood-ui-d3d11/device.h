@@ -134,9 +134,17 @@ static bool use_device_factory(UiWinShared *s) {
 
 static bool create_device(UiWinShared *s, IDXGIAdapter *adapter) {
     D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-    // Small UI batches are submitted by one immediate context. Avoid the
-    // driver's extra worker pool without restricting device calls to one thread.
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+    // Keep small hardware batches on the submitting context. A software
+    // rasterizer needs worker threads to shade different tiles in parallel.
+    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+#if defined(UI_WIN_TEST) && defined(UI11_SERIAL_WARP_SMOKE)
+    // The upstream smoke test compares whole-process handle counts. Use
+    // a fixed worker count only in that test binary. The production WARP
+    // path is separately exercised by the parallel lifetime regressions.
+    flags |= D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+#else
+    if (adapter) flags |= D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+#endif
     if (debug_requested())
         flags |= D3D11_CREATE_DEVICE_DEBUG;
     D3D_DRIVER_TYPE driver = adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP;
