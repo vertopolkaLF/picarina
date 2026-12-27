@@ -1172,7 +1172,7 @@ pub fn draw_section_heading(mut v: ui.View<Msg>, key: str, title: str) {
 @inline
 pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: c_rgb(0x111318u32), to: c_rgb(0x13151Bu32), vertical: true })
+        gradient: .Some(ui.Gradient { from: c_rgb(0x111318u32, 0.92), to: c_rgb(0x13151Bu32, 0.92), vertical: true })
         border: .Some(c_rgb(0x08090Du32))
         border_w: 1.0
         radius: 12.0

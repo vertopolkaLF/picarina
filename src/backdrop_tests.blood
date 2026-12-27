@@ -139,27 +139,45 @@ test "the moving surface leaves gaps between sparse highlights" {
     }
 }
 
-test "sheet backing stays flat across animation frames and leaves rounded corners exposed" {
+test "sheet softens both moving corners and keeps its center flat" {
     provide { Win32Sys } {
-        let n = 321u64 * 241u64 * 4u64
+        let w = 1080u64
+        let h = 650u64
+        let n = w * h * 4u64
         let pixels = std.buf.filled<u8>(n, 0u8)
-        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), 321u32, 241u32, 1.25, 190.0, SHEET_GAP, 0u32) == 0i32
+        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), w.to_u32(), h.to_u32(), 1.25, 190.0, SHEET_GAP, 0u32) == 0i32
         for scale in [1.0f32, 1.25f32] {
-            for phase in [0u32, 7300u32] {
-                assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 321u32, 241u32, scale, 190.0, SHEET_GAP, phase) == 1i32
-                let center = (120u64 * 321u64 + 256u64) * 4u64
-                for y in 36u64..205u64 {
-                    for x in 240u64..306u64 {
-                        let inner = (y * 321u64 + x) * 4u64
-                        for c in 0u64..4u64 {
-                            assert pixels.get(inner + c) == pixels.get(center + c)
-                        }
+            let first = std.buf.filled<u8>(n, 0u8)
+            assert Win32Sys.background(mut first.slice_u8_mut(0u64, n), w.to_u32(), h.to_u32(), scale, 190.0, SHEET_GAP, 0u32) == 1i32
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), w.to_u32(), h.to_u32(), scale, 190.0, SHEET_GAP, 7300u32) == 1i32
+            let left = if scale == 1.0 { 192u64 } else { 240u64 }
+            let center = (120u64 * w + 450u64) * 4u64
+            for upper in [false, true] {
+                let changed = 0u64
+                for dy in 36u64..205u64 {
+                    let y = if upper { dy } else { h - 1u64 - dy }
+                    for dx in 0u64..80u64 {
+                        let x = if upper { w - 36u64 - dx } else { left + dx }
+                        let inner = (y * w + x) * 4u64
+                        if pixels.get(inner) != first.get(inner) { changed += 1u64 }
+                        assert pixels.get(inner) < 65u8
+                        assert pixels.get(inner + 3u64) == 255u8
                     }
                 }
-                let corner = if scale == 1.0 { 11u64 * 321u64 + 191u64 } else { 14u64 * 321u64 + 239u64 }
-                assert pixels.get(corner * 4u64) != pixels.get(center)
-                assert pixels.get(n-1u64) == 255u8
+                assert changed > 200u64
             }
+            for y in 36u64..h - 36u64 {
+                for x in 420u64..500u64 {
+                    let inner = (y * w + x) * 4u64
+                    for c in 0u64..4u64 {
+                        assert pixels.get(inner + c) == pixels.get(center + c)
+                        assert first.get(inner + c) == pixels.get(center + c)
+                    }
+                }
+            }
+            let corner = if scale == 1.0 { 11u64 * w + 191u64 } else { 14u64 * w + 239u64 }
+            assert pixels.get(corner * 4u64) != pixels.get(center)
+            assert pixels.get(n-1u64) == 255u8
         }
     }
 }

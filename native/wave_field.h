@@ -6,6 +6,11 @@ static const float WAVE_CX = .017f, WAVE_CY = .049f;
 // Displacement in logical pixels, shared by the projection and its derivative.
 static const float WAVE_UA = -1.2f, WAVE_UB = 2.4f, WAVE_UC = .8f;
 static const float WAVE_VA = 3.5f, WAVE_VB = 2.7f, WAVE_VC = 1.4f;
+// The bright dots use indices 1..206. Reserve the rest for the muted
+// graphite-to-violet ramp seen through the settings sheet.
+#define WAVE_PEAK 206
+#define WAVE_GLASS (WAVE_PEAK + 1)
+#define WAVE_GLASS_RANGE (255 - WAVE_GLASS)
 
 static inline float wave_clamp(float t) {
     return t < 0.f ? 0.f : (t > 1.f ? 1.f : t);
@@ -41,12 +46,26 @@ static inline float wave_distance(PpWaveAxis x, PpWaveAxis y, float depth, float
     return sqrt(dx * dx + dy * dy) / (det > .05f ? det : .05f);
 }
 
-static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, float scale) {
+static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, float scale, bool sheet,
+                                  uint32_t corner_width) {
+    // Reuse the mirrored axes with a half-turn on the second wave so
+    // the two corners don't pulse in lockstep. Keep the header glow short.
+    float strength = 1.f;
+    if (corner_width) {
+        extent *= .5f;
+        x.sb = -x.sb;
+        x.cb = -x.cb;
+        float t = wave_clamp((corner_width / scale - x.p) / 190.f);
+        strength = t * t * (3.f - 2.f * t);
+        x.fade = .80f;
+    }
     float diag = (y.p + .94f * x.p) / extent;
     float sky = wave_clamp(1.25f - diag);
-    sky *= sky * (3.f - 2.f * sky);
+    sky *= sky * (3.f - 2.f * sky) * strength;
     float base = 3.f + 21.f * sky;
-    if (x.p > 280.f || y.p > 1.07f * extent + 36.f) return (uint32_t)(base + .5f);
+    // Stretch the light past the navigation, keeping the dot grid continuous.
+    float lx = x.p > 155.f ? 155.f + .42f * (x.p - 155.f) : x.p;
+    if (lx > 280.f || y.p > 1.07f * extent + 36.f) return sheet ? 0 : (uint32_t)(base + .5f);
 
     // Sample separate pools of light on the displaced surface. Lighting
     // the same periodic wave that bends the rows would expose its stripes.
@@ -54,15 +73,16 @@ static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, floa
     float b = x.sb * y.cb + x.cb * y.sb;
     float c = x.sc * y.cc + x.cc * y.sc;
     float z = WAVE_VA * a + WAVE_VB * b + WAVE_VC * c;
-    float px = x.p + 13.f * b - 9.f * a + 6.f * c;
+    float px = lx + 13.f * b - 9.f * a + 6.f * c;
     float py = (y.p + 3.2f * z + 12.f * c) / extent;
     float light = wave_hill((px - 48.f) / 105.f, (py - .25f) / .31f)
         + .82f * wave_hill((px - 166.f) / 78.f, (py - .115f) / .21f)
         + .67f * wave_hill((px - 18.f) / 96.f, (py - .75f) / .32f)
         + .56f * wave_hill((px - 127.f) / 73.f, (py - .55f) / .22f);
-    light = wave_clamp(light * (.94f + .14f * b - .11f * c));
+    light = wave_clamp(light * (.94f + .14f * b - .11f * c)) * strength;
     base += 14.f * light;
-    uint32_t background = (uint32_t)(base + .5f);
+    float tint = x.fade * (.18f * sky + .48f * light);
+    uint32_t background = sheet ? WAVE_GLASS + (uint32_t)(WAVE_GLASS_RANGE * tint + .5f) : (uint32_t)(base + .5f);
     if (light < .015f) return background;
 
     // Foreshortening and a local bend vary the pitch across each hill.
@@ -86,10 +106,17 @@ static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, floa
     float du = (ds - dt) * diagonal, dv = (ds + dt) * diagonal;
     float distance_pt = pitch * wave_distance(x, y, depth, du, dv);
     float energy = wave_clamp(light * (.75f + .32f * variation)) * y.fade * presence;
+    if (sheet) {
+        // Widen the procedural point spread under the sheet instead of
+        // blurring a second full-size texture. No foreground pixels enter it.
+        float glow = wave_hill(distance_pt / (.5f * pitch), 0.f);
+        tint += .34f * x.fade * energy * glow;
+        return WAVE_GLASS + (uint32_t)(WAVE_GLASS_RANGE * tint + .5f);
+    }
     float radius = .14f + .65f * energy + .12f * variation;
     float core = wave_clamp(.5f + (radius - distance_pt) * scale);
     // The glow falls away within the cell, leaving dark gaps between dots.
     float halo = wave_hill(distance_pt / (1.4f + radius), 0.f);
     float coverage = core + (1.f - core) * .69f * energy * halo;
-    return (uint32_t)(base + (206.f - base) * (energy * coverage) + .5f);
+    return (uint32_t)(base + (WAVE_PEAK - base) * (energy * coverage) + .5f);
 }

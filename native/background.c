@@ -32,8 +32,7 @@ int32_t pp_wave_valid(uint32_t w, uint32_t h, const PpWave *wave) {
            wave->margin >= 0 && wave->margin <= 16384;
 }
 
-// One continuous sRGB ramp for the sky and the dots. Only the brightest
-// points reach the rose highlight. Index zero is the flat sheet backing.
+// Index zero is the flat sheet backing. Both ramps share one R8 texture.
 static uint32_t palette[256];
 static atomic_int palette_ready = 0;
 
@@ -54,12 +53,14 @@ const uint8_t *pp_wave_palette(void) {
             {1,   0x090810}, {44,  0x2e213e}, {112, 0x684e78},
             {186, 0xb16b91}, {255, 0xe89bb7}
         };
-        palette[0] = 0xff191211;
         for (unsigned k = 1; k < sizeof(stops) / sizeof(stops[0]); ++k) {
             unsigned lo = stops[k-1].level, hi = stops[k].level;
             for (unsigned i = lo; i <= hi; ++i)
                 palette[i] = blend_ink(stops[k-1].rgb, stops[k].rgb, i - lo, hi - lo);
         }
+        for (unsigned i = WAVE_GLASS; i < 256; ++i)
+            palette[i] = blend_ink(0x111219, 0x422445, i - WAVE_GLASS, WAVE_GLASS_RANGE);
+        palette[0] = palette[WAVE_GLASS];
         atomic_store(&palette_ready, 2);
     } else {
         while (atomic_load(&palette_ready) != 2) {}
@@ -71,6 +72,14 @@ static float wave_extent(int h, float scale) {
     return fminf(590.f, .73f * h / scale);
 }
 
+static const float sheet_fade_width = 140.f;
+
+// Keep the corner clear of the sidebar wave even on narrow surfaces.
+static uint32_t wave_corner_start(uint32_t w, const PpWave *wave) {
+    float available = w - (wave->sidebar + sheet_fade_width) * wave->scale;
+    return w - (uint32_t)fmaxf(0.f, fminf(270.f * wave->scale, available));
+}
+
 static void wave_columns(PpWaveAxis *cols, int w, const PpWave *wave) {
     float q = (wave->phase % 32000) * (6.28318530718f / 32000.f);
     float drift = .6f * sinf(q);
@@ -79,7 +88,9 @@ static void wave_columns(PpWaveAxis *cols, int w, const PpWave *wave) {
         float a = WAVE_AX * u - 2.f * q + drift;
         float b = WAVE_BX * u + 3.f * q + 1.2f;
         float c = WAVE_CX * u + 4.f * q - drift;
-        cols[x] = (PpWaveAxis){u, 1.f, sinf(a), cosf(a), sinf(b), cosf(b), sinf(c), cosf(c)};
+        float fade = wave_clamp(1.f - (u - wave->sidebar) / sheet_fade_width);
+        fade *= fade * (3.f - 2.f * fade);
+        cols[x] = (PpWaveAxis){u, fade, sinf(a), cosf(a), sinf(b), cosf(b), sinf(c), cosf(c)};
     }
 }
 
@@ -109,7 +120,7 @@ void pp_wave_inputs(void *dst, uint32_t w, uint32_t h, const PpWave *wave, const
                    "Wave shader offsets");
     bool reset = !pp_wave_same_layout(wave, previous);
     PpWaveFrame *frame = dst;
-    *frame = (PpWaveFrame){wave_extent(h, wave->scale), wave->scale, reset, 0};
+    *frame = (PpWaveFrame){wave_extent(h, wave->scale), wave->scale, reset, wave_corner_start(w, wave)};
     PpWaveAxis *cols = (PpWaveAxis *)(frame + 1);
     wave_columns(cols, w, wave);
     if (!reset) return;
@@ -125,17 +136,23 @@ int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t hei
     PpWaveAxis *cols = width <= STACK_COLS ? stack : malloc(width * sizeof(*cols));
     if (!cols) return 0;
     float extent = wave_extent(height, wave->scale);
+    uint32_t corner_start = wave_corner_start(width, wave);
     wave_columns(cols, width, wave);
     for (uint32_t y = 0; y < height; ++y) {
         PpWaveRow row = wave_geometry(y, width, height, wave);
+        uint32_t split = y < height / 2 ? corner_start : width;
+        PpWaveAxis top = split < width ? wave_geometry(height - 1 - y, width, height, wave).axis : row.axis;
         uint8_t *out = rgba + (size_t)y * pitch;
         for (uint32_t x = 0; x < width;) {
-            if (x == row.start && x < row.end) {
+            bool sheet = x >= row.start && x < row.end;
+            bool corner = x >= split;
+            if (sheet && !corner && cols[x].fade == 0.f) {
                 // A fresh CPU buffer still needs the solid backing on each row.
-                for (; x < row.end; ++x) memcpy(out + x * 4, palette, 4);
+                for (; x < row.end && x < split; ++x) memcpy(out + x * 4, palette, 4);
                 continue;
             }
-            unsigned index = wave_index(cols[x], row.axis, extent, wave->scale);
+            unsigned index = wave_index(cols[corner ? width - 1 - x : x], corner ? top : row.axis,
+                                        extent, wave->scale, sheet, corner ? width - split : 0);
             memcpy(out + x * 4, &palette[index], 4);
             ++x;
         }

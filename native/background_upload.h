@@ -18,7 +18,7 @@ int32_t pp_draw_wave(uint8_t *dst, uint32_t pitch, uint32_t w, uint32_t h, const
 // Animated X samples precede the static Y samples and rounded sheet spans.
 typedef struct {
     float extent, scale;
-    uint32_t reset, reserved;
+    uint32_t reset, corner_start;
 } PpWaveFrame;
 
 typedef struct {

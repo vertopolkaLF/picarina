@@ -20,21 +20,26 @@ PpWaveAxis axis_at(uint offset) {
 void main(uint3 id : SV_DispatchThreadID) {
     uint2 p = id.xy * 2;
     if (p.x >= width || p.y >= height) return;
-    uint3 info = data.Load3(0);
+    uint4 info = data.Load4(0);
     [unroll] for (uint dy = 0; dy < 2; ++dy) {
         uint y = p.y + dy;
         if (y >= height) continue;
         uint offset = 16 + width * 32 + y * 40;
         uint2 sheet = data.Load2(offset + 32);
+        uint split = y < height / 2 ? info.w : width;
         [unroll] for (uint dx = 0; dx < 2; ++dx) {
             uint x = p.x + dx;
             if (x >= width) continue;
-            [branch] if (x >= sheet.x && x < sheet.y) {
+            bool inside = x >= sheet.x && x < sheet.y;
+            bool corner = x >= split;
+            PpWaveAxis col = axis_at(16 + (corner ? width - 1 - x : x) * 32);
+            [branch] if (inside && !corner && col.fade == 0.f) {
                 // Initialize the flat backing once per texture or layout change.
                 if (info.z != 0) outputImage[uint2(x, y)] = 0;
                 continue;
             }
-            uint index = wave_index(axis_at(16 + x * 32), axis_at(offset), asfloat(info.x), asfloat(info.y));
+            uint row = corner ? 16 + width * 32 + (height - 1 - y) * 40 : offset;
+            uint index = wave_index(col, axis_at(row), asfloat(info.x), asfloat(info.y), inside, corner ? width - split : 0);
             outputImage[uint2(x, y)] = index * (1.f / 255.f);
         }
     }

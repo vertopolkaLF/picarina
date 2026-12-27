@@ -98,7 +98,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
     }) }
     let inset = ui.Insets { left: 0.0, top: SHEET_GAP, right: SHEET_GAP, bottom: SHEET_GAP, specified: true }
     let sheet_st = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: c_rgb(0x353842u32, 0.26), to: c_rgb(0x282B34u32, 0.26), vertical: true })
+        gradient: .Some(ui.Gradient { from: c_rgb(0x353842u32, 0.30), to: c_rgb(0x282B34u32, 0.30), vertical: true })
         border: .Some(c_glass(COL_SHEET_BORDER))
         border_w: 1.0
         radius: 14.0
