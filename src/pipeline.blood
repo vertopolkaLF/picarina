@@ -295,6 +295,8 @@ pub struct AppState {
     pub pending_autostart_sync: Option<bool> = .None
     pub explorer_menu_enabled: bool = false
     pub pending_explorer_toggle: bool = false
+    pub links_enabled: bool = false
+    pub pending_links_toggle: bool = false
     pub svg_thumbnails: bool = false
     pub jxl_thumbnails: bool = false
     pub preview_pane: bool = false

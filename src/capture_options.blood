@@ -119,9 +119,7 @@ pub struct CaptureOptions {
     // persisted at any time without including a partially typed value.
     editing: Option<u64> = .None
     pending_write: bool = false
-    pending_links: bool = false
     browse: Option<u64> = .None
-    links: bool = false
     example: str = ""
     refresh_example: bool = false
 }
@@ -152,7 +150,6 @@ fn capture_put(mut values: Vec<CaptureValue>, key: str, value: str) {
 }
 
 fn capture_value(c: view CaptureOptions, key: str) -> str {
-    if key == "Links" { return if c.links { "true" } else { "false" } }
     if c.page == 1u64 || c.page == 2u64 {
         let i = if c.page == 1u64 { 0u64 } else { c.profile }
         return capture_lookup(c.data.flows[i].values, key)
@@ -163,11 +160,6 @@ fn capture_value(c: view CaptureOptions, key: str) -> str {
 fn capture_set(mut c: CaptureOptions, index: u64, value: str) {
     let key = c.fields[index].key.clone()
     if value == capture_value(c, key) { return }
-    if key == "Links" {
-        c.links = value == "true"
-        c.pending_links = true
-        return
-    }
     c.pending_write = true
     if c.page == 1u64 || c.page == 2u64 {
         let i = if c.page == 1u64 { 0u64 } else { c.profile }

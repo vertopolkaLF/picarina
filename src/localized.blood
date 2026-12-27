@@ -186,13 +186,6 @@ pub fn tr_capture_error_invalid_capture_preferences(lang: UiLang) -> str {
     "Invalid capture preferences."
 }
 
-pub fn tr_capture_error_windows_could_not_change_the_link_handler(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Windows не смогла изменить обработчик ссылок."
-    }
-    "Windows could not change the link handler."
-}
-
 pub fn tr_capture_field_add_a_text_watermark(lang: UiLang) -> str {
     if lang == .Ru {
         return "Текстовый водяной знак"
@@ -205,13 +198,6 @@ pub fn tr_capture_field_adjust_selection_before_capturing(lang: UiLang) -> str {
         return "Уточнять область перед снимком"
     }
     "Adjust selection before capturing"
-}
-
-pub fn tr_capture_field_allow_local_picarina_links_with_confirmation(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Ссылки picarina:// с подтверждением"
-    }
-    "Allow local picarina:// links with confirmation"
 }
 
 pub fn tr_capture_field_always_on_top(lang: UiLang) -> str {
@@ -345,13 +331,6 @@ pub fn tr_capture_field_crosshair_on_release(lang: UiLang) -> str {
         return "Перекрестие при отпускании"
     }
     "Crosshair on release"
-}
-
-pub fn tr_capture_field_delay_in_seconds(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Задержка в секундах"
-    }
-    "Delay in seconds"
 }
 
 pub fn tr_capture_field_drawing_color(lang: UiLang) -> str {
@@ -4340,6 +4319,13 @@ pub fn tr_feedback_jxl(lang: UiLang) -> str {
     "JXL requires at least 2 pixels on each side"
 }
 
+pub fn tr_feedback_links(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Windows не смогла изменить обработчик ссылок."
+    }
+    "Windows could not change the link handler."
+}
+
 pub fn tr_feedback_load(lang: UiLang) -> str {
     if lang == .Ru {
         return "Сначала откройте изображение"
@@ -7614,6 +7600,20 @@ pub fn tr_settings_general_language_title(lang: UiLang) -> str {
     "Language"
 }
 
+pub fn tr_settings_general_links_subtitle(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Запрашивать подтверждение перед запуском команды."
+    }
+    "Ask before running a command from a link."
+}
+
+pub fn tr_settings_general_links_title(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Открывать ссылки picarina://"
+    }
+    "Open picarina:// links"
+}
+
 pub fn tr_settings_general_reset_button(lang: UiLang) -> str {
     if lang == .Ru {
         return "Сбросить…"
@@ -7668,6 +7668,13 @@ pub fn tr_settings_general_section_configuration(lang: UiLang) -> str {
         return "Конфигурация"
     }
     "Configuration"
+}
+
+pub fn tr_settings_general_section_integrations(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Интеграции"
+    }
+    "Integrations"
 }
 
 pub fn tr_settings_header_add_hotkey(lang: UiLang) -> str {
@@ -8186,9 +8193,9 @@ pub fn tr_settings_search_empty(lang: UiLang) -> str {
 
 pub fn tr_settings_search_explorer_menu(lang: UiLang) -> str {
     if lang == .Ru {
-        return "проводник контекстное меню правый клик конвертировать picarina"
+        return "интеграции проводник контекстное меню правый клик конвертировать picarina"
     }
-    "file explorer context menu right click convert with picarina"
+    "integrations file explorer context menu right click convert with picarina"
 }
 
 pub fn tr_settings_search_export(lang: UiLang) -> str {
@@ -8224,6 +8231,13 @@ pub fn tr_settings_search_language(lang: UiLang) -> str {
         return "язык локаль перевод русский английский интерфейс"
     }
     "language locale english russian translation"
+}
+
+pub fn tr_settings_search_links(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "интеграции локальные ссылки протокол обработчик подтверждение"
+    }
+    "integrations local links url protocol handler confirmation"
 }
 
 pub fn tr_settings_search_preview_pane(lang: UiLang) -> str {

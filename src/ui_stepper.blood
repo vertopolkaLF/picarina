@@ -17,14 +17,14 @@ fn stepper_center_width(mut v: ui.View<Msg>, spec: view StepperSpec, value: str)
     let font = font_medium(12.2)
     if value.is_empty() { return std.num.max(36.0, v.measure_text(spec.empty, font) + 4.0) }
     let units = v.measure_text(spec.prefix, font) + v.measure_text(spec.suffix, font)
-    // Size to the visible digits, never the largest possible value in the range.
+    // Reserve room for wide digits so the buttons stay put as the value rolls.
     let digits = std.num.min(value.len(), if spec.timecode { 16u64 } else { 11u64 })
     std.num.max(36.0, units + digits.to_f32() * v.measure_text("0", font) + 4.0)
 }
 
 fn capture_stepper(lang: UiLang, f: view CaptureField) -> StepperSpec {
     let unit = match f.key {
-        "Delay" | "Interval" | "PreRoll" => " ${tr_settings_common_unit_s(lang)}"
+        "Interval" | "PreRoll" => " ${tr_settings_common_unit_s(lang)}"
         "Pointer.Duration" | "ScrollDelay" => " ${tr_settings_common_unit_ms(lang)}"
         "PinScale" | "PinStep" | "PinOpacity" | "PinFade" | "Pointer.Opacity" | "Quality" => "%"
         "ThumbnailSize" | "Frame.Padding" | "Frame.Radius" | "Frame.Shadow" | "Pointer.Radius" | "PinMini" | "ScrollLimit" => " ${tr_settings_common_unit_px(lang)}"
@@ -180,7 +180,7 @@ fn stepper_glyph(mut v: ui.View<Msg>, text: str, x: f32, w: f32, y: f32, opacity
     if text.is_empty() || opacity <= 0.0 { return }
     let _ = v.paint_text(text, ui.PaintText {
         at: ui.Rect.new(x, 0.0, w, 24.0)
-        font: font_medium(12.2), color: c_rgb(COL_TEXT, opacity)
+        font: ui.Font.aligned(12.2, FACE_SANS_MEDIUM, .Center), color: c_rgb(COL_TEXT, opacity)
         pin_x: .Center, pin_y: .Center, shift_y: y, fade_y: 3.0
     })
 }
@@ -196,30 +196,37 @@ fn paint_stepper_value(mut v: ui.View<Msg>, spec: view StepperSpec, value: str, 
         stepper_glyph(mut v, value, 0.0, width, 0.0, 1.0)
         return
     }
+    // Shape the entire label together at rest, including kerning around narrow digits.
     let first: Option<i64> = .None
     if remaining > 0.001 { first = numeric_position(previous, spec.timecode) }
-    let before = if first is .Some(_) { previous } else { value }
+    let .Some(start) = first else {
+        stepper_glyph(mut v, "${spec.prefix}$value${spec.suffix}", 0.0, width, 0.0, 1.0)
+        return
+    }
     let n = value.len()
-    let m = before.len()
-    let digit = v.measure_text("0", font)
+    let m = previous.len()
     let prefix = v.measure_text(spec.prefix, font)
     let suffix = v.measure_text(spec.suffix, font)
-    let count = lerpf(n.to_f32(), m.to_f32(), remaining)
+    let digits = lerpf(v.measure_text(value, font), v.measure_text(previous, font), remaining)
     // PaintText pins each run's center to the capsule center before applying x.
-    let left = -(count * digit + prefix + suffix) * 0.5
-    let right = left + prefix + count * digit
+    let left = -(digits + prefix + suffix) * 0.5
+    let right = left + prefix + digits
     stepper_glyph(mut v, spec.prefix, left + prefix * 0.5, prefix, 0.0, 1.0)
     stepper_glyph(mut v, spec.suffix, right + suffix * 0.5, suffix, 0.0, 1.0)
-    let distance = if last >= (first ?? 0i64) { 19.0 } else { -19.0 }
+    let distance = if last >= start { 19.0 } else { -19.0 }
     for i in 0u64..std.num.max(n, m) {
-        let x = right - (i.to_f32() + 0.5) * digit
-        let old = if i < m { slice_str(before, m - i - 1u64, m - i) } else { "" }
+        let old = if i < m { slice_str(previous, m - i - 1u64, m - i) } else { "" }
         let new = if i < n { slice_str(value, n - i - 1u64, n - i) } else { "" }
+        let new_w = v.measure_text(new, font)
+        let old_w = if old == new { new_w } else { v.measure_text(old, font) }
+        let advance = lerpf(new_w, old_w, remaining)
+        let x = right - advance * 0.5
+        right -= advance
         if old == new {
-            stepper_glyph(mut v, new, x, digit, 0.0, 1.0)
+            stepper_glyph(mut v, new, x, new_w, 0.0, 1.0)
         } else {
-            stepper_glyph(mut v, old, x, digit, -distance * (1.0 - remaining), remaining)
-            stepper_glyph(mut v, new, x, digit, distance * remaining, 1.0 - remaining)
+            stepper_glyph(mut v, old, x, old_w, -distance * (1.0 - remaining), remaining)
+            stepper_glyph(mut v, new, x, new_w, distance * remaining, 1.0 - remaining)
         }
     }
 }

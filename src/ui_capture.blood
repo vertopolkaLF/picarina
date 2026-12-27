@@ -104,7 +104,6 @@ fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
 fn capture_icon(f: view CaptureField) -> UiIcon {
     if f.key == "Adjust" { return .Edit }
     if f.key == "HideLens" { return .Search }
-    if f.key == "Links" { return .Globe }
     if f.key == "Editor" { return .Edit }
     if f.key == "Audio" || f.key == "SeparateAudio" { return .Microphone }
     if f.key == "AudioMode" { return .Speaker }
@@ -113,7 +112,7 @@ fn capture_icon(f: view CaptureField) -> UiIcon {
     if f.kind == .Color || f.key == "ColorFormat" { return .Mica }
     if f.kind == .Folder || f.kind == .Exe || f.kind == .Model { return .Explorer }
     if f.kind == .Pattern || f.key == "Name" { return .Edit }
-    if f.key == "Delay" || f.key == "PreRoll" || f.key == "Interval" || f.key == "ScrollDelay" { return .Timer }
+    if f.key == "PreRoll" || f.key == "Interval" || f.key == "ScrollDelay" { return .Timer }
     if f.kind == .Number || f.kind == .Choice { return .Sliders }
     match f.group {
         "Selection" | "Scrolling capture" | "Mouse highlight" => .CaptureArea

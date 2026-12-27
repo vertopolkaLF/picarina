@@ -47,6 +47,7 @@ pub enum Msg {
     InstallUpdate
     ToggleAutostart
     ToggleExplorerMenu
+    ToggleLinks
     TogglePreview { pub group: i32 }
     ChooseViewerDefaults
     OpenViewerSort { pub trigger: ui.Id }
@@ -340,6 +341,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CheckUpdates => state.updates.check = true
         .InstallUpdate => state.updates.install = true
         .ToggleExplorerMenu => state.pending_explorer_toggle = true
+        .ToggleLinks => state.pending_links_toggle = true
         .TogglePreview { group } => state.pending_preview_toggle = group
         .ChooseViewerDefaults => state.pending_viewer_defaults = true
         .ToggleBackgroundChooser => {

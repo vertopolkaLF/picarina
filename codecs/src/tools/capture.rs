@@ -261,7 +261,7 @@ pub(super) fn get(cmd: &str, foreground: isize, prefs: &Value) -> Res<Frame> {
         }
         "delay" => {
             let (c, v) = dialog(
-                json!({"title":loc::tr_tools_delayed(lang),"body":loc::tr_tools_switch(lang),"height":338,"fields":[{"kind":"choice","value":"0","label":loc::tr_tools_capture(lang),"choices":[loc::tr_tools_area(lang),loc::tr_tools_active_monitor(lang),loc::tr_tools_active_window(lang),loc::tr_tools_all(lang),loc::tr_tools_last(lang)]},number_field(loc::tr_tools_seconds(lang),prefs["Delay"].as_u64().unwrap_or(3),1..=300,1,loc::tr_settings_common_unit_s(lang))],"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_start(lang)]}),
+                json!({"title":loc::tr_tools_delayed(lang),"body":loc::tr_tools_switch(lang),"height":338,"fields":[{"kind":"choice","value":"0","label":loc::tr_tools_capture(lang),"choices":[loc::tr_tools_area(lang),loc::tr_tools_active_monitor(lang),loc::tr_tools_active_window(lang),loc::tr_tools_all(lang),loc::tr_tools_last(lang)]},number_field(loc::tr_tools_seconds(lang),3,1..=300,1,loc::tr_settings_common_unit_s(lang))],"buttons":[loc::tr_tools_cancel(lang),loc::tr_tools_start(lang)]}),
                 None,
             )?;
             if c != 11 {

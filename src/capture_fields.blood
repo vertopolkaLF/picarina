@@ -42,8 +42,6 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
             fields.push(capture_field("Selection", "Cursor", "Include the mouse pointer", .Switch))
             fields.push(capture_field("Selection", "HideLens", "Hide the magnifier by default", .Switch))
             fields.push(capture_field("Selection", "ColorFormat", "Copy colors as", .Choice))
-            fields.push(capture_field("Selection", "Delay", "Delay in seconds", .Number, 1i32, 300i32))
-            fields.push(capture_field("Selection", "Links", "Allow local picarina:// links with confirmation", .Switch))
             fields.push(capture_field("Text recognition", "OcrLanguage", "OCR language", .Choice))
             fields.push(capture_field("Text recognition", "OcrScale", "Text scale", .Choice))
             fields.push(capture_field("Text recognition", "JoinLines", "Join OCR lines with spaces", .Switch))

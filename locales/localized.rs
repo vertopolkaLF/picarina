@@ -184,13 +184,6 @@ pub fn tr_capture_error_invalid_capture_preferences(lang: UiLang) -> &'static st
     return "Invalid capture preferences.";
 }
 
-pub fn tr_capture_error_windows_could_not_change_the_link_handler(lang: UiLang) -> &'static str {
-    if lang == UiLang::Ru {
-        return "Windows не смогла изменить обработчик ссылок.";
-    }
-    return "Windows could not change the link handler.";
-}
-
 pub fn tr_capture_field_add_a_text_watermark(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Текстовый водяной знак";
@@ -203,13 +196,6 @@ pub fn tr_capture_field_adjust_selection_before_capturing(lang: UiLang) -> &'sta
         return "Уточнять область перед снимком";
     }
     return "Adjust selection before capturing";
-}
-
-pub fn tr_capture_field_allow_local_picarina_links_with_confirmation(lang: UiLang) -> &'static str {
-    if lang == UiLang::Ru {
-        return "Ссылки picarina:// с подтверждением";
-    }
-    return "Allow local picarina:// links with confirmation";
 }
 
 pub fn tr_capture_field_always_on_top(lang: UiLang) -> &'static str {
@@ -343,13 +329,6 @@ pub fn tr_capture_field_crosshair_on_release(lang: UiLang) -> &'static str {
         return "Перекрестие при отпускании";
     }
     return "Crosshair on release";
-}
-
-pub fn tr_capture_field_delay_in_seconds(lang: UiLang) -> &'static str {
-    if lang == UiLang::Ru {
-        return "Задержка в секундах";
-    }
-    return "Delay in seconds";
 }
 
 pub fn tr_capture_field_drawing_color(lang: UiLang) -> &'static str {
@@ -4338,6 +4317,13 @@ pub fn tr_feedback_jxl(lang: UiLang) -> &'static str {
     return "JXL requires at least 2 pixels on each side";
 }
 
+pub fn tr_feedback_links(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Windows не смогла изменить обработчик ссылок.";
+    }
+    return "Windows could not change the link handler.";
+}
+
 pub fn tr_feedback_load(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Сначала откройте изображение";
@@ -7612,6 +7598,20 @@ pub fn tr_settings_general_language_title(lang: UiLang) -> &'static str {
     return "Language";
 }
 
+pub fn tr_settings_general_links_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Запрашивать подтверждение перед запуском команды.";
+    }
+    return "Ask before running a command from a link.";
+}
+
+pub fn tr_settings_general_links_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Открывать ссылки picarina://";
+    }
+    return "Open picarina:// links";
+}
+
 pub fn tr_settings_general_reset_button(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Сбросить…";
@@ -7666,6 +7666,13 @@ pub fn tr_settings_general_section_configuration(lang: UiLang) -> &'static str {
         return "Конфигурация";
     }
     return "Configuration";
+}
+
+pub fn tr_settings_general_section_integrations(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Интеграции";
+    }
+    return "Integrations";
 }
 
 pub fn tr_settings_header_add_hotkey(lang: UiLang) -> &'static str {
@@ -8184,9 +8191,9 @@ pub fn tr_settings_search_empty(lang: UiLang) -> &'static str {
 
 pub fn tr_settings_search_explorer_menu(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "проводник контекстное меню правый клик конвертировать picarina";
+        return "интеграции проводник контекстное меню правый клик конвертировать picarina";
     }
-    return "file explorer context menu right click convert with picarina";
+    return "integrations file explorer context menu right click convert with picarina";
 }
 
 pub fn tr_settings_search_export(lang: UiLang) -> &'static str {
@@ -8222,6 +8229,13 @@ pub fn tr_settings_search_language(lang: UiLang) -> &'static str {
         return "язык локаль перевод русский английский интерфейс";
     }
     return "language locale english russian translation";
+}
+
+pub fn tr_settings_search_links(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "интеграции локальные ссылки протокол обработчик подтверждение";
+    }
+    return "integrations local links url protocol handler confirmation";
 }
 
 pub fn tr_settings_search_preview_pane(lang: UiLang) -> &'static str {

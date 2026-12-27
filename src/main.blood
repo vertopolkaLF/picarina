@@ -1093,6 +1093,14 @@ fn flush_side_effects(
         state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
         dirty = true
     }
+    if state.pending_links_toggle {
+        state.pending_links_toggle = false
+        if Win32Sys.capture_links(if state.links_enabled { 0i32 } else { 1i32 }) != 1i32 {
+            push_toast(mut state, tr_feedback_links(state.lang), true)
+        }
+        state.links_enabled = Win32Sys.capture_links(-1i32) == 1i32
+        dirty = true
+    }
     if state.pending_autostart_sync is .Some(en) {
         state.pending_autostart_sync = .None
         let _ = win32_set_autostart(en)
@@ -1752,6 +1760,7 @@ pub fn main() -> u8 {
 fn run_ui(mut state: AppState, paint_id: u64) needs { Win32Sys, ui.WindowHost, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     refresh_previews(mut state)
     state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
+    state.links_enabled = Win32Sys.capture_links(-1i32) == 1i32
     state.temp_dir = win32_get_known_dir(DIR_TEMP)
     state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
     state.work_area = win32_get_work_area()

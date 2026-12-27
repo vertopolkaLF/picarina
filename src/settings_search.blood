@@ -142,18 +142,21 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
         add_search(mut s, lang, tab, ui.Id.none(), tab_label(lang, tab), tags)
     }
     let behavior = body.child("sec_behavior").child("behavior_card")
+    let integrations = body.child("sec_integrations").child("integrations_card")
     let cfg = body.child("sec_cfg").child("cfg_card")
     let viewer = body.child("sec_viewer").child("viewer_card")
     index_setting(mut s, lang, .General, behavior.child("row_lang"),
         tr_settings_general_language_title, tr_settings_general_language_subtitle, tr_settings_search_language)
     index_setting(mut s, lang, .General, behavior.child("row_auto"),
         tr_settings_general_autostart_title, tr_settings_general_autostart_subtitle, tr_settings_search_autostart)
-    index_setting(mut s, lang, .General, behavior.child("row_explorer"),
-        tr_settings_general_explorer_menu_title, tr_settings_general_explorer_menu_subtitle, tr_settings_search_explorer_menu)
     index_setting(mut s, lang, .General, behavior.child("row_picker"),
         tr_settings_general_background_chooser_title, tr_settings_general_background_chooser_subtitle, tr_settings_search_background_chooser)
     index_setting(mut s, lang, .General, behavior.child("row_dur"),
         tr_settings_general_card_duration_title, tr_settings_general_card_duration_subtitle, tr_settings_search_card_duration)
+    index_setting(mut s, lang, .General, integrations.child("row_explorer"),
+        tr_settings_general_explorer_menu_title, tr_settings_general_explorer_menu_subtitle, tr_settings_search_explorer_menu)
+    index_setting(mut s, lang, .General, integrations.child("row_links"),
+        tr_settings_general_links_title, tr_settings_general_links_subtitle, tr_settings_search_links)
     let tray = body.child("sec_tray").child("tray_card")
     for click in tray_clicks() {
         let tags = "${tr_settings_tray_search(.En)} ${tr_settings_tray_search(.Ru)} ${tray_click_label(.En, click)} ${tray_click_label(.Ru, click)}"

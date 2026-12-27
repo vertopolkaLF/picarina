@@ -17,7 +17,6 @@ fn load_capture_options(mut c: CaptureOptions) needs { Win32Sys } {
     if data.flows.len() < 4u64 { c.error = "Incomplete capture workflows."; return }
     c.data = move data
     c.profile = std.num.min(c.profile, c.data.flows.len() - 1u64)
-    c.links = Win32Sys.capture_links(-1i32) == 1i32
     c.ready = true
     let page = c.page
     capture_page(mut c, page)
@@ -37,14 +36,6 @@ fn flush_capture_changes(mut state: AppState) -> bool needs { Win32Sys } {
             state.capture_options.browse = .None
             state.capture_options.picker = .None
             push_toast(mut state, capture_label(state.lang, error), true)
-            changed = true
-        }
-    }
-    if state.capture_options.pending_links {
-        state.capture_options.pending_links = false
-        if Win32Sys.capture_links(if state.capture_options.links { 1i32 } else { 0i32 }) != 1i32 {
-            state.capture_options.links = Win32Sys.capture_links(-1i32) == 1i32
-            push_toast(mut state, tr_capture_error_windows_could_not_change_the_link_handler(state.lang), true)
             changed = true
         }
     }

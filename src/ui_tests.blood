@@ -1109,6 +1109,28 @@ test "settings smooth scroll updates target, clamps bounds, and resets on tab sw
     assert eff_reset is .Some(ui.Effect.Animate { .. })
 }
 
+test "General integrations work without loading capture settings" {
+    let st = AppState.new(default_config())
+    let scene = ui.Scene.open<Msg>(4096u64, 900.0, 900.0)
+    let card = settings_content_body_id().child("sec_integrations").child("integrations_card")
+    let row = card.child("row_links")
+    let search = build_settings_search(st)
+    for query in ["picarina://", "протокол"] {
+        filter_settings(mut search, query)
+        assert !search.results.is_empty()
+        let target = search.items[search.results[0]].target
+        assert target.tab == .General && target.anchor == .Some(row)
+    }
+    filter_settings(mut search, "File Explorer menu")
+    assert search.items[search.results[0]].target.anchor == .Some(card.child("row_explorer"))
+    settings_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
+    assert scene.rect_of(card.child("row_explorer")) is .Some(_)
+    assert !st.links_enabled && !st.capture_options.ready
+    settings_input(mut scene, mut st, .Activate { id: row.child("sw_links") })
+    assert st.pending_links_toggle && !st.pending_explorer_toggle && !st.capture_options.pending_write
+    scene.close()
+}
+
 test "General settings start with Behavior regardless of configured shortcuts" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}

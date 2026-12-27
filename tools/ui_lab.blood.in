@@ -117,7 +117,7 @@ fn lab_controls(s: view AppState, mut v: ui.View<Msg>) {
         v.row("fields", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
             capture_text_box(s.lang, mut v, s.capture_options, 0u64, capture_value(s.capture_options, "Name"), 212.0)
             let spec = capture_stepper(s.lang, s.capture_options.fields[1])
-            settings_stepper(mut v, s, "number", spec, .Capture { index: 1u64 }, capture_value(s.capture_options, "Delay"), s.capture_options.editors)
+            settings_stepper(mut v, s, "number", spec, .Capture { index: 1u64 }, capture_value(s.capture_options, "Interval"), s.capture_options.editors)
             lab_label(mut v, "kind", "Text and number")
         }
     }
@@ -381,10 +381,10 @@ fn lab_reset(mut s: AppState) {
     s.confirm_reset_open = false
     let c = CaptureOptions { ready: true }
     c.fields.push(capture_field("", "Name", "Example", .Text))
-    c.fields.push(capture_field("", "Delay", "Seconds", .Number, 1i32, 300i32))
+    c.fields.push(capture_field("", "Interval", "Interval (seconds)", .Number, 1i32, 86400i32))
     c.fields.push(capture_field("", "ColorFormat", "Color format", .Choice))
     c.data.values.push(CaptureValue { key: "Name", value: "" })
-    c.data.values.push(CaptureValue { key: "Delay", value: "3" })
+    c.data.values.push(CaptureValue { key: "Interval", value: "3" })
     c.data.values.push(CaptureValue { key: "ColorFormat", value: "HEX" })
     s.capture_options = move c
     s.cards.clear()

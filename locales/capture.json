@@ -19,14 +19,6 @@
     "en": "Copy colors as",
     "ru": "Формат цвета"
   },
-  "capture.field.delay_in_seconds": {
-    "en": "Delay in seconds",
-    "ru": "Задержка в секундах"
-  },
-  "capture.field.allow_local_picarina_links_with_confirmation": {
-    "en": "Allow local picarina:// links with confirmation",
-    "ru": "Ссылки picarina:// с подтверждением"
-  },
   "capture.field.ocr_language": {
     "en": "OCR language",
     "ru": "Язык распознавания"
@@ -806,10 +798,6 @@
   "capture.error.incomplete_capture_workflows": {
     "en": "Incomplete capture workflows.",
     "ru": "Не все сценарии захвата загружены."
-  },
-  "capture.error.windows_could_not_change_the_link_handler": {
-    "en": "Windows could not change the link handler.",
-    "ru": "Windows не смогла изменить обработчик ссылок."
   },
   "capture.error.could_not_list_windows_microphones": {
     "en": "Could not list Windows microphones.",

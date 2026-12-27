@@ -536,9 +536,21 @@
     "en": "Screenshots",
     "ru": "Снимки экрана"
   },
+  "settings.general.links.title": {
+    "en": "Open picarina:// links",
+    "ru": "Открывать ссылки picarina://"
+  },
+  "settings.general.links.subtitle": {
+    "en": "Ask before running a command from a link.",
+    "ru": "Запрашивать подтверждение перед запуском команды."
+  },
   "settings.general.section.behavior": {
     "en": "Behavior",
     "ru": "Поведение"
+  },
+  "settings.general.section.integrations": {
+    "en": "Integrations",
+    "ru": "Интеграции"
   },
   "settings.general.section.configuration": {
     "en": "Configuration",
@@ -844,8 +856,12 @@
     "ru": "Настройки не найдены"
   },
   "settings.search.explorer_menu": {
-    "en": "file explorer context menu right click convert with picarina",
-    "ru": "проводник контекстное меню правый клик конвертировать picarina"
+    "en": "integrations file explorer context menu right click convert with picarina",
+    "ru": "интеграции проводник контекстное меню правый клик конвертировать picarina"
+  },
+  "settings.search.links": {
+    "en": "integrations local links url protocol handler confirmation",
+    "ru": "интеграции локальные ссылки протокол обработчик подтверждение"
   },
   "settings.search.export": {
     "en": "export json backup save config",

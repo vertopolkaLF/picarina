@@ -10,8 +10,6 @@ fn capture_label(lang: UiLang, value: str) -> str {
         "Include the mouse pointer" => tr_capture_field_include_the_mouse_pointer(lang)
         "Hide the magnifier by default" => tr_capture_field_hide_the_magnifier_by_default(lang)
         "Copy colors as" => tr_capture_field_copy_colors_as(lang)
-        "Delay in seconds" => tr_capture_field_delay_in_seconds(lang)
-        "Allow local picarina:// links with confirmation" => tr_capture_field_allow_local_picarina_links_with_confirmation(lang)
         "OCR language" => tr_capture_field_ocr_language(lang)
         "Text scale" => tr_capture_field_text_scale(lang)
         "Join OCR lines with spaces" => tr_capture_field_join_ocr_lines_with_spaces(lang)
@@ -207,7 +205,6 @@ fn capture_label(lang: UiLang, value: str) -> str {
         "Could not read capture settings." => tr_capture_error_could_not_read_capture_settings(lang)
         "Invalid capture preferences." => tr_capture_error_invalid_capture_preferences(lang)
         "Incomplete capture workflows." => tr_capture_error_incomplete_capture_workflows(lang)
-        "Windows could not change the link handler." => tr_capture_error_windows_could_not_change_the_link_handler(lang)
         "Could not list Windows microphones." => tr_capture_error_could_not_list_windows_microphones(lang)
         _ => value.clone()
     }

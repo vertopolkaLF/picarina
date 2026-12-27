@@ -192,13 +192,6 @@ static inline const wchar_t * tr_capture_error_invalid_capture_preferences(PpLan
     return L"Invalid capture preferences.";
 }
 
-static inline const wchar_t * tr_capture_error_windows_could_not_change_the_link_handler(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Windows не смогла изменить обработчик ссылок.";
-    }
-    return L"Windows could not change the link handler.";
-}
-
 static inline const wchar_t * tr_capture_field_add_a_text_watermark(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Текстовый водяной знак";
@@ -211,13 +204,6 @@ static inline const wchar_t * tr_capture_field_adjust_selection_before_capturing
         return L"Уточнять область перед снимком";
     }
     return L"Adjust selection before capturing";
-}
-
-static inline const wchar_t * tr_capture_field_allow_local_picarina_links_with_confirmation(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Ссылки picarina:// с подтверждением";
-    }
-    return L"Allow local picarina:// links with confirmation";
 }
 
 static inline const wchar_t * tr_capture_field_always_on_top(PpLang lang) {
@@ -351,13 +337,6 @@ static inline const wchar_t * tr_capture_field_crosshair_on_release(PpLang lang)
         return L"Перекрестие при отпускании";
     }
     return L"Crosshair on release";
-}
-
-static inline const wchar_t * tr_capture_field_delay_in_seconds(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Задержка в секундах";
-    }
-    return L"Delay in seconds";
 }
 
 static inline const wchar_t * tr_capture_field_drawing_color(PpLang lang) {
@@ -4486,6 +4465,13 @@ static inline const wchar_t * tr_feedback_jxl(PpLang lang) {
     return L"JXL requires at least 2 pixels on each side";
 }
 
+static inline const wchar_t * tr_feedback_links(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Windows не смогла изменить обработчик ссылок.";
+    }
+    return L"Windows could not change the link handler.";
+}
+
 static inline const wchar_t * tr_feedback_load(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Сначала откройте изображение";
@@ -8075,6 +8061,20 @@ static inline const wchar_t * tr_settings_general_language_title(PpLang lang) {
     return L"Language";
 }
 
+static inline const wchar_t * tr_settings_general_links_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Запрашивать подтверждение перед запуском команды.";
+    }
+    return L"Ask before running a command from a link.";
+}
+
+static inline const wchar_t * tr_settings_general_links_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Открывать ссылки picarina://";
+    }
+    return L"Open picarina:// links";
+}
+
 static inline const wchar_t * tr_settings_general_reset_button(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Сбросить…";
@@ -8129,6 +8129,13 @@ static inline const wchar_t * tr_settings_general_section_configuration(PpLang l
         return L"Конфигурация";
     }
     return L"Configuration";
+}
+
+static inline const wchar_t * tr_settings_general_section_integrations(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Интеграции";
+    }
+    return L"Integrations";
 }
 
 static inline const wchar_t * tr_settings_header_add_hotkey(PpLang lang) {
@@ -8662,9 +8669,9 @@ static inline const wchar_t * tr_settings_search_empty(PpLang lang) {
 
 static inline const wchar_t * tr_settings_search_explorer_menu(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"проводник контекстное меню правый клик конвертировать picarina";
+        return L"интеграции проводник контекстное меню правый клик конвертировать picarina";
     }
-    return L"file explorer context menu right click convert with picarina";
+    return L"integrations file explorer context menu right click convert with picarina";
 }
 
 static inline const wchar_t * tr_settings_search_export(PpLang lang) {
@@ -8700,6 +8707,13 @@ static inline const wchar_t * tr_settings_search_language(PpLang lang) {
         return L"язык локаль перевод русский английский интерфейс";
     }
     return L"language locale english russian translation";
+}
+
+static inline const wchar_t * tr_settings_search_links(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"интеграции локальные ссылки протокол обработчик подтверждение";
+    }
+    return L"integrations local links url protocol handler confirmation";
 }
 
 static inline const wchar_t * tr_settings_search_preview_pane(PpLang lang) {

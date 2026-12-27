@@ -115,6 +115,10 @@
     "en": "Could not update File Explorer previews",
     "ru": "Не удалось обновить миниатюры Проводника"
   },
+  "feedback.links": {
+    "en": "Windows could not change the link handler.",
+    "ru": "Windows не смогла изменить обработчик ссылок."
+  },
   "feedback.explorer": {
     "en": "Could not update the File Explorer menu",
     "ru": "Не удалось обновить меню Проводника"
