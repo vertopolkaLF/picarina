@@ -318,7 +318,6 @@ pub struct AppState {
     pub pending_release_settings_tex: Option<ui.ImageId> = .None
     pub pending_clip_write: Option<str> = .None
     pub pending_renames: Vec<RenameIntent> = []
-    pub pending_hotkey_action: Option<HotkeyAction> = .None
 }
 
 pub fn AppState.new(move config: AppConfig) -> AppState {

@@ -168,7 +168,6 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
         tr_settings_viewer_jxl_thumbnails_title, tr_settings_viewer_jxl_thumbnails_subtitle, tr_settings_search_jxl_thumbnails)
     index_setting(mut s, lang, .Viewer, viewer.child("row_pane"),
         tr_settings_viewer_preview_pane_title, tr_settings_viewer_preview_pane_subtitle, tr_settings_search_preview_pane)
-    add_search(mut s, lang, .General, body.child("sec_status").child("status_card"), tr_settings_general_banner_paste_png(lang))
 
     // Prefer the saved preset to the shortcut that pastes it.
     let library = body.child("sec_saved").child("library")

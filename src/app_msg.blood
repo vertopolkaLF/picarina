@@ -42,7 +42,6 @@ pub enum Msg {
     SetSearchQuery { pub query: str }
     ClearSearch
     QuitApp
-    QuickPastePng
     ToggleAutoUpdate
     CheckUpdates
     InstallUpdate
@@ -296,9 +295,6 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ClearSearch => close_settings_search(mut state, mut cmds)
         .QuitApp => {
             state.quit_requested = true
-        }
-        .QuickPastePng => {
-            state.pending_hotkey_action = .Some(.PasteAsFormat { format: .Png })
         }
         .ToggleAutoUpdate => {
             state.config.auto_update = !state.config.auto_update

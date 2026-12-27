@@ -1114,11 +1114,6 @@ fn flush_side_effects(
     if clip_opt is .Some(path) {
         let _ = win32_clipboard_write_file(path)
     }
-    let hk_act_opt = std.mem.replace(mut state.pending_hotkey_action, .None)
-    if hk_act_opt is .Some(act) {
-        trigger_hotkey_action(mut state, act)
-        dirty = true
-    }
 
     // 5. Process pending file renames from inline card rename.
     while !state.pending_renames.is_empty() {

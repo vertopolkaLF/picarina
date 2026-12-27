@@ -429,29 +429,27 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
             w: .Fill
             h: .Fixed { pt: SETTINGS_HEADER_HEIGHT }
             align: .Center
-            justify: .SpaceBetween
-            pad: ui.Insets { left: content_padding(v.width()), top: 10.0, right: 12.0, bottom: 10.0, specified: true }
+            gap: 14.0
+            pad: ui.Insets { left: content_padding(v.width()), top: 10.0, right: 16.0, bottom: 10.0, specified: true }
         },
     ) { mut v =>
         let title = if state.active_tab == .Presets && state.preset_editor_open {
             if state.preset_edit_id is .Some(_) { tr_settings_header_edit_preset(lang) } else { tr_settings_header_new_preset(lang) }
         } else { tab_label(lang, state.active_tab) }
         v.text("page_title", title, title_st)
-        v.row("hdr_rhs", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        if state.active_tab == .General {
+            let count = state.config.hotkeys.len()
+            let status = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_section() })
+            v.row("hdr_meta", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                draw_icon_tex(mut v, "keyboard", IconAtlas.get(state.icons, .Keyboard, .Secondary), 16.0, 16.0)
+                let label = if count > 0u64 { tr_settings_header_shortcuts_count(lang, count.to_u32()) } else { tr_settings_header_no_shortcuts(lang) }
+                v.text("count", label, status)
+            }
+        }
+        v.spacer("hdr_space", .Fill, .Fixed { pt: 1.0 })
+        v.row("hdr_rhs", ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
             match state.active_tab {
-                .General => {
-                    let count = state.config.hotkeys.len()
-                    let badge = v.style(ui.Style { bg: .Some(c_rgb(COL_OK, 0.08)), corners: .Capsule, pad: ui.Insets.xy(11.0, 5.0) })
-                    let status = v.style(ui.Style { color: .Some(c_rgb(COL_OK_TEXT)), font: font_section() })
-                    if count > 0u64 {
-                        v.row("hdr_meta", ui.Box { w: .Hug, h: .Hug, gap: 7.0, style: badge, align: .Center }) { mut v =>
-                            draw_status_dot(mut v, "dot", c_rgb(COL_OK))
-                            v.text("count", tr_settings_header_shortcuts_count(lang, count.to_u32()), status)
-                        }
-                    } else {
-                        v.text("hdr_meta", tr_settings_header_no_shortcuts(lang), hint_st)
-                    }
-                }
+                .General => ()
                 .Hotkeys => {
                     draw_btn_primary(mut v, state.btn_fx, "hdr_add_hk", tr_settings_header_add_hotkey(lang), .OpenNewHotkey)
                 }
@@ -465,6 +463,7 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                 .Presets => {
                     if state.preset_editor_open {
                         draw_btn_secondary(mut v, state.btn_fx, "cancel_preset", tr_settings_common_cancel(lang), .CancelPreset)
+                        v.spacer("preset_gap", .Fixed { pt: 7.0 }, .Fixed { pt: 1.0 })
                         draw_btn_primary(mut v, state.btn_fx, "save_preset", tr_settings_common_save(lang), .SavePreset)
                     } else {
                         draw_btn_primary(mut v, state.btn_fx, "new_preset", tr_settings_header_new_preset(lang), .OpenPreset { id: .None })
@@ -472,9 +471,8 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                 }
                 .Capture | .Viewer | .About => ()
             }
-            let vsep_st = v.style(ui.Style { bg: .Some(c_glass(COL_DIVIDER)) })
-            if state.active_tab != .About && state.active_tab != .Viewer && state.active_tab != .Capture {
-                v.rect("hdr_vsep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: vsep_st })
+            if state.active_tab == .Hotkeys || state.active_tab == .Presets || state.active_tab == .Convert {
+                v.spacer("actions_gap", .Fixed { pt: 14.0 }, .Fixed { pt: 1.0 })
             }
             v.row("win_ctrls", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
                 draw_settings_icon_btn(mut v, state, "wc_min", .Minus, .Neutral, .WindowMinimize)
@@ -487,46 +485,6 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
 priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     let lang = state.lang
     let sec_st = v.style(ui.Style { transition: TRANS_UI })
-    let compact = v.width() < 820.0
-    let banner = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: c_rgb(0x1C315Bu32), to: c_rgb(0x191F2Du32), vertical: false })
-        border: .Some(c_rgb(0x334972u32))
-        border_w: 1.0
-        radius: 15.0
-        clip_children: true
-    })
-    v.col("sec_status", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
-        v.stack("status_card", ui.Box { w: .Fill, h: .Fixed { pt: 112.0 }, style: banner }) { mut v =>
-            let row_gap = if compact { 10.0 } else { 16.0 }
-            let art_w = if compact { 84.0 } else { 112.0 }
-            let paste_lbl = tr_settings_general_banner_paste_png(lang)
-            let paste_w = std.num.max<f32>(56.0, std.f32.ceil(v.measure_text(paste_lbl, ui.Font.sized(12.5, FACE_SANS_SEMIBOLD))) + 36.0)
-            let title_font = ui.Font.sized(16.5, FACE_SANS_SEMIBOLD)
-            let title_max = std.num.max<f32>(80.0, settings_group_width(v.width()) - 36.0 - art_w - 2.0 * row_gap - paste_w)
-            v.row("st_row", ui.Box { w: .Fill, h: .Fill, gap: row_gap, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-                draw_postcards(mut v, state.postcards_tex, art_w)
-                v.col("primary", ui.Box { w: .Fill, h: .Hug, gap: 9.0 }) { mut v =>
-                    let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: title_font })
-                    if !state.config.hotkeys.is_empty() {
-                        let b = state.config.hotkeys[0]
-                        let action_lbl = fit_label(mut v, settings_preset_action_label(lang, state.config, b.action), title_font, title_max)
-                        v.text("action", action_lbl, title)
-                        v.row("edit", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                            v.on_click(.OpenEditHotkey { id: b.id })
-                            draw_binding_keycaps(mut v, "prim_kc", b.mods, b.vk, b.mouse_mask, b.modifiers_only, false, true)
-                            draw_icon_tex(mut v, "edit_ic", IconAtlas.get(state.icons, .Edit, .Secondary), 18.0, 14.0)
-                        }
-                    } else {
-                        let empty_lbl = fit_label(mut v, tr_settings_general_banner_empty_title(lang), title_font, title_max)
-                        v.text("action", empty_lbl, title)
-                        draw_btn_secondary(mut v, state.btn_fx, "new", tr_settings_general_banner_set_shortcut(lang), .OpenNewHotkey)
-                    }
-                }
-                draw_btn_primary(mut v, state.btn_fx, "st_paste_png", paste_lbl, .QuickPastePng)
-            }
-        }
-    }
-
     // Behavior grouped card
     let lang_title = tr_settings_general_language_title(lang)
     let lang_sub = tr_settings_general_language_subtitle(lang)

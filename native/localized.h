@@ -7937,27 +7937,6 @@ static inline const wchar_t * tr_settings_general_background_chooser_title(PpLan
     return L"Choose format without taking focus";
 }
 
-static inline const wchar_t * tr_settings_general_banner_empty_title(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Вставляйте изображения как файлы";
-    }
-    return L"Paste images as files";
-}
-
-static inline const wchar_t * tr_settings_general_banner_paste_png(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Вставить PNG";
-    }
-    return L"Paste PNG";
-}
-
-static inline const wchar_t * tr_settings_general_banner_set_shortcut(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Назначить сочетание";
-    }
-    return L"Set a shortcut";
-}
-
 static inline int tr_settings_general_card_duration_seconds(PpLang lang, const wchar_t *p_seconds, wchar_t *out, size_t cap) {
     if (!out || !cap) return -1;
     int written;

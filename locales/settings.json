@@ -448,18 +448,6 @@
     "en": "Choose format without taking focus",
     "ru": "Выбор формата без перехвата фокуса"
   },
-  "settings.general.banner.empty_title": {
-    "en": "Paste images as files",
-    "ru": "Вставляйте изображения как файлы"
-  },
-  "settings.general.banner.paste_png": {
-    "en": "Paste PNG",
-    "ru": "Вставить PNG"
-  },
-  "settings.general.banner.set_shortcut": {
-    "en": "Set a shortcut",
-    "ru": "Назначить сочетание"
-  },
   "settings.general.card_duration.seconds": {
     "en": "{seconds} s",
     "ru": "{seconds} с"

@@ -7481,27 +7481,6 @@ pub fn tr_settings_general_background_chooser_title(lang: UiLang) -> str {
     "Choose format without taking focus"
 }
 
-pub fn tr_settings_general_banner_empty_title(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Вставляйте изображения как файлы"
-    }
-    "Paste images as files"
-}
-
-pub fn tr_settings_general_banner_paste_png(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Вставить PNG"
-    }
-    "Paste PNG"
-}
-
-pub fn tr_settings_general_banner_set_shortcut(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Назначить сочетание"
-    }
-    "Set a shortcut"
-}
-
 pub fn tr_settings_general_card_duration_seconds(lang: UiLang, p_seconds: str) -> str {
     if lang == .Ru {
         return "${p_seconds} с"

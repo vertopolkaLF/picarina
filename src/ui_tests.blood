@@ -1069,6 +1069,21 @@ test "settings smooth scroll updates target, clamps bounds, and resets on tab sw
     assert eff_reset is .Some(ui.Effect.Animate { .. })
 }
 
+test "General settings start with Behavior regardless of configured shortcuts" {
+    let st = AppState.new(default_config())
+    let sh = ui.FakeShell {}
+    for width in [900.0f32, 740.0f32] {
+        let scene = ui.Scene.open<Msg>(1024u64, width, 640.0)
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let body = settings_content_body_id()
+        let .Some(vp) = scene.rect_of(settings_content_vp_id()) else { assert false; return }
+        let .Some(first) = scene.rect_of(body.child("sec_behavior")) else { assert false; return }
+        assert first.y == vp.y + content_padding(width)
+        scene.close()
+        st.config.hotkeys = []
+    }
+}
+
 test "settings scrollbar follows the viewport and keeps the pointer grip while dragging" {
     let st = AppState.new(default_config())
     let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
@@ -1312,7 +1327,7 @@ test "btn_fx press, drag-out cancel, click release, and keyboard activate" {
     btn_fx_click(mut fx, 42u64)
     assert btn_fx_get_click(fx, 42u64).seq == 2u64
 
-    // 2. End-to-end Scene test on Export JSON ("btn_exp") and Paste PNG ("st_paste_png")
+    // 2. End-to-end Scene test on Export JSON ("btn_exp") and Import JSON ("btn_imp")
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
@@ -1321,7 +1336,7 @@ test "btn_fx press, drag-out cancel, click release, and keyboard activate" {
     }
 
     let exp_id = settings_content_body_id().child("sec_cfg").child("cfg_card").child("row_exp").child("btn_exp")
-    let paste_id = settings_content_body_id().child("sec_status").child("status_card").child("st_row").child("st_paste_png")
+    let import_id = settings_content_body_id().child("sec_cfg").child("cfg_card").child("row_imp").child("btn_imp")
     let .Some(exp_r) = scene.rect_of(exp_id) else {
         assert false
         return
@@ -1410,17 +1425,17 @@ test "btn_fx press, drag-out cancel, click release, and keyboard activate" {
     }
 
     // Keyboard/a11y Activate triggers bottom glow
+    st.pending_file_dialog = .None
     scene.input_with(
         mut st,
-        .Activate { id: paste_id },
+        .Activate { id: import_id },
         |s, mut v| draw_settings_window(s, mut v),
     ) { mut s, move m, move c =>
         update_app(mut s, move m, mut c)
         c
     }
-    let p_clk = btn_fx_get_click(st.btn_fx, paste_id.bits)
-    assert p_clk.seq == 1u64
-    assert st.pending_hotkey_action is .Some(.PasteAsFormat { format: .Png })
+    assert btn_fx_get_click(st.btn_fx, import_id.bits).seq == 1u64
+    assert st.pending_file_dialog is .Some(.ImportJson)
 }
 
 test "settings search opens from every tab, focuses input and navigates by keyboard" {
@@ -1973,6 +1988,55 @@ test "settings drag spans the header and excludes only visible buttons at zoom" 
         assert height == bottom && hotkeys.len() == 16u64
         assert hotkeys[10] < hotkeys[0]
     }
+}
+
+test "settings header keeps metadata next to the title and window actions independent" {
+    let st = AppState.new(default_config())
+    st.settings_visible = true
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(2048u64, 740.0, 520.0)
+    scene.prefer(.Instant)
+    let sheet = ui.key("settings_root").child("layout").child("sheet")
+    let header = sheet.child("sheet_hdr")
+    let rhs = header.child("hdr_rhs")
+    let controls = rhs.child("win_ctrls")
+    for lang in [UiLang.En, UiLang.Ru] {
+        st.lang = lang
+        st.active_tab = .General
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let .Some(title) = scene.rect_of(header.child("page_title")) else { assert false; return }
+        let .Some(meta) = scene.rect_of(header.child("hdr_meta")) else { assert false; return }
+        let .Some(pair) = scene.rect_of(controls) else { assert false; return }
+        assert meta.x == title.x + title.w + 14.0 && meta.x + meta.w < pair.x
+        let .Some(keyboard) = scene.rect_of(header.child("hdr_meta").child("keyboard")) else { assert false; return }
+        let .Some(count) = scene.rect_of(header.child("hdr_meta").child("count")) else { assert false; return }
+        assert keyboard.x == meta.x && count.x == keyboard.x + keyboard.w + 6.0
+        assert scene.rect_of(header.child("hdr_meta").child("dot")) is .None
+        st.active_tab = .Presets
+        st.preset_editor_open = true
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        let .Some(cancel) = scene.rect_of(rhs.child("cancel_preset")) else { assert false; return }
+        let .Some(save) = scene.rect_of(rhs.child("save_preset")) else { assert false; return }
+        assert cancel.x + cancel.w + 7.0 == save.x && save.x + save.w + 14.0 == pair.x
+        let x = cancel.x + cancel.w * 0.5
+        let y = cancel.y + cancel.h * 0.5
+        settings_input(mut scene, mut st, .Down { x, y })
+        settings_input(mut scene, mut st, .Up { x, y })
+        assert !st.preset_editor_open
+    }
+    for key in ["wc_min", "wc_cls"] {
+        let .Some(r) = scene.rect_of(controls.child(key)) else { assert false; return }
+        let x = r.x + r.w * 0.5
+        let y = r.y + r.h * 0.5
+        st.pending_window_minimize = false
+        settings_input(mut scene, mut st, .Down { x, y })
+        settings_input(mut scene, mut st, .Up { x, y })
+        assert st.pending_window_minimize == (key == "wc_min")
+        assert st.settings_visible == (key == "wc_min")
+    }
+    scene.close()
 }
 
 test "sidebar power hover expands to the left and allows dragging out to cancel" {
