@@ -288,10 +288,7 @@ pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<RgbaI
     .Some(RgbaImage { w: mask.w, h: mask.h, pixels: move pixels })
 }
 
-// Build.ps1 enables this together with the D3D12 image decoder. Plain Blood
-// builds use stock image handles. Keep a one-pixel gutter for bilinear samples.
-const PACK_ICON_SHEET: bool = false
-const PALETTE_ICONS: bool = false
+// Keep a one-pixel gutter around each cell for bilinear samples.
 const ICON_SHEET_WIDTH: u64 = 512u64
 const ICON_PALETTE_HEIGHT: u64 = 256u64
 const ICON_CELL: u64 = ICON_RASTER_PX + 2u64

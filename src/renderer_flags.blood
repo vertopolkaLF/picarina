@@ -1,0 +1,7 @@
+namespace picarina
+
+// Defaults for plain Blood builds using the stock Windows host. The packaged
+// build writes this one configuration file alongside its native extensions.
+const SESSION_WAKE: bool = false
+const PACK_ICON_SHEET: bool = false
+const PALETTE_ICONS: bool = false

@@ -1,3 +1,5 @@
 /src/localized.blood text eol=lf
 /native/localized.h text eol=lf
 /locales/localized.rs text eol=lf
+/vendor/blood-ui-d3d11/** text eol=lf linguist-vendored
+/vendor/blood-ui-d3d11/BLOOD-LICENSE.txt -text

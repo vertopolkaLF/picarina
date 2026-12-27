@@ -121,6 +121,8 @@ Picarina reads and writes PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG X
 
 ## Development
 
+Picarina builds with [blood-ui-d3d11](https://github.com/vertopolkaLF/blood-ui-d3d11) by default. The [renderer guide](native/d3d11/README.md) covers the Direct3D 12 fallback, tests and performance measurements.
+
 [Build, test, and release Picarina](release/README.md) · [Report an issue](https://github.com/vertopolkaLF/picarina/issues/new)
 
 When reporting a bug, include your Picarina and Windows versions, the input and output formats, and the steps to reproduce it.

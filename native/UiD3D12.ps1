@@ -30,8 +30,6 @@ try {
     # DXGI admits one queued frame. Keep the three command allocators and
     # upload slots, but only the display and drawing buffers in the flip chain.
     $gpu = Replace-HostFragment $gpu '#define SWAPCHAIN_BUFFERS     3u' '#define SWAPCHAIN_BUFFERS     2u'
-    $iconsPath = "$work\app\src\icons.blood"
-    $icons = Replace-HostFragment ([IO.File]::ReadAllText($iconsPath)) 'const PACK_ICON_SHEET: bool = false' 'const PACK_ICON_SHEET: bool = true'
     if ($dxc) {
         $hlsl = & "$PSScriptRoot\UiImageShader.ps1" -UiWin "$ui\win"
         [IO.File]::WriteAllText("$ui\win\shaders.hlsl",$hlsl,$utf8)
@@ -40,9 +38,8 @@ try {
         $gpu = Replace-HostFragment $gpu '#include "shaders_dxil.inc"' '#include "shaders_dxil.inc"
 #include "pp_image_dxil.h"
 #define ui_dxil_image_fs pp_image_dxil'
-        $icons = Replace-HostFragment $icons 'const PALETTE_ICONS: bool = false' 'const PALETTE_ICONS: bool = true'
     }
-    [IO.File]::WriteAllText($iconsPath,$icons,$utf8)
+    Write-UiFlags -Palette ([bool]$dxc)
     $gpu = Replace-HostFragment $gpu 'uint32_t raw = g->imgs[i].image;' 'uint32_t raw = pp_texture_slot(g->imgs[i].image);'
     $gpu = Replace-HostFragment $gpu 'g->imgs[j].image == raw' 'pp_texture_slot(g->imgs[j].image) == raw'
     $gpu = Replace-HostFragment $gpu 'uint32_t in_n = base_i + ov_i;' 'uint32_t in_n = base_i + ov_i;

@@ -3,7 +3,7 @@ param(
     [string]$Output = "dist\picarina.exe",
     [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater,
     [switch]$RecordGapTest, [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab,
-    [ValidateSet('D3D12','D3D11')][string]$Renderer = 'D3D12',
+    [ValidateSet('D3D11','D3D12')][string]$Renderer = 'D3D11',
     [switch]$RendererSmoke, [switch]$DebugLayer, [switch]$RendererBench
 )
 $offscreen = $RecordGapTest -or $RendererBench
@@ -31,6 +31,17 @@ function Replace-HostFragment([string]$Text, [string]$From, [string]$To) {
         throw "Blood UI changed. Review the Windows renderer integration at '$From'."
     }
     $Text.Replace($From, $To)
+}
+function Write-UiFlags([bool]$Palette) {
+    $enabled = $Palette.ToString().ToLowerInvariant()
+    $flags = @"
+namespace picarina
+
+const SESSION_WAKE: bool = true
+const PACK_ICON_SHEET: bool = true
+const PALETTE_ICONS: bool = $enabled
+"@
+    [IO.File]::WriteAllText("$work\app\src\renderer_flags.blood", $flags, $utf8)
 }
 Push-Location $root
 try {
@@ -85,6 +96,7 @@ fn application_main() -> u8 {'
         [IO.File]::WriteAllText($capture,$source,$utf8)
     }
     $members = @('"app"')
+    $uiHash = $null
     $lock = [IO.File]::ReadAllText("$root\package.lock")
     foreach ($dep in [regex]::Matches($lock,'(?s)LockedDep\s*\{([^}]*)\}')) {
         $spec = $dep.Groups[1].Value
@@ -92,6 +104,7 @@ fn application_main() -> u8 {'
         $cache = "$root\.blood\pkgs\$($Matches[1])"
         if ($spec -notmatch 'path: "(pkg/(?:[a-z_]+/)*[a-z_]+)"') { throw 'Unexpected dependency path' }
         $path = $Matches[1]
+        if ($path -eq 'pkg/ui') { $uiHash = Split-Path -Leaf $cache }
         $members += '"'+$path+'"'
         $dir = [IO.Directory]::CreateDirectory("$work\$path").FullName
         Copy-Item "$cache\*" $dir -Recurse -Force
@@ -151,13 +164,12 @@ static DWRITE_FONT_WEIGHT map_weight('
         if ($LASTEXITCODE) { throw 'DirectWrite clipped a glyph or escaped its viewport' }
         if ($TextTests) { return }
     }
-    $pkg = [IO.File]::ReadAllText("$ui\package.blood")
-    $pkg = Replace-HostFragment $pkg '"-DCOBJMACROS"' '"-DCOBJMACROS", "-O3"'
-    [IO.File]::WriteAllText("$ui\package.blood",$pkg,$utf8)
-
     if ($Renderer -eq 'D3D11') {
-        & "$root\native\UiD3D11.ps1" -Work $work
+        & "$root\native\UiD3D11.ps1" -Work $work -UiHash $uiHash
     } else {
+        $pkg = [IO.File]::ReadAllText("$ui\package.blood")
+        $pkg = Replace-HostFragment $pkg '"-DCOBJMACROS"' '"-DCOBJMACROS", "-O3"'
+        [IO.File]::WriteAllText("$ui\package.blood",$pkg,$utf8)
         & "$root\native\UiD3D12.ps1" -Work $work
     }
     if ($RendererSmoke) {
@@ -200,9 +212,6 @@ typedef struct WinShell {'
             );' 'DWORD wr = pp_wait_for_ui(handles, n_handles, timeout, frame_ev ? NULL : &s->pp_frame_timer);'
     $shell = Replace-HostFragment $shell '(void)MsgWaitForMultipleObjectsEx(0u, NULL, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);' 'HANDLE handles[2] = {0};
     (void)pp_wait_for_ui(handles, 0, timeout, NULL);'
-    $mainPath = "$work\app\src\main.blood"
-    $mainSource = Replace-HostFragment ([IO.File]::ReadAllText($mainPath)) 'const SESSION_WAKE: bool = false' 'const SESSION_WAKE: bool = true'
-    [IO.File]::WriteAllText($mainPath,$mainSource,$utf8)
     if ($offscreen) {
         # Blood exposes only 1x/2x for headless surfaces. Use the Windows 120 DPI scale.
         $shell = Replace-HostFragment $shell 's->scale = (kind & UI_WINDOW_SCALE_1X) != 0uLL ? 1.0f : 2.0f;' 's->scale = 1.25f;'

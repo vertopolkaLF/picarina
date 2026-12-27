@@ -3,7 +3,11 @@
 // Backends share the same pinned HLSL. DXBC is built once by the SDK's FXC.
 // No runtime compiler, deferred contexts or per-window pipeline objects.
 typedef enum {
-    UI11_QUAD, UI11_TRI, UI11_GLYPH, UI11_STROKE, UI11_IMAGE, UI11_VIBRANCY, UI11_BACKDROP, UI11_PROGRAMS
+    UI11_QUAD, UI11_TRI, UI11_GLYPH, UI11_STROKE, UI11_IMAGE, UI11_VIBRANCY,
+#ifdef UI11_CUSTOM_HOST
+    UI11_HOST_PROGRAMS
+#endif
+    UI11_PROGRAMS
 } UiProgram;
 
 typedef struct {
@@ -60,7 +64,9 @@ static bool create_pipeline(UiWinShared *s) {
 #define UI_PROGRAM(v, p) {ui_dxbc_##v##_vs, ui_dxbc_##p##_fs, sizeof(ui_dxbc_##v##_vs), sizeof(ui_dxbc_##p##_fs)}
         UI_PROGRAM(quad, quad), UI_PROGRAM(tri, tri), UI_PROGRAM(glyph, glyph),
         UI_PROGRAM(stroke, stroke), UI_PROGRAM(image, image), UI_PROGRAM(quad, vibrancy),
-        UI_PROGRAM(image, backdrop)
+#ifdef UI11_CUSTOM_HOST
+        UI11_HOST_SHADERS
+#endif
 #undef UI_PROGRAM
     };
     _Static_assert(ARRAYSIZE(code) == UI11_PROGRAMS, "Missing UI shader");

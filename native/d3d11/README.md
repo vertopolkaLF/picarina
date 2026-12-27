@@ -1,6 +1,6 @@
-# Experimental Direct3D 11 host for Blood UI
+# Direct3D 11 host for Blood UI
 
-This is the Picarina experiment on Windows x64. The stock build uses D3D12. Select the experimental host at build time. Each executable loads its own graphics API on demand. No registry setting or additional renderer process is involved.
+The standard Windows build uses [blood-ui-d3d11 v0.1.0](https://github.com/vertopolkaLF/blood-ui-d3d11/tree/v0.1.0). Picarina keeps an exact source snapshot in `vendor/blood-ui-d3d11` so builds also work without a sibling checkout. The alternative D3D12 build uses the original Blood renderer. Each binary loads its own graphics API on demand. The area hotkey runs in the tray process. A standalone viewer can start without the tray.
 
 ## Build and verify
 
@@ -29,9 +29,14 @@ The driver alternates execution order. Each process creates the General settings
 
 ## Integration boundary
 
-* `../UiD3D11.ps1` selects the compiled host and its import library in a private build directory. It takes scene partitioning, text shaping, draw order, generation management and PNG output from the locked Blood UI package. Each section has unique anchors. Review those anchors and rerun both backends when updating the lockfile.
-* `device.h` owns the adapter, the immediate context and the shared shaders. `sync.h` provides completion tokens. `targets.h` manages the flip chain and readback staging. `draw.h` uploads the six scene streams and issues the instanced draws. Window handles, DirectComposition visuals, the message pump and input remain with Blood.
-* `Shaders.ps1` compiles the pinned HLSL to Shader Model 5 DXBC during the build. Both renderers use `../UiImageShader.ps1` to apply the same image and palette sampling rules. A direct lookup is restricted to the untinted, unclipped, full-size backdrop. Large transparent outlines use disjoint scissor rectangles with the original vertices and pixel shader.
-* Picarina supplies the packed icon IDs, native GDI paint bridge, viewer strip and animated backdrop. Those hooks live in `../ui_instances.h`, `../ui_chrome.h`, `images.h`, `targets.h` and `wave.h`. A standalone Blood package would need shared upstream scene headers and a separate adapter for those application hooks.
+The snapshot owns device sharing and recovery, the flip chain, staging, clipping, instance streams, GPU completion, the stock shaders and PNG output. The Blood API, window handles, DirectComposition visuals, message pump and input continue to come from the locked Blood UI package.
 
-The selector's parallel first-frame shading is independent of the graphics API. Compare builds of the same revision to isolate backend effects. Comparing against an older executable also measures the selector change.
+`../UiD3D11.ps1` validates the locked UI hash and installs a fixed Windows manifest in the temporary build workspace. It does not parse Direct3D 12 source. The `UI11_CUSTOM_HOST` build flag enables the adapter in this directory. The adapter owns the icon sheet, text and scene memory policies, animated palette, native GDI paint bridge and viewer strip. The shader in `ui11_image.hlsl` supplies the custom image sampler and direct backdrop lookup. FXC compiles the shader variants offline. Users do not need a shader compiler.
+
+To import a reviewed release from a local checkout, run the following in Picarina. Omit `-Check` on the first command to update the snapshot. Review the diff, then run both renderer smoke tests and the gap checks above.
+
+```powershell
+.\tools\SyncD3D11.ps1 -Source ..\blood-ui-d3d11 -Check
+```
+
+The selector prepares its first backdrop in parallel with window creation. Compare both renderers at the same revision to keep that optimization constant.

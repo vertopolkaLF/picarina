@@ -58,6 +58,10 @@ try {
     $notices += [IO.File]::ReadAllText("$root\assets\viewer\LICENSE")
     $notices += "Clot recording engine"
     $notices += [IO.File]::ReadAllText("$root\codecs\vendor\clot\LICENSE")
+    $notices += 'Blood UI - https://github.com/anomalyco/blood'
+    $notices += [IO.File]::ReadAllText("$root\vendor\blood-ui-d3d11\BLOOD-LICENSE.txt")
+    $notices += 'blood-ui-d3d11 - https://github.com/vertopolkaLF/blood-ui-d3d11'
+    $notices += [IO.File]::ReadAllText("$root\vendor\blood-ui-d3d11\LICENSE")
     $notices | Set-Content (Join-Path $Destination 'Codecs-LICENSES.txt') -Encoding UTF8
 } finally {
     $env:_CL_ = $oldCl

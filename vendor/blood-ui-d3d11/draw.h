@@ -34,15 +34,17 @@ static bool upload_stream(UiGpu *g, UINT index, const void *data, UINT count, UI
     return true;
 }
 
+#ifndef UI11_CUSTOM_HOST
+#include "scene_memory.h"
+#else
 static bool update_atlas(UiGpu *g, uint32_t glyphs) {
     if (!glyphs) return true;
-    UINT rows = pp_text_rows(g->text), height = PP_ATLAS_MIN_ROWS;
-    while (height < rows) height *= 2;
+    const UINT height = ui11_host_atlas_height(g);
     if (height != g->atlas.h) {
         if (!make_texture(g, &g->atlas, UI_ATLAS_DIM, height, DXGI_FORMAT_R8_UNORM, NULL, 0)) return false;
         ui_text_mark_all_dirty(g->text);
     }
-    pp_scale_glyph_uvs(g, glyphs, height);
+    ui11_host_scale_uvs(g, glyphs, height);
     uint32_t y0, y1;
     if (ui_text_take_dirty(g->text, &y0, &y1) && y1 > y0) {
         D3D11_BOX region = {0, y0, 0, UI_ATLAS_DIM, y1, 1};
@@ -51,6 +53,7 @@ static bool update_atlas(UiGpu *g, uint32_t glyphs) {
     }
     return true;
 }
+#endif
 
 static bool write_constants(UiWinShared *s, UINT index, const void *src) {
     ID3D11Resource *resource = (ID3D11Resource *)s->cb[index];
@@ -68,7 +71,10 @@ static void draw_batch(UiEncoder *enc, UiProgram program, UINT start, UINT n, UI
         const UiShaders *code = &s->shaders[program];
         ID3D11DeviceContext_VSSetShader(s->ctx, code->vs, NULL, 0);
         ID3D11DeviceContext_PSSetShader(s->ctx, code->ps, NULL, 0);
-        ID3D11BlendState *blend = program == UI11_BACKDROP ? NULL : s->blend[program == UI11_VIBRANCY];
+        ID3D11BlendState *blend = s->blend[program == UI11_VIBRANCY];
+#ifdef UI11_CUSTOM_HOST
+        if (ui11_host_opaque(program)) blend = NULL;
+#endif
         ID3D11DeviceContext_OMSetBlendState(s->ctx, blend, NULL, UINT_MAX);
         enc->current = program;
     }
@@ -147,23 +153,18 @@ static void draw_quads(UiGpu *g, UiEncoder *enc, UINT start, UINT n, UINT clips)
     }
 }
 
-// The backdrop palette is fully opaque. Only use direct pixel loads when
-// the entire texture maps to the viewport with no clip, scaling or tint.
-static bool direct_backdrop(const UiGpu *g, const ImageInst *m, const TexSlot *slot) {
-    const blood_f16x4 white = ui_f16x4(1, 1, 1, 1);
-    return g->px_w == slot->w && g->px_h == slot->h && !(m->flags & 32u) &&
-        !m->rect[0] && !m->rect[1] && m->rect[2] == g->width_pt && m->rect[3] == g->height_pt &&
-        !m->clip[0] && !m->clip[1] && !m->clip[2] && !m->clip[3] &&
-        !m->uv[0] && !m->uv[1] && m->uv[2] == 1 && m->uv[3] == 1 &&
-        !memcmp(&m->tint, &white, sizeof(white));
-}
+#ifdef UI11_CUSTOM_HOST
+#include "ui11_host_draw.inc"
+#else
+static UINT ui11_host_texture_id(UINT id) { return id; }
+#endif
 
 static void draw_images(UiGpu *g, UiEncoder *enc, UINT start, UINT n, UINT clips) {
     ID3D11DeviceContext *ctx = enc->shared->ctx;
     for (UINT i = start, end = start + n; i < end;) {
-        UINT id = pp_texture_slot(g->imgs[i].image);
+        UINT id = ui11_host_texture_id(g->imgs[i].image);
         UINT j = i + 1;
-        while (j < end && pp_texture_slot(g->imgs[j].image) == id) ++j;
+        while (j < end && ui11_host_texture_id(g->imgs[j].image) == id) ++j;
         TexSlot *slot = NULL;
         if (id & UI_IMAGE_EXTERNAL) {
             UINT ext = id & ~UI_IMAGE_EXTERNAL;
@@ -172,13 +173,10 @@ static void draw_images(UiGpu *g, UiEncoder *enc, UINT start, UINT n, UINT clips
             slot = &g->images[id - 1];
         }
         if (slot && slot->srv) {
-            if (slot->pp_computed) {
-                ID3D11ShaderResourceView *wave[] = {slot->srv, pp_wave_palette_srv(g)};
-                ID3D11DeviceContext_PSSetShaderResources(ctx, 6, 2, wave);
-                bool direct = j == i + 1 && direct_backdrop(g, &g->imgs[i], slot);
-                draw_batch(enc, direct ? UI11_BACKDROP : UI11_IMAGE, i, j - i, clips, 2);
-                ID3D11DeviceContext_PSSetShaderResources(ctx, 6, 1, &g->atlas.srv);
-            } else {
+#ifdef UI11_CUSTOM_HOST
+            if (!ui11_host_draw_image(g, enc, slot, i, j, clips))
+#endif
+            {
                 ID3D11DeviceContext_PSSetShaderResources(ctx, 7, 1, &slot->srv);
                 draw_simple(enc, UI11_IMAGE, i, j - i, clips);
             }
@@ -227,16 +225,19 @@ uint64_t ui_gpu_render(
     if (!g) return 0;
     uint32_t ic_prefix = g->icon_run_prefix < run_count ? g->icon_run_prefix : run_count;
     g->icon_run_prefix = 0;
-    // Each prepare is consumed by exactly one frame, even if its GDI blit
-    // fails or the caller switches back to ordinary offscreen readback.
-    const UINT blit_w = g->pp_blit_w, blit_h = g->pp_blit_h;
-    g->pp_blit_w = g->pp_blit_h = 0;
-    g->pp_blit_fence = 0;
+#ifdef UI11_CUSTOM_HOST
+    const SIZE request = ui11_host_begin(g);
+#endif
     if (!check_device_ok(g) || !configure_targets(g)) return 0;
     bool offscreen = g->headless || (flags & UI_PRESENT_OFFSCREEN);
     if (offscreen && !ensure_offscreen(g)) return 0;
+    if (offscreen) g->have_offscreen = false;
     if (!offscreen) wait_frame_latency(g, 100);
-    if (!pp_reserve_instances(g, quad_count, tri_count, image_count, clip_count, run_count)) return 0;
+#ifdef UI11_CUSTOM_HOST
+    if (!ui11_host_reserve(g, quad_count, tri_count, image_count, clip_count, run_count)) return 0;
+#else
+    if (!reserve_scene(g, quad_count, tri_count, image_count, clip_count, run_count)) return 0;
+#endif
     ui_text_begin_frame(g->text);
 
     // Pinned Blood lowering: partition base/overlay, shape glyphs and derive band masks.
@@ -261,7 +262,9 @@ uint64_t ui_gpu_render(
         return 0;
     }
 
-    pp_record_wave(g);
+#ifdef UI11_CUSTOM_HOST
+    ui11_host_record(g);
+#endif
     begin_pass(g, offscreen);
     UiEncoder enc = { .shared = s, .current = UI11_PROGRAMS };
     draw_layer(g, &enc, base_max_band, base_mask,
@@ -274,7 +277,11 @@ uint64_t ui_gpu_render(
         base_g, ov_g, ov_g_bands, ov_g_band_n, cn);
     end_pass(s->ctx);
 
-    bool blit = !enc.failed && pp_record_blit(g, blit_w, blit_h);
+#ifdef UI11_CUSTOM_HOST
+    const bool blit = !enc.failed && ui11_host_copy(g, request);
+#else
+    const bool blit = false;
+#endif
     // Queue completion before Present flushes the batch. An offscreen
     // submission on a live window has no Present or synchronous readback.
     bool submitted = !enc.failed && signal_frame(g);
@@ -302,7 +309,15 @@ uint64_t ui_gpu_render(
         }
         return 0;
     }
-    if (blit) g->pp_blit_fence = g->fence_next;
+    if (offscreen) {
+        g->have_offscreen = true;
+        g->latest_presented = false;
+    } else if (hr == S_OK) {
+        g->latest_presented = true;
+    }
+#ifdef UI11_CUSTOM_HOST
+    if (blit) ui11_host_commit(g);
+#endif
     if (g->recover_backoff_us && ++g->healthy_presents >= RECOVER_HEALTHY_PRESENTS) {
         g->recover_backoff_us = g->next_recover_us = 0;
         g->healthy_presents = 0;

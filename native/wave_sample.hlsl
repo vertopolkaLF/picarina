@@ -13,11 +13,13 @@ float4 pp_sample_wave(float2 uv) {
     int2 a = (int2)floor(p);
     float2 f = round(frac(p) * 256.0) / 256.0;
     int2 last = int2(w, h) - 1;
-    [branch] if (all(f == round(f)))
+    [branch] if (all(f == round(f))) {
         return pp_wave_color(clamp(a + (int2)f, 0, last));
-    int2 b = clamp(a + 1, 0, last);
-    a = clamp(a, 0, last);
-    float4 top = lerp(pp_wave_color(a), pp_wave_color(int2(b.x, a.y)), f.x);
-    float4 bottom = lerp(pp_wave_color(int2(a.x, b.y)), pp_wave_color(b), f.x);
-    return lerp(top, bottom, f.y);
+    } else {
+        int2 b = clamp(a + 1, 0, last);
+        a = clamp(a, 0, last);
+        float4 top = lerp(pp_wave_color(a), pp_wave_color(int2(b.x, a.y)), f.x);
+        float4 bottom = lerp(pp_wave_color(int2(a.x, b.y)), pp_wave_color(b), f.x);
+        return lerp(top, bottom, f.y);
+    }
 }

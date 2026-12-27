@@ -1,6 +1,4 @@
-// Experimental Windows renderer for the Blood UI host ABI. Included only
-// in the private package prepared by UiD3D11.ps1. No changes to Blood code
-// or to the window manager are needed when selecting the other renderer.
+// D3D11 implementation of the Blood UI Windows renderer ABI.
 #ifndef COBJMACROS
 #define COBJMACROS
 #endif
@@ -16,6 +14,9 @@
 #include "ui_limits.inc"
 
 #define COM_RELEASE(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
+#ifdef UI11_CUSTOM_HOST
+#include "ui11_host.h"
+#endif
 #include "device.h"
 
 typedef struct {
@@ -23,7 +24,9 @@ typedef struct {
     ID3D11ShaderResourceView *srv;
     DXGI_FORMAT format;
     uint32_t w, h;
-    bool pp_computed;
+#ifdef UI11_CUSTOM_HOST
+    UI11_HOST_TEXTURE_FIELDS
+#endif
 } TexSlot;
 
 typedef struct {
@@ -63,19 +66,17 @@ struct UiGpu {
     UiStream streams[6];
     TexSlot atlas, images[MAX_IMAGES], externals[UI_MAX_EXTERNAL];
 
-    // Picarina adapters. Each host owns its icon sheet and backdrop.
-    size_t pp_instance_bytes[4];
-    uint32_t pp_strip_slot, pp_pending_wave;
-    uint32_t pp_blit_w, pp_blit_h, pp_target_w, pp_target_h;
-    uint32_t pp_copy_w, pp_copy_h;
-    uint64_t pp_blit_fence;
-    bool pp_native;
-    struct PpGpuWave *pp_wave;
-    struct PpIconSheet *pp_icons;
+    uint32_t target_w, target_h;
+    // Logical IDs survive device loss, unlike the textures they name.
+    bool image_owned[MAX_IMAGES];
+    bool have_offscreen, latest_presented;
+#ifdef UI11_CUSTOM_HOST
+    UI11_HOST_FIELDS
+#else
+    UINT quad_cap, tri_cap, image_cap, clip_cap;
+#endif
 };
 
-#include "ui_instances.h"
-#include "background_upload.h"
 #include "targets.h"
 #include "sync.h"
 
@@ -85,16 +86,17 @@ static void drop_texture(TexSlot *slot) {
     *slot = (TexSlot){0};
 }
 
-#include "wave.h"
+#ifdef UI11_CUSTOM_HOST
+#include "ui11_host_resources.inc"
+#endif
 
 static void release_gpu_objects(UiGpu *g, bool removed) {
     // Context bindings are cleared at the end of every frame. D3D11 holds
     // submitted resources for as long as the driver needs them.
     release_targets(g);
-    pp_release_wave(g);
-    free(g->pp_icons);
-    g->pp_icons = NULL;
-    g->pp_strip_slot = 0;
+#ifdef UI11_CUSTOM_HOST
+    ui11_host_release(g);
+#endif
     drop_texture(&g->atlas);
     for (unsigned i = 0; i < MAX_IMAGES; ++i) drop_texture(&g->images[i]);
     for (unsigned i = 0; i < UI_MAX_EXTERNAL; ++i) drop_texture(&g->externals[i]);
@@ -120,7 +122,6 @@ static bool create_gpu_objects(UiGpu *g) {
 
 #include "ui_recovery.inc"
 #include "images.h"
-#include "ui_chrome.h"
 #include "draw.h"
 
 UiGpu *ui_gpu_create(const UiWinSurface *surf, uint32_t w, uint32_t h, float scale) {
@@ -131,14 +132,22 @@ UiGpu *ui_gpu_create(const UiWinSurface *surf, uint32_t w, uint32_t h, float sca
     g->width_pt = w ? w : 1;
     g->height_pt = h ? h : 1;
     g->scale = isfinite(scale) && scale >= 0.5f ? scale : 1.0f;
-    pp_create_instances(g);
-    g->text = ui_text_create(g->scale);
-    g->shared = shared_acquire(g->surf.prefer_warp);
-    if (!g->quads || !g->text || !g->shared || !create_gpu_objects(g)) {
+#ifdef UI11_CUSTOM_HOST
+    ui11_host_allocate(g);
+    if (!g->quads || !g->tris || !g->glyphs || !g->clips || !g->imgs) {
         ui_gpu_destroy(g);
         return NULL;
     }
-    pp_bind_glyph_output(g->text, g->glyphs);
+#endif
+    g->text = ui_text_create(g->scale);
+    g->shared = shared_acquire(g->surf.prefer_warp);
+    if (!g->text || !g->shared || !create_gpu_objects(g)) {
+        ui_gpu_destroy(g);
+        return NULL;
+    }
+#ifdef UI11_CUSTOM_HOST
+    ui11_host_bind_text(g);
+#endif
     return g;
 }
 
@@ -147,7 +156,15 @@ void ui_gpu_destroy(UiGpu *g) {
     release_gpu_objects(g, g->device_lost);
     shared_release(g->shared, g->surf.prefer_warp);
     if (g->text) ui_text_destroy(g->text);
-    if (g->quads) VirtualFree(g->quads, 0, MEM_RELEASE);
+#ifdef UI11_CUSTOM_HOST
+    ui11_host_free(g);
+#else
+    free(g->quads);
+    free(g->tris);
+    free(g->glyphs);
+    free(g->clips);
+    free(g->imgs);
+#endif
     free(g->strokes);
     free(g);
 }

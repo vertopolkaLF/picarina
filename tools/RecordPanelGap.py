@@ -36,7 +36,7 @@ def measure(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--renderer", choices=("D3D11", "D3D12"), default="D3D12")
+    parser.add_argument("--renderer", choices=("D3D11", "D3D12"), default="D3D11")
     args = parser.parse_args()
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)

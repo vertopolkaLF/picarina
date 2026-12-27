@@ -1,7 +1,5 @@
 namespace picarina
 
-// Plain Blood builds lack the native session wake in tools/Build.ps1.
-const SESSION_WAKE: bool = false
 const DEFAULT_FRAME_NS: u64 = 14_000_000u64
 
 fn card_period_ns(hz: u32) -> u64 {
