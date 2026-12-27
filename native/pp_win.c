@@ -1626,6 +1626,10 @@ int32_t pp_win_focus_window_by_title(const uint8_t *title_utf8, size_t title_len
     }
     if (IsIconic(found)) {
         ShowWindow(found, SW_RESTORE);
+    } else if (!IsWindowVisible(found)) {
+        // A hidden tray launch can consume the first SW_SHOW with the
+        // launcher's SW_HIDE. Only reveal on an explicit user open request.
+        ShowWindow(found, SW_SHOW);
     }
     SetForegroundWindow(found);
     return 1;
