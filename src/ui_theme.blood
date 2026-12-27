@@ -655,30 +655,29 @@ priv fn paint_feathered_lip(
     c.line(ui.canvas.Pt.new(cx + half_span, y), mid, st)
 }
 
-// Spread the highlight around the lower arc as the button fills. Four
-// feathered bands over 16 segments fit one 128-triangle canvas.
-priv fn paint_round_rim(mut c: ui.canvas.Ctx, radius: f32, fill: f32, bloom: ui.Color, lip: ui.Color) {
+// An odd segment count keeps a shared edge off the brightest point at the
+// top. Its 52 triangles share a canvas with 72 glow triangles. The lower
+// arc uses its own 128-triangle canvas.
+priv fn paint_round_arc(mut c: ui.canvas.Ctx, radius: f32, top: bool, half_angle: f32,
+    offsets: [f32], inks: [ui.Color]) {
     let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
-    let offsets: [f32; 5] = [-3.5, -1.0, 0.0, 1.0, 3.5]
-    let clear = bloom.with_alpha(0.0)
-    let inks: [ui.Color; 5] = [clear, bloom, lip, bloom, clear]
     let center = ui.canvas.Pt.new(radius, radius)
     let prev: [ui.canvas.Pt; 5] = [center; 5]
-    let half_angle = lerpf(1.16, 1.72, fill)
+    let segments = if top { 13u64 } else { 16u64 }
     let prev_light = 0.0f32
-    for i in 0u64..17u64 {
-        let t = i.to_f32() / 8.0 - 1.0
+    for i in 0u64..(segments + 1u64) {
+        let t = i.to_f32() * 2.0 / segments.to_f32() - 1.0
         let angle = t * half_angle
         let dx = std.f32.sin(angle)
-        let dy = std.f32.cos(angle)
+        let dy = std.f32.cos(angle) * (if top { -1.0 } else { 1.0 })
         let light = 1.0 - rim_fade(std.f32.abs(t))
         let points: [ui.canvas.Pt; 5] = [center; 5]
-        for j in 0u64..5u64 {
+        for j in 0u64..offsets.len() {
             let r = radius - 0.5 + offsets[j]
             points[j] = center.translate(dx * r, dy * r)
         }
         if i > 0u64 {
-            for j in 0u64..4u64 {
+            for j in 0u64..(offsets.len() - 1u64) {
                 let k = j + 1u64
                 let a = inks[j].scale_alpha(prev_light)
                 let b = inks[k].scale_alpha(prev_light)
@@ -795,8 +794,15 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
                 if core_a > 0.002 {
                     paint_radial_fan(mut c, cur_w * 0.5, cur_h + 0.5, cur_w * lerpf(0.42, 0.60, fill), cur_h * lerpf(0.34, 0.74, fill), core_rgb, core_a, 1u64)
                 }
-                let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
-                paint_feathered_lip(mut c, cur_w * 0.5, 1.45, top_span, 1.0, top_rgb, top_a, 1.45)
+                if span > 1.0 {
+                    let top_span = std.num.max<f32>(cur_w * 0.5 - cur_h * 0.30, cur_w * 0.22)
+                    paint_feathered_lip(mut c, cur_w * 0.5, 1.45, top_span, 1.0, top_rgb, top_a, 1.45)
+                } else if top_a > 0.002 {
+                    let clear = c_rgb(top_rgb, 0.0)
+                    let offsets: [f32; 3] = [-2.2, -0.95, 0.3]
+                    let inks: [ui.Color; 3] = [clear, c_rgb(top_rgb, top_a), clear]
+                    paint_round_arc(mut c, cur_h * 0.5, true, 0.88, offsets, inks)
+                }
             }
         }
         // The clipped canvas ends inside the border. Light the rim itself
@@ -810,7 +816,11 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
                     paint_radial_fan(mut c, cur_w * 0.5, edge, span, 3.5, bloom_rgb, bloom * 0.85, 1u64)
                     paint_radial_fan(mut c, cur_w * 0.5, edge, span, 1.05, lip_rgb, lip, 1u64)
                 } else {
-                    paint_round_rim(mut c, cur_h * 0.5, fill, c_rgb(bloom_rgb, bloom * 0.7), c_rgb(lip_rgb, lip))
+                    let glow = c_rgb(bloom_rgb, bloom * 0.7)
+                    let clear = glow.with_alpha(0.0)
+                    let offsets: [f32; 5] = [-3.5, -1.0, 0.0, 1.0, 3.5]
+                    let inks: [ui.Color; 5] = [clear, glow, c_rgb(lip_rgb, lip), glow, clear]
+                    paint_round_arc(mut c, cur_h * 0.5, false, lerpf(1.16, 1.72, fill), offsets, inks)
                 }
             }
         }
