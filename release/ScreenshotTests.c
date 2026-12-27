@@ -274,6 +274,40 @@ static int check_backdrop(void) {
     return 0;
 }
 
+static int check_prefill(void) {
+    Screenshot *s = calloc(1, sizeof(*s));
+    CHECK(s);
+    s->fixed = true;
+    s->w = 2361;
+    s->h = 1093; // unaligned rows and a partial final band
+    CHECK(shot_surface(&s->original, NULL, s->w, s->h));
+    CHECK(shot_surface(&s->frame, NULL, s->w, s->h));
+    s->region = (RECT){47, 91, 2217, 1060};
+    for (int i = 0; i < s->w*s->h; ++i) s->original.pixels[i] = i * 2654435761u;
+    shot_start_prefill(s);
+    if (GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) > 1) {
+        CHECK(shot_finish_prefill(s, &s->region));
+        for (int y = 0; y < s->h; ++y) for (int x = 0; x < s->w; ++x) {
+            int i = y*s->w + x;
+            uint32_t px = s->original.pixels[i];
+            if (x < 47 || x >= 2217 || y < 91 || y >= 1060)
+                px = ((px >> 1) & 0x007f7f7fu) + 0x00050912u;
+            CHECK(s->frame.pixels[i] == px);
+        }
+        // A new target can arrive between ShowWindow and the first paint.
+        shot_start_prefill(s);
+        s->region = (RECT){0};
+        CHECK(!shot_finish_prefill(s, &s->region) && !s->prefill);
+        memset(s->frame.pixels, 0, (size_t)s->w*s->h*4);
+        shot_backdrop(s, NULL, s->region);
+        for (int i = 0; i < s->w*s->h; ++i)
+            CHECK(s->frame.pixels[i] == ((s->original.pixels[i] >> 1) & 0x007f7f7fu) + 0x00050912u);
+        shot_start_prefill(s); // close without ever painting
+    } else CHECK(!s->prefill);
+    shot_free(s);
+    return 0;
+}
+
 static int check_motion_frame(HWND hwnd, LPARAM point, bool dragging) {
     SendMessageW(hwnd, WM_MOUSEMOVE, dragging ? MK_LBUTTON : 0, point);
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
@@ -687,6 +721,7 @@ static int test_resident_capture(void) {
 int main(int argc, char **argv) {
     CHECK(!test_tool_commands());
     CHECK(!check_backdrop());
+    CHECK(!check_prefill());
     if (argc == 2 && !strcmp(argv[1], "--backdrop-only")) return 0;
     wchar_t name[64];
     swprintf(name, ARRAYSIZE(name), L"PicarinaShotTest-%lu", GetCurrentProcessId());
