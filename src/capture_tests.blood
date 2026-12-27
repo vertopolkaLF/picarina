@@ -51,6 +51,59 @@ test "Capture renders all seven native pages in the main sheet at minimum size" 
     }
 }
 
+test "Capture hover lights only the pointed tab and leaves the selection in place" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.lang = .En
+    st.capture_options = capture_fixture()
+    let scene = ui.Scene.open<Msg>(4096u64, 1280.0, 640.0)
+    scene.prefer(.Instant)
+    let rail = ui.key("settings_root").child("layout").child("sheet").child("capture_pages").child("sections")
+    let light = rail.child("selection").child("light")
+    let tab = rail.child("choices").child("opt_3")
+    settings_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
+    let .Some(bounds) = scene.rect_of(tab) else { assert false; return }
+    let .Some(first) = scene.rect_of(light) else { assert false; return }
+    let halo = tab.child("hover").child("light")
+    assert scene.rect_of(halo) is .None
+    settings_input(mut scene, mut st, .Move { x: bounds.x + bounds.w * 0.5, y: bounds.y + bounds.h * 0.5 })
+    let .Some(hover) = scene.rect_of(halo) else { assert false; return }
+    assert std.f32.abs(hover.x + hover.w * 0.5 - bounds.x - bounds.w * 0.5) < 0.1
+    assert scene.rect_of(light) == .Some(first) && st.capture_options.page == 0u64
+    settings_input(mut scene, mut st, .Move { x: bounds.x, y: bounds.y - 5.0 })
+    assert scene.rect_of(halo) is .None
+    scene.close()
+}
+
+test "Capture tab light retargets mid-flight without moving the labels" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Capture
+    st.lang = .En
+    st.capture_options = capture_fixture()
+    let scene = ui.Scene.open<Msg>(4096u64, 1280.0, 640.0)
+    let rail = ui.key("settings_root").child("layout").child("sheet").child("capture_pages").child("sections")
+    let light = rail.child("selection").child("light")
+    let labels = rail.child("choices")
+    settings_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
+    let .Some(first) = scene.rect_of(light) else { assert false; return }
+    let .Some(last) = scene.rect_of(labels.child("opt_6")) else { assert false; return }
+    let .Some(next) = scene.rect_of(labels.child("opt_1")) else { assert false; return }
+    let y = last.y + last.h * 0.5
+    let x = last.x + last.w * 0.5
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    settings_input(mut scene, mut st, .Tick { now_ns: 61_000_000u64 })
+    let .Some(moving) = scene.rect_of(light) else { assert false; return }
+    assert st.capture_options.page == 6u64 && moving.x > first.x && moving.x < last.x
+    let back = next.x + next.w * 0.5
+    settings_input(mut scene, mut st, .Down { x: back, y })
+    settings_input(mut scene, mut st, .Up { x: back, y })
+    settings_input(mut scene, mut st, .Tick { now_ns: 701_000_000u64 })
+    let .Some(landed) = scene.rect_of(light) else { assert false; return }
+    assert st.capture_options.page == 1u64 && std.f32.abs(landed.x + landed.w * 0.5 - back) < 0.1
+    assert scene.rect_of(labels.child("opt_1")) == .Some(next)
+}
+
 test "Capture controls save immediately and inputs only commit on Enter or blur" {
     let st = AppState.new(default_config())
     st.active_tab = .Capture

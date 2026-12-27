@@ -1178,6 +1178,12 @@ pub fn draw_section_heading(mut v: ui.View<Msg>, key: str, title: str) {
     v.text(key, title, st)
 }
 
+fn paint_settings_inset(mut v: ui.View<Msg>, w: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 7.0), fill: c_rgb(0u32, 0.09) })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 4.0), fill: c_rgb(0u32, 0.14) })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 2.0), fill: c_rgb(0u32, 0.24) })
+}
+
 /// Recessed graphite surface. Keep the bottom inset independent of the row contents.
 @inline
 pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
@@ -1193,10 +1199,7 @@ pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>|
     let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, pad, style: st })
     defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) {
-        let w = settings_group_width(v.width())
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 7.0), fill: c_rgb(0u32, 0.09) })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 4.0), fill: c_rgb(0u32, 0.14) })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 2.0), fill: c_rgb(0u32, 0.24) })
+        paint_settings_inset(mut v, settings_group_width(v.width()))
         body(mut v)
     }
 }
@@ -1407,6 +1410,7 @@ priv fn draw_format_arrow(mut v: ui.View<Msg>, key: str, tex: ui.ImageId, size: 
 priv struct FormatMetrics {
     font: ui.Font
     height: f32
+    capture: bool
     widths: Vec<f32>
     start: f32 = 0.0
     total: f32 = 0.0
@@ -1417,9 +1421,13 @@ priv fn draw_format_track(
     offset: f32, viewport: f32, select: |u64| -> Msg,
 ) {
     let widths = metrics.widths.view_of()
-    let active = v.scope_id().child("choices").child("opt_$selected")
-    let hot = !disabled && v.hover_within(active)
-    draw_format_pill(mut v, metrics.start, widths[selected], metrics.total, metrics.height, hot, disabled)
+    if metrics.capture {
+        draw_capture_light(mut v, metrics.start, widths[selected], metrics.total, metrics.height)
+    } else {
+        let active = v.scope_id().child("choices").child("opt_$selected")
+        let hot = !disabled && v.hover_within(active)
+        draw_format_pill(mut v, metrics.start, widths[selected], metrics.total, metrics.height, hot, disabled)
+    }
     // Collapse the offscreen prefix and suffix into empty grid tracks. Only
     // visible labels need controls, springs and input handlers.
     let first = 0u64
@@ -1440,6 +1448,11 @@ priv fn draw_format_track(
     v.grid("choices", ui.Box.fill(), tracks.view_of()) { mut v =>
         v.spacer("prefix", .Fill, .Fill)
         for idx in first..end {
+            if metrics.capture {
+                let size = ui.Size { w: widths[idx], h: metrics.height }
+                draw_capture_tab(mut v, "opt_$idx", labels[idx], size, idx == selected, disabled, select(idx))
+                continue
+            }
             v.row("opt_$idx", ui.Box { h: .Fixed { pt: metrics.height }, align: .Center, justify: .Center }) { mut v =>
                 if !disabled { v.on_click(select(idx)) }
                 let lit = idx == selected || (!disabled && v.hover_within(v.scope_id()))
@@ -1459,11 +1472,12 @@ fn draw_format_selector(mut v: ui.View<Msg>, key: str, rail: FormatRail, labels:
     if selected >= labels.len() { return }
     let inset = 3.0
     let compact = rail.owner is .Card { .. }
-    let height = if compact { 32.0 } else { 38.0 }
+    let height: f32 = if compact { 32.0 } else { 38.0 }
     let inner_h = height - 2.0 * inset
     let font = font_medium(if compact { 11.0 } else { 12.0 })
-    let metrics = FormatMetrics { font, height: inner_h, widths: Vec.with_capacity(labels.len()) }
-    let spacing = if rail.owner is .Capture { if rail.width < 630.0 { 14.0 } else { 22.0 } } else { inner_h - 4.0 }
+    let capture = rail.owner is .Capture
+    let metrics = FormatMetrics { font, capture, height: if capture { height } else { inner_h }, widths: Vec.with_capacity(labels.len()) }
+    let spacing = if capture { if rail.width < 630.0 { 14.0 } else { 22.0 } } else { inner_h - 4.0 }
     for idx in 0u64..labels.len() {
         let width = std.num.max<f32>(44.0, v.measure_text(labels[idx], font) + spacing)
         if idx == selected { metrics.start = metrics.total }
@@ -1471,17 +1485,25 @@ fn draw_format_selector(mut v: ui.View<Msg>, key: str, rail: FormatRail, labels:
         metrics.widths.push(width)
     }
     let total = metrics.total
-    let style = v.style(ui.Style {
+    let style = if capture { v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: c_rgb(0x101117u32), to: c_rgb(0x191A23u32), vertical: true })
+        border: .Some(c_rgb(0x08090Du32))
+        border_w: 1.0
+        pad: ui.Insets.xy(inset, 0.0)
+        corners: .Capsule
+        clip_children: true
+    }) } else { v.style(ui.Style {
         bg: .Some(c_rgb(COL_CARD_DEEP))
         border: .Some(c_rgb(COL_BORDER_FLOAT))
         border_w: 1.0
         pad: ui.Insets.all(inset)
         corners: .Capsule
-    })
-    let box = ui.Box { w: .Fill, h: .Fixed { pt: height }, style }
+    }) }
+    let box = ui.Box { w: .Fill, h: .Fixed { pt: height }, align: .Center, style }
     let available = rail.width - 2.0 * inset
     if total <= available {
         v.stack(key, box) { mut v =>
+            if capture { paint_settings_inset(mut v, rail.width) }
             draw_format_track(mut v, labels, metrics, selected, disabled, 0.0, total, select)
         }
         return
@@ -1494,14 +1516,16 @@ fn draw_format_selector(mut v: ui.View<Msg>, key: str, rail: FormatRail, labels:
     let page = viewport * 0.75
     let owner = rail.owner
     v.row(key, box) { mut v =>
-        let offset = std.num.clamp(v.spring("scroll", target, TOKEN_UI), 0.0, limit)
+        if capture { paint_settings_inset(mut v, rail.width) }
+        let motion = if capture { TOKEN_CAPTURE_SLIDE } else { TOKEN_UI }
+        let offset = std.num.clamp(v.spring("scroll", target, motion), 0.0, limit)
         draw_format_arrow(mut v, "prev", rail.left, inner_h, !disabled && target > 0.0,
             .ScrollFormats { owner, x: std.num.max<f32>(0.0, target - page) })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("viewport", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
-            // End alignment moves both the pill and the clickable labels by -offset.
+            // End alignment moves the selection and the clickable labels by -offset.
             v.row("offset", ui.Box { w: .Fixed { pt: total - offset }, h: .Fill, justify: .End }) { mut v =>
-                v.stack("track", ui.Box.fixed(total, inner_h)) { mut v =>
+                v.stack("track", ui.Box.fixed(total, metrics.height)) { mut v =>
                     draw_format_track(mut v, labels, metrics, selected, disabled, offset, viewport, select)
                 }
             }

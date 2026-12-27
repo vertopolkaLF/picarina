@@ -68,7 +68,7 @@ try {
         Copy-Item release\GpuFrames.blood.in "$work\app\src\gpu_frames.blood"
         $app = Replace-HostFragment $app '"native/viewer.c"' '"release/ViewerColorTests.c"'
         $ffi = "$work\app\src\win32.blood"
-        $source = Replace-HostFragment ([IO.File]::ReadAllText($ffi)) '    fn viewer_theme(' '    fn viewer_tests() -> i32 = "pp_win_viewer_tests"
+        $source = Replace-HostFragment ([IO.File]::ReadAllText($ffi)) '    fn viewer_theme(' '    fn viewer_tests(gpu_only: i32) -> i32 = "pp_win_viewer_tests"
     fn viewer_theme('
         [IO.File]::WriteAllText($ffi,$source,$utf8)
         $main = "$work\app\src\main.blood"
@@ -77,8 +77,10 @@ try {
         let id = start_native_paint()
         defer stop_native_paint(id)
         let check = check_gpu_frames()
-        if check != 0u8 { return check }
-        return if Win32Sys.viewer_tests() == 0i32 { 0u8 } else { 1u8 }
+        if Win32Sys.viewer_tests(1i32) != 0i32 { return 1u8 }
+        clear_native_paint(id)
+        if Win32Sys.viewer_tests(0i32) != 0i32 { return 1u8 }
+        return check
     }
 }
 
@@ -177,29 +179,42 @@ static DWRITE_FONT_WEIGHT map_weight('
         return
     }
 
-    # Wake a sleeping settings window on the tray's existing command event.
-    # Windows messages and the GPU frame-latency handle keep their own wakeups.
+    # Compile both implementations of the locked surface ABI in the private
+    # workspace. Only the viewer opts into a CPU-backed offscreen surface.
+    $raster = [IO.File]::ReadAllText("$root\native\software.c")
+    $raster = $raster.Replace('UiGpu', 'PpRaster').Replace('ui_gpu_', 'pp_raster_')
+    [IO.File]::WriteAllText("$ui\win\viewer_raster.inc", $raster, $utf8)
+    Copy-Item native\ui_surface.h "$ui\win"
     $shell = [IO.File]::ReadAllText("$ui\win\shell_win.c")
+    $shell = $shell -creplace '\bUiGpu\b', 'PpSurface'
+    $shell = $shell -creplace '\bui_gpu_(create|destroy)\(', 'pp_surface_$1('
+    $shell = $shell -creplace '\bui_gpu_(\w+)\(', 'PP_SURFACE_CALL($1, '
+    $shell = Replace-HostFragment $shell '#include "ui_win.h"' '#include "ui_win.h"
+#include "ui_surface.h"'
     $shell = Replace-HostFragment $shell 'uint64_t blood_ui_image(uint64_t host,' @'
 #include "background_upload.h"
 struct BloodPaint;
 extern void pp_gpu_prepare_paint(UiGpu *, struct BloodPaint *);
 void pp_ui_prepare_paint(uint64_t host, struct BloodPaint *frame) {
     BORROW_SHELL(s, host);
-    if (s) pp_gpu_prepare_paint(s->gpu, frame);
+    if (s && s->gpu && s->gpu->device) pp_gpu_prepare_paint(s->gpu->device, frame);
 }
 extern int32_t pp_gpu_finish_paint(UiGpu *, HDC, const RECT *);
 int32_t pp_ui_finish_paint(uint64_t host, HDC target, const RECT *rect) {
     BORROW_SHELL(s, host);
-    return s ? pp_gpu_finish_paint(s->gpu, target, rect) : 0;
+    if (!s || !s->gpu) return 0;
+    if (s->gpu->dib) return pp_raster_blit(s->gpu->dib, target, rect);
+    return pp_gpu_finish_paint(s->gpu->device, target, rect);
 }
 extern uint32_t pp_gpu_image(UiGpu *, uint32_t, const uint8_t *, uint64_t, uint32_t, uint32_t, const PpWave *);
 uint32_t pp_ui_upload_wave(uint64_t host, uint32_t image, uint32_t w, uint32_t h, const PpWave *wave) {
     BORROW_SHELL(s, host);
-    return s && s->gpu ? pp_gpu_image(s->gpu, image, NULL, 0, w, h, wave) : 0;
+    return s && s->gpu && s->gpu->device ? pp_gpu_image(s->gpu->device, image, NULL, 0, w, h, wave) : 0;
 }
 uint64_t blood_ui_image(uint64_t host,
 '@
+    # Wake a sleeping settings window on the tray's existing command event.
+    # Windows messages and the GPU frame-latency handle keep their own wakeups.
     Copy-Item native\ui_wait.h "$ui\win"
     $shell = Replace-HostFragment $shell 'typedef struct WinShell {' '#include "ui_wait.h"
 typedef struct WinShell {'

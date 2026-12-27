@@ -25,8 +25,6 @@ static int prepare_first_image(const wchar_t *path, Picture *pic, bool native) {
 }
 
 #ifdef PP_CHROME_ATLAS
-extern void *pp_gpu_begin_viewer(void);
-extern void pp_gpu_end_viewer_start(void *);
 typedef struct {
     const wchar_t *path;
     Picture *pic;
@@ -48,21 +46,11 @@ static struct {
     GalleryFile *files;
     int count, initial;
     // Everything below here belongs to the UI thread.
-#ifdef PP_CHROME_ATLAS
-    void *startup_device;
-#endif
     int total, active, wanted, hover, pressed;
     int wheel;
     bool busy;
     Thumbnail preview, cache[THUMB_SLOTS];
 } gallery = {.hover = -1, .pressed = -1};
-
-static void finish_viewer_start(void) {
-#ifdef PP_CHROME_ATLAS
-    if (gallery.startup_device) pp_gpu_end_viewer_start(gallery.startup_device);
-    gallery.startup_device = NULL;
-#endif
-}
 
 // The first tile comes from the image already in memory. No second file
 // read or folder scan is needed to draw the initial filmstrip.
@@ -94,8 +82,6 @@ void pp_win_gallery_stop(void) {
 }
 
 void pp_win_gallery_close(void) {
-    // A failed decode or window creation can exit before the first paint.
-    finish_viewer_start();
     for (int i = 0; i < gallery.count; ++i) free(gallery.files[i].path);
     for (int i = 0; i < THUMB_SLOTS; ++i) free(gallery.cache[i].pixels);
     free(gallery.files);

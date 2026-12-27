@@ -1,5 +1,81 @@
 namespace picarina
 
+const CAPTURE_SLIDE: ui.motion.Spring = ui.motion.Spring { duration: 0.26, bounce: 0.0 }
+const TOKEN_CAPTURE_SLIDE: ui.motion.Token = ui.motion.Token { enter: CAPTURE_SLIDE, exit: CAPTURE_SLIDE }
+
+// Hover lights the lettering independently of the selected tab's moving rim.
+fn draw_capture_tab(mut v: ui.View<Msg>, key: str, title: str, size: ui.Size, selected: bool, disabled: bool, move msg: Msg) {
+    v.stack(key, ui.Box { h: .Fixed { pt: size.h } }) { mut v =>
+        if !disabled { v.on_click(move msg) }
+        let hot = !disabled && v.hover_within(v.scope_id())
+        let quick = ui.motion.Spring { duration: 0.13, bounce: 0.0 }
+        let hover = ui.clamp01(v.spring("hover", if hot { 1.0 } else { 0.0 }, ui.motion.Token { enter: quick, exit: SPRING_UI }))
+        let active = ui.clamp01(v.spring("lit", if selected { 1.0 } else { 0.0 }, TOKEN_UI))
+        let center = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }
+        if hover > 0.002 {
+            let tint = hover * (1.0 - 0.45 * active)
+            v.row("hover", center) { mut v =>
+                v.canvas_static("light", size) { mut c =>
+                    let mid = size.w * 0.5
+                    let y = size.h * (0.73 - 0.14 * hover)
+                    paint_double_radial_glow(mut c, mid, y, size.w * 0.68, 24.0, 0xD6ABFFu32, 0.15 * tint, 0.11 * tint)
+                }
+            }
+            v.decorative()
+        }
+        let label = v.style(ui.Style {
+            color: .Some(mix_rgb(COL_TEXT_SECONDARY, 0xFFFFFFu32, std.num.max<f32>(active, hover * 0.92)))
+            font: ui.Font.sized(12.0, if selected { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
+            text_trim: .Cap
+        })
+        v.row("center", center) { mut v =>
+            v.text("label", title, label)
+        }
+    }
+}
+
+// The two springs keep their velocity through reversals. Their separation
+// drives the lift of the particles and goes to zero with reduced motion.
+fn draw_capture_light(mut v: ui.View<Msg>, start: f32, width: f32, total: f32, height: f32) {
+    let target = start + width * 0.5
+    let mid = std.num.clamp(v.spring("center", target, TOKEN_CAPTURE_SLIDE), 1.0, total - 1.0)
+    let slow = ui.motion.Spring { duration: 0.39, bounce: 0.0 }
+    let tail = v.spring("tail", target, ui.motion.Token { enter: slow, exit: slow })
+    let lag = (tail - mid) / (24.0 + std.f32.abs(tail - mid))
+    let flight = std.f32.abs(lag)
+    let span = v.spring("span", std.num.clamp(width * 0.39, 19.0, 43.0), TOKEN_CAPTURE_SLIDE)
+    let cols: [ui.GridTrack; 3] = [ui.GridTrack.fr(mid - 1.0), ui.GridTrack.fr(2.0), ui.GridTrack.fr(total - mid - 1.0)]
+    v.grid("selection", ui.Box.fill(), cols) { mut v =>
+        v.decorative()
+        v.spacer("before", .Fill, .Fill)
+        v.row("light", ui.Box { h: .Fixed { pt: height }, align: .End, justify: .Center }) { mut v =>
+            // Each row trails a little further, then folds back into the sidebar dot pattern.
+            for row in 0u64..3u64 {
+                for col in 0u64..13u64 {
+                    let dx = (col.to_f32() - 6.0) * 5.0 + (row % 2u64).to_f32() * 2.5
+                    let fade = ui.clamp01(1.0 - std.f32.abs(dx) / span)
+                    let wave = 0.5 + 0.5 * std.f32.sin(dx * 0.15 + row.to_f32() + lag * 4.0)
+                    let x = dx + lag * (8.0 + row.to_f32() * 13.0 + wave * 9.0)
+                    let y = 3.0 + row.to_f32() * 2.5 + flight * (1.0 + wave * 4.0)
+                    let alpha = (0.59 - row.to_f32() * 0.18 + flight * wave * 0.32) * fade
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect.new(x, -y, 1.6, 1.6)
+                        pin_x: .Center, pin_y: .End, radius: 0.8, fill: c_rgb(0xFFB8DEu32, alpha)
+                    })
+                }
+            }
+            v.canvas_static("glow", ui.Size { w: 2.0, h: 2.0 }) { mut c =>
+                // Keep both soft gradients and the narrow rim within 128 triangles.
+                let rim = span * (1.0 - flight * 0.62)
+                paint_double_radial_glow(mut c, 1.0 + lag * 22.0, -flight * 5.0, span * 1.95, 30.0, 0xBD73DAu32, 0.09, 0.12)
+                paint_double_radial_glow(mut c, 1.0, -flight * 3.0, span * 1.35, 14.0, 0xF19AC3u32, 0.18, 0.23)
+                paint_radial_fan(mut c, 1.0, 0.5, rim, 3.5, 0xFF9CCCu32, 0.40, 2u64)
+                paint_radial_fan(mut c, 1.0, 0.5, rim * 0.9, 1.4, 0xFFE0EBu32, 1.0 - flight * 0.45, 2u64)
+            }
+        }
+    }
+}
+
 // The section switcher stays above the same scroll viewport used by General.
 fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
     let c = state.capture_options

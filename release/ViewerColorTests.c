@@ -24,7 +24,7 @@ static bool test_surface(Overlay *o, int w, int h) {
     return o->old != NULL;
 }
 
-// Exercise the release D3D12 readback, including row padding, sub-10px
+// Exercise both surface backends, including row padding, sub-10px
 // windows and a resize past the reusable surface budget and back.
 static int test_panel_pixels(void) {
     Overlay dst;
@@ -63,7 +63,8 @@ static int test_scaled_pixels(void) {
     const int cases[][4] = {{79, 263, 2, 123}, {133, 103, 132, 102}, {341, 307, 93, 76},
                             {512, 256, 128, 64}, {2161, 1303, 1309, 752},
                             {341, 307, 93, 76}, {37, 23, 116, 73}, {83, 59, 166, 118},
-                            {73, 41, 74, 42}, {1, 1, 32, 32}, {15, 13, 23, 19}};
+                            {73, 41, 74, 42}, {1, 1, 32, 32}, {15, 13, 23, 19},
+                            {301, 177, 301, 177}, {82, 59, 82, 59}};
     for (unsigned i = 0; i < ARRAYSIZE(cases); ++i) {
         int iw = cases[i][0], ih = cases[i][1], w = cases[i][2], h = cases[i][3];
         int stride = iw + 17, dw = w + 19, dh = h + 12;
@@ -198,6 +199,44 @@ static int test_toolbar_layout(void) {
                 }
             }
         }
+    }
+    release_status_fonts(&pic.bar);
+    DestroyWindow(hwnd);
+    return 0;
+}
+
+// A swatch-only update must preserve the same glyph positions and group
+// corners as a full-width toolbar, including at fractional Windows scaling.
+static int test_sample_update(void) {
+    HWND hwnd = CreateWindowExW(0, L"STATIC", NULL, WS_POPUP, 0, 0, 1680, 760,
+                                NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(hwnd && !IsWindowVisible(hwnd));
+    Picture pic = {.w = 1, .h = 1, .pixels = (BYTE[4]){0}, .fullscreen = true, .title = L"sample.png"};
+    pic.tools.sampled = true;
+    const UINT dpis[] = {96, 120, 144, 192};
+    for (unsigned n = 0; n < ARRAYSIZE(dpis); ++n) {
+        status_dpi(&pic.bar, dpis[n]);
+        int w = 1680, h = dp(&pic, 46);
+        RECT row = {0, 0, w, h};
+        Overlay actual, expected;
+        CHECK(test_surface(&actual, w, h) && test_surface(&expected, w, h));
+        for (DWORD fmt = 0; fmt < COLOR_COUNT; ++fmt) {
+            pic.tools.format = fmt;
+            toolbar_layout(hwnd, &pic);
+            RECT sample = pic.tools.bounds[TOOL_SAMPLE];
+            pic.tools.bgra = 0xff010203;
+            paint_toolbar(actual.dc, row, &pic);
+            pic.tools.bgra = 0x96fca401;
+            CHECK(IntersectClipRect(actual.dc, sample.left, sample.top, sample.right, sample.bottom) > NULLREGION);
+            RECT clipped;
+            CHECK(GetClipBox(actual.dc, &clipped) == SIMPLEREGION && EqualRect(&sample, &clipped));
+            paint_toolbar(actual.dc, row, &pic);
+            SelectClipRgn(actual.dc, NULL);
+            paint_toolbar(expected.dc, row, &pic);
+            CHECK(GdiFlush() && !memcmp(actual.bits, expected.bits, (size_t)w * h * 4));
+        }
+        release_overlay(&actual);
+        release_overlay(&expected);
     }
     release_status_fonts(&pic.bar);
     DestroyWindow(hwnd);
@@ -516,6 +555,8 @@ static int test_overlay_input(void) {
     prepare_first_frame(hwnd, &pic, pic.title);
     viewer_redraw(hwnd, &pic, NULL);
     CHECK(dispatch_frame(hwnd) && pic.painted);
+    SendMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+    CHECK(!dispatch_frame(hwnd));
     RECT area = image_area(hwnd, &pic);
     int cx = area.right / 2, cy = (area.top + area.bottom) / 2;
     DWORD *row = pic.overlay.bits + cy * pic.overlay.w;
@@ -649,12 +690,19 @@ static int test_viewer_localization(void) {
     return 0;
 }
 
-int32_t pp_win_viewer_tests(void) {
+int32_t pp_win_viewer_tests(int32_t gpu_only) {
+    if (gpu_only) return test_panel_pixels();
     CHECK(test_compact_pixels() == 0);
     CHECK(test_scaled_pixels() == 0);
     pp_win_viewer_theme(theme, ARRAYSIZE(theme), (const uint8_t *)"assets\\fonts", 12);
+#ifdef PP_CHROME_ATLAS
+    viewer_active = true;
+    prepare_viewer_controls();
+    viewer_active = false;
+#endif
     CHECK(test_panel_pixels() == 0);
     CHECK(test_toolbar_layout() == 0);
+    CHECK(test_sample_update() == 0);
     CHECK(test_viewer_localization() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x"};
     CHECK(layout_word(&(OcrJob){0}, &joined, NULL));

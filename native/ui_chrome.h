@@ -2,10 +2,6 @@
 // UiGpu, so it cannot survive device recovery or be shared across windows.
 #include "blood_paint.h"
 
-// Keep the UI thread's device and queue alive through the first paint.
-void *pp_gpu_begin_viewer(void) { return shared_acquire(false); }
-void pp_gpu_end_viewer_start(void *device) { shared_release(device, false); }
-
 enum { PP_ICON_PAGE = 256, PP_ICON_GRID = PP_ICON_PAGE / PP_ICON_CELL };
 
 typedef struct {

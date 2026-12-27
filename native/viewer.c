@@ -381,9 +381,8 @@ static bool scale_overlay_image(HDC dc, const Picture *pic, Span x, Span y) {
 #if defined(__x86_64__) || defined(_M_X64)
     const Overlay *o = &pic->overlay;
     if (dc != o->dc || !o->bits) return false;
-    bool enlarge = x.count <= x.length && y.count <= y.length &&
-                   (x.count < x.length || y.count < y.length);
-    if (!enlarge && (x.count <= x.length || y.count <= y.length)) return false;
+    bool shrink = x.count > x.length && y.count > y.length;
+    if (!shrink && (x.count > x.length || y.count > y.length)) return false;
     RECT clip, dest = {x.pos, y.pos, x.pos + x.length, y.pos + y.length};
     if (GetClipBox(dc, &clip) != SIMPLEREGION || !IntersectRect(&clip, &clip, &dest)) return false;
     if (clip.left < 0 || clip.top < 0 || clip.right > o->w || clip.bottom > o->h) return false;
@@ -392,7 +391,18 @@ static bool scale_overlay_image(HDC dc, const Picture *pic, Span x, Span y) {
     OffsetRect(&clip, -x.pos, -y.pos);
     // Finish any batched GDI writes before accessing the same DIB directly.
     if (!GdiFlush()) return false;
-    if (enlarge)
+    if (x.count == x.length && y.count == y.length) {
+        // At actual size the source is already composited. Copy just the
+        // visible rows and set layered-window alpha in the same pass.
+        for (int j = clip.top; j < clip.bottom; ++j) {
+            const BYTE *row = src + 4 * ((size_t)j * pic->w + clip.left);
+            DWORD *dst = out + (size_t)(j - clip.top) * o->w;
+            for (int i = 0; i < clip.right - clip.left; ++i)
+                dst[i] = read_bgra(row + 4 * i) | 0xff000000u;
+        }
+        return true;
+    }
+    if (!shrink)
         return scale_nearest(src, pic->w, x.count, y.count, out, o->w, x.length, y.length, clip);
     return scale_preview(src, pic->w, x.count, y.count, out, o->w, x.length, y.length, clip);
 #else
@@ -699,8 +709,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE:
         gallery_hover(hwnd, pic, strip_rect(hwnd, pic), -1);
         pic->tools.tracking = false;
-        pic->tools.hot = TOOL_NONE;
-        redraw_toolbar(hwnd, pic);
+        if (pic->tools.hot != TOOL_NONE) {
+            pic->tools.hot = TOOL_NONE;
+            redraw_toolbar(hwnd, pic);
+        }
         return 0;
     case WM_LBUTTONUP: {
         if (pic->inspect.measuring) { end_average(hwnd, pic, point); return 0; }
@@ -877,7 +889,7 @@ static void prepare_first_frame(HWND hwnd, Picture *pic, const wchar_t *path) {
     gallery.preview = current_thumbnail(pic);
 }
 
-static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
+static int show_picture(const wchar_t *path, Picture *pic, const MONITORINFO *monitor) {
     HINSTANCE instance = GetModuleHandleW(NULL);
     WNDCLASSW cls = {
         .style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, .lpfnWndProc = viewer_proc,
@@ -889,15 +901,21 @@ static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
     for (const wchar_t *p = path; *p; ++p)
         if (*p == L'\\' || *p == L'/') title = p + 1;
     pic->title = title;
-    HWND hwnd = CreateWindowExW(0, cls.lpszClassName, title, WS_OVERLAPPEDWINDOW,
-        work.left, work.top, 320, 200, NULL, NULL, instance, pic);
+    // Start directly on the target monitor. Creating an overlapped window
+    // first would immediately discard its frame and redo layout at full size.
+    pic->fullscreen = pic->pixels && !IsRectEmpty(&monitor->rcMonitor);
+    RECT r = pic->fullscreen ? monitor->rcMonitor : monitor->rcWork;
+    HWND hwnd = CreateWindowExW(pic->fullscreen ? WS_EX_LAYERED : 0, cls.lpszClassName, title,
+        pic->fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW, r.left, r.top,
+        pic->fullscreen ? r.right - r.left : 320, pic->fullscreen ? r.bottom - r.top : 200,
+        NULL, NULL, instance, pic);
     if (!hwnd) return -1;
     // ShowWindow can synchronously publish a layered frame. The image,
     // controls, metadata and selected thumbnail must all be ready by then.
     pic->bar.dpi = GetDpiForWindow(hwnd);
     if (pic->pixels) {
         prepare_first_frame(hwnd, pic, path);
-        toggle_screen(hwnd, pic);
+        if (!pic->fullscreen) toggle_screen(hwnd, pic);
         POINT point;
         if (GetCursorPos(&point) && ScreenToClient(hwnd, &point)) sample_at(hwnd, pic, point);
     } else position_viewer(hwnd, pic);
@@ -908,7 +926,6 @@ static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
     viewer_redraw(hwnd, pic, NULL);
     if (pic->fullscreen) present_frame(hwnd, pic);
     else UpdateWindow(hwnd);
-    finish_viewer_start();
     if (pic->pixels && IsWindow(hwnd)) {
         start_gif(hwnd, pic);
         schedule_ocr(hwnd, pic);
@@ -1022,6 +1039,27 @@ done:
     return status;
 }
 
+#ifdef PP_CHROME_ATLAS
+// Only the standalone viewer's UI thread requests a software surface.
+// The host retains its backend across resizes and a Blood codec fallback.
+static _Thread_local bool viewer_active;
+
+bool pp_win_viewer_active(void) { return viewer_active; }
+
+// Open the Blood surface and load its fonts while WIC decodes the image.
+// No window, desktop pixels or message loop are needed for this first call.
+static void prepare_viewer_controls(void) {
+    HDC dc = CreateCompatibleDC(NULL);
+    if (!dc) return;
+    BloodPaint ui;
+    bp_begin(&ui, (RECT){0, 0, 64, 32}, native_color(viewer_theme.floating));
+    bp_text(&ui, ui.bounds, L"100%", native_color(viewer_theme.text),
+            viewer_font_px(GetDpiForSystem(), true), true, DT_CENTER);
+    bp_finish(&ui, dc);
+    DeleteDC(dc);
+}
+#endif
+
 static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
     if (!len || len > INT_MAX) return -1;
     wchar_t *name = calloc(len + 1, sizeof(*name));
@@ -1038,15 +1076,14 @@ static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
     pic.owned = native;
     int status;
 #ifdef PP_CHROME_ATLAS
+    viewer_active = true;
     HANDLE done = native && gallery.wake ? CreateEventW(NULL, FALSE, FALSE, NULL) : NULL;
     if (done) {
         // The worker borrows the path and picture until it signals completion.
         FirstDecode first = {name, &pic, done, 0};
         gallery.first = &first;
         if (SetEvent(gallery.wake)) {
-            // Keep the temporary reference through a Blood codec fallback
-            // (e.g. SVG), otherwise the same launch creates two devices.
-            gallery.startup_device = pp_gpu_begin_viewer();
+            prepare_viewer_controls();
             WaitForSingleObject(done, INFINITE);
             status = first.status;
         } else {
@@ -1061,10 +1098,13 @@ static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
     }
     if (status != 0) {
         HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-        status = show_picture(name, &pic, monitor.rcWork);
+        status = show_picture(name, &pic, &monitor);
         free_gif(pic.gif);
         if (SUCCEEDED(init)) CoUninitialize();
     }
+#ifdef PP_CHROME_ATLAS
+    viewer_active = false;
+#endif
     free(pic.source);
     if (pic.owned) free(pic.pixels);
     free(name);

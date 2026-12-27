@@ -56,18 +56,34 @@ def open_once(bench, file, explicit, check=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
+    parser.add_argument("--baseline", type=Path, help="Alternate with an older build on the same files")
     parser.add_argument("--cycles", type=int, default=5)
     args = parser.parse_args()
     if args.cycles < 1:
         parser.error("Choose at least one cycle")
     with TemporaryDirectory(prefix="picarina-view-") as tmp:
         folder = Path(tmp)
-        bench = Bench(args.exe.resolve(strict=True), folder, 0)
+        builds = [args.exe.resolve(strict=True)]
+        if args.baseline:
+            builds.append(args.baseline.resolve(strict=True))
+        bench = Bench(builds[0], folder, 0)
         for width, height in [(800, 600), (1920, 1080), (3840, 2160)]:
             image = Image.effect_noise((width, height), 50).convert("RGB")
             for ext in ("jpg", "png"):
                 file = folder / f"Фото {width}x{height}.{ext}"
                 image.save(file, quality=88, compress_level=1)
-                times = [open_once(bench, file, i % 2) for i in range(args.cycles)]
+                samples = [[] for _ in builds]
+                for i in range(args.cycles):
+                    # Use the same command line in each pair and alternate
+                    # which build gets first access to the new file.
+                    order = range(len(builds))
+                    for index in reversed(order) if i % 2 else order:
+                        bench.exe = builds[index]
+                        samples[index].append(open_once(bench, file, i % 2))
+                times = samples[0]
+                compare = ""
+                if args.baseline:
+                    previous = median(samples[1])
+                    compare = f"  baseline {previous:.1f} ms  speedup {previous / median(times):.2f}x"
                 print(f"{width}x{height} {ext}  median {median(times):.1f} ms"
-                      f"  range {min(times):.1f}..{max(times):.1f} ms", flush=True)
+                      f"  range {min(times):.1f}..{max(times):.1f} ms{compare}", flush=True)
