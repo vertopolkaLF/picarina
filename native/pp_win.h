@@ -150,9 +150,9 @@ int64_t pp_win_capture_audio(uint8_t *result, size_t cap);
 int64_t pp_win_capture_example(const uint8_t *pattern, size_t len, uint8_t *result, size_t cap);
 int32_t pp_win_settings_motion(void);
 uint32_t pp_win_upload_wave(uint64_t host, uint32_t image, uint32_t w, uint32_t h,
-                            float scale, float sidebar, float margin, uint32_t phase);
+                            float scale, float sidebar, float margin, uint32_t phase, float nav_y);
 int32_t pp_win_background(uint8_t *rgba, size_t cap, uint32_t width, uint32_t height,
-                          float scale, float sidebar, float margin, uint32_t phase_ms);
+                          float scale, float sidebar, float margin, uint32_t phase_ms, float nav_y);
 int32_t pp_win_set_settings_window_size(int32_t w, int32_t h);
 int32_t pp_win_sync_settings_client_size(void);
 int64_t pp_win_get_app_icon_rgba(uint8_t *buf, size_t buf_cap);

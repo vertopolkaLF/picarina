@@ -2067,6 +2067,28 @@ test "sidebar power hover expands to the left and allows dragging out to cancel"
     assert st.quit_requested && btn_fx_get_click(st.btn_fx, id.bits).seq == 1u64
 }
 
+test "sidebar hover leaves the edge light on the selected tab until navigation" {
+    let st = AppState.new(default_config())
+    st.active_tab = .General
+    let nav = ui.key("settings_root").child("layout").child("sidebar").child("nav")
+    let first = nav.child("nav_0")
+    let second = nav.child("nav_1")
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let .Some(tab) = scene.rect_of(second) else { assert false; return }
+    settings_input(mut scene, mut st, .Move { x: tab.x + tab.w * 0.5, y: tab.y + tab.h * 0.5 })
+    assert scene.rect_of(second.child("hover")) is .Some(_)
+    assert scene.rect_of(second.child("selection")) is .None
+    assert scene.rect_of(first.child("selection")) is .Some(_)
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 50u32 }, mods: ui.Mods { cmd: true } })
+    assert scene.rect_of(first.child("selection")) is .None
+    let .Some(light) = scene.rect_of(second.child("selection")) else { assert false; return }
+    assert light.x == tab.x && light.y == tab.y && light.w == tab.w && light.h == tab.h
+    scene.close()
+}
+
 test "compact sidebar hides shortcut hints and Ctrl digits follow the click order" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}

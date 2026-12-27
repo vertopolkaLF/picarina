@@ -7,6 +7,7 @@
 typedef struct {
     float scale, sidebar, margin;
     uint32_t phase;
+    float nav_y; // Selected row center in logical pixels from the top, zero to disable.
 } PpWave;
 
 static inline int pp_wave_same_layout(const PpWave *a, const PpWave *b) {
@@ -19,6 +20,7 @@ int32_t pp_draw_wave(uint8_t *dst, uint32_t pitch, uint32_t w, uint32_t h, const
 typedef struct {
     float extent, scale;
     uint32_t reset, corner_start;
+    float nav_depth;
 } PpWaveFrame;
 
 typedef struct {

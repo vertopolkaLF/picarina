@@ -737,7 +737,7 @@ priv fn draw_neon_pill_core(
     }
 }
 
-// Shared finish for action buttons and the selected sidebar tab.
+// Inset of the visible button surface inside its hit box.
 const PILL_INSET: f32 = 1.0
 
 priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: f32, cur_h: f32,

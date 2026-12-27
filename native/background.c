@@ -8,19 +8,19 @@
 #include "wave_field.h"
 
 int32_t pp_win_background(uint8_t *rgba, size_t cap, uint32_t width, uint32_t height,
-                          float scale, float sidebar, float margin, uint32_t phase_ms) {
+                          float scale, float sidebar, float margin, uint32_t phase_ms, float nav_y) {
     if (width > 16384 || height > 16384 || cap < (size_t)width * height * 4) return 0;
-    return pp_draw_wave(rgba, width * 4, width, height, &(PpWave){scale, sidebar, margin, phase_ms});
+    return pp_draw_wave(rgba, width * 4, width, height, &(PpWave){scale, sidebar, margin, phase_ms, nav_y});
 }
 
 uint32_t pp_win_upload_wave(uint64_t host, uint32_t image, uint32_t w, uint32_t h,
-                            float scale, float sidebar, float margin, uint32_t phase) {
+                            float scale, float sidebar, float margin, uint32_t phase, float nav_y) {
 #ifdef PP_DIRECT_WAVE
     extern uint32_t pp_ui_upload_wave(uint64_t, uint32_t, uint32_t, uint32_t, const PpWave *);
-    return pp_ui_upload_wave(host, image, w, h, &(PpWave){scale, sidebar, margin, phase});
+    return pp_ui_upload_wave(host, image, w, h, &(PpWave){scale, sidebar, margin, phase, nav_y});
 #else
     (void)host; (void)image; (void)w; (void)h;
-    (void)scale; (void)sidebar; (void)margin; (void)phase;
+    (void)scale; (void)sidebar; (void)margin; (void)phase; (void)nav_y;
     return 0;
 #endif
 }
@@ -115,12 +115,17 @@ static PpWaveRow wave_geometry(int y, int w, int h, const PpWave *wave) {
     };
 }
 
+static float wave_nav_depth(uint32_t h, const PpWave *wave) {
+    return wave->nav_y > 0.f ? h / wave->scale - wave->nav_y : -100.f;
+}
+
 void pp_wave_inputs(void *dst, uint32_t w, uint32_t h, const PpWave *wave, const PpWave *previous) {
-    _Static_assert(sizeof(PpWaveFrame) == 16 && sizeof(PpWaveAxis) == 32 && sizeof(PpWaveRow) == 40,
+    _Static_assert(sizeof(PpWaveFrame) == 20 && sizeof(PpWaveAxis) == 32 && sizeof(PpWaveRow) == 40,
                    "Wave shader offsets");
     bool reset = !pp_wave_same_layout(wave, previous);
     PpWaveFrame *frame = dst;
-    *frame = (PpWaveFrame){wave_extent(h, wave->scale), wave->scale, reset, wave_corner_start(w, wave)};
+    *frame = (PpWaveFrame){wave_extent(h, wave->scale), wave->scale, reset, wave_corner_start(w, wave),
+                           wave_nav_depth(h, wave)};
     PpWaveAxis *cols = (PpWaveAxis *)(frame + 1);
     wave_columns(cols, w, wave);
     if (!reset) return;
@@ -136,6 +141,7 @@ int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t hei
     PpWaveAxis *cols = width <= STACK_COLS ? stack : malloc(width * sizeof(*cols));
     if (!cols) return 0;
     float extent = wave_extent(height, wave->scale);
+    float nav_depth = wave_nav_depth(height, wave);
     uint32_t corner_start = wave_corner_start(width, wave);
     wave_columns(cols, width, wave);
     for (uint32_t y = 0; y < height; ++y) {
@@ -152,7 +158,7 @@ int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t hei
                 continue;
             }
             unsigned index = wave_index(cols[corner ? width - 1 - x : x], corner ? top : row.axis,
-                                        extent, wave->scale, sheet, corner ? width - split : 0);
+                                        extent, wave->scale, sheet, corner ? width - split : 0, nav_depth);
             memcpy(out + x * 4, &palette[index], 4);
             ++x;
         }

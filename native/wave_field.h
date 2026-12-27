@@ -47,7 +47,7 @@ static inline float wave_distance(PpWaveAxis x, PpWaveAxis y, float depth, float
 }
 
 static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, float scale, bool sheet,
-                                  uint32_t corner_width) {
+                                  uint32_t corner_width, float nav_depth) {
     // Reuse the mirrored axes with a half-turn on the second wave so
     // the two corners don't pulse in lockstep. Keep the header glow short.
     float strength = 1.f;
@@ -65,7 +65,9 @@ static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, floa
     float base = 3.f + 21.f * sky;
     // Stretch the light past the navigation, keeping the dot grid continuous.
     float lx = x.p > 155.f ? 155.f + .42f * (x.p - 155.f) : x.p;
-    if (lx > 280.f || y.p > 1.07f * extent + 36.f) return sheet ? 0 : (uint32_t)(base + .5f);
+    float dy = y.p - nav_depth;
+    bool nav = !sheet && !corner_width && x.p < 110.f && dy > -36.f && dy < 36.f;
+    if (!nav && (lx > 280.f || y.p > 1.07f * extent + 36.f)) return sheet ? 0 : (uint32_t)(base + .5f);
 
     // Sample separate pools of light on the displaced surface. Lighting
     // the same periodic wave that bends the rows would expose its stripes.
@@ -80,6 +82,17 @@ static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, floa
         + .67f * wave_hill((px - 18.f) / 96.f, (py - .75f) / .32f)
         + .56f * wave_hill((px - 127.f) / 73.f, (py - .55f) / .22f);
     light = wave_clamp(light * (.94f + .14f * b - .11f * c)) * strength;
+    // Light the existing mesh, including where it would normally fade to black.
+    // The crest follows the bend of the dots and falls off before the label.
+    float rim = 0.f;
+    if (nav) {
+        float bend = dy + z;
+        rim = .63f * wave_hill(x.p / 47.f, bend / 27.f)
+            + .55f * wave_hill(x.p / 110.f, bend / 20.f);
+        light += (1.f - light) * wave_clamp(rim);
+        base += 22.f * wave_hill(x.p / 105.f, dy / 31.f)
+            + 73.f * wave_hill(x.p / 46.f, dy / 30.f) / (1.f + .23f * x.p);
+    }
     base += 14.f * light;
     float tint = x.fade * (.18f * sky + .48f * light);
     uint32_t background = sheet ? WAVE_GLASS + (uint32_t)(WAVE_GLASS_RANGE * tint + .5f) : (uint32_t)(base + .5f);
@@ -105,7 +118,7 @@ static inline uint32_t wave_index(PpWaveAxis x, PpWaveAxis y, float extent, floa
     float dt = t - j + .06f * ((float)(seed >> 24) / 255.f - .5f);
     float du = (ds - dt) * diagonal, dv = (ds + dt) * diagonal;
     float distance_pt = pitch * wave_distance(x, y, depth, du, dv);
-    float energy = wave_clamp(light * (.75f + .32f * variation)) * y.fade * presence;
+    float energy = wave_clamp(light * (.75f + .32f * variation)) * wave_clamp(y.fade + .30f * rim) * presence;
     if (sheet) {
         // Widen the procedural point spread under the sheet instead of
         // blurring a second full-size texture. No foreground pixels enter it.

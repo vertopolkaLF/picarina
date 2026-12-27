@@ -36,6 +36,7 @@ priv fn action_icon(action: HotkeyAction) -> UiIcon {
 }
 
 const SHEET_GAP: f32 = 10.0
+const SIDEBAR_PAD: f32 = 9.0
 const SETTINGS_HEADER_HEIGHT: f32 = 57.0
 
 priv fn sidebar_width(width: f32) -> f32 {
@@ -221,6 +222,16 @@ fn settings_nav_order() -> Vec<SettingsTab> {
     [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
 }
 
+fn settings_nav_row_id(layout: ui.Id, tab: SettingsTab) -> ui.Id {
+    let tabs = settings_nav_order()
+    for i in 0u64..tabs.len() {
+        if tabs[i] == tab {
+            return layout.child("sidebar").child("nav").child("nav_$i").child("row")
+        }
+    }
+    ui.Id.none()
+}
+
 @derive(Copy)
 struct NavMetrics {
     width: f32
@@ -233,16 +244,26 @@ priv fn draw_nav_button(mut v: ui.View<Msg>, fx: view BtnFxState, icons: view Ic
     tab: SettingsTab, active: bool, nav: NavMetrics, lang: UiLang = .En) {
     let height = nav.height
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: height } }) { mut v =>
-        let (h, p, fill) = neon_interaction(mut v, fx, .SelectTab { tab })
+        let (h, _, fill) = neon_interaction(mut v, fx, .SelectTab { tab })
         let selected = ui.clamp01(v.spring("selected", if active { 1.0 } else { 0.0 }, TOKEN_UI))
-        let lit = std.num.max<f32>(selected, h)
-        // Fade one surface from a faint blue hover into the selected tab.
-        let strength = lerpf(0.24 * h + 0.12 * p, 1.0, selected)
-        if strength > 0.002 {
-            let fade = v.style(ui.Style { opacity: strength })
-            v.stack("active", ui.Box { w: .Fill, h: .Fill, style: fade }) { mut v =>
-                draw_pill_surface(mut v, pal_btn_primary(), nav.width - 2.0, height - 2.0, h, p, fill, selected > 0.002)
+        let lit = std.num.max<f32>(selected, 0.72 * h)
+        let size = ui.Size { w: nav.width, h: height }
+        let mid = height * 0.5
+        // Only the narrow rim lives on the tab. The moving dots belong to the backdrop.
+        if selected > 0.002 {
+            let edge = -SIDEBAR_PAD
+            v.canvas_static("selection", size) { mut c =>
+                paint_double_radial_glow(mut c, edge, mid, 7.0, height * 0.72, 0xF19AC3u32, 0.09 * selected, 0.28 * selected)
+                paint_radial_fan(mut c, edge, mid, 2.0, height * 0.56, 0xFFE0EBu32, selected, 1u64)
             }
+            v.decorative()
+        }
+        let hover = 0.14 * h + 0.20 * fill
+        if hover > 0.002 {
+            v.canvas_static("hover", size) { mut c =>
+                paint_double_radial_glow(mut c, nav.inset + 9.0, mid, 34.0, mid, 0xDE9EBEu32, 0.52 * hover, hover)
+            }
+            v.decorative()
         }
         let label_font = ui.Font.sized(13.0, if active { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
         let label = v.style(ui.Style {
@@ -319,8 +340,7 @@ priv fn draw_sidebar(state: view AppState, mut v: ui.View<Msg>) {
     })
 
     let width = sidebar_width(v.width())
-    // Measure the gap from the visible pill, inset one point inside its hit box.
-    let side_pad = SHEET_GAP - PILL_INSET
+    let side_pad = SIDEBAR_PAD
     let compact = width - 2.0 * side_pad < 150.0
     v.col(
         "sidebar",

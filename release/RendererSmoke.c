@@ -170,7 +170,7 @@ static bool smoke_wave(bool warp) {
     if (!g) return false;
     uint8_t *rgba = malloc(N), *bgra = malloc(N);
     bool ok = false;
-    PpWave wave = {1.0f, 64, 8, 1000};
+    PpWave wave = {1.0f, 64, 8, 1000, 0.f};
     ImageInst img = {.rect = {0,0,W,H}, .uv = {0,0,1,1}, .tint = ui_f16x4(1,1,1,1)};
     bool compute = !warp;
 #if !defined(PP_SMOKE_D3D11) && !__has_include("pp_wave_dxil.h")
@@ -193,6 +193,7 @@ static bool smoke_wave(bool warp) {
         for (int frame = 0; frame < 8; ++frame) {
             wave.scale = frame == 4 ? 1.25f : 1.0f;
             wave.sidebar = frame == 6 ? 48.f : 64.f;
+            wave.nav_y = frame % 2 ? 87.f : 42.f;
             wave.phase += 3701;
             REQUIRE(pp_gpu_image(g, slot, NULL, 0, W, H, &wave) == slot);
             REQUIRE(g->images[slot-1].pp_computed == compute);

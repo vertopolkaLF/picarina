@@ -70,18 +70,18 @@ fn check_gpu_frames() -> u8 needs { ui.WindowHost, Win32Sys } {
     let actual = ui.ImageId.none()
     let expected = ui.ImageId.none()
     for phase in [0u32, 80u32, 8123u32, 31999u32] {
-        if Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), px.w, px.h, 1.25, 163.0, SHEET_GAP, phase) == 0i32 { return 14u8 }
+        if Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), px.w, px.h, 1.25, 163.0, SHEET_GAP, phase, 87.0) == 0i32 { return 14u8 }
         expected = win.replace_image(expected, pixels.slice_u8(0u64, n), px.w.to_u64(), px.h.to_u64())
-        actual = ui.ImageId { raw: Win32Sys.upload_wave(win.host_handle(), actual.raw, px.w, px.h, 1.25, 163.0, SHEET_GAP, phase) }
+        actual = ui.ImageId { raw: Win32Sys.upload_wave(win.host_handle(), actual.raw, px.w, px.h, 1.25, 163.0, SHEET_GAP, phase, 87.0) }
         if !test_gpu_equal(mut win, [actual], [expected]) { return 15u8 }
     }
     // Before the next background tick a resize can stretch the previous
     // texture. Compare the filtered palette result with the full RGBA path.
     let small = ui.PixelSize { w: 557u32, h: 383u32 }
     let size = small.byte_len()
-    if Win32Sys.background(mut pixels.slice_u8_mut(0u64, size), small.w, small.h, 1.0, 135.0, SHEET_GAP, 4000u32) == 0i32 { return 14u8 }
+    if Win32Sys.background(mut pixels.slice_u8_mut(0u64, size), small.w, small.h, 1.0, 135.0, SHEET_GAP, 4000u32, 87.0) == 0i32 { return 14u8 }
     expected = win.replace_image(expected, pixels.slice_u8(0u64, size), small.w.to_u64(), small.h.to_u64())
-    actual = ui.ImageId { raw: Win32Sys.upload_wave(win.host_handle(), actual.raw, small.w, small.h, 1.0, 135.0, SHEET_GAP, 4000u32) }
+    actual = ui.ImageId { raw: Win32Sys.upload_wave(win.host_handle(), actual.raw, small.w, small.h, 1.0, 135.0, SHEET_GAP, 4000u32, 87.0) }
     if !test_gpu_equal(mut win, [actual], [expected], true) { return 17u8 }
     0u8
 }

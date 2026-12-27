@@ -70,12 +70,37 @@ test "settings backdrop fills the window without shifting either layout" {
         let .Some(bg) = scene.rect_of(root.child("backdrop")) else { assert false; return }
         let .Some(sheet) = scene.rect_of(root.child("layout").child("sheet")) else { assert false; return }
         assert bg.x == 0.0 && bg.y == 0.0 && bg.w == w && bg.h == 640.0
-        let active = root.child("layout").child("sidebar").child("nav").child("nav_0").child("active")
-        let .Some(pill) = scene.rect_of(active.child("pill_stage").child("pill")) else { assert false; return }
+        let active = root.child("layout").child("sidebar").child("nav").child("nav_0")
+        let .Some(tab) = scene.rect_of(active) else { assert false; return }
         assert sheet.x == sidebar_width(w) && sheet.y == 10.0
         assert bg.w - sheet.x - sheet.w == sheet.y
         assert bg.h - sheet.y - sheet.h == sheet.y
-        assert pill.x == sheet.y && sheet.x - pill.x - pill.w == sheet.y
+        assert tab.x == SIDEBAR_PAD && sheet.x - tab.x - tab.w == SIDEBAR_PAD
+        scene.close()
+    }
+}
+
+test "navigation lights moving points near the selected row without spilling into its neighbors" {
+    provide { Win32Sys } {
+        let n = 240u64 * 800u64 * 4u64
+        let normal = std.buf.filled<u8>(n, 0u8)
+        let selected = std.buf.filled<u8>(n, 0u8)
+        for phase in [0u32, 8000u32, 16000u32, 24000u32] {
+            assert Win32Sys.background(mut normal.slice_u8_mut(0u64, n), 240u32, 800u32, 1.25, 190.0, SHEET_GAP, phase, 0.0) == 1i32
+            assert Win32Sys.background(mut selected.slice_u8_mut(0u64, n), 240u32, 800u32, 1.25, 190.0, SHEET_GAP, phase, 87.0) == 1i32
+            let sparks = 0u64
+            for y in 40u64..180u64 {
+                for x in 0u64..240u64 {
+                    let offset = (y * 240u64 + x) * 4u64
+                    if y < 64u64 || y >= 154u64 || x >= 138u64 {
+                        assert normal.get(offset) == selected.get(offset)
+                    } else if selected.get(offset) > 110u8 {
+                        sparks += 1u64
+                    }
+                }
+            }
+            assert sparks > 12u64 && sparks < 400u64
+        }
     }
 }
 
@@ -85,7 +110,7 @@ test "colored wave fills the lower left and fades diagonally on both layouts" {
             let (h, side) = dims
             let n = 321u64 * h.to_u64() * 4u64
             let pixels = std.buf.filled<u8>(n, 0u8)
-            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 321u32, h, 1.25, side, SHEET_GAP, 0u32) == 1i32
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 321u32, h, 1.25, side, SHEET_GAP, 0u32, 0.0) == 1i32
             let pink = 0u64
             let violet = 0u64
             let right = 0u64
@@ -110,7 +135,7 @@ test "the moving surface leaves gaps between sparse highlights" {
         let n = 240u64 * 800u64 * 4u64
         let pixels = std.buf.filled<u8>(n, 0u8)
         for phase in [0u32, 8000u32, 16000u32, 24000u32] {
-            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 240u32, 800u32, 1.25, 190.0, SHEET_GAP, phase) == 1i32
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), 240u32, 800u32, 1.25, 190.0, SHEET_GAP, phase, 0.0) == 1i32
             // Count 12px squares of clear sky and of bright points within
             // the lower left field, excluding the footer and the sheet.
             let dark = 0u64
@@ -145,11 +170,11 @@ test "sheet softens both moving corners and keeps its center flat" {
         let h = 650u64
         let n = w * h * 4u64
         let pixels = std.buf.filled<u8>(n, 0u8)
-        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), w.to_u32(), h.to_u32(), 1.25, 190.0, SHEET_GAP, 0u32) == 0i32
+        assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n-1u64), w.to_u32(), h.to_u32(), 1.25, 190.0, SHEET_GAP, 0u32, 0.0) == 0i32
         for scale in [1.0f32, 1.25f32] {
             let first = std.buf.filled<u8>(n, 0u8)
-            assert Win32Sys.background(mut first.slice_u8_mut(0u64, n), w.to_u32(), h.to_u32(), scale, 190.0, SHEET_GAP, 0u32) == 1i32
-            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), w.to_u32(), h.to_u32(), scale, 190.0, SHEET_GAP, 7300u32) == 1i32
+            assert Win32Sys.background(mut first.slice_u8_mut(0u64, n), w.to_u32(), h.to_u32(), scale, 190.0, SHEET_GAP, 0u32, 0.0) == 1i32
+            assert Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), w.to_u32(), h.to_u32(), scale, 190.0, SHEET_GAP, 7300u32, 0.0) == 1i32
             let left = if scale == 1.0 { 192u64 } else { 240u64 }
             let center = (120u64 * w + 450u64) * 4u64
             for upper in [false, true] {
@@ -189,23 +214,23 @@ test "backdrop generator handles edge dimensions, wide fallback, and phase wrap"
             let (w, h) = dims
             let n = w.to_u64() * h.to_u64() * 4u64
             let px = std.buf.filled<u8>(n, 0u8)
-            assert Win32Sys.background(mut px.slice_u8_mut(0u64, n), w, h, 1.25, 190.0, SHEET_GAP, 1234u32) == 1i32
+            assert Win32Sys.background(mut px.slice_u8_mut(0u64, n), w, h, 1.25, 190.0, SHEET_GAP, 1234u32, 0.0) == 1i32
             assert px.get(3u64) == 255u8 && px.get(n - 1u64) == 255u8
         }
         // Invalid parameters are rejected.
         let small = std.buf.filled<u8>(64u64, 0u8)
-        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 0u32, 4u32, 1.0, 0.0, 0.0, 0u32) == 0i32
-        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 4u32, 4u32, 0.0, 0.0, 0.0, 0u32) == 0i32
-        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 4u32, 4u32, 33.0, 0.0, 0.0, 0u32) == 0i32
+        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 0u32, 4u32, 1.0, 0.0, 0.0, 0u32, 0.0) == 0i32
+        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 4u32, 4u32, 0.0, 0.0, 0.0, 0u32, 0.0) == 0i32
+        assert Win32Sys.background(mut small.slice_u8_mut(0u64, 64u64), 4u32, 4u32, 33.0, 0.0, 0.0, 0u32, 0.0) == 0i32
 
         // Phase wraps every 32000ms identically, and advances visibly across distinct phases.
         let n = 128u64 * 96u64 * 4u64
         let a = std.buf.filled<u8>(n, 0u8)
         let b = std.buf.filled<u8>(n, 0u8)
         let c = std.buf.filled<u8>(n, 0u8)
-        assert Win32Sys.background(mut a.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 0u32) == 1i32
-        assert Win32Sys.background(mut b.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 32000u32) == 1i32
-        assert Win32Sys.background(mut c.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 8000u32) == 1i32
+        assert Win32Sys.background(mut a.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 0u32, 0.0) == 1i32
+        assert Win32Sys.background(mut b.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 32000u32, 0.0) == 1i32
+        assert Win32Sys.background(mut c.slice_u8_mut(0u64, n), 128u32, 96u32, 1.0, 64.0, SHEET_GAP, 8000u32, 0.0) == 1i32
         let diff_ac = false
         for i in 0u64..n {
             assert a.get(i) == b.get(i)
@@ -260,6 +285,10 @@ test "backdrop pauses repeated generation when unfocused or reduced motion, stil
     // Reduced motion behaves identically: steady skip, render on resize or missing tex.
     assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 1i32, true, false) == (false, false)
     assert backdrop_should_render(bg, tex, 900u32, 640u32, 1.25, 1i32, true, false) == (true, false)
+    // A tab change redraws once even with animations disabled.
+    bg.nav_y = 87.0
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 1i32, true, false, false, 132.0) == (true, false)
+    assert backdrop_should_render(bg, tex, 1125u32, 800u32, 1.25, 1i32, true, false, false, 87.0) == (false, false)
 }
 
 test "hiding settings releases backdrop staging and texture state while preserving wave phase" {

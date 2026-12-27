@@ -10,6 +10,7 @@ struct SettingsBackdrop {
     width: u32 = 0u32
     height: u32 = 0u32
     scale: f32 = 0.0
+    nav_y: f32 = 0.0
     last_ms: u64 = 0u64
     phase_ms: u32 = 0u32
     scroll_target: f32 = 0.0
@@ -54,10 +55,11 @@ priv fn backdrop_should_render(
     focused: bool,
     scrolling: bool,
     pause_on_scroll: bool = BACKDROP_PAUSE_ON_SCROLL,
+    nav_y: f32 = 0.0,
 ) -> (bool, bool) {
     let resized = px_w != bg.width || px_h != bg.height || bg.scale != scale
     let advance = motion == 2i32 && focused && !(pause_on_scroll && scrolling)
-    (advance || resized || tex.raw == 0u32, advance)
+    (advance || resized || tex.raw == 0u32 || nav_y != bg.nav_y, advance)
 }
 
 priv fn backdrop_update_staging_retention(mut bg: SettingsBackdrop, motion: i32, focused: bool, rendered: bool) {
@@ -85,21 +87,22 @@ priv fn backdrop_clear_hidden(mut bg: SettingsBackdrop, mut state: AppState, mut
     bg.width = 0u32
     bg.height = 0u32
     bg.scale = 0.0
+    bg.nav_y = 0.0
     bg.last_ms = 0u64
     bg.has_tick = false
     bg.animating = false
 }
 
 fn upload_backdrop(mut bg: SettingsBackdrop, mut win: ui.Window, old: ui.ImageId,
-    px: ui.PixelSize, scale: f32, sidebar: f32) -> ui.ImageId needs { Win32Sys, ui.WindowHost } {
-    let direct = Win32Sys.upload_wave(win.host_handle(), old.raw, px.w, px.h, scale, sidebar, SHEET_GAP, bg.phase_ms)
+    px: ui.PixelSize, scale: f32, sidebar: f32, nav_y: f32 = 0.0) -> ui.ImageId needs { Win32Sys, ui.WindowHost } {
+    let direct = Win32Sys.upload_wave(win.host_handle(), old.raw, px.w, px.h, scale, sidebar, SHEET_GAP, bg.phase_ms, nav_y)
     if direct != 0u32 {
         backdrop_release_staging(mut bg)
         return ui.ImageId { raw: direct }
     }
     let n = px.byte_len()
     backdrop_resize_staging(mut bg, n)
-    if Win32Sys.background(mut bg.pixels.slice_u8_mut(0u64, n), px.w, px.h, scale, sidebar, SHEET_GAP, bg.phase_ms) == 0i32 {
+    if Win32Sys.background(mut bg.pixels.slice_u8_mut(0u64, n), px.w, px.h, scale, sidebar, SHEET_GAP, bg.phase_ms, nav_y) == 0i32 {
         return ui.ImageId.none()
     }
     win.replace_image(old, bg.pixels.slice_u8(0u64, n), px.w.to_u64(), px.h.to_u64())
@@ -138,11 +141,18 @@ fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Ru
     let changed = false
     if root is .Some(bounds) && bounds.w > 0.0 && px.w > 0u32 && px.h > 0u32 && px.byte_len() <= 67108864u64 {
         let scale = px.w.to_f32() / bounds.w
-        let (needs_render, advance) = backdrop_should_render(bg, state.background_tex, px.w, px.h, scale, motion, focused, scrolling)
         bg.animating = motion == 2i32 && focused
+        let row = settings_nav_row_id(ui.key("settings_root").child("layout"), state.active_tab)
+        let nav_y = match slot.session.scene.rect_of(row) {
+            .Some(rect) => rect.y + rect.h * 0.5
+            .None => 0.0
+        }
+        // Even a stationary or reduced-motion backdrop follows tab changes.
+        let (needs_render, advance) = backdrop_should_render(bg, state.background_tex, px.w, px.h, scale,
+            motion, focused, scrolling, BACKDROP_PAUSE_ON_SCROLL, nav_y)
         if needs_render {
             if advance { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
-            let tex = upload_backdrop(mut bg, mut slot.sh, state.background_tex, px, scale, sidebar_width(bounds.w))
+            let tex = upload_backdrop(mut bg, mut slot.sh, state.background_tex, px, scale, sidebar_width(bounds.w), nav_y)
             if tex.raw != 0u32 {
                 // Updating the same opaque texture leaves layout, text,
                 // hit-testing and accessibility unchanged. Re-submit the
@@ -155,6 +165,7 @@ fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Ru
                 bg.width = px.w
                 bg.height = px.h
                 bg.scale = scale
+                bg.nav_y = nav_y
                 changed = !reuse || slot.sh.present(mut slot.session.scene, .Paint, false) == 0u64
             }
             backdrop_update_staging_retention(mut bg, motion, focused, true)

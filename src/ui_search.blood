@@ -9,13 +9,7 @@ priv fn search_destination_id(v: view ui.View<Msg>, target: SearchTarget) -> ui.
         let parent = if v.decl.find(track) is .Some(_) { track } else { rail }
         return parent.child("choices").child("opt_$page")
     }
-    let tabs = settings_nav_order()
-    for i in 0u64..tabs.len() {
-        if tabs[i] == target.tab {
-            return layout.child("sidebar").child("nav").child("nav_$i").child("row")
-        }
-    }
-    ui.Id.none()
+    settings_nav_row_id(layout, target.tab)
 }
 
 // Tint the destination's own surface so scrolling, clipping and input stay with the row.
