@@ -447,6 +447,7 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction, lang: UiLang = .
 }
 
 fn update_capture_options(mut state: AppState, action: CaptureAction, mut cmds: ui.Cmds<Msg>) {
+    if action is .Page { .. } { state.search = SettingsSearch {} }
     commit_capture_input(mut state)
     if action is .New { .. } && (state.capture_options.data.flows.len() >= 257u64 || state.capture_options.data.next_id > 60000u64) {
         push_toast(mut state, tr_capture_other_workflow_limit_reached(state.lang), true)

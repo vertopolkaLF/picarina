@@ -264,7 +264,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let target = state.search.items[state.search.results[index]].target
             update_app(mut state, .SelectTab { tab: target.tab }, mut cmds)
             if target.page is .Some(page) { capture_page(mut state.capture_options, page) }
-            state.search_anchor = target.anchor
+            state.search.destination = .Some(target)
         }
         .SetSearchQuery { query } => {
             state.search_editor.text.set(query)

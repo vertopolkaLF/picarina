@@ -73,6 +73,10 @@ fn settings_wait_ms(state: view AppState, bg: view SettingsBackdrop, now_ns: u64
     if state.settings_visible && state.scrollbar is .Visible { until_ns } {
         deadline = std.num.min<u64>(deadline, until_ns)
     }
+    if state.settings_visible && state.search.until_ns != 0u64 {
+        let fade = state.search.until_ns - SEARCH_FADE_NS
+        deadline = std.num.min<u64>(deadline, std.num.max<u64>(fade, next_frame))
+    }
     if deadline <= now_ns { return 1u64 }
     (deadline - now_ns + 999_999u64) / 1_000_000u64
 }
@@ -728,7 +732,7 @@ fn reveal_ready_cards(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) nee
     }
 }
 
-fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost, Win32Sys } {
+fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, now_ns: u64) -> bool needs { ui.WindowHost, Win32Sys } {
     if !state.settings_visible { return false }
     let .Some(ix) = r.find_slot(.Settings) else { return false }
     let .Some(lw) = r.take_slot(ix) else { return false }
@@ -738,7 +742,8 @@ fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
     let vp_rect = lw.session.scene.rect_of(settings_content_vp_id())
     let body_rect = lw.session.scene.rect_of(settings_content_body_id())
     let changed = sync_capture_anchor(mut state.capture_options, lw.session.scene)
-    let reveal = search_scroll_offset(mut state, lw.session.scene)
+    let reveal = search_scroll_offset(mut state.search, lw.session.scene, now_ns)
+    if tick_search_highlight(mut state.search, now_ns) { changed = true }
     // Resizing or replacing a page can unmount the track without a drag-end event.
     if state.content_scroll_grab is .Some(_) && !lw.session.scene.is_dragging() {
         state.content_scroll_grab = .None
@@ -1295,7 +1300,6 @@ fn sync_settings_host(mut state: AppState, host: u64) {
         state.scrollbar = .Reveal
         state.capture_options.list.grab = .None
         state.search = SettingsSearch {}
-        state.search_anchor = .None
         state.search_editor = InputEditor { target: .Search }
         state.duration_editor.focused = false
         for i in 0u64..state.converter.editors.len() { state.converter.editors[i].focused = false }
@@ -1805,7 +1809,7 @@ fn run_ui(mut state: AppState, paint_id: u64) needs { Win32Sys, ui.WindowHost, s
             }
 
             let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
-            let scroll_dirty = sync_settings_layout(mut state, mut runner)
+            let scroll_dirty = sync_settings_layout(mut state, mut runner, now_ns)
             if tick_settings_scrollbar(mut state, now_ns) { runner.invalidate(.Settings) }
             if tick_capture_list(mut state.capture_options, now_ns) { runner.invalidate(.Settings) }
             let update_dirty = tick_updates(mut state)

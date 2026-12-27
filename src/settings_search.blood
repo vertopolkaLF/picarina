@@ -21,10 +21,12 @@ pub struct SettingsSearch {
     results: Vec<u64> = []
     selected: u64 = 0u64
     first: u64 = 0u64
+    destination: Option<SearchTarget> = .None
+    until_ns: u64 = 0u64
+    strength: f32 = 1.0
 }
 
 fn close_settings_search(mut state: AppState, mut cmds: ui.Cmds<Msg>) {
-    state.search_anchor = .None
     if state.search.open { cmds.focus(ui.Id.none()) }
     state.search = SettingsSearch {}
     state.search_editor = InputEditor { target: .Search }
@@ -32,13 +34,34 @@ fn close_settings_search(mut state: AppState, mut cmds: ui.Cmds<Msg>) {
 
 // Resolve the destination after the new tab has been laid out. Capture loads
 // its fields on demand, so its first frame may not contain the row yet.
-fn search_scroll_offset(mut state: AppState, scene: view ui.Scene<Msg>) -> Option<f32> {
-    let .Some(id) = state.search_anchor else { return .None }
+fn search_scroll_offset(mut s: SettingsSearch, scene: view ui.Scene<Msg>, now_ns: u64) -> Option<f32> {
+    let .Some(target) = s.destination else { return .None }
+    if s.until_ns != 0u64 { return .None }
+    let .Some(id) = target.anchor else {
+        s.until_ns = now_ns + SEARCH_HIGHLIGHT_NS
+        return .None
+    }
     let .Some(row) = scene.rect_of(id) else { return .None }
     let .Some(body) = scene.rect_of(settings_content_body_id()) else { return .None }
     let .Some(vp) = scene.rect_of(settings_content_vp_id()) else { return .None }
-    state.search_anchor = .None
+    s.until_ns = now_ns + SEARCH_HIGHLIGHT_NS
     .Some(row.y - body.y - std.num.max(12.0, (vp.h - row.h) * 0.5))
+}
+
+const SEARCH_HIGHLIGHT_NS: u64 = 2_000_000_000u64
+const SEARCH_FADE_NS: u64 = 350_000_000u64
+
+fn tick_search_highlight(mut s: SettingsSearch, now_ns: u64) -> bool {
+    if s.until_ns == 0u64 || now_ns < s.until_ns - SEARCH_FADE_NS { return false }
+    if now_ns >= s.until_ns {
+        s.destination = .None
+        s.until_ns = 0u64
+        return true
+    }
+    let strength = (s.until_ns - now_ns).to_f32() / SEARCH_FADE_NS.to_f32()
+    if strength == s.strength { return false }
+    s.strength = strength
+    true
 }
 
 const SEARCH_ROWS: u64 = 7u64
@@ -145,7 +168,7 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
         tr_settings_viewer_jxl_thumbnails_title, tr_settings_viewer_jxl_thumbnails_subtitle, tr_settings_search_jxl_thumbnails)
     index_setting(mut s, lang, .Viewer, viewer.child("row_pane"),
         tr_settings_viewer_preview_pane_title, tr_settings_viewer_preview_pane_subtitle, tr_settings_search_preview_pane)
-    add_search(mut s, lang, .General, body.child("sec_status"), tr_settings_general_banner_paste_png(lang))
+    add_search(mut s, lang, .General, body.child("sec_status").child("status_card"), tr_settings_general_banner_paste_png(lang))
 
     // Prefer the saved preset to the shortcut that pastes it.
     let library = body.child("sec_saved").child("library")

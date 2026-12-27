@@ -1,22 +1,76 @@
 namespace picarina
 
-fn draw_search_button(state: view AppState, mut v: ui.View<Msg>, width: f32) {
-    let compact = width < 150.0
-    let hover = v.hover_within(v.scope_id().child("search"))
-    let fill = v.style(ui.Style {
-        bg: .Some(c_rgb(if hover { COL_BORDER_STRONG } else { COL_CARD_DEEP }))
-        border: .Some(c_rgb(if hover { COL_TINT } else { COL_BORDER_STRONG }))
-        border_w: 1.0
-        corners: .Capsule
-    })
-    let label = v.style(ui.Style { font: font_medium(12.0), color: .Some(c_rgb(COL_TEXT_SECONDARY)), text_trim: .Cap })
-    let pad = ui.Insets { left: if compact { 13.0 } else { 15.0 }, right: 10.0, specified: true }
-    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, pad, gap: if compact { 7.0 } else { 10.0 }, style: fill }) { mut v =>
-        v.on_click(.OpenSearch)
-        draw_icon_tex(mut v, "icon", IconAtlas.get(state.icons, .Search, .Secondary), 18.0, 17.0)
-        v.text_box("label", tr_settings_search_title(state.lang), .Fill, .Hug, label)
-        draw_micro_keycap(mut v, "shortcut", "Ctrl+K")
+fn draw_search_button(state: view AppState, mut v: ui.View<Msg>, nav: NavMetrics) {
+    v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: nav.height } }) { mut v =>
+        let (h, p, _) = neon_interaction(mut v, state.btn_fx, .OpenSearch)
+        let lit = ui.clamp01(h + p * 0.4)
+        let face = v.style(ui.Style {
+            gradient: .Some(ui.Gradient {
+                from: mix_rgb(COL_CONTROL, 0x303E58u32, lit)
+                to: mix_rgb(COL_CARD, 0x202C43u32, lit)
+                vertical: true
+            })
+            border: .Some(mix_rgb(COL_BORDER_STRONG, COL_ACCENT, lit * 0.75))
+            border_w: 1.0
+            corners: .Capsule
+        })
+        v.stack("stage", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(PILL_INSET) }) { mut v =>
+            v.rect("face", ui.Box { w: .Fill, h: .Fill, style: face })
+        }
+        let label = v.style(ui.Style { font: font_medium(13.0), color: .Some(mix_rgb(COL_TEXT_SECONDARY, COL_TEXT, lit)), text_trim: .Cap })
+        let hint = v.style(ui.Style { font: font_micro(), color: .Some(mix_rgb(COL_TEXT_MUTED, COL_TINT, lit)), text_trim: .Cap })
+        v.row("row", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(nav.inset, 0.0), gap: nav.gap }) { mut v =>
+            draw_icon_crossfade(mut v, "icon", IconAtlas.get(state.icons, .Search, .Secondary), IconAtlas.get(state.icons, .Search, .Primary), lit, 18.0, 18.0)
+            v.text_box("label", tr_settings_search_title(state.lang), .Fill, .Hug, label)
+            v.text("shortcut", "Ctrl+K", hint)
+        }
     }
+}
+
+priv fn search_destination_id(v: view ui.View<Msg>, target: SearchTarget) -> ui.Id {
+    if target.anchor is .Some(id) { return id }
+    let layout = v.scope_id().child("layout")
+    if target.page is .Some(page) {
+        let rail = layout.child("sheet").child("capture_pages").child("sections")
+        let track = rail.child("viewport").child("offset").child("track")
+        let parent = if v.decl.find(track) is .Some(_) { track } else { rail }
+        return parent.child("choices").child("opt_$page")
+    }
+    let tabs = settings_nav_order()
+    for i in 0u64..tabs.len() {
+        if tabs[i] == target.tab {
+            return layout.child("sidebar").child("nav").child("nav_$i").child("row")
+        }
+    }
+    ui.Id.none()
+}
+
+// Tint the destination's own surface so scrolling, clipping and input stay with the row.
+fn draw_search_highlight(mut v: ui.View<Msg>, target: SearchTarget, strength: f32) {
+    if v.is_probe { return }
+    let id = search_destination_id(v, target)
+    let .Some(node) = v.decl.find(id) else { return }
+    let i = node.to_u64()
+    let base = v.decl.style_of(i)
+    let pill = target.anchor is .None
+    let style = base
+    if pill {
+        style.corners = .Capsule
+        style.border = .Some(c_rgb(COL_TINT, 0.9 * strength))
+        style.border_w = 1.0
+    } else if base.border is .Some(rim) {
+        style.border = .Some(mix_rgba(rim, c_rgb(COL_ACCENT), strength))
+    } else {
+        // Let the card clip the wash at its outer corners. Keep the contrast
+        // strongest by the icon and the background dark under secondary text.
+        style.gradient = .Some(ui.Gradient {
+            from: c_rgb(0x4384FFu32, 0.17 * strength)
+            to: c_rgb(0x4384FFu32, 0.045 * strength)
+            vertical: false
+        })
+    }
+    let slot = v.decl.intern_style(ui.engine.NO_SLOT, style)
+    v.decl.style[i] = slot
 }
 
 fn search_input_id() -> ui.Id {

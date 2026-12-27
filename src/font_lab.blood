@@ -237,7 +237,7 @@ pub fn font_lab() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, ui.Windo
         sync_card_windows(mut state, mut runner)
         let controls = sync_window_controls(mut state, mut runner)
         let assets = sync_window_assets(mut state, mut runner)
-        let layout = sync_settings_layout(mut state, mut runner)
+        let layout = sync_settings_layout(mut state, mut runner, now)
         if controls || assets || layout { runner.invalidate_all() }
     }
     0u8
