@@ -1,7 +1,135 @@
 {
+  "viewer.details.aperture": {
+    "en": "Aperture",
+    "ru": "Диафрагма"
+  },
+  "viewer.details.author": {
+    "en": "Author",
+    "ru": "Автор"
+  },
+  "viewer.details.bias": {
+    "en": "Exposure bias",
+    "ru": "Экспокоррекция"
+  },
+  "viewer.details.camera": {
+    "en": "Camera model",
+    "ru": "Модель камеры"
+  },
+  "viewer.details.copyright": {
+    "en": "Copyright",
+    "ru": "Авторские права"
+  },
+  "viewer.details.created": {
+    "en": "Created",
+    "ru": "Дата создания"
+  },
+  "viewer.details.depth": {
+    "en": "Bit depth",
+    "ru": "Глубина цвета"
+  },
+  "viewer.details.dimensions": {
+    "en": "Dimensions",
+    "ru": "Размеры"
+  },
+  "viewer.details.empty": {
+    "en": "No additional metadata",
+    "ru": "Других метаданных нет"
+  },
+  "viewer.details.exposure": {
+    "en": "Exposure time",
+    "ru": "Выдержка"
+  },
+  "viewer.details.filename": {
+    "en": "File name",
+    "ru": "Имя файла"
+  },
+  "viewer.details.flash": {
+    "en": "Flash",
+    "ru": "Вспышка"
+  },
+  "viewer.details.focal": {
+    "en": "Focal length",
+    "ru": "Фокусное расстояние"
+  },
+  "viewer.details.folder": {
+    "en": "Folder",
+    "ru": "Папка"
+  },
+  "viewer.details.format": {
+    "en": "Format",
+    "ru": "Формат"
+  },
+  "viewer.details.iso": {
+    "en": "ISO",
+    "ru": "ISO"
+  },
+  "viewer.details.lens": {
+    "en": "Lens",
+    "ru": "Объектив"
+  },
+  "viewer.details.loading": {
+    "en": "Reading metadata…",
+    "ru": "Чтение метаданных…"
+  },
+  "viewer.details.make": {
+    "en": "Camera brand",
+    "ru": "Марка камеры"
+  },
+  "viewer.details.modified": {
+    "en": "Modified",
+    "ru": "Дата изменения"
+  },
+  "viewer.details.resolution": {
+    "en": "Horizontal resolution",
+    "ru": "Разрешение по горизонтали"
+  },
+  "viewer.details.size": {
+    "en": "File size",
+    "ru": "Размер файла"
+  },
+  "viewer.details.software": {
+    "en": "Software",
+    "ru": "Программа"
+  },
+  "viewer.details.subject": {
+    "en": "Title",
+    "ru": "Название"
+  },
+  "viewer.details.tags": {
+    "en": "Tags",
+    "ru": "Метки"
+  },
+  "viewer.details.taken": {
+    "en": "Date taken",
+    "ru": "Дата съёмки"
+  },
+  "viewer.details.title": {
+    "en": "Image details",
+    "ru": "Сведения о фото"
+  },
   "viewer.error.open_image": {
     "en": "Could not open this image.",
     "ru": "Не удалось открыть это изображение."
+  },
+  "viewer.file.bad_name": {
+    "en": "Check the file name. A file with this name may already exist.",
+    "ru": "Проверьте имя файла. Возможно, такое имя уже занято."
+  },
+  "viewer.file.clipboard": {
+    "en": "Clipboard image",
+    "ru": "Изображение из буфера"
+  },
+  "viewer.file.confirm": {
+    "en": "Move this file to the Recycle Bin?",
+    "ru": "Переместить этот файл в корзину?"
+  },
+  "viewer.file.failed": {
+    "en": "Could not complete the file operation.",
+    "ru": "Не удалось выполнить операцию с файлом."
+  },
+  "viewer.file.removed": {
+    "en": "File removed",
+    "ru": "Файл удалён"
   },
   "viewer.gif.paused_resume": {
     "en": "Paused (Space to resume)",
@@ -135,6 +263,10 @@
     "en": "Average area",
     "ru": "Средний цвет"
   },
+  "viewer.menu.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
   "viewer.menu.close": {
     "en": "Close",
     "ru": "Закрыть"
@@ -143,13 +275,33 @@
     "en": "Contrast (WCAG)",
     "ru": "Контраст (WCAG)"
   },
+  "viewer.menu.copy_image": {
+    "en": "Copy image",
+    "ru": "Копировать изображение"
+  },
   "viewer.menu.edit_image": {
     "en": "Edit image",
     "ru": "Изменить"
   },
+  "viewer.menu.file": {
+    "en": "Copy file",
+    "ru": "Копировать файл"
+  },
+  "viewer.menu.hide": {
+    "en": "Hide controls",
+    "ru": "Скрыть панели"
+  },
   "viewer.menu.measure_gaps": {
     "en": "Measure gaps",
     "ru": "Замер отступов"
+  },
+  "viewer.menu.paste": {
+    "en": "Paste image",
+    "ru": "Вставить изображение"
+  },
+  "viewer.menu.path": {
+    "en": "Copy full path",
+    "ru": "Копировать полный путь"
   },
   "viewer.menu.pin_on_top": {
     "en": "Pin on top",
@@ -162,6 +314,26 @@
   "viewer.menu.read_qr": {
     "en": "Read QR codes",
     "ru": "Чтение QR"
+  },
+  "viewer.menu.recycle": {
+    "en": "Move to Recycle Bin",
+    "ru": "Переместить в корзину"
+  },
+  "viewer.menu.refresh": {
+    "en": "Refresh folder",
+    "ru": "Обновить папку"
+  },
+  "viewer.menu.rename": {
+    "en": "Rename",
+    "ru": "Переименовать"
+  },
+  "viewer.menu.reveal": {
+    "en": "Show in File Explorer",
+    "ru": "Показать в Проводнике"
+  },
+  "viewer.menu.show": {
+    "en": "Show controls",
+    "ru": "Показать панели"
   },
   "viewer.menu.text_color": {
     "en": "Text color",
@@ -179,6 +351,10 @@
     "en": "Copied",
     "ru": "Скопировано"
   },
+  "viewer.notice.failed": {
+    "en": "Action failed",
+    "ru": "Ошибка"
+  },
   "viewer.notice.format_not_saved": {
     "en": "Format not saved",
     "ru": "Формат не сохранён"
@@ -186,6 +362,14 @@
   "viewer.notice.launch_tool_failed": {
     "en": "Could not launch the selected tool",
     "ru": "Не удалось запустить инструмент"
+  },
+  "viewer.notice.no_clip": {
+    "en": "No image",
+    "ru": "Нет картинки"
+  },
+  "viewer.notice.no_images": {
+    "en": "No images",
+    "ru": "Нет снимков"
   },
   "viewer.notice.not_enough_memory": {
     "en": "Not enough memory",
@@ -262,6 +446,14 @@
   "viewer.tip.copy_color": {
     "en": "Copy color (Ctrl+C)",
     "ru": "Копировать цвет (Ctrl+C)"
+  },
+  "viewer.tip.copy_image": {
+    "en": "Copy image (Ctrl+Shift+C)",
+    "ru": "Копировать изображение (Ctrl+Shift+C)"
+  },
+  "viewer.tip.details": {
+    "en": "Image details (M)",
+    "ru": "Метаданные фото (M)"
   },
   "viewer.tip.edit_image": {
     "en": "Edit image (E)",

@@ -1516,6 +1516,13 @@ test "settings search opens from every tab, focuses input and navigates by keybo
     assert scene.slab.v.decl.style_of(jxl.to_u64()).gradient is .None
     assert scene.rect_of(card.child("row_jxl")) is .Some(_)
     assert !st.pending_viewer_defaults && !st.pending_explorer_toggle && st.pending_preview_toggle == 0i32
+    let .Some(offset) = search_scroll_offset(mut st.search, scene, 1_000_000_000u64) else { assert false; return }
+    assert offset > 0.0
+    let .Some(vp) = scene.rect_of(settings_content_vp_id()) else { assert false; return }
+    let .Some(body) = scene.rect_of(settings_content_body_id()) else { assert false; return }
+    st.content_viewport_h = vp.h
+    st.content_body_h = body.h
+    settings_input(mut scene, mut st, .Wheel { x: vp.x + 20.0, y: vp.y + 20.0, dy: offset, precise: true })
     settings_input(mut scene, mut st, .Activate { id: card.child("row_viewer").child("btn_viewer") })
     assert st.pending_viewer_defaults && !st.pending_explorer_toggle
     settings_input(mut scene, mut st, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
@@ -1673,11 +1680,47 @@ test "settings search destinations exist across all tabs and capture pages" {
     scene.close()
 }
 
+test "viewer sorting and navigation controls persist independently of Windows integration" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Viewer
+    st.lang = .Ru
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let card = settings_content_body_id().child("sec_browsing").child("browsing_card")
+    let row = card.child("row_sort")
+    let id = row.child("select")
+    let search = build_settings_search(st)
+    for query in ["дата съёмки", "file name"] {
+        filter_settings(mut search, query)
+        assert search.items[search.results[0]].target.anchor == .Some(row)
+    }
+    open_capture_list(mut scene, mut st, id)
+    settings_input(mut scene, mut st, .Key { key: .Down })
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.config.viewer.sort_by == .Taken && st.pending_config_save
+    capture_frame(mut scene, mut st, 300u64)
+    capture_frame(mut scene, mut st, 520u64)
+    let .Some(hit) = scene.rect_of(id) else { assert false; return }
+    let .Some(sub) = scene.rect_of(row.child("labels").child("sub")) else { assert false; return }
+    assert sub.x + sub.w <= hit.x && hit.x + hit.w <= 740.0
+    for key in ["descending", "wrap", "wheel_browse"] {
+        st.pending_config_save = false
+        settings_input(mut scene, mut st, .Activate { id: card.child("row_$key").child("sw_$key") })
+        assert st.pending_config_save
+    }
+    assert st.config.viewer.descending && st.config.viewer.wrap && st.config.viewer.wheel_browse
+    assert !st.pending_viewer_defaults && !st.pending_explorer_toggle && st.pending_preview_toggle == 0i32
+    assert !st.capture_options.pending_write && !st.pending_language
+    scene.close()
+}
+
 test "Explorer preview switches send separate requests" {
     let st = AppState.new(default_config())
     st.active_tab = .Viewer
     let sh = ui.FakeShell {}
-    let scene = ui.Scene.open<Msg>(1024u64, 900.0, 900.0)
+    let scene = ui.Scene.open<Msg>(2048u64, 900.0, 1620.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }

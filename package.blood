@@ -17,7 +17,7 @@ Package {
             lib_dirs: ["native"]
             c_sources: ["native/pp_win.c", "native/background.c", "native/viewer.c"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-Wall", "-Wextra"]
-            libs: ["user32", "shell32", "advapi32", "gdi32", "ole32", "oleaut32", "dwmapi", "uuid", "comdlg32", "comctl32", "crypt32", "windowscodecs"]
+            libs: ["user32", "shell32", "advapi32", "gdi32", "ole32", "oleaut32", "dwmapi", "uuid", "comdlg32", "comctl32", "crypt32", "windowscodecs", "propsys"]
         }
     }
 }

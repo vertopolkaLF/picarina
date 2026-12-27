@@ -10,6 +10,7 @@ typedef struct {
     wchar_t text[128];
     bool divider;
     UINT dpi;
+    int width;
 } BloodMenuRow;
 
 static inline int bm_px(const BloodMenuRow *row, int logical) {
@@ -44,7 +45,7 @@ static inline bool bm_draw(const BloodMenuRow *row, DRAWITEMSTRUCT *item) {
         const wchar_t *shortcut = row->text + wcslen(row->text) + 1;
         if (shortcut < row->text + ARRAYSIZE(row->text) && *shortcut) {
             bp_text(&paint, r, shortcut, secondary, bm_px(row, 13), false, DT_RIGHT);
-            r.right -= bm_px(row, 62);
+            r.right -= bm_px(row, row->width > 220 ? 96 : 62);
         }
         bp_text(&paint, r, row->text, disabled ? secondary : RGB(244,244,245), font, false, DT_LEFT);
     }
@@ -59,7 +60,7 @@ static LRESULT CALLBACK bm_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_
         if (addr >= id && addr-id < count*sizeof(BloodMenuRow) && (addr-id)%sizeof(BloodMenuRow) == 0) {
             const BloodMenuRow *row = (const BloodMenuRow *)addr;
             if (msg == WM_DRAWITEM) return bm_draw(row, draw);
-            measure->itemWidth = bm_px(row, 220);
+            measure->itemWidth = bm_px(row, row->width);
             measure->itemHeight = bm_px(row, row->divider ? 9 : 36);
             return TRUE;
         }
@@ -68,7 +69,7 @@ static LRESULT CALLBACK bm_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_
 }
 
 // Caller destroys this single-use menu immediately after tracking returns.
-static inline UINT blood_popup(HMENU menu, UINT flags, int x, int y, HWND owner) {
+static inline UINT blood_popup_width(HMENU menu, UINT flags, int x, int y, HWND owner, int width) {
     BloodMenuRow rows[24] = {0};
     int count = GetMenuItemCount(menu);
     if (count <= 0 || count > (int)ARRAYSIZE(rows)) return 0;
@@ -81,6 +82,7 @@ static inline UINT blood_popup(HMENU menu, UINT flags, int x, int y, HWND owner)
     for (int i=0; i<count; ++i) {
         BloodMenuRow *row = &rows[i];
         row->dpi = dpi ? dpi : 96;
+        row->width = width;
         MENUITEMINFOW item = {.cbSize=sizeof(item), .fMask=MIIM_FTYPE|MIIM_STRING,
             .dwTypeData=row->text, .cch=ARRAYSIZE(row->text)-1};
         if (!GetMenuItemInfoW(menu, i, TRUE, &item)) continue;
@@ -98,4 +100,8 @@ static inline UINT blood_popup(HMENU menu, UINT flags, int x, int y, HWND owner)
     SetMenuInfo(menu, &info);
     DeleteObject(bg);
     return command;
+}
+
+static inline UINT blood_popup(HMENU menu, UINT flags, int x, int y, HWND owner) {
+    return blood_popup_width(menu, flags, x, y, owner, 220);
 }

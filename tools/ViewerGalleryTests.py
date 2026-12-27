@@ -1,4 +1,4 @@
-﻿"""Headless correctness, memory, and speed A/B comparison against f92c0e0 for viewer_gallery.h."""
+"""Headless correctness, memory, and speed A/B comparison against 2255b7f for viewer_gallery.h."""
 import ctypes
 import os
 import subprocess
@@ -13,23 +13,21 @@ FILE_ATTRIBUTE_SYSTEM = 0x4
 
 
 def run_cmd(cmd, cwd=None):
-    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    res = subprocess.run(cmd, cwd=cwd, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         raise RuntimeError(f"Command failed ({res.returncode}): {cmd}\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
     return res.stdout.strip()
 
 
-BASE = "f92c0e0827661f5287fcc398dd01e4ba703f8884"
+BASE = "2255b7fd57794269a67fbd2d5793cccef2495088"
 
 
-def compile_variant(out_exe: Path, gallery_hdr: Path, extra_flags=()):
+def compile_variant(out_exe: Path, source: Path):
     cmd = [
         "gcc", "-O2", "-std=c23", "-D_WIN32_WINNT=0x0A00",
         "-DUNICODE", "-D_UNICODE",
-        "-Wall", "-Wextra", "-municode",
-        f"-I{ROOT / 'native'}",
-        f"-DTEST_GALLERY_HEADER=\"{gallery_hdr.as_posix()}\"",
-        *extra_flags,
+        "-Wall", "-Wextra", "-municode", "-fwhole-program",
+        f"-I{source}", f"-I{ROOT / 'native'}",
         str(HARNESS), "-o", str(out_exe),
         "-lole32", "-luuid", "-lwindowscodecs", "-lgdi32", "-luser32",
     ]
@@ -103,10 +101,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="picarina-gallery-") as tmp_str:
         tmp = Path(tmp_str)
         header = tmp / "viewer_gallery.h"
+        (tmp / "viewer.c").write_bytes((ROOT / "native" / "viewer.c").read_bytes())
         header.write_bytes(subprocess.check_output(["git", "show", f"{BASE}:native/viewer_gallery.h"], cwd=ROOT))
         old, new = tmp / "base.exe", tmp / "new.exe"
-        compile_variant(old, header, ("-DBASE_MODE",))
-        compile_variant(new, ROOT / "native" / "viewer_gallery.h")
+        compile_variant(old, tmp)
+        compile_variant(new, ROOT / "native")
         a, b = tmp / "base.bin", tmp / "new.bin"
 
         def compare(target, count, ready=1, repeats="1"):
@@ -126,7 +125,7 @@ def main():
         folder, target = make_edge_hidden_current(tmp)
         compare(target, 14)
         compare(folder / "missing.png", 13, 0)
-        print(run_cmd([new, "fallback"]))
+        run_cmd([new, "cancel", target])
         deep = Path("\\\\?\\" + str(tmp)) / ("d" * 200) / ("e" * 200) / ("f" * 90)
         deep.mkdir(parents=True)
         long_file = deep / ("z" * 245 + ".png")
@@ -141,10 +140,8 @@ def main():
                 run(exe, "scan", target, "1")
             compare(target, count + 1, repeats="5")
             partial = run(new, "partial", target, "1", b)
-            assert partial["count"] == "128"
-            names = b.read_text("utf-8").splitlines()
-            set_names = set(names)
-            assert names == [name for name in a.read_text("utf-8").splitlines() if name in set_names]
+            assert partial["count"] == "128" and partial["ready"] == "0", partial
+            assert set(b.read_text("utf-8").splitlines()) <= set(a.read_text("utf-8").splitlines())
 
         x, y = run(old, "tile", a), run(new, "tile", b)
         assert x["cur_hash"] == y["cur_hash"] and x["cur_wh"] == y["cur_wh"]

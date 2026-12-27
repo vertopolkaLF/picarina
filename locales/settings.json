@@ -883,6 +883,50 @@
     "en": "Search",
     "ru": "Поиск"
   },
+  "settings.search.viewer_actual_size": {
+    "en": "zoom fit window actual pixels original size",
+    "ru": "масштаб вписать в окно реальный размер пиксели"
+  },
+  "settings.search.viewer_descending": {
+    "en": "order ascending descending newest oldest first",
+    "ru": "порядок по возрастанию убыванию сначала новые старые"
+  },
+  "settings.search.viewer_explorer_order": {
+    "en": "sort explorer folder order",
+    "ru": "сортировка порядок проводник папка"
+  },
+  "settings.search.viewer_fullscreen": {
+    "en": "start window windowed fullscreen",
+    "ru": "запуск окно оконный полноэкранный режим"
+  },
+  "settings.search.viewer_hide_controls": {
+    "en": "distraction free fullscreen toolbar filmstrip",
+    "ru": "скрыть интерфейс миниатюры панель лента"
+  },
+  "settings.search.viewer_keep_zoom": {
+    "en": "remember pan zoom compare images",
+    "ru": "запомнить увеличение сдвиг сравнение фото"
+  },
+  "settings.search.viewer_preload": {
+    "en": "preload cache speed nearby photos",
+    "ru": "предзагрузка кэш кеш быстро листать"
+  },
+  "settings.search.viewer_sort": {
+    "en": "sort photos file name date taken modified created size EXIF",
+    "ru": "сортировка фотографий имя файла дата съёмки изменения создания размер EXIF"
+  },
+  "settings.search.viewer_watch_folder": {
+    "en": "file watcher monitor refresh reload",
+    "ru": "обновить автоматически отслеживание изменения"
+  },
+  "settings.search.viewer_wheel_browse": {
+    "en": "wheel scroll switch next previous zoom",
+    "ru": "прокрутка колесо мышь листать масштаб"
+  },
+  "settings.search.viewer_wrap": {
+    "en": "loop wrap around repeat navigation",
+    "ru": "зациклить повтор папка листание"
+  },
   "settings.sidebar.quit": {
     "en": "Quit",
     "ru": "Выход"
@@ -955,6 +999,26 @@
     "en": "Tray icon",
     "ru": "Значок в трее"
   },
+  "settings.viewer.actual_size.subtitle": {
+    "en": "Show large images at their original size.",
+    "ru": "Показывать крупные снимки без уменьшения."
+  },
+  "settings.viewer.actual_size.title": {
+    "en": "Open at 100%",
+    "ru": "Открывать в масштабе 100%"
+  },
+  "settings.viewer.ascending.date": {
+    "en": "Oldest first.",
+    "ru": "Сначала старые снимки."
+  },
+  "settings.viewer.ascending.name": {
+    "en": "Names in alphabetical order.",
+    "ru": "Имена в алфавитном порядке."
+  },
+  "settings.viewer.ascending.size": {
+    "en": "Smallest files first.",
+    "ru": "Сначала маленькие файлы."
+  },
   "settings.viewer.default_viewer.button": {
     "en": "Choose defaults",
     "ru": "Выбрать форматы"
@@ -967,6 +1031,46 @@
     "en": "Default image viewer",
     "ru": "Просмотрщик изображений по умолчанию"
   },
+  "settings.viewer.descending.name": {
+    "en": "Names in reverse alphabetical order.",
+    "ru": "Имена в обратном алфавитном порядке."
+  },
+  "settings.viewer.descending.size": {
+    "en": "Largest files first.",
+    "ru": "Сначала большие файлы."
+  },
+  "settings.viewer.descending.subtitle": {
+    "en": "Newest first.",
+    "ru": "Сначала новые снимки."
+  },
+  "settings.viewer.descending.title": {
+    "en": "Descending order",
+    "ru": "По убыванию"
+  },
+  "settings.viewer.explorer_order.subtitle": {
+    "en": "Use the order above if the folder is not open.",
+    "ru": "Если папка закрыта, действует сортировка выше."
+  },
+  "settings.viewer.explorer_order.title": {
+    "en": "Use File Explorer order",
+    "ru": "Как в Проводнике"
+  },
+  "settings.viewer.fullscreen.subtitle": {
+    "en": "Press F11 to switch modes.",
+    "ru": "Нажмите F11, чтобы сменить режим."
+  },
+  "settings.viewer.fullscreen.title": {
+    "en": "Open full screen",
+    "ru": "Открывать на весь экран"
+  },
+  "settings.viewer.hide_controls.subtitle": {
+    "en": "Press H to show or hide the controls.",
+    "ru": "Нажмите H, чтобы показать или скрыть панели."
+  },
+  "settings.viewer.hide_controls.title": {
+    "en": "Start with controls hidden",
+    "ru": "Скрывать панели при открытии"
+  },
   "settings.viewer.jxl_thumbnails.subtitle": {
     "en": "Show JXL images in File Explorer.",
     "ru": "Показывать изображения JXL в Проводнике."
@@ -974,6 +1078,22 @@
   "settings.viewer.jxl_thumbnails.title": {
     "en": "JPEG XL thumbnails",
     "ru": "Эскизы JPEG XL"
+  },
+  "settings.viewer.keep_zoom.subtitle": {
+    "en": "Compare the same detail across shots.",
+    "ru": "Сравнивайте одну деталь на разных снимках."
+  },
+  "settings.viewer.keep_zoom.title": {
+    "en": "Keep zoom and position",
+    "ru": "Сохранять масштаб и позицию"
+  },
+  "settings.viewer.preload.subtitle": {
+    "en": "Keep up to two nearby photos in memory.",
+    "ru": "Хранить в памяти до двух соседних снимков."
+  },
+  "settings.viewer.preload.title": {
+    "en": "Preload nearby photos",
+    "ru": "Загружать соседние снимки заранее"
   },
   "settings.viewer.preview_pane.subtitle": {
     "en": "Preview SVG and JXL files with Alt+P.",
@@ -983,9 +1103,49 @@
     "en": "File Explorer preview pane",
     "ru": "Область просмотра Проводника"
   },
+  "settings.viewer.section.browsing": {
+    "en": "Browsing",
+    "ru": "Листание"
+  },
+  "settings.viewer.section.display": {
+    "en": "Display",
+    "ru": "Отображение"
+  },
   "settings.viewer.section.windows_integration": {
     "en": "Windows integration",
     "ru": "Интеграция с Windows"
+  },
+  "settings.viewer.sort.created": {
+    "en": "Date created",
+    "ru": "Дата создания"
+  },
+  "settings.viewer.sort.fallback": {
+    "en": "No date? Use date modified.",
+    "ru": "Без EXIF — дата изменения."
+  },
+  "settings.viewer.sort.modified": {
+    "en": "Date modified",
+    "ru": "Дата изменения"
+  },
+  "settings.viewer.sort.name": {
+    "en": "File name",
+    "ru": "Имя файла"
+  },
+  "settings.viewer.sort.size": {
+    "en": "File size",
+    "ru": "Размер файла"
+  },
+  "settings.viewer.sort.subtitle": {
+    "en": "Order in the filmstrip.",
+    "ru": "Порядок в ленте."
+  },
+  "settings.viewer.sort.taken": {
+    "en": "Date taken",
+    "ru": "Дата съёмки"
+  },
+  "settings.viewer.sort.title": {
+    "en": "Sort by",
+    "ru": "Сортировка"
   },
   "settings.viewer.svg_thumbnails.subtitle": {
     "en": "Show vector images in File Explorer.",
@@ -994,5 +1154,33 @@
   "settings.viewer.svg_thumbnails.title": {
     "en": "SVG thumbnails",
     "ru": "Эскизы SVG"
+  },
+  "settings.viewer.watch_folder.subtitle": {
+    "en": "Follow new, changed and removed images.",
+    "ru": "Следить за изменениями файлов в папке."
+  },
+  "settings.viewer.watch_folder.title": {
+    "en": "Refresh folder automatically",
+    "ru": "Автообновление папки"
+  },
+  "settings.viewer.wheel_browse.subtitle": {
+    "en": "Scroll to browse. Hold Ctrl to zoom.",
+    "ru": "Колёсико листает, а с Ctrl меняет масштаб."
+  },
+  "settings.viewer.wheel_browse.title": {
+    "en": "Browse with the mouse wheel",
+    "ru": "Листать колёсиком мыши"
+  },
+  "settings.viewer.wheel_browse.zoom": {
+    "en": "Scroll over an image to zoom.",
+    "ru": "Колёсико меняет масштаб снимка."
+  },
+  "settings.viewer.wrap.subtitle": {
+    "en": "Continue from the last image to the first.",
+    "ru": "После последнего снимка откроется первый."
+  },
+  "settings.viewer.wrap.title": {
+    "en": "Loop through folder",
+    "ru": "Листать по кругу"
   }
 }

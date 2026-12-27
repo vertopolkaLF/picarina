@@ -86,6 +86,30 @@ fn normalize_tray_actions(actions: TrayActions) -> TrayActions {
     result
 }
 
+@derive(Copy, Eq, Show, std.Json)
+pub enum ViewerSort {
+    Modified
+    Taken
+    Created
+    Name
+    Size
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct ViewerOptions {
+    pub sort_by: ViewerSort = .Modified
+    pub descending: bool = false
+    pub wrap: bool = false
+    pub wheel_browse: bool = false
+    pub fullscreen: bool = true
+    pub actual_size: bool = false
+    pub keep_zoom: bool = false
+    pub explorer_order: bool = false
+    pub watch_folder: bool = true
+    pub preload: bool = true
+    pub hide_controls: bool = false
+}
+
 @derive(Eq, Show, std.Json)
 pub struct AppConfig {
     pub language: str = "en"
@@ -94,6 +118,7 @@ pub struct AppConfig {
     pub launch_with_windows: bool = true
     pub background_chooser: bool = true
     pub card_duration_secs: u32 = 3u32
+    pub viewer: ViewerOptions = ViewerOptions {}
     pub tray_actions: TrayActions = TrayActions {}
     pub ui_scale_milli: u32 = 1000u32
     pub menu_formats: u32 = 511u32
@@ -143,6 +168,7 @@ pub fn clone_config(cfg: view AppConfig) -> AppConfig {
         schema_version: cfg.schema_version
         auto_update: cfg.auto_update
         background_chooser: cfg.background_chooser
+        viewer: cfg.viewer
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: cfg.card_duration_secs
         tray_actions: cfg.tray_actions
@@ -219,6 +245,7 @@ pub fn normalize_config(move cfg: AppConfig) -> AppConfig {
         schema_version: 1u32
         auto_update: cfg.auto_update
         background_chooser: cfg.background_chooser
+        viewer: cfg.viewer
         launch_with_windows: cfg.launch_with_windows
         card_duration_secs: dur
         tray_actions: normalize_tray_actions(cfg.tray_actions)
@@ -468,11 +495,13 @@ fn resolve_language(value: str, system_ru: bool) -> UiLang {
 
 // Fast paths must never migrate or save the user's profile.
 @derive(std.Json)
-struct LanguagePreference { language: str = "en" }
+struct StartupPreferences {
+    language: str = "en"
+    viewer: ViewerOptions = ViewerOptions {}
+}
 
-fn read_language(path: str) -> str needs { std.sys.Fs } {
-    let bytes = try { std.sys.Fs.read(path)? } catch { _ => return "en" }
-    let text = try { std.text.from_utf8_slice(bytes.view_of())? } catch { _ => return "en" }
-    let pref = try { std.json.decode<LanguagePreference>(text)? } catch { _ => return "en" }
-    normalized_language(pref.language)
+fn read_startup_preferences(path: str) -> StartupPreferences needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { _ => return StartupPreferences {} }
+    let text = try { std.text.from_utf8_slice(bytes.view_of())? } catch { _ => return StartupPreferences {} }
+    try { std.json.decode<StartupPreferences>(text)? } catch { _ => StartupPreferences {} }
 }

@@ -95,135 +95,19 @@ static void reset_alloc_stats(void) {
     g_alloc_count = g_live_bytes = g_peak_bytes = 0;
 }
 
-// Minimal viewer stubs required by viewer_gallery.h (matching native/viewer.c types).
-#define CANVAS RGB(20, 20, 23)
-#define MAX_PIXELS (64u * 1024u * 1024u)
-
-typedef struct {
-    uint32_t deep, floating, card, rim, key_rim, text, secondary, muted, accent, tint;
-} NativePalette;
-
-static NativePalette viewer_theme = {
-    0x141417, 0x1c1c21, 0x24242b, 0x33333c, 0x44444e,
-    0xf0f0f5, 0xc0c0ca, 0x808090, 0x78a8ff, 0xa8c8ff
-};
-
-static inline COLORREF native_color(uint32_t rgb) {
-    return RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-}
-
-typedef struct {
-    wchar_t format[20], dimensions[40], size[32], ratio[24];
-    const wchar_t *ocr, *playback;
-    bool transparent;
-    UINT dpi;
-    HFONT font, strong;
-} StatusBar;
-
-typedef enum { BROWSE } InspectMode;
-typedef struct { InspectMode mode; } Inspector;
-typedef struct { bool active; } Pin;
-typedef struct { bool sampled; const wchar_t *notice; } Toolbar;
-struct Gif { int dummy; };
-
-typedef struct {
-    UINT w, h;
-    BYTE *pixels;
-    BYTE *source;
-    UINT *blocks;
-    struct Gif *gif;
-    bool owned;
-    const wchar_t *title;
-    double scale, dx, dy;
-    StatusBar bar;
-    Toolbar tools;
-    Inspector inspect;
-    Pin pin;
-} Picture;
-
-typedef struct {
-    RECT bounds;
-    int width, height;
-    BYTE *data;
-    size_t length;
-} BloodItem;
-
-typedef struct {
-    RECT bounds;
-} BloodPaint;
-
-static int g_folder_ready_count = 0;
-static int g_image_ready_count = 0;
-
-static LRESULT stub_send_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    (void)hwnd; (void)wp; (void)lp;
-    if (msg == WM_APP + 201) ++g_folder_ready_count;
-    else if (msg == WM_APP + 202) ++g_image_ready_count;
-    return 0;
-}
-
-static int dp(const Picture *pic, int v) { return MulDiv(v, pic->bar.dpi ? (int)pic->bar.dpi : 96, 96); }
-static int viewer_font_px(UINT dpi, bool bold) { int u = MulDiv(8, dpi ? (int)dpi : 96, 96); return MulDiv(bold ? 26 : 25, u, 16); }
-static RECT image_area(HWND hwnd, const Picture *pic) { (void)hwnd; (void)pic; return (RECT){0, 46, 1280, 600}; }
-static void viewer_redraw(HWND hwnd, Picture *pic, const RECT *area) { (void)hwnd; (void)pic; (void)area; }
-static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) { (void)pic; (void)path; (void)title; }
-static void free_gif(struct Gif *g) { free(g); }
-static void start_gif(HWND hwnd, Picture *pic) { (void)hwnd; (void)pic; }
-static void schedule_ocr(HWND hwnd, Picture *pic) { (void)hwnd; (void)pic; }
-static void toolbar_layout(HWND hwnd, Picture *pic) { (void)hwnd; (void)pic; }
-static void toolbar_notice(HWND hwnd, Picture *pic, const wchar_t *msg) { (void)hwnd; (void)pic; (void)msg; }
-static void toggle_pin(HWND hwnd, Picture *pic) { (void)hwnd; (void)pic; }
-static void inspect_mode(HWND hwnd, Picture *pic, InspectMode mode) { (void)hwnd; (void)pic; (void)mode; }
-static void sample_at(HWND hwnd, Picture *pic, POINT pt) { (void)hwnd; (void)pic; (void)pt; }
-static int pp_ui_lang(void) { return 0; }
-static const wchar_t *tr_viewer_notice_cannot_open_image(int lang) { (void)lang; return L"Cannot open"; }
-static IWICImagingFactory *open_imaging(void) { return NULL; }
-static void close_imaging(IWICImagingFactory *f) { (void)f; }
-static int decode_wic(IWICImagingFactory *f, const wchar_t *path, Picture *pic, bool thumb) {
-    (void)f; (void)path; (void)pic; (void)thumb; return -1;
-}
-static bool prepare_image(Picture *pic, const BYTE *rgba, bool keep, BYTE *spare) {
-    (void)pic; (void)rgba; (void)keep; (void)spare; return true;
-}
-static bool prepare_pixels(Picture *pic, bool rgba) { (void)pic; (void)rgba; return true; }
-static void bp_begin(BloodPaint *ui, RECT r, COLORREF c) { (void)c; ui->bounds = r; }
-static void bp_rect(BloodPaint *ui, RECT r, COLORREF c, int rad) { (void)ui; (void)r; (void)c; (void)rad; }
-static void bp_text(BloodPaint *ui, RECT r, const wchar_t *t, COLORREF c, int px, bool b, UINT f) {
-    (void)ui; (void)r; (void)t; (void)c; (void)px; (void)b; (void)f;
-}
-static void bp_image(BloodPaint *ui, RECT r, const BYTE *p, int w, int h) {
-    (void)ui; (void)r; (void)p; (void)w; (void)h;
-}
-static BloodItem *bp_add(BloodPaint *ui, int kind, RECT r, int x, int w, int h, size_t len) {
-    (void)ui; (void)kind; (void)r; (void)x; (void)w; (void)h; (void)len; return NULL;
-}
-static bool bp_finish(BloodPaint *ui, HDC dc) { (void)ui; (void)dc; return true; }
-static const int icon_left_fill = 0, icon_right_fill = 1;
-static void paint_mask(BloodPaint *ui, int icon, int x, int y, int sz, COLORREF c) {
-    (void)ui; (void)icon; (void)x; (void)y; (void)sz; (void)c;
-}
-enum { gif_timer = 1 };
-
-// Route gallery allocations through the tracker and SendMessageW through the headless stub.
+// Compile the real viewer declarations and folder scanner together. The
+// harness never starts the viewer thread or opens an Explorer window.
 #define malloc(n)      tracked_malloc(n)
 #define calloc(c, s)   tracked_calloc(c, s)
 #define realloc(p, n)  tracked_realloc(p, n)
 #define free(p)        tracked_free(p)
 #define _wcsdup(s)     tracked_wcsdup(s)
-#define SendMessageW   stub_send_message
-#include TEST_GALLERY_HEADER
+#include "viewer.c"
 #undef malloc
 #undef calloc
 #undef realloc
 #undef free
 #undef _wcsdup
-#undef SendMessageW
-
-#ifdef BASE_MODE
-static const wchar_t *entry_name_at(int i) { return file_title(gallery.files[i].path); }
-#else
-static const wchar_t *entry_name_at(int i) { return gallery_name(i); }
-#endif
 
 static double now_ms(void) {
     static LARGE_INTEGER freq;
@@ -233,10 +117,10 @@ static double now_ms(void) {
     return (double)c.QuadPart * 1000.0 / (double)freq.QuadPart;
 }
 
-static uint64_t fnv1a_names(void) {
+static uint64_t fnv1a_names(const FolderScan *scan) {
     uint64_t h = 14695981039346656037ull;
-    for (int i = 0; i < gallery.count; ++i) {
-        const wchar_t *s = entry_name_at(i);
+    for (int i = 0; i < scan->count; ++i) {
+        const wchar_t *s = file_title(scan->files[i].path);
         for (; *s; ++s) {
             h ^= (uint64_t)(uint16_t)*s;
             h *= 1099511628211ull;
@@ -247,11 +131,11 @@ static uint64_t fnv1a_names(void) {
     return h;
 }
 
-static void dump_names(const wchar_t *out_path) {
+static void dump_names(const FolderScan *scan, const wchar_t *out_path) {
     FILE *f = _wfopen(out_path, L"wb");
     if (!f) return;
-    for (int i = 0; i < gallery.count; ++i) {
-        const wchar_t *s = entry_name_at(i);
+    for (int i = 0; i < scan->count; ++i) {
+        const wchar_t *s = file_title(scan->files[i].path);
         char utf8[1024];
         int n = WideCharToMultiByte(CP_UTF8, 0, s, -1, utf8, (int)sizeof(utf8), NULL, NULL);
         if (n > 1) {
@@ -262,44 +146,36 @@ static void dump_names(const wchar_t *out_path) {
     fclose(f);
 }
 
-static void reset_gallery_state(void) {
-    g_track_allocs = true;
-    pp_win_gallery_close();
-    memset(&gallery, 0, sizeof(gallery));
-    g_track_allocs = false;
-}
-
 static int cmd_scan(const wchar_t *target_file, int repeats, const wchar_t *dump_path) {
     double best_ms = 1e9, sum_ms = 0;
-    int final_count = 0, final_initial = -1;
+    int final_count = 0, final_initial = -1, ready = 0;
     uint64_t final_hash = 0;
     size_t peak_b = 0, live_b = 0, allocs = 0;
 
     for (int r = 0; r < repeats; ++r) {
         reset_alloc_stats();
-        g_folder_ready_count = 0;
         g_track_allocs = true;
-        if (!pp_win_gallery_init()) return 2;
-        gallery.path = tracked_wcsdup(target_file);
-        if (!gallery.path) return 2;
-        gallery.hwnd = (HWND)(intptr_t)1;
-
+        FolderScan *scan = tracked_calloc(1, sizeof(*scan));
+        if (!scan) return 2;
+        scan->path = tracked_wcsdup(target_file);
+        scan->index = -1;
+        if (!scan->path) return 2;
         double t0 = now_ms();
-        scan_folder();
+        scan_folder(NULL, scan);
         double dt = now_ms() - t0;
-
-        g_track_allocs = false;
+        if (fail_growth ? scan->ok : !scan->ok) return 4;
         if (dt < best_ms) best_ms = dt;
         sum_ms += dt;
-        final_count = gallery.count;
-        final_initial = gallery.initial;
-        final_hash = fnv1a_names();
+        final_count = scan->count;
+        final_initial = scan->index;
+        ready = scan->ok && scan->index >= 0;
+        final_hash = fnv1a_names(scan);
         peak_b = g_peak_bytes;
         live_b = g_live_bytes;
         allocs = g_alloc_count;
-        if (r == 0 && dump_path && *dump_path) dump_names(dump_path);
-
-        reset_gallery_state();
+        if (r == 0 && dump_path && *dump_path) dump_names(scan, dump_path);
+        free_scan(scan);
+        g_track_allocs = false;
         if (g_live_bytes != 0) {
             fprintf(stderr, "LEAK: %zu bytes remained live after close!\n", g_live_bytes);
             return 3;
@@ -308,7 +184,7 @@ static int cmd_scan(const wchar_t *target_file, int repeats, const wchar_t *dump
 
     printf("SCAN count=%d initial=%d ready=%d hash=%016llx best_ms=%.3f avg_ms=%.3f "
            "live_bytes=%zu peak_bytes=%zu allocs=%zu \n",
-           final_count, final_initial, g_folder_ready_count, (unsigned long long)final_hash,
+           final_count, final_initial, ready, (unsigned long long)final_hash,
            best_ms, sum_ms / repeats, live_b, peak_b, allocs);
     return 0;
 }
@@ -370,95 +246,18 @@ static int cmd_tile(const wchar_t *dump_path) {
     return 0;
 }
 
-#ifndef BASE_MODE
-// Verify bounded-memory sort key fallback produces identical order to direct CompareStringEx.
-static int cmd_fallback(void) {
-    // Build synthetic 3000 equal-timestamp entries with long shared prefixes to exhaust the key budget.
-    const int N = 3000;
-    gallery.files = calloc((size_t)N, sizeof(GalleryFile));
-    size_t cap = (size_t)N * 140;
-    gallery.names = malloc(cap * sizeof(wchar_t));
-    if (!gallery.files || !gallery.names) return 2;
-    size_t pos = 0;
-    for (int i = 0; i < N; ++i) {
-        wchar_t buf[160];
-        int k = (i * 7919 + 13) % (N / 2);
-        int len = swprintf(buf, ARRAYSIZE(buf),
-            L"long_shared_prefix_exceeding_the_key_budget_%04d_\u0424\u043e\u0442\u043e.png", k);
-        if (len < 0 || pos + len + 1 > cap) return 2;
-        wmemcpy(gallery.names + pos, buf, (size_t)len + 1);
-        gallery.files[i] = (GalleryFile){{1700000000ull}, (uint32_t)pos, (uint16_t)len, 0};
-        pos += (size_t)len + 1;
-    }
-    gallery.count = N;
-
-    GalleryFile *ref = malloc((size_t)N * sizeof(GalleryFile));
-    if (!ref) return 2;
-    memcpy(ref, gallery.files, (size_t)N * sizeof(GalleryFile));
-    qsort(ref, N, sizeof(*ref), compare_names);
-    sort_gallery_files();
-    for (int i = 0; i < N; ++i) {
-        if (gallery.files[i].modified != 1700000000ull || wcscmp(gallery.names + gallery.files[i].name_offset, gallery.names + ref[i].name_offset) != 0) {
-            fprintf(stderr, "FALLBACK MISMATCH at %d\n", i);
-            free(ref);
-            pp_win_gallery_close();
-            return 3;
-        }
-    }
-    free(ref);
-    pp_win_gallery_close();
-
-    // Verify long-path (>512 wchars) heap fallback in gallery_full_path and early stop handling.
-    reset_alloc_stats();
-    g_track_allocs = true;
-    if (!pp_win_gallery_init()) return 4;
-    size_t dir_len = 540;
-    gallery.path = tracked_calloc(dir_len + 16, sizeof(wchar_t));
-    gallery.names = tracked_calloc(16, sizeof(wchar_t));
-    gallery.files = tracked_calloc(1, sizeof(GalleryFile));
-    if (!gallery.path || !gallery.names || !gallery.files) return 4;
-    for (size_t i = 0; i < dir_len - 1; ++i) gallery.path[i] = L'a';
-    gallery.path[dir_len - 1] = L'\\';
-    wcscpy(gallery.path + dir_len, L"img.png");
-    wcscpy(gallery.names, L"img.png");
-    gallery.dir_len = dir_len;
-    gallery.count = 1;
-    gallery.files[0] = (GalleryFile){{1ull}, 0, 7, true};
-    wchar_t small_buf[32];
-    wchar_t *heap_out = NULL;
-    const wchar_t *full = NULL;
-    if (!gallery_full_path(0, small_buf, ARRAYSIZE(small_buf), &heap_out, &full) ||
-        !heap_out || wcscmp(full, gallery.path) != 0) {
-        fprintf(stderr, "LONG PATH FALLBACK FAILED\n");
-        return 5;
-    }
-    tracked_free(heap_out);
-    gallery.dir_len = SIZE_MAX;
-    if (gallery_full_path(0, small_buf, ARRAYSIZE(small_buf), &heap_out, &full)) return 5;
-    gallery.dir_len = dir_len;
-    pp_win_gallery_stop();
-    g_folder_ready_count = 0;
-    scan_folder();
-    if (g_folder_ready_count != 0) {
-        fprintf(stderr, "STOP CANCELLATION FAILED\n");
-        return 6;
-    }
-    pp_win_gallery_close();
-    g_track_allocs = false;
-    if (g_live_bytes != 0) {
-        fprintf(stderr, "LEAK IN UNIT TESTS: %zu bytes\n", g_live_bytes);
-        return 7;
-    }
-
-    printf("FALLBACK exact=OK count=%d long_path=OK stop_cancel=OK\n", N);
-    return 0;
-}
-#endif
-
-int wmain(int argc, wchar_t **argv) {
+// Keep the Unicode entry point when GCC drops unused viewer code.
+__attribute__((externally_visible)) int wmain(int argc, wchar_t **argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: scan <file> <repeats> [dump] | tile [dump] | fallback\n");
+        fprintf(stderr, "Usage: scan <file> <repeats> [dump] | tile [dump] | partial <file> <repeats>\n");
         return 1;
+    }
+    if (!wcscmp(argv[1], L"cancel") && argc == 3) {
+        FolderScan scan = {.path = argv[2], .index = -1};
+        gallery.stop = 1;
+        g_track_allocs = true;
+        scan_folder(NULL, &scan);
+        return scan.ok || scan.files || scan.count || g_live_bytes ? 5 : 0;
     }
     fail_growth = !wcscmp(argv[1], L"partial");
     if ((fail_growth || !wcscmp(argv[1], L"scan")) && argc >= 4) {
@@ -467,10 +266,5 @@ int wmain(int argc, wchar_t **argv) {
     if (!wcscmp(argv[1], L"tile")) {
         return cmd_tile(argc >= 3 ? argv[2] : NULL);
     }
-#ifndef BASE_MODE
-    if (!wcscmp(argv[1], L"fallback")) {
-        return cmd_fallback();
-    }
-#endif
     return 1;
 }

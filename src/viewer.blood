@@ -1,10 +1,48 @@
 namespace picarina
 
+// Publish before starting the gallery worker. The options stay fixed for this window.
+fn apply_viewer_options(options: ViewerOptions) needs { Win32Sys } {
+    let sort_by = match options.sort_by {
+        .Modified => 0i32
+        .Taken => 1i32
+        .Created => 2i32
+        .Name => 3i32
+        .Size => 4i32
+    }
+    Win32Sys.viewer_options(sort_by,
+        if options.descending { 1i32 } else { 0i32 },
+        if options.wrap { 1i32 } else { 0i32 },
+        if options.wheel_browse { 1i32 } else { 0i32 },
+        if options.fullscreen { 1i32 } else { 0i32 },
+        if options.actual_size { 1i32 } else { 0i32 },
+        if options.keep_zoom { 1i32 } else { 0i32 },
+        if options.explorer_order { 1i32 } else { 0i32 },
+        if options.watch_folder { 1i32 } else { 0i32 },
+        if options.preload { 1i32 } else { 0i32 },
+        if options.hide_controls { 1i32 } else { 0i32 })
+}
+
 priv fn viewer_decode(path: str) -> Option<(image.Image, str)> needs { Win32Sys, std.sys.Fs } {
     let bytes = try { std.sys.Fs.read(path)? } catch { _ => return .None }
     let .Some(fmt) = detect_format(bytes.view_of(), path) else { return .None }
     try {
         Option<(image.Image, str)>.Some((decode_image(bytes.view_of(), fmt)?, InputFormat.label(fmt)))
+    } catch { _ => .None }
+}
+
+// The clipboard job uses the same in-memory PNG, DIB and SVG decoders as paste.
+priv fn viewer_clipboard() -> Option<(image.Image, str)> needs { Win32Sys } {
+    let source = match win32_clipboard_read() {
+        .Png { bytes } => image_source_from_png(move bytes)
+        .Bmp { bytes } => image_source_from_bmp(move bytes)
+        .Svg { bytes } => {
+            let .Some(svg) = image_source_from_svg(bytes.view_of()) else { return .None }
+            move svg
+        }
+        _ => return .None
+    }
+    try {
+        Option<(image.Image, str)>.Some((decode_image(source.raw_bytes.view_of(), source.input_format)?, InputFormat.label(source.input_format)))
     } catch { _ => .None }
 }
 
@@ -15,9 +53,12 @@ fn gallery_worker() needs { Win32Sys, std.sys.Fs } {
     loop {
         let n = Win32Sys.gallery_next(mut buf.items.slice_mut(0u64, buf.len()))
         if n == 0i32 { break }
-        let count = if n > 0i32 { n } else { -n }
-        let path = bytes_to_str_lossy(buf.view_of()[0u64..count.to_u64()])
-        let (img, format) = viewer_decode(path).unwrap_or((image.Image { w: 0u32, h: 0u32, pixels: [] }, ""))
+        let decoded = if n == 2147483647i32 { viewer_clipboard() } else {
+            let count = if n > 0i32 { n } else { -n }
+            let path = bytes_to_str_lossy(buf.view_of()[0u64..count.to_u64()])
+            viewer_decode(path)
+        }
+        let (img, format) = decoded.unwrap_or((image.Image { w: 0u32, h: 0u32, pixels: [] }, ""))
         let label = std.bytes.of_str(format)
         if n < 0i32 && img.w > 0u32 {
             if make_preview_rgba(img, 144u32) is .Some(small) {

@@ -53,6 +53,9 @@ extern "C" {
 int32_t pp_win_try_become_primary(void);
 int32_t pp_win_viewer_registration(int32_t action);
 int32_t pp_win_view_file(const uint8_t *path, size_t len);
+void pp_win_viewer_options(int32_t sort_by, int32_t descending, int32_t wrap, int32_t wheel_browse,
+                           int32_t fullscreen, int32_t actual_size, int32_t keep_zoom, int32_t explorer_order,
+                           int32_t watch_folder, int32_t preload, int32_t hide_controls);
 void pp_win_viewer_theme(const uint32_t *theme, size_t count, const uint8_t *fonts, size_t fonts_len);
 int32_t pp_win_gallery_init(void);
 void pp_win_gallery_stop(void);

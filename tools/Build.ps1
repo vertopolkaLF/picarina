@@ -286,7 +286,7 @@ typedef struct WinShell {'
         # Other paths only resolve UI and codec DLLs when first needed.
         $priorLink = $env:LINK
         try {
-            $env:LINK = "$priorLink /defaultlib:delayimp.lib /delayload:$($Renderer.ToLowerInvariant()).dll /delayload:dxgi.dll /delayload:DWrite.dll /delayload:dcomp.dll /delayload:WindowsCodecs.dll /delayload:COMDLG32.dll /delayload:COMCTL32.dll /delayload:CRYPT32.dll /delayload:dwmapi.dll"
+            $env:LINK = "$priorLink /defaultlib:delayimp.lib /delayload:$($Renderer.ToLowerInvariant()).dll /delayload:dxgi.dll /delayload:DWrite.dll /delayload:dcomp.dll /delayload:propsys.dll /delayload:WindowsCodecs.dll /delayload:COMDLG32.dll /delayload:COMCTL32.dll /delayload:CRYPT32.dll /delayload:dwmapi.dll"
             blood build $entry --release -o $target
             if ($LASTEXITCODE) { throw 'Blood build failed' }
         } finally { $env:LINK = $priorLink }

@@ -8730,6 +8730,83 @@ static inline const wchar_t * tr_settings_search_title(PpLang lang) {
     return L"Search";
 }
 
+static inline const wchar_t * tr_settings_search_viewer_actual_size(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"масштаб вписать в окно реальный размер пиксели";
+    }
+    return L"zoom fit window actual pixels original size";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_descending(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"порядок по возрастанию убыванию сначала новые старые";
+    }
+    return L"order ascending descending newest oldest first";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_explorer_order(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"сортировка порядок проводник папка";
+    }
+    return L"sort explorer folder order";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_fullscreen(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"запуск окно оконный полноэкранный режим";
+    }
+    return L"start window windowed fullscreen";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_hide_controls(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"скрыть интерфейс миниатюры панель лента";
+    }
+    return L"distraction free fullscreen toolbar filmstrip";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_keep_zoom(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"запомнить увеличение сдвиг сравнение фото";
+    }
+    return L"remember pan zoom compare images";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_preload(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"предзагрузка кэш кеш быстро листать";
+    }
+    return L"preload cache speed nearby photos";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_sort(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"сортировка фотографий имя файла дата съёмки изменения создания размер EXIF";
+    }
+    return L"sort photos file name date taken modified created size EXIF";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_watch_folder(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"обновить автоматически отслеживание изменения";
+    }
+    return L"file watcher monitor refresh reload";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_wheel_browse(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"прокрутка колесо мышь листать масштаб";
+    }
+    return L"wheel scroll switch next previous zoom";
+}
+
+static inline const wchar_t * tr_settings_search_viewer_wrap(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"зациклить повтор папка листание";
+    }
+    return L"loop wrap around repeat navigation";
+}
+
 static inline const wchar_t * tr_settings_sidebar_quit(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Выход";
@@ -8856,6 +8933,41 @@ static inline const wchar_t * tr_settings_tray_title(PpLang lang) {
     return L"Tray icon";
 }
 
+static inline const wchar_t * tr_settings_viewer_actual_size_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Показывать крупные снимки без уменьшения.";
+    }
+    return L"Show large images at their original size.";
+}
+
+static inline const wchar_t * tr_settings_viewer_actual_size_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Открывать в масштабе 100%";
+    }
+    return L"Open at 100%";
+}
+
+static inline const wchar_t * tr_settings_viewer_ascending_date(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сначала старые снимки.";
+    }
+    return L"Oldest first.";
+}
+
+static inline const wchar_t * tr_settings_viewer_ascending_name(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Имена в алфавитном порядке.";
+    }
+    return L"Names in alphabetical order.";
+}
+
+static inline const wchar_t * tr_settings_viewer_ascending_size(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сначала маленькие файлы.";
+    }
+    return L"Smallest files first.";
+}
+
 static inline const wchar_t * tr_settings_viewer_default_viewer_button(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Выбрать форматы";
@@ -8877,6 +8989,76 @@ static inline const wchar_t * tr_settings_viewer_default_viewer_title(PpLang lan
     return L"Default image viewer";
 }
 
+static inline const wchar_t * tr_settings_viewer_descending_name(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Имена в обратном алфавитном порядке.";
+    }
+    return L"Names in reverse alphabetical order.";
+}
+
+static inline const wchar_t * tr_settings_viewer_descending_size(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сначала большие файлы.";
+    }
+    return L"Largest files first.";
+}
+
+static inline const wchar_t * tr_settings_viewer_descending_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сначала новые снимки.";
+    }
+    return L"Newest first.";
+}
+
+static inline const wchar_t * tr_settings_viewer_descending_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"По убыванию";
+    }
+    return L"Descending order";
+}
+
+static inline const wchar_t * tr_settings_viewer_explorer_order_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Если папка закрыта, действует сортировка выше.";
+    }
+    return L"Use the order above if the folder is not open.";
+}
+
+static inline const wchar_t * tr_settings_viewer_explorer_order_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Как в Проводнике";
+    }
+    return L"Use File Explorer order";
+}
+
+static inline const wchar_t * tr_settings_viewer_fullscreen_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Нажмите F11, чтобы сменить режим.";
+    }
+    return L"Press F11 to switch modes.";
+}
+
+static inline const wchar_t * tr_settings_viewer_fullscreen_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Открывать на весь экран";
+    }
+    return L"Open full screen";
+}
+
+static inline const wchar_t * tr_settings_viewer_hide_controls_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Нажмите H, чтобы показать или скрыть панели.";
+    }
+    return L"Press H to show or hide the controls.";
+}
+
+static inline const wchar_t * tr_settings_viewer_hide_controls_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Скрывать панели при открытии";
+    }
+    return L"Start with controls hidden";
+}
+
 static inline const wchar_t * tr_settings_viewer_jxl_thumbnails_subtitle(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Показывать изображения JXL в Проводнике.";
@@ -8889,6 +9071,34 @@ static inline const wchar_t * tr_settings_viewer_jxl_thumbnails_title(PpLang lan
         return L"Эскизы JPEG XL";
     }
     return L"JPEG XL thumbnails";
+}
+
+static inline const wchar_t * tr_settings_viewer_keep_zoom_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сравнивайте одну деталь на разных снимках.";
+    }
+    return L"Compare the same detail across shots.";
+}
+
+static inline const wchar_t * tr_settings_viewer_keep_zoom_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сохранять масштаб и позицию";
+    }
+    return L"Keep zoom and position";
+}
+
+static inline const wchar_t * tr_settings_viewer_preload_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Хранить в памяти до двух соседних снимков.";
+    }
+    return L"Keep up to two nearby photos in memory.";
+}
+
+static inline const wchar_t * tr_settings_viewer_preload_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Загружать соседние снимки заранее";
+    }
+    return L"Preload nearby photos";
 }
 
 static inline const wchar_t * tr_settings_viewer_preview_pane_subtitle(PpLang lang) {
@@ -8905,11 +9115,81 @@ static inline const wchar_t * tr_settings_viewer_preview_pane_title(PpLang lang)
     return L"File Explorer preview pane";
 }
 
+static inline const wchar_t * tr_settings_viewer_section_browsing(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Листание";
+    }
+    return L"Browsing";
+}
+
+static inline const wchar_t * tr_settings_viewer_section_display(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Отображение";
+    }
+    return L"Display";
+}
+
 static inline const wchar_t * tr_settings_viewer_section_windows_integration(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Интеграция с Windows";
     }
     return L"Windows integration";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_created(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Дата создания";
+    }
+    return L"Date created";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_fallback(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Без EXIF — дата изменения.";
+    }
+    return L"No date? Use date modified.";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_modified(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Дата изменения";
+    }
+    return L"Date modified";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_name(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Имя файла";
+    }
+    return L"File name";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_size(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Размер файла";
+    }
+    return L"File size";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Порядок в ленте.";
+    }
+    return L"Order in the filmstrip.";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_taken(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Дата съёмки";
+    }
+    return L"Date taken";
+}
+
+static inline const wchar_t * tr_settings_viewer_sort_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сортировка";
+    }
+    return L"Sort by";
 }
 
 static inline const wchar_t * tr_settings_viewer_svg_thumbnails_subtitle(PpLang lang) {
@@ -8924,6 +9204,55 @@ static inline const wchar_t * tr_settings_viewer_svg_thumbnails_title(PpLang lan
         return L"Эскизы SVG";
     }
     return L"SVG thumbnails";
+}
+
+static inline const wchar_t * tr_settings_viewer_watch_folder_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Следить за изменениями файлов в папке.";
+    }
+    return L"Follow new, changed and removed images.";
+}
+
+static inline const wchar_t * tr_settings_viewer_watch_folder_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Автообновление папки";
+    }
+    return L"Refresh folder automatically";
+}
+
+static inline const wchar_t * tr_settings_viewer_wheel_browse_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Колёсико листает, а с Ctrl меняет масштаб.";
+    }
+    return L"Scroll to browse. Hold Ctrl to zoom.";
+}
+
+static inline const wchar_t * tr_settings_viewer_wheel_browse_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Листать колёсиком мыши";
+    }
+    return L"Browse with the mouse wheel";
+}
+
+static inline const wchar_t * tr_settings_viewer_wheel_browse_zoom(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Колёсико меняет масштаб снимка.";
+    }
+    return L"Scroll over an image to zoom.";
+}
+
+static inline const wchar_t * tr_settings_viewer_wrap_subtitle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"После последнего снимка откроется первый.";
+    }
+    return L"Continue from the last image to the first.";
+}
+
+static inline const wchar_t * tr_settings_viewer_wrap_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Листать по кругу";
+    }
+    return L"Loop through folder";
 }
 
 static inline const wchar_t * tr_shell_all(PpLang lang) {
@@ -11877,11 +12206,235 @@ static inline const wchar_t * tr_util_watch_waiting(PpLang lang) {
     return L"Waiting for new images";
 }
 
+static inline const wchar_t * tr_viewer_details_aperture(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Диафрагма";
+    }
+    return L"Aperture";
+}
+
+static inline const wchar_t * tr_viewer_details_author(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Автор";
+    }
+    return L"Author";
+}
+
+static inline const wchar_t * tr_viewer_details_bias(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Экспокоррекция";
+    }
+    return L"Exposure bias";
+}
+
+static inline const wchar_t * tr_viewer_details_camera(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Модель камеры";
+    }
+    return L"Camera model";
+}
+
+static inline const wchar_t * tr_viewer_details_copyright(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Авторские права";
+    }
+    return L"Copyright";
+}
+
+static inline const wchar_t * tr_viewer_details_created(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Дата создания";
+    }
+    return L"Created";
+}
+
+static inline const wchar_t * tr_viewer_details_depth(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Глубина цвета";
+    }
+    return L"Bit depth";
+}
+
+static inline const wchar_t * tr_viewer_details_dimensions(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Размеры";
+    }
+    return L"Dimensions";
+}
+
+static inline const wchar_t * tr_viewer_details_empty(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Других метаданных нет";
+    }
+    return L"No additional metadata";
+}
+
+static inline const wchar_t * tr_viewer_details_exposure(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Выдержка";
+    }
+    return L"Exposure time";
+}
+
+static inline const wchar_t * tr_viewer_details_filename(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Имя файла";
+    }
+    return L"File name";
+}
+
+static inline const wchar_t * tr_viewer_details_flash(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Вспышка";
+    }
+    return L"Flash";
+}
+
+static inline const wchar_t * tr_viewer_details_focal(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Фокусное расстояние";
+    }
+    return L"Focal length";
+}
+
+static inline const wchar_t * tr_viewer_details_folder(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Папка";
+    }
+    return L"Folder";
+}
+
+static inline const wchar_t * tr_viewer_details_format(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Формат";
+    }
+    return L"Format";
+}
+
+static inline const wchar_t * tr_viewer_details_iso(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"ISO";
+    }
+    return L"ISO";
+}
+
+static inline const wchar_t * tr_viewer_details_lens(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Объектив";
+    }
+    return L"Lens";
+}
+
+static inline const wchar_t * tr_viewer_details_loading(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Чтение метаданных…";
+    }
+    return L"Reading metadata…";
+}
+
+static inline const wchar_t * tr_viewer_details_make(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Марка камеры";
+    }
+    return L"Camera brand";
+}
+
+static inline const wchar_t * tr_viewer_details_modified(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Дата изменения";
+    }
+    return L"Modified";
+}
+
+static inline const wchar_t * tr_viewer_details_resolution(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Разрешение по горизонтали";
+    }
+    return L"Horizontal resolution";
+}
+
+static inline const wchar_t * tr_viewer_details_size(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Размер файла";
+    }
+    return L"File size";
+}
+
+static inline const wchar_t * tr_viewer_details_software(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Программа";
+    }
+    return L"Software";
+}
+
+static inline const wchar_t * tr_viewer_details_subject(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Название";
+    }
+    return L"Title";
+}
+
+static inline const wchar_t * tr_viewer_details_tags(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Метки";
+    }
+    return L"Tags";
+}
+
+static inline const wchar_t * tr_viewer_details_taken(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Дата съёмки";
+    }
+    return L"Date taken";
+}
+
+static inline const wchar_t * tr_viewer_details_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сведения о фото";
+    }
+    return L"Image details";
+}
+
 static inline const wchar_t * tr_viewer_error_open_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Не удалось открыть это изображение.";
     }
     return L"Could not open this image.";
+}
+
+static inline const wchar_t * tr_viewer_file_bad_name(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Проверьте имя файла. Возможно, такое имя уже занято.";
+    }
+    return L"Check the file name. A file with this name may already exist.";
+}
+
+static inline const wchar_t * tr_viewer_file_clipboard(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Изображение из буфера";
+    }
+    return L"Clipboard image";
+}
+
+static inline const wchar_t * tr_viewer_file_confirm(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Переместить этот файл в корзину?";
+    }
+    return L"Move this file to the Recycle Bin?";
+}
+
+static inline const wchar_t * tr_viewer_file_failed(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Не удалось выполнить операцию с файлом.";
+    }
+    return L"Could not complete the file operation.";
+}
+
+static inline const wchar_t * tr_viewer_file_removed(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Файл удалён";
+    }
+    return L"File removed";
 }
 
 static inline const wchar_t * tr_viewer_gif_paused_resume(PpLang lang) {
@@ -12135,6 +12688,13 @@ static inline const wchar_t * tr_viewer_menu_average_area(PpLang lang) {
     return L"Average area";
 }
 
+static inline const wchar_t * tr_viewer_menu_cancel(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Отмена";
+    }
+    return L"Cancel";
+}
+
 static inline const wchar_t * tr_viewer_menu_close(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Закрыть";
@@ -12149,6 +12709,13 @@ static inline const wchar_t * tr_viewer_menu_contrast(PpLang lang) {
     return L"Contrast (WCAG)";
 }
 
+static inline const wchar_t * tr_viewer_menu_copy_image(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать изображение";
+    }
+    return L"Copy image";
+}
+
 static inline const wchar_t * tr_viewer_menu_edit_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Изменить";
@@ -12156,11 +12723,39 @@ static inline const wchar_t * tr_viewer_menu_edit_image(PpLang lang) {
     return L"Edit image";
 }
 
+static inline const wchar_t * tr_viewer_menu_file(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать файл";
+    }
+    return L"Copy file";
+}
+
+static inline const wchar_t * tr_viewer_menu_hide(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Скрыть панели";
+    }
+    return L"Hide controls";
+}
+
 static inline const wchar_t * tr_viewer_menu_measure_gaps(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Замер отступов";
     }
     return L"Measure gaps";
+}
+
+static inline const wchar_t * tr_viewer_menu_paste(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Вставить изображение";
+    }
+    return L"Paste image";
+}
+
+static inline const wchar_t * tr_viewer_menu_path(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать полный путь";
+    }
+    return L"Copy full path";
 }
 
 static inline const wchar_t * tr_viewer_menu_pin_on_top(PpLang lang) {
@@ -12182,6 +12777,41 @@ static inline const wchar_t * tr_viewer_menu_read_qr(PpLang lang) {
         return L"Чтение QR";
     }
     return L"Read QR codes";
+}
+
+static inline const wchar_t * tr_viewer_menu_recycle(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Переместить в корзину";
+    }
+    return L"Move to Recycle Bin";
+}
+
+static inline const wchar_t * tr_viewer_menu_refresh(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Обновить папку";
+    }
+    return L"Refresh folder";
+}
+
+static inline const wchar_t * tr_viewer_menu_rename(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Переименовать";
+    }
+    return L"Rename";
+}
+
+static inline const wchar_t * tr_viewer_menu_reveal(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Показать в Проводнике";
+    }
+    return L"Show in File Explorer";
+}
+
+static inline const wchar_t * tr_viewer_menu_show(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Показать панели";
+    }
+    return L"Show controls";
 }
 
 static inline const wchar_t * tr_viewer_menu_text_color(PpLang lang) {
@@ -12212,6 +12842,13 @@ static inline const wchar_t * tr_viewer_notice_copied(PpLang lang) {
     return L"Copied";
 }
 
+static inline const wchar_t * tr_viewer_notice_failed(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Ошибка";
+    }
+    return L"Action failed";
+}
+
 static inline const wchar_t * tr_viewer_notice_format_not_saved(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Формат не сохранён";
@@ -12224,6 +12861,20 @@ static inline const wchar_t * tr_viewer_notice_launch_tool_failed(PpLang lang) {
         return L"Не удалось запустить инструмент";
     }
     return L"Could not launch the selected tool";
+}
+
+static inline const wchar_t * tr_viewer_notice_no_clip(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Нет картинки";
+    }
+    return L"No image";
+}
+
+static inline const wchar_t * tr_viewer_notice_no_images(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Нет снимков";
+    }
+    return L"No images";
 }
 
 static inline const wchar_t * tr_viewer_notice_not_enough_memory(PpLang lang) {
@@ -12387,6 +13038,20 @@ static inline const wchar_t * tr_viewer_tip_copy_color(PpLang lang) {
         return L"Копировать цвет (Ctrl+C)";
     }
     return L"Copy color (Ctrl+C)";
+}
+
+static inline const wchar_t * tr_viewer_tip_copy_image(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать изображение (Ctrl+Shift+C)";
+    }
+    return L"Copy image (Ctrl+Shift+C)";
+}
+
+static inline const wchar_t * tr_viewer_tip_details(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Метаданные фото (M)";
+    }
+    return L"Image details (M)";
 }
 
 static inline const wchar_t * tr_viewer_tip_edit_image(PpLang lang) {

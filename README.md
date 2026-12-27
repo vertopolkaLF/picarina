@@ -78,13 +78,30 @@ See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy
 
 ## View images
 
-Right-click an image and choose **View with Picarina**, or use **Open with** and select **Picarina**. The image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
+Right-click an image and choose **View with Picarina**, or use **Open with** and select **Picarina**. By default, the image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
 
 Press **E** to open the displayed image in the editor. Changes are saved as a copy by default.
 
-The filmstrip shows images in the same folder, ordered by last modification time from oldest on the left to newest on the right. Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file.
+Press **M** or click the information button to see the file details and available photo metadata. The panel follows the current image as you browse. Scroll inside it for more fields, click a value to copy it, or press **M** again to close it. Windows supplies the available fields, such as date taken, camera, lens, shutter speed, aperture and ISO.
 
-Scroll to zoom around the pointer. Drag from anywhere outside recognized words to pan. Double-click outside text to reset the view and press **Esc** to close. The viewer leaves the file untouched.
+Press **Ctrl+Shift+C** or click **Copy image** to copy the current frame at full resolution, including rotation and transparency. Zoom, overlays and text selections are excluded. Both commands are also available by right-clicking the image. **Ctrl+C** still copies selected text, the sampled color or the active inspection result.
+
+Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file. Press **H** to hide the toolbar, thumbnails and status bar while browsing. Press **H** or **Esc** to show them again.
+
+Drop an image or folder onto the viewer to open it in the same window. For a folder, the viewer opens the first image in the chosen order. **Ctrl+V** opens a copied image, a file from Explorer or a full file path. Pasted pixels stay in memory without creating a file.
+
+Right-click a photo for file commands. **Ctrl+L** reveals the file in Explorer, **Ctrl+Shift+P** copies its full path, and **Ctrl+Shift+F** copies the file itself. **F2** renames the file. **Delete** asks for confirmation before requesting the Windows Recycle Bin on a local fixed drive. File commands apply only to images backed by a file.
+
+Open **Settings** > **Viewer** to customize new viewer windows. Reopen an image to apply changes to an existing window.
+
+- Under **Browsing**, choose **Date modified** (oldest first by default), **Date taken**, **Date created**, **File name** or **File size**. Turn on **Descending order** for newest first, reverse name order or largest first. Names sort naturally, so Photo 2 comes before Photo 10.
+- **Date taken** reads EXIF metadata in the background. Files without a readable capture date use their modification time. Scanning large folders can take longer in this mode.
+- Turn on **Loop through folder** to go past either end. Enable **Browse with the mouse wheel** to switch photos over the image and use **Ctrl + wheel** to zoom.
+- **Use File Explorer order** follows a matching open folder when Windows exposes its item order. The configured sort is the fallback. Press **F5** to reload the current file and folder after changing the order in Explorer.
+- **Refresh folder automatically** tracks changes to the current folder. **Preload nearby photos** prepares up to two neighboring still images when idle, subject to available memory and decoder support. Both are on by default. Cloud placeholders are skipped during preloading.
+- Under **Display**, choose whether to start with controls hidden, open full screen and use 100% zoom. Enable **Keep zoom and position** to compare the same detail as you move between shots.
+
+By default, scroll over the image to zoom around the pointer. Drag from anywhere outside recognized words to pan. Double-click outside text to reset the view and press **Esc** to close. The viewer leaves the file untouched.
 
 Animated GIFs play automatically. Press **Space** to pause, resume or replay a finished animation. Pause on a frame to select text or sample a color. Filmstrip thumbnails stay still.
 
