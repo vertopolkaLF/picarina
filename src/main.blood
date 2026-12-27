@@ -740,6 +740,7 @@ fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
     let vp_rect = lw.session.scene.rect_of(settings_content_vp_id())
     let body_rect = lw.session.scene.rect_of(settings_content_body_id())
     let changed = sync_capture_anchor(mut state.capture_options, lw.session.scene)
+    let reveal = search_scroll_offset(mut state, lw.session.scene)
     // Resizing or replacing a page can unmount the track without a drag-end event.
     if state.content_scroll_grab is .Some(_) && !lw.session.scene.is_dragging() {
         state.content_scroll_grab = .None
@@ -759,6 +760,10 @@ fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
             state.content_body_h = br.h
             changed = true
         }
+    }
+    if reveal is .Some(y) {
+        let _ = r.send(mut state, .Settings, .SettingsScrollTo { y }, update_app)
+        return true
     }
     let max_y = content_max_scroll(state)
     if state.content_scroll_target > max_y + 0.5 {
@@ -1291,7 +1296,9 @@ fn sync_settings_host(mut state: AppState, host: u64) {
         state.content_body_h = 0.0
         state.scrollbar = .Reveal
         state.capture_options.list.grab = .None
-        state.search_editor.focused = false
+        state.search = SettingsSearch {}
+        state.search_anchor = .None
+        state.search_editor = InputEditor { target: .Search }
         state.duration_editor.focused = false
         for i in 0u64..state.converter.editors.len() { state.converter.editors[i].focused = false }
         for i in 0u64..state.preset_draft.editors.len() { state.preset_draft.editors[i].focused = false }
@@ -1302,7 +1309,7 @@ fn sync_settings_host(mut state: AppState, host: u64) {
 
 fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
     let dirty = false
-    let accepts_files = state.settings_visible && !state.preset_editor_open && !state.confirm_reset_open && !state.hk_editor.open && !state.converter.batch.running
+    let accepts_files = state.settings_visible && !state.search.open && !state.preset_editor_open && !state.confirm_reset_open && !state.hk_editor.open && !state.converter.batch.running
     let count = Win32Sys.drag_count(if accepts_files { 1i32 } else { 0i32 })
     if count != state.drag_count {
         state.drag_count = count

@@ -35,6 +35,9 @@ pub enum Msg {
     SettingsScrollTo { pub y: f32 }
     SettingsScrollDrag { pub y: f32, pub grab: Option<f32> }
     ScrollFormats { pub owner: FormatOwner, pub x: f32 }
+    OpenSearch
+    MoveSearch { pub delta: i64, pub wheel: bool }
+    ChooseSearch { pub index: u64 }
     SetSearchQuery { pub query: str }
     ClearSearch
     QuitApp
@@ -134,6 +137,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .InputEdit { target, event } => update_text_input(mut state, target, move event)
         .HideSettings => {
+            close_settings_search(mut state, mut cmds)
             state.settings_visible = false
             if state.duration_editor.focused { duration_input(mut state, .Blur) }
             commit_capture_input(mut state)
@@ -208,10 +212,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             state.preset_edit_id = .None
             state.preset_draft = ManualConverterState {}
             state.content_scroll_grab = .None
-            if state.active_tab != tab {
-                state.search_query = ""
-                state.search_editor = InputEditor { target: .Search }
-            }
+            close_settings_search(mut state, mut cmds)
             state.active_tab = tab
             state.capture_options.picker = .None
             state.converter.format_scroll = .None
@@ -245,14 +246,31 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let fast = ui.motion.Spring { duration: 0.01, bounce: 0.0 }
             scroll_settings_to(mut state, y, mut cmds, ui.motion.Token { enter: fast, exit: fast })
         }
+        .OpenSearch => {
+            if state.hk_editor.open || state.confirm_reset_open || state.capture_options.picker is .Some(_) { return }
+            if !state.search.open {
+                state.search = build_settings_search(state)
+                state.search_editor = InputEditor { target: .Search, focused: true }
+            }
+            state.search_editor.text.select_all()
+            cmds.focus(search_input_id())
+        }
+        .MoveSearch { delta, wheel } => {
+            move_search(mut state.search, delta, wheel)
+            cmds.focus(search_input_id())
+        }
+        .ChooseSearch { index } => {
+            if !state.search.open || index >= state.search.results.len() { return }
+            let target = state.search.items[state.search.results[index]].target
+            update_app(mut state, .SelectTab { tab: target.tab }, mut cmds)
+            if target.page is .Some(page) { capture_page(mut state.capture_options, page) }
+            state.search_anchor = target.anchor
+        }
         .SetSearchQuery { query } => {
-            state.search_query = query.clone()
             state.search_editor.text.set(query)
+            filter_settings(mut state.search, query)
         }
-        .ClearSearch => {
-            state.search_editor = InputEditor { target: .Search }
-            state.search_query = ""
-        }
+        .ClearSearch => close_settings_search(mut state, mut cmds)
         .QuitApp => {
             state.quit_requested = true
         }

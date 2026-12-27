@@ -100,7 +100,6 @@ struct SessionState {
     updates: Updates
     next_card_id: u64
     tab: SettingsTab
-    search: str
     format: OutputFormat
     frame: FrameOptions
     webp_lossy: bool
@@ -135,7 +134,6 @@ fn session_snapshot(state: view AppState) -> SessionState {
         updates: state.updates.clone()
         next_card_id: state.next_card_id
         tab: state.active_tab
-        search: state.search_query.clone()
         format: state.converter.output_format
         frame: state.converter.frame
         webp_lossy: state.converter.webp_lossy
@@ -175,8 +173,6 @@ fn restore_snapshot(mut state: AppState, move saved: SessionState) {
     state.updates = move saved.updates
     state.next_card_id = saved.next_card_id
     state.active_tab = saved.tab
-    state.search_editor.text.set(saved.search)
-    state.search_query = move saved.search
     state.converter.output_format = saved.format
     state.converter.frame = saved.frame
     state.converter.webp_lossy = saved.webp_lossy

@@ -14,7 +14,7 @@ fn lab_label(mut v: ui.View<Msg>, key: str, label: str, color: u32 = COL_TEXT_SE
 
 @inline
 fn lab_row(mut v: ui.View<Msg>, s: view AppState, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
-    let show = s.search_query == key
+    let show = s.search_editor.text.value == key
     draw_grouped_card(mut v, key) { mut v =>
         v.row("line", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(18.0, 16.0), gap: 20.0 }) { mut v =>
             v.col("source", ui.Box { w: .Fixed { pt: 185.0 }, h: .Hug, gap: 5.0 }) { mut v =>
@@ -376,7 +376,7 @@ fn lab_reset(mut s: AppState) {
     s.converter = ManualConverterState {}
     s.converter.decoded_dims = (800u32, 480u32)
     s.converter.frame.crop_percent = 75u32
-    s.search_query = ""
+    s.search_editor.text.value = ""
     s.status_toast = ""
     s.confirm_reset_open = false
     let c = CaptureOptions { ready: true }
@@ -434,14 +434,14 @@ fn lab_update(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .QuitApp => s.status_toast = "draw_quit_button"
         .DismissToast => s.status_toast = "Dismiss notice"
         .SelectTab { tab } => {
-            s.search_query = ""
+            s.search_editor.text.value = ""
             s.status_toast = ""
             update_app(mut s, .SelectTab { tab }, mut cmds)
         }
         .SetEditorActionKind { kind } => s.hk_editor.action_kind = kind
         .CardConfirmSelection { .. } => s.status_toast = "Format selected"
         .SetSearchQuery { query } => {
-            if !lab_count(query).is_empty() { s.search_query = query.clone() }
+            if !lab_count(query).is_empty() { s.search_editor.text.value = query.clone() }
             s.status_toast = move query
         }
         .ShotAction { action, .. } => s.status_toast = "Capture action $action"

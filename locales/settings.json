@@ -852,8 +852,8 @@
     "ru": "просмотрщик изображений по умолчанию ассоциации открыть с помощью форматы windows jpg jpeg png svg webp gif bmp ico avif tif tiff jxl heic heif raw"
   },
   "settings.search.empty": {
-    "en": "No matching shortcuts",
-    "ru": "Сочетания не найдены"
+    "en": "No matching settings",
+    "ru": "Настройки не найдены"
   },
   "settings.search.explorer_menu": {
     "en": "file explorer context menu right click view convert with picarina",
@@ -890,6 +890,10 @@
   "settings.search.svg_thumbnails": {
     "en": "file explorer svg thumbnails previews",
     "ru": "проводник svg эскизы миниатюры превью вектор"
+  },
+  "settings.search.title": {
+    "en": "Search",
+    "ru": "Поиск"
   },
   "settings.sidebar.quit": {
     "en": "Quit",

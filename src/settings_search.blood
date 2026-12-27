@@ -1,0 +1,241 @@
+namespace picarina
+
+@derive(Copy)
+struct SearchTarget {
+    tab: SettingsTab
+    anchor: Option<ui.Id> = .None
+    page: Option<u64> = .None
+}
+
+struct SearchItem {
+    title: str
+    context: str
+    folded: str
+    keywords: str
+    target: SearchTarget
+}
+
+pub struct SettingsSearch {
+    open: bool = false
+    items: Vec<SearchItem> = []
+    results: Vec<u64> = []
+    selected: u64 = 0u64
+    first: u64 = 0u64
+}
+
+fn close_settings_search(mut state: AppState, mut cmds: ui.Cmds<Msg>) {
+    state.search_anchor = .None
+    if state.search.open { cmds.focus(ui.Id.none()) }
+    state.search = SettingsSearch {}
+    state.search_editor = InputEditor { target: .Search }
+}
+
+// Resolve the destination after the new tab has been laid out. Capture loads
+// its fields on demand, so its first frame may not contain the row yet.
+fn search_scroll_offset(mut state: AppState, scene: view ui.Scene<Msg>) -> Option<f32> {
+    let .Some(id) = state.search_anchor else { return .None }
+    let .Some(row) = scene.rect_of(id) else { return .None }
+    let .Some(body) = scene.rect_of(settings_content_body_id()) else { return .None }
+    let .Some(vp) = scene.rect_of(settings_content_vp_id()) else { return .None }
+    state.search_anchor = .None
+    .Some(row.y - body.y - std.num.max(12.0, (vp.h - row.h) * 0.5))
+}
+
+const SEARCH_ROWS: u64 = 7u64
+
+fn move_search(mut s: SettingsSearch, delta: i64, wheel: bool) {
+    let count = s.results.len()
+    if count == 0u64 { return }
+    if wheel {
+        let limit = count - std.num.min(count, SEARCH_ROWS)
+        s.first = std.num.clamp(s.first.to_i64() + delta, 0i64, limit.to_i64()).to_u64()
+        s.selected = std.num.clamp(s.selected, s.first, s.first + SEARCH_ROWS - 1u64)
+    } else {
+        s.selected = std.num.clamp(s.selected.to_i64() + delta, 0i64, count.to_i64() - 1i64).to_u64()
+        if s.selected < s.first { s.first = s.selected }
+        if s.selected >= s.first + SEARCH_ROWS { s.first = s.selected + 1u64 - SEARCH_ROWS }
+    }
+}
+
+fn filter_settings(mut search: SettingsSearch, query: str) {
+    search.selected = 0u64
+    search.first = 0u64
+    search.results.clear()
+    let q = search_fold(query.trim())
+    let words = q.split(" ")
+    let prefix: Vec<u64> = []
+    let partial: Vec<u64> = []
+    let related: Vec<u64> = []
+    for i in 0u64..search.items.len() {
+        let item = search.items[i]
+        if q.is_empty() {
+            if item.target.anchor is .None && item.target.page is .None { search.results.push(i) }
+        } else if item.folded == q {
+            search.results.push(i)
+        } else if item.folded.starts_with(q) {
+            prefix.push(i)
+        } else if item.folded.contains(q) {
+            partial.push(i)
+        } else {
+            let matches = true
+            for word in words {
+                if !word.is_empty() && !item.keywords.contains(word) { matches = false; break }
+            }
+            if matches { related.push(i) }
+        }
+    }
+    for i in prefix { search.results.push(i) }
+    for i in partial { search.results.push(i) }
+    for i in related { search.results.push(i) }
+}
+
+priv fn add_search(mut search: SettingsSearch, lang: UiLang, tab: SettingsTab, id: ui.Id,
+    title: str, extra: str = "", page: Option<u64> = .None, detail: str = "") {
+    let anchor: Option<ui.Id> = if id.is_none() { .None } else { .Some(id) }
+    let context = if !detail.is_empty() { detail.clone() } else if anchor is .Some(_) || page is .Some(_) { tab_label(lang, tab) } else { "" }
+    let tags = "${tab_label(.En, tab)} ${tab_label(.Ru, tab)}"
+    search.items.push(SearchItem {
+        title: title.clone(), context: move context, folded: search_fold(title)
+        keywords: search_fold("$title $extra $tags $detail")
+        target: SearchTarget { tab, anchor, page }
+    })
+}
+
+priv fn index_setting(mut search: SettingsSearch, lang: UiLang, tab: SettingsTab, id: ui.Id,
+    title: |UiLang| -> str, subtitle: |UiLang| -> str, tags: |UiLang| -> str) {
+    add_search(mut search, lang, tab, id, title(lang),
+        "${title(.En)} ${title(.Ru)} ${subtitle(lang)} ${tags(.En)} ${tags(.Ru)}")
+}
+
+// Build once per opening, including user-defined names and shortcuts. Typing
+// only searches folded strings and the view only draws the visible results.
+fn build_settings_search(state: view AppState) -> SettingsSearch {
+    let s = SettingsSearch { open: true }
+    let lang = state.lang
+    let body = settings_content_body_id()
+    for tab in settings_nav_order() {
+        let tags = if tab == .Capture { "${tr_settings_search_capture(.En)} ${tr_settings_search_capture(.Ru)}" }
+            else if tab == .Convert { tr_settings_converter_empty_formats(lang) } else { "" }
+        add_search(mut s, lang, tab, ui.Id.none(), tab_label(lang, tab), tags)
+    }
+    let behavior = body.child("sec_behavior").child("behavior_card")
+    let cfg = body.child("sec_cfg").child("cfg_card")
+    let viewer = body.child("sec_viewer").child("viewer_card")
+    index_setting(mut s, lang, .General, behavior.child("row_lang"),
+        tr_settings_general_language_title, tr_settings_general_language_subtitle, tr_settings_search_language)
+    index_setting(mut s, lang, .General, behavior.child("row_auto"),
+        tr_settings_general_autostart_title, tr_settings_general_autostart_subtitle, tr_settings_search_autostart)
+    index_setting(mut s, lang, .General, behavior.child("row_explorer"),
+        tr_settings_general_explorer_menu_title, tr_settings_general_explorer_menu_subtitle, tr_settings_search_explorer_menu)
+    index_setting(mut s, lang, .General, behavior.child("row_picker"),
+        tr_settings_general_background_chooser_title, tr_settings_general_background_chooser_subtitle, tr_settings_search_background_chooser)
+    index_setting(mut s, lang, .General, behavior.child("row_dur"),
+        tr_settings_general_card_duration_title, tr_settings_general_card_duration_subtitle, tr_settings_search_card_duration)
+    index_setting(mut s, lang, .General, cfg.child("row_exp"),
+        tr_settings_general_export_title, tr_settings_general_export_subtitle, tr_settings_search_export)
+    index_setting(mut s, lang, .General, cfg.child("row_imp"),
+        tr_settings_general_import_title, tr_settings_general_import_subtitle, tr_settings_search_import)
+    index_setting(mut s, lang, .General, cfg.child("row_rst"),
+        tr_settings_general_reset_title, tr_settings_general_reset_subtitle, tr_settings_search_reset)
+    index_setting(mut s, lang, .Viewer, viewer.child("row_viewer"),
+        tr_settings_viewer_default_viewer_title, tr_settings_viewer_default_viewer_subtitle, tr_settings_search_default_viewer)
+    index_setting(mut s, lang, .Viewer, viewer.child("row_svg"),
+        tr_settings_viewer_svg_thumbnails_title, tr_settings_viewer_svg_thumbnails_subtitle, tr_settings_search_svg_thumbnails)
+    index_setting(mut s, lang, .Viewer, viewer.child("row_jxl"),
+        tr_settings_viewer_jxl_thumbnails_title, tr_settings_viewer_jxl_thumbnails_subtitle, tr_settings_search_jxl_thumbnails)
+    index_setting(mut s, lang, .Viewer, viewer.child("row_pane"),
+        tr_settings_viewer_preview_pane_title, tr_settings_viewer_preview_pane_subtitle, tr_settings_search_preview_pane)
+    add_search(mut s, lang, .General, body.child("sec_status"), tr_settings_general_banner_paste_png(lang))
+
+    // Prefer the saved preset to the shortcut that pastes it.
+    let library = body.child("sec_saved").child("library")
+    add_search(mut s, lang, .Presets, library, tr_settings_presets_section_saved(lang), tr_settings_header_new_preset(lang))
+    for p in state.config.presets {
+        add_search(mut s, lang, .Presets, library.child("p_${p.id}"), preset_display_name(lang, p), "${p.name} ${OutputFormat.label(p.format)}")
+    }
+
+    let keys = body.child("bindings").child("hk_list_card")
+    for i in 0u64..state.config.hotkeys.len() {
+        let b = state.config.hotkeys[i]
+        let label = settings_preset_action_label(lang, state.config, b.action)
+        let combo = format_binding_combo(b)
+        let compact = std.text.replace(combo, " ", "")
+        let alt = settings_preset_action_label(if lang == .En { .Ru } else { .En }, state.config, b.action)
+        add_search(mut s, lang, .Hotkeys, keys.child("hk_row_$i"), "$label  $combo", "$alt $compact")
+    }
+    let actions = quick_setup_actions(state.config)
+    for i in 0u64..actions.len() {
+        let (_, title, hint) = quick_setup_labels(state, actions[i])
+        add_search(mut s, lang, .Hotkeys, body.child("ideas").child("presets").child("preset_$i"), title, hint)
+    }
+
+    let pages = capture_pages()
+    for page in 0u64..pages.len() {
+        let section = capture_label(lang, pages[page])
+        let names = "${pages[page]} ${capture_label(.Ru, pages[page])}"
+        add_search(mut s, lang, .Capture, ui.Id.none(), section, names, .Some(page))
+        let fields = capture_fields(page)
+        let start = 0u64
+        for i in 0u64..fields.len() {
+            let f = fields[i]
+            if f.group != fields[start].group { start = i }
+            let row = body.child("section_${page}_$start").child("options").child(f.key)
+            let tags = "${f.label} ${capture_label(.Ru, f.label)} ${f.group} ${capture_label(.Ru, f.group)} $names"
+            add_search(mut s, lang, .Capture, row, capture_label(lang, f.label), tags, .Some(page), "${tab_label(lang, .Capture)} / $section")
+        }
+    }
+    index_converter(mut s, state)
+    let menu = body.child("sec_explorer").child("menu")
+    add_search(mut s, lang, .Presets, menu.child("menu_master"), tr_settings_presets_explorer_master_title(lang), tr_settings_presets_explorer_master_subtitle(lang))
+    let formats: Vec<str> = []
+    for fmt in all_output_formats() { formats.push(OutputFormat.label(fmt)) }
+    add_search(mut s, lang, .Presets, menu, tr_settings_presets_explorer_section(lang), std.text.join(formats, " "))
+    let updates = body.child("updates_card")
+    add_search(mut s, lang, .About, body.child("about_brand_card").child("ab_priv"), tr_settings_about_privacy_title(lang), tr_settings_about_privacy_subtitle(lang))
+    add_search(mut s, lang, .About, updates.child("update_status"), tr_settings_about_updates_title(lang), tr_settings_about_updates_check(lang))
+    if !state.updates.available.is_empty() && (!state.updates.busy || (state.updates.ready && !state.updates.manual)) {
+        add_search(mut s, lang, .About, updates.child("install_update"), tr_settings_about_updates_install_title(lang), tr_settings_about_updates_install_subtitle(lang))
+    }
+    add_search(mut s, lang, .About, updates.child("update_auto"), tr_settings_about_updates_auto_title(lang), tr_settings_about_updates_auto_subtitle(lang))
+    add_search(mut s, lang, .About, body.child("shortcuts"), tr_settings_about_shortcuts_section(lang), "Ctrl+K Ctrl+O Ctrl+V F2")
+    filter_settings(mut s, "")
+    move s
+}
+
+priv fn index_converter(mut s: SettingsSearch, state: view AppState) {
+    let lang = state.lang
+    let c = state.converter
+    if c.batch.running { return }
+    let body = settings_content_body_id()
+    if c.source is .None && c.batch.paths.is_empty() {
+        add_search(mut s, lang, .Convert, body.child("conv_empty"), tr_settings_converter_open_files(lang), tr_settings_converter_paste_image(lang))
+        return
+    }
+    let opts = body.child("sec_conv_opts").child("conv_opts_card")
+    add_search(mut s, lang, .Convert, opts.child("row_out_fmt"), tr_settings_converter_section_output_format(lang), tr_settings_converter_empty_formats(lang))
+    if c.output_format == .Webp {
+        add_search(mut s, lang, .Convert, opts.child("lossy"), tr_settings_converter_webp_lossy_title(lang), tr_settings_converter_webp_lossy_subtitle(lang))
+    }
+    if OutputFormat.has_quality(c.output_format) && (c.output_format != .Webp || c.webp_lossy) {
+        add_search(mut s, lang, .Convert, opts.child("row_q"), tr_settings_converter_quality_title(lang), tr_settings_converter_quality_subtitle(lang))
+    }
+    if c.output_format == .Png {
+        add_search(mut s, lang, .Convert, opts.child("row_png"), tr_settings_converter_png_compression_title(lang), tr_settings_converter_png_compression_subtitle(lang))
+    }
+    if OutputFormat.flattens_alpha(c.output_format) {
+        add_search(mut s, lang, .Convert, opts.child("row_bg"), tr_settings_converter_background_title(lang), tr_settings_converter_background_subtitle(lang))
+    }
+    if c.output_format == .Ico {
+        add_search(mut s, lang, .Convert, opts.child("row_ico"), tr_settings_converter_ico_title(lang), tr_settings_converter_ico_subtitle(lang))
+    }
+    let frame = body.child("sec_frame").child("frame_options")
+    add_search(mut s, lang, .Convert, frame.child("crop"), tr_settings_frame_crop_ratio_title(lang), tr_settings_frame_crop_ratio_subtitle(lang))
+    add_search(mut s, lang, .Convert, frame.child("coverage"), tr_settings_frame_crop_size_title(lang))
+    if c.output_format != .Ico {
+        add_search(mut s, lang, .Convert, frame.child("resize"), tr_settings_frame_resize_title(lang), tr_settings_frame_resize_subtitle_default(lang))
+    }
+    add_search(mut s, lang, .Convert, frame.child("budget"), tr_settings_frame_size_limit_title(lang), tr_settings_frame_size_limit_subtitle(lang))
+    let export = body.child("export_card").child("export")
+    add_search(mut s, lang, .Convert, export.child("folder"), tr_settings_converter_export_save_to(lang), tr_settings_converter_export_choose_folder(lang))
+    add_search(mut s, lang, .Convert, export.child("name"), tr_settings_converter_export_file_name(lang), tr_settings_converter_export_pattern_help(lang))
+}

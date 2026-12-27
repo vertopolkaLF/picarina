@@ -18,18 +18,6 @@ pub fn search_fold(s: str) -> str {
     out.finish()
 }
 
-pub fn settings_matches_search(query: str, haystack: str) -> bool {
-    let q = search_fold(query.trim())
-    if q.is_empty() { return true }
-    search_fold(haystack).contains(q)
-}
-
-pub fn settings_row_matches_search(query: str, title: str, subtitle: str, extra: str) -> bool {
-    let q = search_fold(query.trim())
-    if q.is_empty() { return true }
-    search_fold("$title $subtitle $extra").contains(q)
-}
-
 pub fn settings_language_choice(raw: str) -> str {
     normalized_language(raw)
 }

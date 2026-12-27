@@ -105,7 +105,7 @@ fn update_text_input(mut state: AppState, target: InputTarget, move event: Input
         if event is .Focus || event is .Press { .. } { state.search_editor.focused = true }
         if event is .Blur { state.search_editor.focused = false }
         if apply_input_event(mut state.search_editor.text, move event) {
-            state.search_query = state.search_editor.text.value.clone()
+            filter_settings(mut state.search, state.search_editor.text.value)
         }
     } else if target is .Studio { id, index } {
         if studio_dialog_index(state, id) is .Some(i) && index < state.dialogs[i].editors.len() {

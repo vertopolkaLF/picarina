@@ -425,16 +425,19 @@ test "settings window renders all seven tabs without errors" {
     assert rendered_tabs == 7u64
 }
 
-test "settings search filtering and modals render cleanly" {
+test "settings search and modals render cleanly" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
 
-    st.search_query = "mica"
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .OpenSearch, mut cmds)
+    update_app(mut st, .SetSearchQuery { query: "no-such-setting" }, mut cmds)
+    assert st.search.results.is_empty()
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
     }
-    st.search_query = ""
+    update_app(mut st, .ClearSearch, mut cmds)
     st.confirm_reset_open = true
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_settings_window(s, mut v)
@@ -1420,28 +1423,129 @@ test "btn_fx press, drag-out cancel, click release, and keyboard activate" {
     assert st.pending_hotkey_action is .Some(.PasteAsFormat { format: .Png })
 }
 
-test "search for SVG offers Windows defaults independently of the Explorer menu" {
+test "settings search opens from every tab, focuses input and navigates by keyboard" {
     let st = AppState.new(default_config())
-    st.search_query = "SVG"
+    st.lang = .En
     let sh = ui.FakeShell {}
-    let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
-    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
-        draw_settings_window(s, mut v)
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    scene.prefer(.Instant)
+    let palette = ui.key("settings_root").child("search_overlay").child("center").child("palette")
+    for tab in settings_nav_order() {
+        st.active_tab = tab
+        scene.invalidate()
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+        assert scene.rect_of(settings_content_body_id().child("search")) is .None
+        settings_input(mut scene, mut st, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
+        assert st.search.open && scene.focused() == search_input_id()
+        let .Some(r) = scene.rect_of(palette) else { assert false; return }
+        assert std.f32.abs(r.x * 2.0 + r.w - 740.0) < 1.0 && std.f32.abs(r.y * 2.0 + r.h - 520.0) < 1.0
+        assert st.search.results.len() == 7u64 && st.search.selected == 0u64
+        settings_input(mut scene, mut st, .Key { key: .Down })
+        assert st.search.selected == 1u64
+        settings_input(mut scene, mut st, .Key { key: .Up })
+        assert st.search.selected == 0u64
+        settings_input(mut scene, mut st, .Commit { text: "SVG" })
+        assert st.search_editor.text.value == "SVG" && st.search.results.len() >= 3u64
+        settings_input(mut scene, mut st, .Key { key: .Escape })
+        assert !st.search.open && st.active_tab == tab && st.settings_visible
     }
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "svg" })
     let card = settings_content_body_id().child("sec_viewer").child("viewer_card")
-    let id = card.child("row_viewer").child("btn_viewer")
-    assert scene.rect_of(id) is .Some(_)
-    assert scene.rect_of(card.child("row_explorer")) is .None
-    assert scene.rect_of(card.child("row_svg")) is .Some(_)
-    assert scene.rect_of(card.child("row_jxl")) is .None
-    assert scene.rect_of(card.child("row_pane")) is .Some(_)
-    assert !st.pending_viewer_defaults
-    scene.input_with(mut st, .Activate { id }, |s, mut v| draw_settings_window(s, mut v)) { mut s, move m, move c =>
-        update_app(mut s, move m, mut c)
-        c
+    assert st.search.items[st.search.results[0]].target.anchor == .Some(card.child("row_svg"))
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert !st.search.open && st.active_tab == .Viewer
+    assert scene.rect_of(card.child("row_jxl")) is .Some(_)
+    assert !st.pending_viewer_defaults && !st.pending_explorer_toggle && st.pending_preview_toggle == 0i32
+    settings_input(mut scene, mut st, .Activate { id: card.child("row_viewer").child("btn_viewer") })
+    assert st.pending_viewer_defaults && !st.pending_explorer_toggle
+    scene.close()
+}
+
+test "settings search sidebar click selects a deep capture field and dismisses outside" {
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    st.active_tab = .Presets
+    st.capture_options = capture_fixture()
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    let root = ui.key("settings_root")
+    let button = root.child("layout").child("sidebar").child("nav").child("search")
+    let .Some(b) = scene.rect_of(button) else { assert false; return }
+    settings_input(mut scene, mut st, .Down { x: b.x + 20.0, y: b.y + 16.0 })
+    settings_input(mut scene, mut st, .Up { x: b.x + 20.0, y: b.y + 16.0 })
+    assert st.search.open && scene.focused() == search_input_id()
+    settings_input(mut scene, mut st, .Down { x: 70.0, y: 180.0 })
+    settings_input(mut scene, mut st, .Up { x: 70.0, y: 180.0 })
+    assert !st.search.open && st.active_tab == .Presets
+    settings_input(mut scene, mut st, .Activate { id: button })
+    settings_input(mut scene, mut st, .Commit { text: "МиКрОфОн" })
+    let list = root.child("search_overlay").child("center").child("palette").child("results")
+    let .Some(hit) = scene.rect_of(list.child("result_0")) else { assert false; return }
+    settings_input(mut scene, mut st, .Down { x: hit.x + 50.0, y: hit.y + 20.0 })
+    settings_input(mut scene, mut st, .Up { x: hit.x + 50.0, y: hit.y + 20.0 })
+    assert !st.search.open && st.active_tab == .Capture && st.capture_options.page == 6u64
+    let .Some(y) = search_scroll_offset(mut st, scene) else { assert false; return }
+    assert y > 0.0 && st.search_anchor is .None
+    scene.close()
+}
+
+test "settings search scrolls independently, resets on edit and preserves a cancelled preset draft" {
+    let st = AppState.new(default_config())
+    st.active_tab = .Presets
+    st.preset_editor_open = true
+    st.preset_draft.preset_name = "My preset"
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+    settings_input(mut scene, mut st, .Focus { id: settings_content_body_id().child("preset_identity").child("name_row").child("name") })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "capture" })
+    assert st.search.results.len() > SEARCH_ROWS
+    settings_input(mut scene, mut st, .Wheel { x: 450.0, y: 320.0, dy: 24.0 })
+    assert st.search.first > 0u64 && st.content_scroll_target == 0.0
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
+    settings_input(mut scene, mut st, .Commit { text: "nothing-like-this" })
+    assert st.search.results.is_empty() && st.search.first == 0u64
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.search.open
+    settings_input(mut scene, mut st, .Key { key: .Escape })
+    assert !st.search.open && st.preset_editor_open && st.preset_draft.preset_name == "My preset"
+    scene.close()
+}
+
+test "settings search destinations exist across all tabs and capture pages" {
+    let st = AppState.new(default_config())
+    st.capture_options = capture_fixture()
+    st.converter.source = .Some(make_sample_png_src(false))
+    st.config.presets[1].name = "My custom avatar"
+    let search = build_settings_search(st)
+    filter_settings(mut search, "  custom AVATAR ")
+    assert !search.results.is_empty() && search.items[search.results[0]].target.tab == .Presets
+    filter_settings(mut search, "Ctrl+Alt+V")
+    assert !search.results.is_empty() && search.items[search.results[0]].target.tab == .Hotkeys
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
+    scene.prefer(.Instant)
+    for tab in settings_nav_order() {
+        st.active_tab = tab
+        let pages = if tab == .Capture { capture_pages().len() } else { 1u64 }
+        for page in 0u64..pages {
+            if tab == .Capture { capture_page(mut st.capture_options, page) }
+            scene.invalidate()
+            let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
+            for item in search.items {
+                let target = item.target
+                if target.tab == tab && (target.page ?? 0u64) == page && target.anchor is .Some(id) {
+                    assert scene.rect_of(id) is .Some(_)
+                }
+            }
+        }
     }
-    assert st.pending_viewer_defaults
-    assert !st.pending_explorer_toggle
+    scene.close()
 }
 
 test "Explorer preview switches send separate requests" {
@@ -1944,12 +2048,11 @@ test "settings language buttons fit 740x520 and dispatch persistent choices" {
     let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
     scene.prefer(.Instant)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
-    let search = settings_content_body_id().child("search")
-    let .Some(box) = scene.rect_of(search) else { assert false; return }
-    settings_input(mut scene, mut st, .Down { x: box.x + 14.0, y: box.y + 14.0 })
-    settings_input(mut scene, mut st, .Up { x: box.x + 14.0, y: box.y + 14.0 })
+    settings_input(mut scene, mut st, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
     settings_input(mut scene, mut st, .Commit { text: "ЯзЫк" })
-    assert st.search_query == "ЯзЫк"
+    assert st.search_editor.text.value == "ЯзЫк"
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.active_tab == .General && !st.search.open
     let row = settings_content_body_id().child("sec_behavior").child("behavior_card").child("row_lang").child("lang_opts")
     for code in ["ru", "en", "auto"] {
         let .Some(hit) = scene.rect_of(row.child("lang_$code")) else { assert false; return }
@@ -1966,10 +2069,8 @@ test "settings language buttons fit 740x520 and dispatch persistent choices" {
 }
 
 test "settings search folds Cyrillic case and Yo and preserves preset names" {
-    assert settings_matches_search("  ЁЖ ", "ёжик")
-    assert settings_matches_search("еж", "Ёжик")
-    assert settings_row_matches_search("ЯЗЫК", tr_settings_general_language_title(.Ru), "", "")
-    assert !settings_matches_search("ШРИФТ", "Язык")
+    assert search_fold("ЁЖ") == search_fold("еж")
+    assert search_fold("ЯЗЫК") == search_fold("Язык")
     let cfg = default_config()
     assert preset_display_name(.Ru, cfg.presets[1]) == "Аватар"
     assert cfg.presets[1].name == "Avatar"

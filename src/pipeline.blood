@@ -254,7 +254,8 @@ pub struct AppState {
     pub pending_capture_tab: bool = false
     pub capture_options: CaptureOptions = CaptureOptions {}
     pub active_tab: SettingsTab = .General
-    pub search_query: str = ""
+    pub search: SettingsSearch = SettingsSearch {}
+    pub search_anchor: Option<ui.Id> = .None
     pub search_editor: InputEditor = InputEditor { target: .Search }
     pub content_scroll_target: f32 = 0.0
     pub content_scroll_grab: Option<f32> = .None

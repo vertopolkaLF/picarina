@@ -8179,9 +8179,9 @@ pub fn tr_settings_search_default_viewer(lang: UiLang) -> str {
 
 pub fn tr_settings_search_empty(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Сочетания не найдены"
+        return "Настройки не найдены"
     }
-    "No matching shortcuts"
+    "No matching settings"
 }
 
 pub fn tr_settings_search_explorer_menu(lang: UiLang) -> str {
@@ -8245,6 +8245,13 @@ pub fn tr_settings_search_svg_thumbnails(lang: UiLang) -> str {
         return "проводник svg эскизы миниатюры превью вектор"
     }
     "file explorer svg thumbnails previews"
+}
+
+pub fn tr_settings_search_title(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Поиск"
+    }
+    "Search"
 }
 
 pub fn tr_settings_sidebar_quit(lang: UiLang) -> str {

@@ -11,6 +11,8 @@
 
 You can change the shortcut in Settings or assign a separate shortcut to your favorite format to skip the picker.
 
+In Settings, click **Search** in the sidebar or press **Ctrl+K** to search all tabs. Use the arrow keys and **Enter** to jump to a setting, or **Esc** to return.
+
 ## Interface language
 
 Open **Settings**, then **General** and **Language**. Choose **English**, **Русский**, or **System default**. The default is English. System default follows the Windows display language and uses English when the display language is unsupported.

@@ -1,0 +1,97 @@
+namespace picarina
+
+fn draw_search_button(state: view AppState, mut v: ui.View<Msg>, width: f32) {
+    let compact = width < 150.0
+    let hover = v.hover_within(v.scope_id().child("search"))
+    let fill = v.style(ui.Style {
+        bg: .Some(c_rgb(if hover { COL_BORDER_STRONG } else { COL_CARD_DEEP }))
+        border: .Some(c_rgb(if hover { COL_TINT } else { COL_BORDER_STRONG }))
+        border_w: 1.0
+        corners: .Capsule
+    })
+    let label = v.style(ui.Style { font: font_medium(12.0), color: .Some(c_rgb(COL_TEXT_SECONDARY)), text_trim: .Cap })
+    let pad = ui.Insets { left: if compact { 13.0 } else { 15.0 }, right: 10.0, specified: true }
+    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, pad, gap: if compact { 7.0 } else { 10.0 }, style: fill }) { mut v =>
+        v.on_click(.OpenSearch)
+        draw_icon_tex(mut v, "icon", IconAtlas.get(state.icons, .Search, .Secondary), 18.0, 17.0)
+        v.text_box("label", tr_settings_search_title(state.lang), .Fill, .Hug, label)
+        draw_micro_keycap(mut v, "shortcut", "Ctrl+K")
+    }
+}
+
+fn search_input_id() -> ui.Id {
+    ui.key("settings_root").child("search_overlay").child("center").child("palette").child("header").child("query")
+}
+
+fn draw_search_modal(state: view AppState, mut v: ui.View<Msg>) {
+    let s = state.search
+    let total = s.results.len()
+    let count = std.num.min(total, SEARCH_ROWS)
+    let first = s.first
+    let width = std.num.min(540.0, v.width() - 40.0)
+    let overlay = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(c_rgb(0u32, 0.62)) })
+    let panel = v.style(ui.Style {
+        bg: .Some(c_rgb(COL_CARD))
+        border: .Some(c_rgb(COL_BORDER_STRONG))
+        border_w: 1.0
+        radius: 18.0
+        shadow_blur: 32.0
+        shadow_dy: 10.0
+        shadow_alpha: 0.60
+        pad: ui.Insets.all(12.0)
+    })
+    let caption = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)), text_trim: .Cap })
+    v.stack("search_overlay", ui.Box { w: .Fill, h: .Fill, style: overlay }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .ClearSearch)
+        v.key(.Char { ch: 107u32 }, ui.Mods { cmd: true }, .OpenSearch)
+        v.key(.Up, ui.Mods {}, .MoveSearch { wheel: false, delta: -1i64 })
+        v.key(.Down, ui.Mods {}, .MoveSearch { wheel: false, delta: 1i64 })
+        v.key(.Tab, ui.Mods {}, .MoveSearch { wheel: false, delta: 1i64 })
+        v.key(.Tab, ui.Mods { shift: true }, .MoveSearch { wheel: false, delta: -1i64 })
+        v.key(.PageUp, ui.Mods {}, .MoveSearch { wheel: false, delta: -SEARCH_ROWS.to_i64() })
+        v.key(.PageDown, ui.Mods {}, .MoveSearch { wheel: false, delta: SEARCH_ROWS.to_i64() })
+        v.key(.Enter, ui.Mods {}, .ChooseSearch { index: s.selected })
+        v.rect("dismiss", ui.Box.fill())
+        v.on_click(.ClearSearch)
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("palette", ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: 8.0, style: panel }) { mut v =>
+                v.on_click(.OpenSearch)
+                v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, gap: 10.0, align: .Center }) { mut v =>
+                    draw_text_input(mut v, "query", tr_settings_search_hint(state.lang), .Search, state.search_editor.text, .Fill, 38.0, state.search_editor.focused)
+                    if total > count { v.text("count", "${s.selected + 1u64} / $total", caption) }
+                    draw_icon_btn(mut v, state.btn_fx, "close", IconAtlas.get(state.icons, .Close, .Secondary), .Neutral, .ClearSearch)
+                }
+                v.col("results", ui.Box { w: .Fill, h: .Fixed { pt: SEARCH_ROWS.to_f32() * 42.0 } }) { mut v =>
+                    if total == 0u64 {
+                        v.row("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            v.text("hint", tr_settings_search_empty(state.lang), caption)
+                        }
+                    }
+                    for i in first..(first + count) {
+                        let item = s.items[s.results[i]]
+                        let active = i == s.selected
+                        let hover = v.hover_within(v.scope_id().child("result_$i"))
+                        let color = if active { c_rgb(COL_ACCENT, 0.32) } else { c_rgb(COL_TEXT, if hover { 0.08 } else { 0.0 }) }
+                        let row = v.style(ui.Style { bg: .Some(color), radius: 10.0 })
+                        let font = font_medium(13.0)
+                        let label = v.style(ui.Style { font, color: .Some(c_rgb(COL_TEXT)), text_trim: .Cap })
+                        let available = width - 100.0 - v.measure_text(item.context, font_caption())
+                        let title = fit_label(mut v, item.title, font, available)
+                        v.row("result_$i", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, pad: ui.Insets.xy(12.0, 0.0), align: .Center, gap: 10.0, style: row }) { mut v =>
+                            v.on_click(.ChooseSearch { index: i })
+                            draw_icon_tex(mut v, "icon", IconAtlas.get(state.icons, tab_icon(item.target.tab), .Secondary), 18.0, 17.0)
+                            v.text_box("title", title, .Fill, .Hug, label)
+                            if !item.context.is_empty() { v.text("context", item.context, caption) }
+                        }
+                    }
+                }
+                v.on_input { move ev =>
+                    match ev.kind {
+                        .Wheel { dy, .. } => .Send(.MoveSearch { wheel: true, delta: if dy < 0.0 { -2i64 } else { 2i64 } })
+                        _ => .Pass
+                    }
+                }
+            }
+        }
+    }
+}

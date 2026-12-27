@@ -8655,9 +8655,9 @@ static inline const wchar_t * tr_settings_search_default_viewer(PpLang lang) {
 
 static inline const wchar_t * tr_settings_search_empty(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Сочетания не найдены";
+        return L"Настройки не найдены";
     }
-    return L"No matching shortcuts";
+    return L"No matching settings";
 }
 
 static inline const wchar_t * tr_settings_search_explorer_menu(PpLang lang) {
@@ -8721,6 +8721,13 @@ static inline const wchar_t * tr_settings_search_svg_thumbnails(PpLang lang) {
         return L"проводник svg эскизы миниатюры превью вектор";
     }
     return L"file explorer svg thumbnails previews";
+}
+
+static inline const wchar_t * tr_settings_search_title(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Поиск";
+    }
+    return L"Search";
 }
 
 static inline const wchar_t * tr_settings_sidebar_quit(PpLang lang) {
