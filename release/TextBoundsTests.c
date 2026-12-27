@@ -102,6 +102,46 @@ int main(void) {
         int n = snprintf(line, sizeof line, "%0750d", i);
         CHECK(n == 750 && ui_text_measure(g->text, 3, (uint8_t *)line, n, 13, 16, NULL, 0) > 0);
     }
+    // Re-registering a face after drawing must invalidate and rebuild cleanly.
+    {
+        wchar_t full[MAX_PATH];
+        char path[MAX_PATH * 4];
+        DWORD length = GetFullPathNameW(L"assets\\fonts\\GoogleSans-Regular.ttf", ARRAYSIZE(full), full, NULL);
+        CHECK(length && length < ARRAYSIZE(full));
+        CHECK(WideCharToMultiByte(CP_UTF8, 0, full, -1, path, sizeof path, NULL, NULL));
+        CHECK(ui_gpu_register_face(g, 16, (const uint8_t *)path, strlen(path), 0));
+        ui_text_begin_frame(g->text);
+        CHECK(VirtualQuery(storage, &region, sizeof region) && region.State == MEM_RESERVE);
+        static const uint8_t sample[] = "Apply";
+        TextRun run = {.rect = {10, 10, 200, 40}, .byte_len = 5, .size_milli = 16 * 16,
+                       .face = 16, .rgba = {255,255,255,255}};
+        g->clip_count = 0;
+        CHECK(ui_text_shape(g->text, &run, 1, sample, 5, false, g->glyphs, 0,
+            MAX_GLYPHS, g->clips, &g->clip_count, MAX_CLIPS, 0) == 5);
+        CHECK(ui_text_take_dirty(g->text, &first, &end) && first == 0 && end > 0);
+    }
+    // Overflow the glyph atlas, then verify begin_frame resets without lost glyphs.
+    {
+        static const uint8_t big[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        bool overflowed = false;
+        for (uint16_t sm = 40 * 16; sm < 80 * 16 && !overflowed; sm += 4) {
+            TextRun run = {.rect = {0, 0, 100000, 180}, .byte_len = 36, .size_milli = sm,
+                           .face = 16, .align = UI_RUN_TRIM_CAP, .rgba = {255,255,255,255}};
+            g->clip_count = 0;
+            uint32_t n = ui_text_shape(g->text, &run, 1, big, 36, false, g->glyphs, 0,
+                MAX_GLYPHS, g->clips, &g->clip_count, MAX_CLIPS, 0);
+            if (n < 36) overflowed = true;
+        }
+        CHECK(overflowed);
+        ui_text_begin_frame(g->text);
+        CHECK(VirtualQuery(storage, &region, sizeof region) && region.State == MEM_RESERVE);
+        static const uint8_t sample[] = "Apply";
+        TextRun run = {.rect = {10, 10, 200, 40}, .byte_len = 5, .size_milli = 16 * 16,
+                       .face = 16, .rgba = {255,255,255,255}};
+        g->clip_count = 0;
+        CHECK(ui_text_shape(g->text, &run, 1, sample, 5, false, g->glyphs, 0,
+            MAX_GLYPHS, g->clips, &g->clip_count, MAX_CLIPS, 0) == 5);
+    }
     ui_gpu_destroy(g);
     printf("DirectWrite: %d cases, %d cropped runs, %d bottom and %d side pixels lost\n",
            tested, cropped, bottom, sides);

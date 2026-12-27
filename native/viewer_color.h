@@ -2,9 +2,7 @@ static int view_max(int a, int b) { return a > b ? a : b; }
 static int view_min(int a, int b) { return a < b ? a : b; }
 
 static DWORD source_pixel(const Picture *pic, int x, int y) {
-    DWORD value;
-    const BYTE *src = pic->source ? pic->source : pic->pixels;
-    memcpy(&value, src + 4 * (y * pic->w + x), 4);
+    DWORD value = original_bgra(pic, y * pic->w + x);
     return pic->gif && !(value >> 24) ? 0 : value;
 }
 

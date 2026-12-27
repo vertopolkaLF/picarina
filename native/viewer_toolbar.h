@@ -122,8 +122,7 @@ static void copy_sample(HWND hwnd, Picture *pic) {
 }
 
 static void viewer_send(HWND hwnd, Picture *pic, const wchar_t *action) {
-    if (pic->pixels && !studio_frame(action, pic->source ? pic->source : pic->pixels,
-            pic->w, 0, 0, pic->w, pic->h, false))
+    if (pic->pixels && !studio_frame_with(action, pic, pic->w, 0, 0, pic->w, pic->h, false, expand_source))
         toolbar_notice(hwnd, pic, tr_viewer_notice_launch_tool_failed(pp_ui_lang()));
 }
 
@@ -189,13 +188,6 @@ static void choose_color_format(HWND hwnd, Picture *pic) {
     redraw_toolbar(hwnd, pic);
 }
 
-static void rotate_pixels(BYTE *pixels, BYTE *buffer, UINT w, UINT h) {
-    for (UINT y = 0; y < h; ++y)
-        for (UINT x = 0; x < w; ++x)
-            memcpy(buffer + 4 * (x * h + h - 1 - y), pixels + 4 * (y * w + x), 4);
-    memcpy(pixels, buffer, 4 * w * h);
-}
-
 static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
     if (!pic->pixels) return;
     RECT area = image_area(hwnd, pic);
@@ -213,12 +205,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
         if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
         BYTE *temp = malloc(4 * pic->w * pic->h);
         if (!temp) { toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(pp_ui_lang())); return; }
-        rotate_pixels(pic->pixels, temp, pic->w, pic->h);
-        if (pic->source) rotate_pixels(pic->source, temp, pic->w, pic->h);
-        free(temp);
-        UINT old_w = pic->w;
-        pic->w = pic->h;
-        pic->h = old_w;
+        rotate_view_pixels(pic, temp);
         rotate_gif(pic);
         rotate_ocr(hwnd, pic);
         pic->tools.sampled = false;

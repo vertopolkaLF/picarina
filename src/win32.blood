@@ -9,6 +9,8 @@ pub shareable extern service Win32Sys {
     @c_symbol("pp_win_blood_paint")
     fn paint_symbol() -> std.ffi.CFn<PaintABI>
     fn paint_install(callback: std.ffi.CFn<PaintABI>, id: u64) = "pp_win_paint_install"
+    fn paint_prepare(host: u64) = "pp_win_paint_prepare"
+    fn paint_direct(host: u64) -> i32 = "pp_win_paint_direct"
     fn paint_next(index: u64, mut meta: [i32], mut data: [u8]) -> i32 = "pp_win_paint_next"
     fn paint_finish(bgra: [u8]) -> i32 = "pp_win_paint_finish"
     fn viewer_theme(theme: [u32], fonts: [u8]) = "pp_win_viewer_theme"
@@ -28,6 +30,8 @@ pub shareable extern service Win32Sys {
     fn init() -> i32 = "pp_win_init"
     fn shutdown() -> i32 = "pp_win_shutdown"
     fn attach_session(handle: u64) -> i32 = "pp_win_attach_session"
+    fn worker_events(start: i32) -> i32 = "pp_win_worker_events"
+    fn worker_signal() = "pp_win_worker_signal"
     fn save_session(data: [u8]) -> i32 = "pp_win_save_session"
     fn load_session(mut data: [u8]) -> i64 = "pp_win_load_session"
     fn save_image(slot: u32, bytes: [u8]) -> i32 = "pp_win_save_image"
@@ -74,6 +78,7 @@ pub shareable extern service Win32Sys {
     fn record_frame(handle: u64, target: u64, x: i32, y: i32, w: i32, h: i32, status: i32) = "pp_win_record_frame"
     fn overlay_state(handle: u64, mut info: [i32]) -> i32 = "pp_win_overlay_state"
     fn reveal_card(handle: u64) = "pp_win_reveal_card"
+    fn card_refresh_hz(handle: u64) -> u32 = "pp_win_card_refresh_hz"
     fn card_input(handle: u64) -> u32 = "pp_win_card_input"
     fn chooser_keys(handle: u64, enabled: i32) -> i32 = "pp_win_chooser_keys"
     fn card_file(handle: u64, path: [u8]) -> i32 = "pp_win_card_file"

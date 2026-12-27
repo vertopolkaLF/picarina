@@ -1,19 +1,80 @@
-// Included in the private copy of Blood's d3d12_win.c. Keep the stock shaders,
-// three in-flight frames and scene limits. Size upload memory after shaping.
+// Included in the private copy of Blood's d3d12_win.c. Keep three in-flight
+// frames for visible surfaces and the original scene limits.
+// A headless render waits for its own fence before returning.
+#include "ui_storage.h"
 _Static_assert(RING_ALIGN % 256 == 0 && RING_ALIGN % sizeof(QuadInst) == 0 &&
                RING_ALIGN % sizeof(TriInst) == 0 && RING_ALIGN % sizeof(GlyphInst) == 0 &&
                RING_ALIGN % sizeof(ClipRect) == 0 && RING_ALIGN % sizeof(StrokeInst) == 0 &&
                RING_ALIGN % sizeof(ImageInst) == 0, "Blood UI frame strides changed");
 
+static uint32_t pp_frame_slots(const UiGpu *g) {
+    return g->headless ? 1u : RING_COUNT;
+}
+
+// The host writes each active prefix before reading it. Keep the full limits,
+// including complex text shaping, without faulting in megabytes of zeroes in
+// the CRT for every new window. Windows supplies zero pages on first access.
+typedef struct {
+    QuadInst quads[MAX_QUADS];
+    TriInst tris[MAX_TRIS];
+    GlyphInst glyphs[MAX_GLYPHS];
+    ClipRect clips[MAX_CLIPS];
+    ImageInst imgs[MAX_IMAGE_INSTS];
+} PpInstances;
+
+_Static_assert(MAX_QUADS * sizeof(QuadInst) % PP_UI_BLOCK == 0 &&
+               MAX_TRIS * sizeof(TriInst) % PP_UI_BLOCK == 0 &&
+               MAX_GLYPHS * sizeof(GlyphInst) % PP_UI_BLOCK == 0 &&
+               MAX_CLIPS * sizeof(ClipRect) % PP_UI_BLOCK == 0 &&
+               MAX_IMAGE_INSTS * sizeof(ImageInst) % PP_UI_BLOCK == 0,
+               "Frame storage boundaries must be page aligned");
+extern void pp_bind_glyph_output(UiText *t, GlyphInst *output);
+
+static void pp_create_instances(UiGpu *g) {
+    PpInstances *data = VirtualAlloc(NULL, sizeof(*data), MEM_RESERVE, PAGE_READWRITE);
+    if (!data) return;
+    g->quads = data->quads;
+    g->tris = data->tris;
+    g->glyphs = data->glyphs;
+    g->clips = data->clips;
+    g->imgs = data->imgs;
+}
+
+static bool pp_instance_prefix(void *p, size_t *committed, uint64_t count, size_t stride, size_t max) {
+    size_t need = count < max ? (size_t)count : max;
+    return pp_commit_pages(p, committed, need * stride, max * stride);
+}
+
+static bool pp_reserve_instances(UiGpu *g, uint32_t q, uint32_t t, uint32_t images,
+                                 uint32_t clips, uint32_t runs) {
+    // The host prepends at most one sidebar quad. Each run belongs to a
+    // single layer and band, and can append at most one text clip. Glyph
+    // expansion is data-dependent and grows at the actual point of emission.
+    size_t *bytes = g->pp_instance_bytes;
+    return pp_instance_prefix(g->quads, &bytes[0], (uint64_t)q + 1, sizeof(QuadInst), MAX_QUADS) &&
+           pp_instance_prefix(g->tris, &bytes[1], t, sizeof(TriInst), MAX_TRIS) &&
+           pp_instance_prefix(g->imgs, &bytes[2], images, sizeof(ImageInst), MAX_IMAGE_INSTS) &&
+           pp_instance_prefix(g->clips, &bytes[3], (uint64_t)clips + runs, sizeof(ClipRect), MAX_CLIPS);
+}
+
 // Resolve packed icon IDs before draw_images batches adjacent equal textures.
-// Layout matches ICON_RASTER_PX and ICON_CELL in src/icons.blood.
+// Layout matches ICON_RASTER_PX and ICON_CELL in src/icons.blood. The viewer
+// uses a smaller raster in the same cells, tagged with bit 29.
+enum { PP_ICON_SIDE = 48, PP_ICON_CELL = PP_ICON_SIDE + 2 };
+
+static uint32_t pp_texture_slot(uint32_t id) {
+    return (id & 0xf0000000u) == 0x50000000u ? (id & 0x7ffu) : id;
+}
+
 static void pp_icon_uv(UiGpu *g, uint32_t count) {
-    enum { side = 48, cell = side + 2 };
+    const uint32_t cell = PP_ICON_CELL;
     for (uint32_t i = 0; i < count; ++i) {
         ImageInst *im = &g->imgs[i];
         if ((im->image & 0xc0000000u) != 0x40000000u) continue;
-        uint32_t slot = im->image & 0xffffu;
-        uint32_t index = (im->image >> 16) & 0x3fffu;
+        bool palette = (im->image & 0xf0000000u) == 0x50000000u;
+        uint32_t slot = palette ? pp_texture_slot(im->image) : im->image & 0xffffu;
+        uint32_t index = palette ? (im->image >> 20) & 63u : (im->image >> 16) & 0xfffu;
+        uint32_t side = (im->image & 0x20000000u) ? 40 : PP_ICON_SIDE;
         if (slot == 0 || slot > MAX_IMAGES) continue;
         TexSlot *sheet = &g->images[slot - 1];
         if (!sheet->tex || sheet->w < cell || sheet->h < cell) continue;
@@ -23,7 +84,9 @@ static void pp_icon_uv(UiGpu *g, uint32_t count) {
         float y = (float)(index / cols * cell + 1);
         im->uv = (blood_f32x4){x / sheet->w, y / sheet->h,
                                (x + side) / sheet->w, (y + side) / sheet->h};
-        im->image = slot;
+        // The pixel shader reads the palette index, while draw_images groups
+        // these instances by their common texture slot.
+        if (!palette) im->image = slot;
     }
 }
 
@@ -34,6 +97,7 @@ extern uint32_t pp_text_rows(const UiText *t);
 // as tall as the used rows require, preserving the full capacity at high DPI.
 static bool pp_prepare_atlas(UiGpu *g, uint32_t count) {
     uint32_t required = pp_text_rows(g->text);
+    if (!required && !count && !g->atlas_tex) return true;
     uint32_t height = PP_ATLAS_MIN_ROWS;
     while (height < required) height *= 2;
     if (height != g->pp_atlas_height) {
@@ -42,7 +106,10 @@ static bool pp_prepare_atlas(UiGpu *g, uint32_t count) {
             D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, NULL);
         if (!next) return false;
         // The SRV is shared by all frame slots, even when no rows changed.
-        wait_gpu_idle(g);
+        if (!wait_gpu_idle(g)) {
+            COM_RELEASE(next);
+            return false;
+        }
         COM_RELEASE(g->atlas_tex);
         g->atlas_tex = next;
         g->pp_atlas_height = height;
@@ -110,8 +177,8 @@ static bool pp_reserve_frame(UiGpu *g, uint32_t q, uint32_t t, uint32_t glyphs,
     }
     ID3D12Device *dev = g->shared->device;
     // Growing replaces the descriptors of ALL slots, including in-flight ones.
-    if (g->ring_buf) wait_gpu_idle(g);
-    if (!pp_map_upload(dev, bytes * RING_COUNT, &g->ring_buf, &g->ring_ptr)) return false;
+    if (g->ring_buf && !wait_gpu_idle(g)) return false;
+    if (!pp_map_upload(dev, bytes * pp_frame_slots(g), &g->ring_buf, &g->ring_ptr)) return false;
     memcpy(g->pp_capacity, cap, sizeof cap);
     g->ring_slot_bytes = bytes;
     g->ring_gpu = ID3D12Resource_GetGPUVirtualAddress(g->ring_buf);
@@ -122,7 +189,7 @@ static bool pp_reserve_frame(UiGpu *g, uint32_t q, uint32_t t, uint32_t glyphs,
     g->off_clips = offsets[3];
     g->off_strokes = offsets[4];
     g->off_images = offsets[5];
-    for (unsigned slot = 0; slot < RING_COUNT; ++slot) {
+    for (unsigned slot = 0; slot < pp_frame_slots(g); ++slot) {
         for (unsigned i = 0; i < 6; ++i) {
             write_buf_srv(dev, g->ring_buf, slot * bytes + offsets[i], cap[i], stride[i],
                           srv_cpu(g, slot * SRV_RING_STRIDE + i));

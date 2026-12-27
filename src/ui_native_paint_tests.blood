@@ -1,5 +1,10 @@
 namespace picarina
 
+priv fn chrome_render_items(mut cache: ChromeCache, w: u64, h: u64, items: Vec<ChromeItem>) -> u64 needs { ui.WindowHost } {
+    chrome_present(mut cache, w, h, items)
+    chrome_read_pixels(mut cache, w, h)
+}
+
 priv fn make_rect_item(x: f32, y: f32, w: f32, h: f32, color: u32) -> ChromeItem {
     ChromeItem {
         kind: 0i32

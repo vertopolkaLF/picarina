@@ -77,16 +77,19 @@ typedef struct {
     HGDIOBJ old;
     DWORD *bits;
     int w, h;
+    RECT image; // Last submitted image bounds, clipped to the canvas.
+    bool entire_image;
 } Overlay;
 
 typedef struct {
     UINT w, h;
     BYTE *pixels;
-    BYTE *source; // Original BGRA when transparency requires a composited DIB.
+    BYTE *source; // Original BGRA blocks for pixels changed by compositing.
+    UINT *blocks; // Optional offsets within source, owned by the same allocation.
     struct Gif *gif;
     bool painted;
     bool owned, fullscreen, background_press;
-    bool frame_queued, zoom_dirty;
+    bool frame_queued, zoom_dirty, pan_only;
     RECT dirty;
     const wchar_t *title;
     Overlay overlay;
@@ -107,6 +110,7 @@ typedef struct {
 // have an empty update region, so queue presentations directly on input.
 // Keep at most one frame queued and merge damage from the same input event.
 static void viewer_redraw(HWND hwnd, Picture *pic, const RECT *area) {
+    pic->pan_only = false;
     if (!pic->fullscreen) {
         InvalidateRect(hwnd, area, FALSE);
         return;
@@ -358,7 +362,8 @@ static void image_spans(const Picture *pic, RECT client, Span *x, Span *y) {
 
 static void toggle_screen(HWND hwnd, Picture *pic);
 static int decode_wic(const wchar_t *path, Picture *pic, bool thumbnail);
-static void prepare_pixels(Picture *pic, bool rgba);
+#include "viewer_pixels.h"
+#include "viewer_scale.h"
 static void rotate_ocr(HWND hwnd, Picture *pic);
 static bool gif_playing(const Picture *pic);
 static void rotate_gif(Picture *pic);
@@ -372,7 +377,31 @@ static void inspect_hover(HWND hwnd, Picture *pic, POINT point);
 #include "viewer_gallery.h"
 #include "viewer_inspect.h"
 
-static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
+static bool scale_overlay_image(HDC dc, const Picture *pic, Span x, Span y) {
+#if defined(__x86_64__) || defined(_M_X64)
+    const Overlay *o = &pic->overlay;
+    if (dc != o->dc || !o->bits) return false;
+    bool enlarge = x.count <= x.length && y.count <= y.length &&
+                   (x.count < x.length || y.count < y.length);
+    if (!enlarge && (x.count <= x.length || y.count <= y.length)) return false;
+    RECT clip, dest = {x.pos, y.pos, x.pos + x.length, y.pos + y.length};
+    if (GetClipBox(dc, &clip) != SIMPLEREGION || !IntersectRect(&clip, &clip, &dest)) return false;
+    if (clip.left < 0 || clip.top < 0 || clip.right > o->w || clip.bottom > o->h) return false;
+    DWORD *out = o->bits + (size_t)clip.top * o->w + clip.left;
+    const BYTE *src = pic->pixels + 4 * ((size_t)y.first * pic->w + x.first);
+    OffsetRect(&clip, -x.pos, -y.pos);
+    // Finish any batched GDI writes before accessing the same DIB directly.
+    if (!GdiFlush()) return false;
+    if (enlarge)
+        return scale_nearest(src, pic->w, x.count, y.count, out, o->w, x.length, y.length, clip);
+    return scale_preview(src, pic->w, x.count, y.count, out, o->w, x.length, y.length, clip);
+#else
+    (void)dc; (void)pic; (void)x; (void)y;
+    return false;
+#endif
+}
+
+static bool paint_frame(HWND hwnd, HDC dc, const Picture *pic, bool *opaque_image) {
     RECT client = image_area(hwnd, pic);
     if (!client.right || !client.bottom) return false;
     HBRUSH bg = GetStockObject(DC_BRUSH);
@@ -410,17 +439,28 @@ static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
     info.bmiHeader.biBitCount = 32;
     SetStretchBltMode(dc, scale > 1 ? COLORONCOLOR : HALFTONE);
     SetBrushOrgEx(dc, 0, 0, NULL);
-    int lines = StretchDIBits(dc, x.pos, y.pos, x.length, y.length, x.first, 0, x.count, y.count,
-                              pic->pixels + 4 * pic->w * y.first, &info, DIB_RGB_COLORS, SRCCOPY);
+    bool drawn = scale_overlay_image(dc, pic, x, y);
+    if (opaque_image)
+        *opaque_image = drawn && (pic->pin.active || (ocr.anchor.word < 0 && !pic->inspect.mode && !pic->inspect.measuring));
+    if (!drawn) {
+        drawn = StretchDIBits(dc, x.pos, y.pos, x.length, y.length, x.first, 0, x.count, y.count,
+                              pic->pixels + 4 * pic->w * y.first, &info, DIB_RGB_COLORS, SRCCOPY) > 0;
+    }
     if (!pic->pin.active) {
         paint_selection(dc, pic, x, y);
         paint_measure(dc, pic, client, x, y);
     }
+    // The layered surface writes premultiplied margins directly after GDI.
+    if (dc == pic->overlay.dc) return drawn;
     // Paint only the margins. Never clear the image to black during resize.
     ExcludeClipRect(dc, x.pos, y.pos, x.pos + x.length, y.pos + y.length);
     SetDCBrushColor(dc, CANVAS);
     FillRect(dc, &client, bg);
-    return lines > 0;
+    return drawn;
+}
+
+static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
+    return paint_frame(hwnd, dc, pic, NULL);
 }
 
 #include "viewer_overlay.h"
@@ -436,10 +476,12 @@ static void first_paint(HWND hwnd, Picture *pic, bool drawn) {
 static void present_frame(HWND hwnd, Picture *pic) {
     RECT dirty = pic->dirty;
     bool zoom_dirty = pic->zoom_dirty;
+    bool pan_only = pic->pan_only;
+    pic->pan_only = false;
     pic->zoom_dirty = false;
     SetRectEmpty(&pic->dirty);
     if (!pic->fullscreen || IsRectEmpty(&dirty)) return;
-    first_paint(hwnd, pic, paint_overlay(hwnd, pic, dirty, zoom_dirty));
+    first_paint(hwnd, pic, paint_overlay(hwnd, pic, dirty, zoom_dirty, pan_only));
 }
 
 static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -634,7 +676,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             pic->last = point;
             client = image_area(hwnd, pic);
             clamp_pan(pic, client);
+            bool pan_only = pic->fullscreen && (pic->pan_only || IsRectEmpty(&pic->dirty)) &&
+                            !pic->gif && !pic->inspect.mode && ocr.anchor.word < 0;
             viewer_redraw(hwnd, pic, &client);
+            pic->pan_only = pan_only;
         }
         if (!pic->tools.tracking) {
             TRACKMOUSEEVENT tm = {sizeof(tm), TME_LEAVE, hwnd, 0};
@@ -643,10 +688,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         Tool hot = tool_at(&pic->tools, point);
         RECT strip = strip_rect(hwnd, pic);
         int tile = tile_at(strip, pic, point);
-        if (gallery.hover != tile) {
-            gallery.hover = tile;
-            viewer_redraw(hwnd, pic, &strip);
-        }
+        gallery_hover(hwnd, pic, strip, tile);
         if (pic->tools.hot != hot) {
             pic->tools.hot = hot;
             redraw_toolbar(hwnd, pic);
@@ -655,11 +697,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         inspect_hover(hwnd, pic, point);
         return 0;
     case WM_MOUSELEAVE:
-        if (gallery.hover != -1) {
-            gallery.hover = -1;
-            RECT r = strip_rect(hwnd, pic);
-            viewer_redraw(hwnd, pic, &r);
-        }
+        gallery_hover(hwnd, pic, strip_rect(hwnd, pic), -1);
         pic->tools.tracking = false;
         pic->tools.hot = TOOL_NONE;
         redraw_toolbar(hwnd, pic);
@@ -693,8 +731,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         gallery.pressed = -1;
         pic->background_press = false;
         pic->dragging = false;
-        pic->tools.pressed = TOOL_NONE;
-        redraw_toolbar(hwnd, pic);
+        if (pic->tools.pressed) {
+            pic->tools.pressed = TOOL_NONE;
+            redraw_toolbar(hwnd, pic);
+        }
         SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         return 0;
     case WM_TIMER:
@@ -868,6 +908,7 @@ static int show_picture(const wchar_t *path, Picture *pic, RECT work) {
     viewer_redraw(hwnd, pic, NULL);
     if (pic->fullscreen) present_frame(hwnd, pic);
     else UpdateWindow(hwnd);
+    finish_viewer_start();
     if (pic->pixels && IsWindow(hwnd)) {
         start_gif(hwnd, pic);
         schedule_ocr(hwnd, pic);
@@ -981,30 +1022,6 @@ done:
     return status;
 }
 
-static void prepare_pixels(Picture *pic, bool rgba) {
-    if (rgba) {
-        for (UINT i = 0; i < pic->w * pic->h; ++i) {
-            BYTE *p = pic->pixels + 4 * i;
-            BYTE r = p[0]; p[0] = p[2]; p[2] = r;
-        }
-    }
-    for (UINT i = 0; i < pic->w * pic->h; ++i) {
-        BYTE *p = pic->pixels + 4 * i;
-        UINT a = p[3];
-        if (a == 255) continue;
-        if (!pic->source) {
-            pic->bar.transparent = true;
-            size_t size = 4 * pic->w * pic->h;
-            pic->source = malloc(size);
-            if (!pic->source) return;
-            memcpy(pic->source, pic->pixels, size);
-        }
-        p[0] = (p[0] * a + GetBValue(CANVAS) * (255 - a) + 127) / 255;
-        p[1] = (p[1] * a + GetGValue(CANVAS) * (255 - a) + 127) / 255;
-        p[2] = (p[2] * a + GetRValue(CANVAS) * (255 - a) + 127) / 255;
-    }
-}
-
 static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
     if (!len || len > INT_MAX) return -1;
     wchar_t *name = calloc(len + 1, sizeof(*name));
@@ -1019,8 +1036,29 @@ static int view(const uint8_t *path, size_t len, Picture pic, bool native) {
     MONITORINFO monitor = {.cbSize = sizeof(monitor)};
     GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitor);
     pic.owned = native;
-    int status = native ? decode_wic(name, &pic, false) : 1;
-    if (status == 1) prepare_pixels(&pic, !native);
+    int status;
+#ifdef PP_CHROME_ATLAS
+    HANDLE done = native && gallery.wake ? CreateEventW(NULL, FALSE, FALSE, NULL) : NULL;
+    if (done) {
+        // The worker borrows the path and picture until it signals completion.
+        FirstDecode first = {name, &pic, done, 0};
+        gallery.first = &first;
+        if (SetEvent(gallery.wake)) {
+            // Keep the temporary reference through a Blood codec fallback
+            // (e.g. SVG), otherwise the same launch creates two devices.
+            gallery.startup_device = pp_gpu_begin_viewer();
+            WaitForSingleObject(done, INFINITE);
+            status = first.status;
+        } else {
+            gallery.first = NULL;
+            status = prepare_first_image(name, &pic, native);
+        }
+        CloseHandle(done);
+    } else
+#endif
+    {
+        status = prepare_first_image(name, &pic, native);
+    }
     if (status != 0) {
         HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
         status = show_picture(name, &pic, monitor.rcWork);

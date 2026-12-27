@@ -143,11 +143,18 @@ fn sync_backdrop(mut bg: SettingsBackdrop, mut state: AppState, mut r: ui.app.Ru
             if advance { bg.phase_ms = (bg.phase_ms + elapsed.to_u32()) % 32000u32 }
             let tex = upload_backdrop(mut bg, mut slot.sh, state.background_tex, px, scale, sidebar_width(bounds.w))
             if tex.raw != 0u32 {
+                // Updating the same opaque texture leaves layout, text,
+                // hit-testing and accessibility unchanged. Re-submit the
+                // encoded frame only if the runner has no work of its own.
+                let reuse = advance && tex.raw == state.background_tex.raw &&
+                    px.w == bg.width && px.h == bg.height && bg.scale == scale &&
+                    !slot.session.has_work() && !slot.session.scene.wants_frame_now() &&
+                    !slot.sh.has_pending_submit()
                 state.background_tex = tex
                 bg.width = px.w
                 bg.height = px.h
                 bg.scale = scale
-                changed = true
+                changed = !reuse || slot.sh.present(mut slot.session.scene, .Paint, false) == 0u64
             }
             backdrop_update_staging_retention(mut bg, motion, focused, true)
         } else {

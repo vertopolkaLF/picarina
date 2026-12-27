@@ -79,6 +79,8 @@ pub struct ProgressCard {
     pub renaming: bool = false
     pub rename_draft: ui.TextField = ui.TextField {}
     pub return_window: u64 = 0u64
+    pub startup_stage: u8 = 0u8
+    pub frame_dirty: bool = false
     pub focus_requested: bool = false
     pub background_keys: bool = false
     pub keys_unavailable: bool = false
@@ -89,6 +91,7 @@ pub struct ProgressCard {
     pub icon_folder: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub shot_menu: ShotMenu = ShotMenu {}
     pub native_handle: u64 = 0u64
+    pub frame_ns: u64 = DEFAULT_FRAME_NS
     pub drag_path: str = ""
     pub src_dims: (u32, u32) = zero_dims()
     pub src_format_label: str = ""
@@ -239,6 +242,7 @@ pub struct AppState {
     pub downloads_dir: str = ""
     pub work_area: WorkArea
     pub settings_visible: bool = true
+    pub settings_host: u64 = 0u64
     pub drag_count: u32 = 0u32
     pub settings_frameless_applied: bool = false
     pub window_maximized: bool = false
@@ -275,10 +279,12 @@ pub struct AppState {
     pub quit_requested: bool = false
     pub capturing: bool = false
     pub last_tick_ns: u64 = 0u64
+    pub frame_anchor_ns: u64 = 0u64
     pub last_tick_unix: u64 = 0u64
 
     // Pending side-effect intents drained by `main()` after every `Runner.next` turn.
     pub pending_jobs: Vec<WorkerJob> = []
+    pub worker_wake: bool = false
     pub jobs_in_flight: u64 = 0u64
     pub pending_cancels: Vec<u64> = []
     pub pending_config_save: bool = false
@@ -474,13 +480,16 @@ pub fn push_toast(mut state: AppState, msg: str, is_error: bool) {
 }
 
 fn tick_toast(mut state: AppState, now_ns: u64) -> bool {
-    if state.status_toast.is_empty() { return false }
+    if state.status_toast.is_empty() {
+        state.toast_deadline_ns = 0u64
+        state.status_toast_error = false
+        return false
+    }
     if state.toast_deadline_ns == 0u64 {
         state.toast_deadline_ns = now_ns + 4_000_000_000u64
     }
     if now_ns < state.toast_deadline_ns { return false }
-    state.status_toast = ""
-    state.status_toast_error = false
+    push_toast(mut state, "", false)
     true
 }
 
@@ -1025,12 +1034,18 @@ fn tick_settings_scrollbar(mut state: AppState, now_ns: u64) -> bool {
 
 /// Only presented cards advance. Hover and rename suspend automatic dismissal,
 /// including its fade, while explicit close actions still finish immediately.
+/// The return value tracks visible changes. A countdown alone needs no frame.
 pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
+    tick_card_timers(mut state, dt_ms, dt_ms)
+}
+
+fn tick_card_timers(mut state: AppState, dt_ms: u64, lifetime_ms: u64) -> bool {
     let any_active = false
     let dt_s = dt_ms.to_f32() / 1000.0
     let to_remove: Vec<u64> = []
     let i: u64 = 0u64
     while i < state.cards.len() {
+        state.cards[i].frame_dirty = false
         if state.cards[i].height_anim.x < 0.0 {
             i += 1u64
             continue
@@ -1046,14 +1061,16 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
             } else {
                 state.cards[i].picker_exit = .Some(PickerExit { selected: picker.selected, allow_file: picker.allow_file, left_ms: picker.left_ms - delay })
             }
-            any_active = true
+            state.cards[i].frame_dirty = true
         }
+        let previous_height = state.cards[i].height_anim.x
         ui.motion.retarget(mut state.cards[i].height_anim, height)
-        if ui.motion.advance(mut state.cards[i].height_anim, SPRING_UI, (dt_ms - delay).to_f32() / 1000.0, 0.05) {
-            any_active = true
+        if ui.motion.advance(mut state.cards[i].height_anim, SPRING_UI, (dt_ms - delay).to_f32() / 1000.0, 0.05) ||
+            previous_height != state.cards[i].height_anim.x {
+            state.cards[i].frame_dirty = true
         }
         if state.cards[i].shake_remaining_ms > 0u64 {
-            any_active = true
+            state.cards[i].frame_dirty = true
             if dt_ms >= state.cards[i].shake_remaining_ms {
                 state.cards[i].shake_remaining_ms = 0u64
             } else {
@@ -1065,45 +1082,44 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
                 i += 1u64
                 continue
             }
-            any_active = true
-            if dt_ms >= CARD_EXIT_MS - elapsed {
+            state.cards[i].frame_dirty = true
+            if lifetime_ms >= CARD_EXIT_MS - elapsed {
                 to_remove.push(state.cards[i].id)
             } else {
-                state.cards[i].exit_ms = .Some(elapsed + dt_ms)
-                if state.cards[i].remaining_ms > dt_ms {
-                    state.cards[i].remaining_ms -= dt_ms
+                state.cards[i].exit_ms = .Some(elapsed + lifetime_ms)
+                if state.cards[i].remaining_ms > lifetime_ms {
+                    state.cards[i].remaining_ms -= lifetime_ms
                 }
             }
             i += 1u64
             continue
         }
         if state.cards[i].entrance_ms < CARD_LIGHT_MS {
-            any_active = true
+            state.cards[i].frame_dirty = true
             state.cards[i].entrance_ms += std.num.min<u64>(CARD_LIGHT_MS - state.cards[i].entrance_ms, dt_ms)
         }
-        if advance_card_signal(mut state.cards[i], dt_ms) { any_active = true }
+        if advance_card_signal(mut state.cards[i], dt_ms) { state.cards[i].frame_dirty = true }
         let counts_down = match state.cards[i].status {
             .Done { .. } | .ScreenshotCopied | .Error { .. } | .Cancelled => true
             .ChoosingFormat { .. } | .Running { .. } => false
         }
         if counts_down && !state.cards[i].hovered && !state.cards[i].renaming && !state.cards[i].shot_menu.open {
-            any_active = true
-            if dt_ms >= state.cards[i].remaining_ms {
+            if lifetime_ms >= state.cards[i].remaining_ms {
+                state.cards[i].frame_dirty = true
                 state.cards[i].remaining_ms = 0u64
                 to_remove.push(state.cards[i].id)
             } else {
-                state.cards[i].remaining_ms -= dt_ms
+                state.cards[i].remaining_ms -= lifetime_ms
                 // Count the fade inside the configured lifetime, including a partial first frame.
                 if state.cards[i].remaining_ms <= CARD_EXIT_MS {
+                    state.cards[i].frame_dirty = true
                     state.cards[i].exit_ms = .Some(CARD_EXIT_MS - state.cards[i].remaining_ms)
                 }
             }
         }
-        if state.cards[i].status is .Running { .. } {
-            any_active = true
-        }
         i += 1u64
     }
+    if !to_remove.is_empty() { any_active = true }
     let j: u64 = 0u64
     while j < to_remove.len() {
         release_card(mut state, to_remove[j])
@@ -1115,11 +1131,14 @@ pub fn tick_cards(mut state: AppState, dt_ms: u64) -> bool {
         if state.cards[k].stack_y_anim.x < 0.0 {
             state.cards[k].stack_y_anim = ui.motion.rest(target_stack_pt)
         } else {
+            let previous_y = state.cards[k].stack_y_anim.x
             ui.motion.retarget(mut state.cards[k].stack_y_anim, target_stack_pt)
-            if ui.motion.advance(mut state.cards[k].stack_y_anim, SPRING_UI, dt_s, 0.05) {
-                any_active = true
+            if ui.motion.advance(mut state.cards[k].stack_y_anim, SPRING_UI, dt_s, 0.05) ||
+                previous_y != state.cards[k].stack_y_anim.x {
+                state.cards[k].frame_dirty = true
             }
         }
+        if state.cards[k].frame_dirty { any_active = true }
         target_stack_pt += card_surface_height(state.cards[k]) + 10.0
         k += 1u64
     }
@@ -1132,13 +1151,17 @@ pub fn has_any_animation(state: view AppState) -> bool {
     if state.tray_menu.open && !state.tray_menu.revealed { return true }
     let i: u64 = 0u64
     while i < state.cards.len() {
-        if state.cards[i].height_anim.x < 0.0 || ui.motion.moving(state.cards[i].height_anim) { return true }
+        if state.cards[i].height_anim.x < 0.0 || ui.motion.moving(state.cards[i].height_anim) ||
+            state.cards[i].height_anim.x != card_target_height(state.cards[i]) || state.cards[i].picker_exit is .Some(_) { return true }
         if state.cards[i].exit_ms is .Some(_) {
-            if state.cards[i].manual_exit || !state.cards[i].hovered { return true }
-        } else if state.cards[i].entrance_ms < CARD_LIGHT_MS || result_light_active(state.cards[i]) { return true }
+            if state.cards[i].manual_exit || (!state.cards[i].hovered && !state.cards[i].renaming) { return true }
+        } else {
+            if state.cards[i].entrance_ms < CARD_LIGHT_MS || result_light_active(state.cards[i]) { return true }
+            if card_progress_target(state.cards[i].status) is .Some(target) &&
+                (state.cards[i].progress_anim.x != target || ui.motion.moving(state.cards[i].progress_anim)) { return true }
+        }
         if state.cards[i].shake_remaining_ms > 0u64 { return true }
         if state.cards[i].stack_y_anim.x >= 0.0 && ui.motion.moving(state.cards[i].stack_y_anim) { return true }
-        if state.cards[i].status is .Running { .. } { return true }
         i += 1u64
     }
     false

@@ -11,11 +11,52 @@ test "idle settings wait respects backdrop, toast, scrollbar and worker deadline
     assert settings_wait_ms(st, bg, now) == 70u64
     st.scrollbar = .Visible { until_ns: now + 33_000_000u64 }
     assert settings_wait_ms(st, bg, now) == 33u64
+    st.status_toast = "Saved"
     st.toast_deadline_ns = now + 4_500_000u64
     assert settings_wait_ms(st, bg, now) == 5u64
     st.toast_deadline_ns = 0u64
     st.jobs_in_flight = 1u64
     assert settings_wait_ms(st, bg, now) == 20u64
+    st.worker_wake = true
+    assert settings_wait_ms(st, bg, now) == 33u64
+}
+
+test "popup scheduling preserves elapsed time and sleeps once the pixels settle" {
+    let st = AppState.new(default_config())
+    st.settings_visible = false
+    let bg = SettingsBackdrop {}
+    st.last_tick_ns = 1_000_000_000u64
+    show_error_card(mut st, "Image", "Decode failed")
+    present_card(mut st.cards[0])
+    assert settings_wait_ms(st, bg, st.last_tick_ns) == 14u64
+    st.cards[0].frame_ns = card_period_ns(100u32)
+    assert settings_wait_ms(st, bg, st.last_tick_ns) == 10u64
+    assert settings_wait_ms(st, bg, st.last_tick_ns + 6_700_000u64) == 4u64
+    assert settings_wait_ms(st, bg, st.last_tick_ns + 50_000_000u64) == 1u64
+    let _ = tick_cards(mut st, CARD_LIGHT_MS)
+    assert settings_wait_ms(st, bg, st.last_tick_ns) == 80u64
+    st.cards[0].remaining_ms = CARD_EXIT_MS + 27u64
+    assert settings_wait_ms(st, bg, st.last_tick_ns) == 27u64
+    st.cards[0].hovered = true
+    assert settings_wait_ms(st, bg, st.last_tick_ns) == 80u64
+    st.cards[0].hovered = false
+    st.cards[0].renaming = true
+    assert settings_wait_ms(st, bg, st.last_tick_ns) == 80u64
+}
+
+test "display cadence absorbs submit jitter and keeps actual elapsed milliseconds" {
+    assert card_period_ns(0u32) == DEFAULT_FRAME_NS && card_period_ns(1u32) == DEFAULT_FRAME_NS
+    assert card_period_ns(59u32) == 16_666_666u64 && card_period_ns(240u32) == 6_944_444u64
+    let st = AppState.new(default_config())
+    show_error_card(mut st, "Image", "Decode failed")
+    st.cards[0].frame_ns = card_period_ns(120u32)
+    st.last_tick_ns = 1_000_000_000u64
+    assert take_frame_ms(mut st, 1_008_000_000u64) == 0u64
+    assert take_frame_ms(mut st, 1_008_900_000u64) == 8u64
+    assert take_frame_ms(mut st, 1_017_200_000u64) == 9u64
+    assert take_frame_ms(mut st, 1_025_000_000u64) == 8u64
+    assert take_frame_ms(mut st, 1_200_000_000u64) == 175u64
+    assert take_frame_ms(mut st, 1_201_000_000u64) == 0u64
 }
 
 test "settings backdrop fills the window without shifting either layout" {
@@ -183,5 +224,61 @@ test "hiding settings releases backdrop staging and texture state while preservi
         assert bg.width == 0u32 && bg.height == 0u32 && bg.scale == 0.0
         assert !bg.has_tick && bg.last_ms == 0u64 && bg.idle_ticks == 0u8
         assert bg.phase_ms == 12345u32
+    }
+}
+
+test "cleared and expired notifications cannot pin the runner to one millisecond" {
+    let st = AppState.new(default_config())
+    st.background_tex = ui.ImageId { raw: 9u32 }
+    let bg = SettingsBackdrop {}
+    for manual in [true, false] {
+        push_toast(mut st, "Failed", true)
+        assert !tick_toast(mut st, 1u64)
+        if manual { st.status_toast = "" }
+        let now = 5_000_000_000u64
+        assert tick_toast(mut st, now) == !manual
+        assert !st.status_toast_error && st.toast_deadline_ns == 0u64
+        assert settings_wait_ms(st, bg, now) == 250u64
+    }
+}
+
+test "settings remount rebinds the borrowed preview and unmounted navigation closes the draft" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<WinId, Msg>()
+        defer r.close()
+        let st = AppState.new(default_config())
+        show_error_card(mut st, "Image", "Failed")
+        let id = st.cards[0].id
+        let cmds = ui.Cmds.new<Msg>()
+        st.active_tab = .Presets
+        sync_settings_host(mut st, 11u64)
+        st.converter.preview_tex = ui.ImageId { raw: 7u32 }
+        st.converter.preview_uploaded = true
+        st.converter.zoom_tex = ui.ImageId { raw: 8u32 }
+        st.converter.zoom_frame = .Some(FrameOptions {})
+        update_app(mut st, .OpenPreset { id: .None }, mut cmds)
+        assert st.preset_draft.preview_tex.raw == 7u32
+        assert r.next(mut st, run_shell_spec, draw_window, update_app)
+        assert r.is_open(.Settings)
+        st.content_scroll_target = 100.0
+        st.content_scroll_grab = .Some(4.0)
+        st.search_editor.focused = true
+        assert r.send(mut st, .Settings, .HideSettings, update_app)
+        assert r.next(mut st, run_shell_spec, draw_window, update_app)
+        assert !r.is_open(.Settings) && r.is_open(.Card { id })
+        sync_settings_host(mut st, 0u64)
+        assert !st.converter.preview_uploaded && st.preset_draft.preview_tex.raw == 0u32
+        assert st.converter.zoom_tex.raw == 0u32 && st.converter.zoom_frame is .None
+        assert st.content_scroll_target == 0.0 && st.content_scroll_grab is .None && !st.search_editor.focused
+        st.settings_visible = true
+        assert r.next(mut st, run_shell_spec, draw_window, update_app)
+        assert r.is_open(.Settings) && r.is_open(.Card { id })
+        sync_settings_host(mut st, 12u64)
+        bind_converter_preview(mut st, ui.ImageId { raw: 17u32 })
+        assert st.preset_editor_open && st.preset_draft.preview_tex.raw == 17u32
+        assert r.send(mut st, .Settings, .HideSettings, update_app)
+        assert r.next(mut st, run_shell_spec, draw_window, update_app)
+        select_settings_tab(mut st, mut r, .Capture)
+        assert st.active_tab == .Capture && !st.preset_editor_open && st.preset_draft.preview_tex.raw == 0u32
     }
 }

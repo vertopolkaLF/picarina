@@ -36,6 +36,26 @@ HANDLE pp_win_session_pending(void) {
     return in_session ? session->pending : NULL;
 }
 
+// Only the UI process and its conversion thread use this event. The UI
+// creates it before spawning the worker and closes it after joining. One
+// wake is sufficient because a turn drains the entire results channel.
+static HANDLE worker_pending;
+
+int32_t pp_win_worker_events(int32_t start) {
+    if (!start) {
+        if (worker_pending) CloseHandle(worker_pending);
+        worker_pending = NULL;
+        return 1;
+    }
+    if (!worker_pending) worker_pending = CreateEventW(NULL, FALSE, FALSE, NULL);
+    return worker_pending != NULL;
+}
+
+HANDLE pp_win_worker_pending(void) { return worker_pending; }
+void pp_win_worker_signal(void) {
+    if (worker_pending) SetEvent(worker_pending);
+}
+
 static LONG process_ui_ru;
 static bool session_call(int op, int arg);
 

@@ -10,9 +10,11 @@
 typedef struct {
     int32_t kind, x, y, w, h, color, a, b, length;
     uint8_t *data;
+    const uint8_t *mask;
+    uint32_t texture;
 } BloodItem;
 
-typedef struct {
+typedef struct BloodPaint {
     RECT bounds;
     BloodItem *items;
     size_t count, capacity;
@@ -31,7 +33,7 @@ static inline BloodItem *bp_add(BloodPaint *ui, int kind, RECT box, COLORREF col
     BloodItem *item = &ui->items[ui->count++];
     *item = (BloodItem){kind, box.left - ui->bounds.left, box.top - ui->bounds.top,
         box.right-box.left, box.bottom-box.top, (GetRValue(color)<<16)|(GetGValue(color)<<8)|GetBValue(color),
-        a, b, length, NULL};
+        a, b, length, NULL, NULL, 0};
     if (length && !(item->data = malloc(length))) { ui->failed = true; return NULL; }
     return item;
 }
@@ -54,13 +56,19 @@ static inline void bp_text(BloodPaint *ui, RECT box, const wchar_t *text, COLORR
 }
 static inline void bp_icon(BloodPaint *ui, RECT box, const unsigned char *mask, int side, COLORREF color) {
     if (!mask || side < 1 || side > 1024) return;
-    BloodItem *item = bp_add(ui, 2, box, color, side, side, side * side * 4);
-    if (!item) return;
-    for (int i = 0; i < side * side; ++i) {
-        item->data[i*4] = GetRValue(color);
-        item->data[i*4+1] = GetGValue(color);
-        item->data[i*4+2] = GetBValue(color);
-        item->data[i*4+3] = mask[i];
+    // The viewer masks and capture style live through synchronous bp_finish.
+    BloodItem *item = bp_add(ui, 2, box, color, side, side, 0);
+    if (item) item->mask = mask;
+}
+
+static inline void bp_mask_rgba(uint8_t *dst, int pitch, const uint8_t *mask, int side, uint32_t rgb) {
+    for (int y = 0; y < side; ++y, dst += pitch) {
+        for (int x = 0; x < side; ++x) {
+            dst[x*4] = (uint8_t)(rgb >> 16);
+            dst[x*4+1] = (uint8_t)(rgb >> 8);
+            dst[x*4+2] = (uint8_t)rgb;
+            dst[x*4+3] = *mask++;
+        }
     }
 }
 static inline void bp_image(BloodPaint *ui, RECT box, const void *bgra, int w, int h) {

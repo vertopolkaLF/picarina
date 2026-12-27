@@ -14,6 +14,150 @@ static BOOL ctrl;
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Viewer test failed at line %d\n", __LINE__); return 1; } } while (0)
 #include <stdio.h>
 
+static bool test_surface(Overlay *o, int w, int h) {
+    BITMAPINFO bi = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
+        .biWidth = w, .biHeight = -h, .biPlanes = 1, .biBitCount = 32}};
+    *o = (Overlay){.w = w, .h = h, .dc = CreateCompatibleDC(NULL)};
+    o->bitmap = CreateDIBSection(o->dc, &bi, DIB_RGB_COLORS, (void **)&o->bits, NULL, 0);
+    if (!o->dc || !o->bitmap || !o->bits) return false;
+    o->old = SelectObject(o->dc, o->bitmap);
+    return o->old != NULL;
+}
+
+// Exercise the release D3D12 readback, including row padding, sub-10px
+// windows and a resize past the reusable surface budget and back.
+static int test_panel_pixels(void) {
+    Overlay dst;
+    CHECK(test_surface(&dst, 1040, 540));
+    const SIZE sizes[] = {{1, 1}, {4, 5}, {257, 43}, {256, 60}, {93, 7}, {1025, 530}, {3, 2}, {401, 61}};
+    for (unsigned i = 0; i < ARRAYSIZE(sizes); ++i) {
+        int w = sizes[i].cx, h = sizes[i].cy;
+        RECT box = {7, 3, 7 + w, 3 + h}, clip = box;
+        if (w > 5 && (i & 1)) { clip.left += 2; clip.bottom--; }
+        memset(dst.bits, 0xa8, (size_t)dst.w * dst.h * 4);
+        if (!EqualRect(&box, &clip))
+            CHECK(IntersectClipRect(dst.dc, clip.left, clip.top, clip.right, clip.bottom) > NULLREGION);
+        BloodPaint ui;
+        bp_begin(&ui, box, RGB(255, 0, 0));
+        bp_rect(&ui, (RECT){box.left + w/2, box.top + h/2, box.right, box.bottom}, RGB(0, 255, 0), 0);
+        CHECK(bp_finish(&ui, dst.dc) && GdiFlush());
+        SelectClipRgn(dst.dc, NULL);
+        for (int y = 0; y < dst.h; ++y) {
+            for (int x = 0; x < dst.w; ++x) {
+                DWORD pixel = dst.bits[y * dst.w + x];
+                if (x < clip.left || x >= clip.right || y < clip.top || y >= clip.bottom)
+                    CHECK(pixel == 0xa8a8a8a8);
+                else
+                    CHECK((pixel & 0xffffff) == (x >= box.left + w/2 && y >= box.top + h/2 ? 0x00ff00 : 0xff0000));
+            }
+        }
+    }
+    release_overlay(&dst);
+    return 0;
+}
+
+static int test_scaled_pixels(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    // Compare against the original GDI filter, including odd strides, partial
+    // visibility, nearly 1:1 reduction and a split across worker bands.
+    const int cases[][4] = {{79, 263, 2, 123}, {133, 103, 132, 102}, {341, 307, 93, 76},
+                            {512, 256, 128, 64}, {2161, 1303, 1309, 752},
+                            {341, 307, 93, 76}, {37, 23, 116, 73}, {83, 59, 166, 118},
+                            {73, 41, 74, 42}, {1, 1, 32, 32}, {15, 13, 23, 19}};
+    for (unsigned i = 0; i < ARRAYSIZE(cases); ++i) {
+        int iw = cases[i][0], ih = cases[i][1], w = cases[i][2], h = cases[i][3];
+        int stride = iw + 17, dw = w + 19, dh = h + 12;
+        DWORD *src = malloc((size_t)stride * (ih + 3) * 4);
+        CHECK(src);
+        for (int j = 0; j < stride * (ih + 3); ++j)
+            src[j] = (j * 1293817321u + (j >> 4)) ^ ((j + 7) * 912371711u);
+        Picture pic = {.w = stride, .h = ih + 3, .pixels = (BYTE *)src};
+        Overlay ref;
+        CHECK(test_surface(&pic.overlay, dw, dh) && test_surface(&ref, dw, dh));
+        memset(pic.overlay.bits, 0x24, dw * dh * 4);
+        memset(ref.bits, 0x24, dw * dh * 4);
+        Span x = {7, iw, i & 1 ? -3 : 5, w}, y = {3, ih, i & 1 ? 5 : -2, h};
+        BITMAPINFO bi = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
+            .biWidth = stride, .biHeight = -ih, .biPlanes = 1, .biBitCount = 32}};
+        int left = i > 1 ? 11 : 0;
+        int right = i == 5 ? left + 1 : i >= 6 ? w - 2 : dw;
+        int top = i >= 6 ? 8 : 0, bottom = i >= 6 ? h - 3 : dh - 9;
+        IntersectClipRect(ref.dc, left, top, right, bottom);
+        IntersectClipRect(pic.overlay.dc, left, top, right, bottom);
+        SetStretchBltMode(ref.dc, w > iw ? COLORONCOLOR : HALFTONE);
+        SetBrushOrgEx(ref.dc, 0, 0, NULL);
+        CHECK(StretchDIBits(ref.dc, x.pos, y.pos, w, h, x.first, 0, iw, ih,
+                            src + y.first * stride, &bi, DIB_RGB_COLORS, SRCCOPY) > 0);
+        CHECK(scale_overlay_image(pic.overlay.dc, &pic, x, y) && GdiFlush());
+        RECT clip = {left, top, right, bottom}, dest = {x.pos, y.pos, x.pos + w, y.pos + h};
+        CHECK(IntersectRect(&clip, &clip, &dest));
+        for (int j = 0; j < dw * dh; ++j) {
+            POINT point = {j % dw, j / dw};
+            DWORD expected = PtInRect(&clip, point) ? ref.bits[j] | 0xff000000u : 0x24242424u;
+            CHECK(pic.overlay.bits[j] == expected);
+        }
+        release_overlay(&pic.overlay);
+        release_overlay(&ref);
+        free(src);
+    }
+#endif
+    return 0;
+}
+
+static int test_compact_pixels(void) {
+    // Full, empty, same-color, sparse, dense, and a final partial block.
+    enum { w = 47, h = 7, count = w * h };
+    BYTE raw[4 * count], display[4 * count], expected[4 * count], restored[4 * count];
+    for (UINT i = 0; i < count; ++i) {
+        BYTE *p = raw + 4 * i;
+        DWORD v = i * 0x3b1f5d71u;
+        switch (i / PIXEL_BLOCK) {
+        case 0: v |= 0xff000000u; break;
+        case 1: v = 0; break;
+        case 2: v = (v & 0xff000000u) | 0x123456u; break;
+        case 3: v = i % 64 == 0 || i % 64 == 63 ? (v & 0xffffffu) : v | 0xff000000u; break;
+        }
+        memcpy(p, &v, 4);
+        BYTE *out = expected + 4 * i;
+        out[3] = p[3];
+        const BYTE canvas[] = {GetBValue(CANVAS), GetGValue(CANVAS), GetRValue(CANVAS)};
+        for (UINT c = 0; c < 3; ++c)
+            out[c] = (p[c] * p[3] + canvas[c] * (255 - p[3]) + 127) / 255;
+    }
+    Picture pic = {.w = w, .h = h, .pixels = display};
+    memcpy(display, raw, sizeof raw);
+    CHECK(prepare_pixels(&pic, false) && pic.bar.transparent && pic.blocks);
+    CHECK(!pic.blocks[0] && pic.blocks[1] == ORIGINAL_SOLID);
+    CHECK((pic.blocks[2] & ORIGINAL_SOLID) && (pic.blocks[3] & ORIGINAL_SPARSE));
+    CHECK(!memcmp(display, expected, sizeof expected));
+    UINT gw, gh;
+    BYTE *qr_gray = viewer_gray(&pic, &gw, &gh, true);
+    CHECK(qr_gray && gw == w && gh == h);
+    for (UINT i = 0; i < count; ++i) {
+        CHECK(original_bgra(&pic, i) == read_bgra(raw + i * 4));
+        CHECK(qr_gray[i] == viewer_luma(raw + i * 4, true));
+    }
+    free(qr_gray);
+    for (int i = 0; i < 4; ++i) {
+        BYTE *scratch = malloc(sizeof raw);
+        CHECK(scratch);
+        rotate_view_pixels(&pic, scratch);
+        expand_source(&pic, restored);
+        if (i == 0) {
+            CHECK(pic.w == h && pic.h == w);
+            for (UINT y = 0; y < h; ++y) for (UINT x = 0; x < w; ++x)
+                CHECK(!memcmp(raw + 4 * (y*w+x), restored + 4 * (x*h+h-1-y), 4));
+        }
+    }
+    CHECK(!memcmp(restored, raw, sizeof raw) && !memcmp(display, expected, sizeof expected));
+    free(pic.source);
+    Picture thumb = {.w = w, .h = h, .pixels = display};
+    memcpy(display, raw, sizeof raw);
+    CHECK(prepare_image(&thumb, NULL, false, NULL));
+    CHECK(!thumb.source && !thumb.blocks && !memcmp(display, expected, sizeof expected));
+    return 0;
+}
+
 static int test_toolbar_layout(void) {
     HWND hwnd = CreateWindowExW(0, L"STATIC", NULL, WS_POPUP, 0, 0, 960, 640,
                                 NULL, NULL, GetModuleHandleW(NULL), NULL);
@@ -163,6 +307,18 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(!selected_text() && dispatch_frame(hwnd) && partial[cx - 50] == 0xff959595);
     SendMessageW(hwnd, WM_LBUTTONUP, 0, second);
     CHECK(ocr.pressed.word < 0 && !selected_text());
+    // Clearing OCR and moving before presentation must not copy the tint.
+    SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON, second);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, second);
+    CHECK(dispatch_frame(hwnd) && partial[cx - 50] != 0xff959595);
+    LPARAM gap = MAKELPARAM(cx - 12, cy - 20);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, gap);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(cx + 8, cy - 20));
+    CHECK(pic->dx == 20 && ocr.anchor.word < 0 && dispatch_frame(hwnd));
+    CHECK(partial[cx - 30] == 0xff959595);
+    SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, gap);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, gap);
+    CHECK(dispatch_frame(hwnd) && !pic->dx && partial[cx - 50] == 0xff959595);
     LPARAM jitter = MAKELPARAM(cx - 49, cy - 19);
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, second);
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, jitter);
@@ -376,10 +532,15 @@ static int test_overlay_input(void) {
     DispatchMessageW(&msg);
     CHECK(dispatch_frame(hwnd) && row[cx - 110] == 0xFF959595u);
     CHECK(*tile == 0xFF010203u && *metadata == 0xFF010203u);
+    row[5] = 0xFF010203u;
+    row[cx] = 0xFF112233u;
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(cx, cy));
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(cx + 80, cy));
     SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(cx + 80, cy));
     CHECK(dispatch_frame(hwnd) && row[cx - 110] == 0xD0000000u && row[cx + 185] == 0xFF959595u);
+    CHECK(row[5] == 0xFF010203u && row[cx + 80] == 0xFF112233u);
+    row[5] = 0xD0000000u;
+    row[cx + 80] = 0xFF959595u;
     CHECK(*tile == 0xFF010203u && *metadata == 0xFF010203u);
     RECT button = pic.tools.bounds[TOOL_ACTUAL];
     LPARAM pos = MAKELPARAM(button.left + 3, button.top + 3);
@@ -489,7 +650,10 @@ static int test_viewer_localization(void) {
 }
 
 int32_t pp_win_viewer_tests(void) {
+    CHECK(test_compact_pixels() == 0);
+    CHECK(test_scaled_pixels() == 0);
     pp_win_viewer_theme(theme, ARRAYSIZE(theme), (const uint8_t *)"assets\\fonts", 12);
+    CHECK(test_panel_pixels() == 0);
     CHECK(test_toolbar_layout() == 0);
     CHECK(test_viewer_localization() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x"};

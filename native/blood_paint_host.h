@@ -27,10 +27,43 @@ bool bp_submit(BloodPaint *ui, HDC dc) {
 }
 #endif
 
+void pp_win_paint_prepare(uint64_t host) {
+#ifdef PP_CHROME_ATLAS
+    extern void pp_ui_prepare_paint(uint64_t, BloodPaint *);
+    if (bp_frame) pp_ui_prepare_paint(host, bp_frame);
+#else
+    (void)host;
+#endif
+}
+
+int32_t pp_win_paint_direct(uint64_t host) {
+#ifdef PP_CHROME_ATLAS
+    extern int32_t pp_ui_finish_paint(uint64_t, HDC, const RECT *);
+    if (bp_frame && bp_target) return pp_ui_finish_paint(host, bp_target, &bp_frame->bounds);
+#else
+    (void)host;
+#endif
+    return 0;
+}
+
 int32_t pp_win_paint_next(uint64_t index, int32_t *meta, size_t count, uint8_t *buf, size_t cap) {
     if (!bp_frame || index >= bp_frame->count || count < 9) return 0;
     const BloodItem *item = &bp_frame->items[index];
     memcpy(meta, item, sizeof(int32_t)*9);
+    if (item->texture) {
+        // Kind 4 borrows a texture owned by the surface.
+        meta[0] = 4;
+        meta[5] = (int32_t)item->texture;
+        meta[8] = 0;
+        return 1;
+    }
+    if (item->mask) {
+        // Plain Blood builds, unusual sizes or a full sheet.
+        meta[8] = item->a * item->a * 4;
+        if ((size_t)meta[8] > cap) return -meta[8];
+        bp_mask_rgba(buf, item->a * 4, item->mask, item->a, item->color);
+        return 1;
+    }
     if ((size_t)item->length > cap) return -item->length;
     if (item->length) memcpy(buf, item->data, item->length);
     return 1;

@@ -7,6 +7,7 @@ static HWND mouse_target;
 #define WindowFromPoint(pt) mouse_target
 #define PP_SESSION_TEST
 #include "../native/pp_win.c"
+#include "../native/ui_wait.h"
 #include <stdio.h>
 
 #define CHECK(x) do { if (!(x)) { \
@@ -16,6 +17,33 @@ static HWND mouse_target;
 
 static const size_t sizes[] = {1, 16, PP_SESSION_CAP - 1, PP_SESSION_CAP,
                                PP_SESSION_CAP + 1, 32 * 1024 * 1024 + 3};
+
+static int test_worker_wake(void) {
+    HANDLE handles[5] = {CreateEventW(NULL, FALSE, FALSE, NULL),
+                         CreateEventW(NULL, FALSE, FALSE, NULL)};
+    HANDLE timer = NULL;
+    CHECK(handles[0] && handles[1] && !pp_win_worker_pending());
+    CHECK(pp_win_worker_events(1));
+    HANDLE worker = pp_win_worker_pending();
+    CHECK(worker && WaitForSingleObject(worker, 0) == WAIT_TIMEOUT);
+    // A result queued before the UI starts waiting must stay observable.
+    // The two existing handles keep priority, including the frame token.
+    pp_win_worker_signal();
+    pp_win_worker_signal();
+    CHECK(SetEvent(handles[1]));
+    CHECK(pp_wait_for_ui(handles, 2, 16, NULL) == WAIT_OBJECT_0 + 1);
+    CHECK(pp_wait_for_ui(handles, 2, 14, &timer) == WAIT_OBJECT_0 + 2);
+    CHECK(WaitForSingleObject(worker, 0) == WAIT_TIMEOUT);
+    pp_win_worker_signal();
+    // Conversion can complete with no live windows.
+    HANDLE empty[2] = {0};
+    CHECK(pp_wait_for_ui(empty, 0, 250, NULL) == WAIT_OBJECT_0);
+    CHECK(pp_win_worker_events(0) && !pp_win_worker_pending());
+    if (timer && timer != INVALID_HANDLE_VALUE) CloseHandle(timer);
+    CloseHandle(handles[1]);
+    CloseHandle(handles[0]);
+    return 0;
+}
 
 static int child(const char *handle) {
     CHECK(pp_win_attach_session(strtoull(handle, NULL, 10)));
@@ -478,6 +506,7 @@ int main(int argc, char **argv) {
     CHECK(test_picker_commands() == 0);
     CHECK(argc == 1 && session_init());
     CHECK(!pp_win_session_pending());
+    CHECK(test_worker_wake() == 0);
     CHECK(SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", NULL));
     CHECK(pp_win_inherited_lang() == -1);
     CHECK(SetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", L"ru-RU"));

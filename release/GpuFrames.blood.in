@@ -1,0 +1,87 @@
+namespace picarina
+
+// This entry runs only in the packaged ViewerTests binary. Exercise the same
+// HLSL, packing, texture replacement and readback as the shipping renderer.
+priv fn test_gpu_draw(mut win: ui.Window, ids: Vec<ui.ImageId>, mut pixels: [u8]) -> bool needs { ui.WindowHost } {
+    let items: Vec<ChromeItem> = []
+    for i in 0u64..ids.len() {
+        if ids[i].raw == 0u32 { return false }
+        let single = ids.len() == 1u64
+        let side = 14.0 + (i % 15u64).to_f32()
+        items.push(ChromeItem {
+            kind: 2i32, texture: ids[i], color: 0u32, font_size: 0.0, flags: 0i32,
+            x: (i % 16u64).to_f32() * 40.0, y: (i / 16u64).to_f32() * 40.0,
+            w: if single { 653.0 } else { side }, h: if single { 457.0 } else { side }
+        })
+    }
+    let scene = ui.Scene.open<Msg>(256u64, 653.0, 457.0)
+    scene.prefer(.Instant)
+    let frame = scene.step_host_with(items, mut win, draw_chrome)
+    let _ = win.present_offscreen(mut scene, frame, false)
+    let got = win.read_pixels(mut pixels)
+    scene.close()
+    got == pixels.len
+}
+
+priv fn test_gpu_equal(mut win: ui.Window, first: Vec<ui.ImageId>, second: Vec<ui.ImageId>, stretched: bool = false) -> bool needs { ui.WindowHost } {
+    let n = win.pixel_size().byte_len()
+    let a = std.buf.filled<u8>(n, 0u8)
+    let b = std.buf.filled<u8>(n, 0u8)
+    if !test_gpu_draw(mut win, first, mut a.slice_u8_mut(0u64, n)) ||
+       !test_gpu_draw(mut win, second, mut b.slice_u8_mut(0u64, n)) { return false }
+    let ink = false
+    for i in 0u64..n {
+        if a.get(i) != b.get(i) {
+            // The texture unit and the shader can round a fractional
+            // bilinear sample differently. Native size and alpha stay exact.
+            if !stretched || i % 4u64 == 3u64 { return false }
+            let delta = a.get(i).to_i32() - b.get(i).to_i32()
+            if delta < -1i32 || delta > 1i32 { return false }
+        }
+        if i % 4u64 == 0u64 && a.get(i) != a.get(0u64) { ink = true }
+    }
+    ink
+}
+
+fn check_gpu_frames() -> u8 needs { ui.WindowHost, Win32Sys } {
+    let win = ui.Window.open(653.0, 457.0, "GPU test", .Dark, .Headless { scale: .Scale1x })
+    if !win.is_open() { return 11u8 }
+    defer win.close()
+    for tray in [false, true] {
+        let packed = upload_icon_sheet(mut win, tray)
+        let reference = upload_icon_sheet(mut win, tray, false)
+        if !test_gpu_equal(mut win, packed, reference) { return if tray { 13u8 } else { 12u8 } }
+    }
+    // Small cards and recorder panels share one upload across several tints.
+    let specs: Vec<IconSpec> = [
+        icon_spec(.Edit), icon_spec(.ChevronRight), icon_spec(.ChevronLeft), icon_spec(.Close),
+        icon_spec(.Microphone, COL_TEXT), icon_spec(.SpeakerOff, COL_TEXT_MUTED),
+        icon_spec(.Pause, COL_TEXT), icon_spec(.Play, COL_TEXT), icon_spec(.Stop, COL_TEXT),
+        icon_spec(.Trash, 0xFFA69Eu32), icon_spec(.Warning, COL_ERR_TEXT),
+    ]
+    for count in [2u64, 4u64, 10u64, 11u64] {
+        let packed = upload_icon_batch(mut win, specs.view_of()[0u64..count], true)
+        let separate = upload_icon_batch(mut win, specs.view_of()[0u64..count], false)
+        if !test_gpu_equal(mut win, packed, separate) { return 16u8 }
+    }
+    let px = win.pixel_size()
+    let n = px.byte_len()
+    let pixels = std.buf.filled<u8>(n, 0u8)
+    let actual = ui.ImageId.none()
+    let expected = ui.ImageId.none()
+    for phase in [0u32, 80u32, 8123u32, 31999u32] {
+        if Win32Sys.background(mut pixels.slice_u8_mut(0u64, n), px.w, px.h, 1.25, 163.0, SHEET_GAP, phase) == 0i32 { return 14u8 }
+        expected = win.replace_image(expected, pixels.slice_u8(0u64, n), px.w.to_u64(), px.h.to_u64())
+        actual = ui.ImageId { raw: Win32Sys.upload_wave(win.host_handle(), actual.raw, px.w, px.h, 1.25, 163.0, SHEET_GAP, phase) }
+        if !test_gpu_equal(mut win, [actual], [expected]) { return 15u8 }
+    }
+    // Before the next background tick a resize can stretch the previous
+    // texture. Compare the filtered palette result with the full RGBA path.
+    let small = ui.PixelSize { w: 557u32, h: 383u32 }
+    let size = small.byte_len()
+    if Win32Sys.background(mut pixels.slice_u8_mut(0u64, size), small.w, small.h, 1.0, 135.0, SHEET_GAP, 4000u32) == 0i32 { return 14u8 }
+    expected = win.replace_image(expected, pixels.slice_u8(0u64, size), small.w.to_u64(), small.h.to_u64())
+    actual = ui.ImageId { raw: Win32Sys.upload_wave(win.host_handle(), actual.raw, small.w, small.h, 1.0, 135.0, SHEET_GAP, 4000u32) }
+    if !test_gpu_equal(mut win, [actual], [expected], true) { return 17u8 }
+    0u8
+}

@@ -2,22 +2,76 @@ namespace picarina
 
 // Plain Blood builds lack the native session wake in tools/Build.ps1.
 const SESSION_WAKE: bool = false
+const DEFAULT_FRAME_NS: u64 = 14_000_000u64
+
+fn card_period_ns(hz: u32) -> u64 {
+    // Windows reports 0 or 1 for the default display frequency.
+    if hz <= 1u32 { return DEFAULT_FRAME_NS }
+    1_000_000_000u64 / std.num.clamp<u64>(hz.to_u64(), 60u64, 144u64)
+}
+
+fn frame_period_ns(state: view AppState) -> u64 {
+    if state.cards.is_empty() { return DEFAULT_FRAME_NS }
+    let period = state.cards[0].frame_ns
+    for card in state.cards { period = std.num.min<u64>(period, card.frame_ns) }
+    if state.hk_editor.recording || (state.tray_menu.open && !state.tray_menu.revealed) {
+        period = std.num.min<u64>(period, DEFAULT_FRAME_NS)
+    }
+    period
+}
+
+fn frame_due_ns(state: view AppState, period: u64) -> u64 {
+    (if state.frame_anchor_ns == 0u64 { state.last_tick_ns } else { state.frame_anchor_ns }) + period
+}
+
+fn take_frame_ms(mut state: AppState, now_ns: u64) -> u64 {
+    let period = frame_period_ns(state)
+    let due = frame_due_ns(state, period)
+    if now_ns < due { return 0u64 }
+    // Absorb submit and timer jitter without replaying missed frames after a stall.
+    state.frame_anchor_ns = if now_ns - due < period / 2u64 { due } else { now_ns }
+    // Difference of timestamps preserves fractional milliseconds across frames.
+    let dt = now_ns / 1_000_000u64 - state.last_tick_ns / 1_000_000u64
+    state.last_tick_ns = now_ns
+    dt
+}
 
 // This is a ceiling on idle sleep. The runner shortens it for input, vsync
-// and scheduled animations. Keep fast polling for workers and floating tools.
+// and scheduled animations. Keep polling for tools and the worker fallback.
 fn settings_wait_ms(state: view AppState, bg: view SettingsBackdrop, now_ns: u64) -> u64 {
-    if !state.settings_visible || !state.cards.is_empty() || !state.dialogs.is_empty() ||
+    // The pointer overlay samples button edges as well as cursor position.
+    for d in state.dialogs { if d.form.panel == 4u32 { return 3u64 } }
+    let polling = !state.dialogs.is_empty() ||
         state.capturing || state.tray_menu.open || state.hk_editor.recording ||
-        state.jobs_in_flight != 0u64 || state.converter.batch.running ||
-        state.background_tex.raw == 0u32 { return 20u64 }
-    let deadline = now_ns + 250_000_000u64
-    if bg.has_tick && bg.animating {
+        (!state.worker_wake && (state.jobs_in_flight != 0u64 || state.converter.batch.running)) ||
+        (state.settings_visible && state.background_tex.raw == 0u32)
+    let idle_ns = if state.cards.is_empty() { 250_000_000u64 } else { 80_000_000u64 }
+    let deadline = now_ns + (if polling { 20_000_000u64 } else { idle_ns })
+    let next_frame = frame_due_ns(state, frame_period_ns(state))
+    for card in state.cards {
+        if card.height_anim.x < 0.0 || card.hovered || card.renaming || card.shot_menu.open || card.exit_ms is .Some(_) { continue }
+        if card.status is .Running { .. } || card.status is .ChoosingFormat { .. } { continue }
+        if card.remaining_ms > CARD_EXIT_MS {
+            let fade = state.last_tick_ns + (card.remaining_ms - CARD_EXIT_MS) * 1_000_000u64
+            deadline = std.num.min<u64>(deadline, std.num.max<u64>(next_frame, fade))
+        }
+    }
+    // Wake for the next actual animation sample. Shell.frame() would poll
+    // continuously even between samples and while waiting for worker input.
+    if has_any_animation(state) {
+        deadline = std.num.min<u64>(deadline, next_frame)
+    }
+    if capture_list_moving(state.capture_options) {
+        let last = state.capture_options.list.last_ns ?? now_ns
+        deadline = std.num.min<u64>(deadline, last + 10_000_000u64)
+    }
+    if state.settings_visible && bg.has_tick && bg.animating {
         deadline = std.num.min<u64>(deadline, (bg.last_ms + BACKDROP_STEP_MS) * 1_000_000u64)
     }
-    if state.toast_deadline_ns != 0u64 {
+    if !state.status_toast.is_empty() && state.toast_deadline_ns != 0u64 {
         deadline = std.num.min<u64>(deadline, state.toast_deadline_ns)
     }
-    if state.scrollbar is .Visible { until_ns } {
+    if state.settings_visible && state.scrollbar is .Visible { until_ns } {
         deadline = std.num.min<u64>(deadline, until_ns)
     }
     if deadline <= now_ns { return 1u64 }
@@ -230,6 +284,7 @@ fn clear_converter_input(mut state: AppState) {
     if state.converter.preview_tex.raw != 0u32 {
         state.pending_release_settings_tex = .Some(state.converter.preview_tex)
         state.converter.preview_tex = ui.ImageId.none()
+        state.preset_draft.preview_tex = ui.ImageId.none()
     }
     state.converter.source = .None
     state.converter.source_path = ""
@@ -445,9 +500,9 @@ fn is_id_cancelled(cancel_ids: view std.sync.Shared<std.sync.Mutex<Vec<u64>>>, c
 }
 
 fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
-    // Retain a mounted settings window while cards are still active. All of
-    // its texture handles expire together when the last window goes away.
-    if state.settings_visible || state.settings_frameless_applied {
+    // Cards and tools can outlive Settings. Let the runner drop the closed
+    // window's swap chain, scene and font caches even in a live UI session.
+    if state.settings_visible {
         sh.window_with(
             .Settings,
             tr_shell_settings(state.lang),
@@ -456,7 +511,7 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
                     initial_size: ui.app.Size.new(900.0, 640.0)
                     min: .Some(ui.app.Size.new(740.0, 520.0))
                     close: .Hide
-                    visible: state.settings_visible
+                    visible: true
                 }
                 theme: .Dark
             },
@@ -506,6 +561,8 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
             .Card { id: card.id },
             card_window_title(card.id),
             ui.app.WindowSpec {
+                // Blood grows the scene on demand. Avoid reserving 256 nodes per card.
+                capacity: 64u64
                 kind: .FloatingPanel {
                     size: ui.app.Size.new(CARD_WIDTH_PT, h)
                     origin: .Some(ui.app.Point.new(ox, oy))
@@ -537,6 +594,7 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
             .TrayMenu,
             TRAY_MENU_TITLE,
             ui.app.WindowSpec {
+                capacity: 64u64
                 kind: .FloatingPanel {
                     size: ui.app.Size.new(w, h)
                     origin: .Some(ui.app.Point.new(ox, oy))
@@ -554,9 +612,6 @@ fn run_shell_spec(state: AppState, mut sh: ui.app.Shell<WinId, Msg>) {
         }
     }
 
-    if has_any_animation(state) || capture_list_moving(state.capture_options) {
-        sh.frame()
-    }
 }
 
 fn card_window_title(id: u64) -> str { "Picarina Card $id" }
@@ -615,17 +670,34 @@ fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt
     // Never replay that wait as a single animation step.
     let elapsed = std.num.min<u64>(dt_ms, 50u64)
     let before = state.cards.len()
-    let dirty = false
+    let lifetime = dt_ms
     for i in 0u64..state.cards.len() {
         let flags = Win32Sys.card_input(state.cards[i].native_handle)
         let hover = (flags & 2u32) != 0u32
-        if (flags & 4u32) != 0u32 { elapsed = 0u64 }
+        if (flags & 4u32) != 0u32 { elapsed = 0u64; lifetime = 0u64 }
         if hover != state.cards[i].hovered {
             state.cards[i].hovered = hover
-            dirty = true
+            r.invalidate(.Card { id: state.cards[i].id })
         }
     }
-    if tick_cards(mut state, elapsed) { dirty = true }
+    let _ = tick_card_timers(mut state, elapsed, lifetime)
+    for card in state.cards {
+        if card.frame_dirty || before != state.cards.len() { r.invalidate(.Card { id: card.id }) }
+    }
+    reveal_ready_cards(mut state, mut r)
+}
+
+// Request one immediate turn for mounting and one for showing the uploaded
+// surface. A failed mount or submit must never keep the runner awake.
+fn request_card_startup(mut card: ProgressCard) -> bool {
+    if card.height_anim.x >= 0.0 { return false }
+    let stage = if card.card_icons_uploaded && card.native_handle != 0u64 { 2u8 } else { 1u8 }
+    if stage <= card.startup_stage { return false }
+    card.startup_stage = stage
+    true
+}
+
+fn reveal_ready_cards(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) needs { Win32Sys, ui.WindowHost } {
     // Inspect the layout from the completed runner turn, after ticking the
     // older cards. Newly presented cards start at time zero on this turn.
     for i in 0u64..state.cards.len() {
@@ -639,21 +711,15 @@ fn advance_card_frames(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, dt
         r.restore_slot(slot, move lw)
         if submitted && surface is .Some(_) {
             Win32Sys.reveal_card(state.cards[i].native_handle)
+            state.cards[i].frame_ns = card_period_ns(Win32Sys.card_refresh_hz(state.cards[i].native_handle))
             present_card(mut state.cards[i])
-            dirty = true
-        }
-    }
-    if before != state.cards.len() {
-        r.invalidate_all()
-    } else if dirty {
-        // A popup's countdown does not change the settings surface.
-        for i in 0u64..state.cards.len() {
-            r.invalidate(.Card { id: state.cards[i].id })
+            r.invalidate(.Card { id })
         }
     }
 }
 
 fn sync_settings_layout(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { ui.WindowHost, Win32Sys } {
+    if !state.settings_visible { return false }
     let .Some(ix) = r.find_slot(.Settings) else { return false }
     let .Some(lw) = r.take_slot(ix) else { return false }
     sync_input_cursor(mut lw)
@@ -835,10 +901,7 @@ fn flush_side_effects(
             .TrayUpdates => {
                 state.settings_visible = true
                 state.pending_focus_settings = true
-                if !r.send(mut state, .Settings, .SelectTab { tab: .About }, update_app) {
-                    state.active_tab = .About
-                    state.content_scroll_target = 0.0
-                }
+                select_settings_tab(mut state, mut r, .About)
                 state.updates.check = state.updates.available.is_empty()
             }
             .TrayExit => state.quit_requested = true
@@ -861,7 +924,7 @@ fn flush_side_effects(
             }
             .ImageDrop { path } => {
                 if state.settings_visible && !state.preset_editor_open && !state.confirm_reset_open && !state.hk_editor.open {
-                    let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
+                    select_settings_tab(mut state, mut r, .Convert)
                     let append = !state.converter.batch.paths.is_empty()
                     load_converter_file(mut state, path, append)
                 }
@@ -891,10 +954,7 @@ fn flush_side_effects(
         state.pending_capture_tab = false
         state.settings_visible = true
         state.pending_focus_settings = true
-        if !r.send(mut state, .Settings, .SelectTab { tab: .Capture }, update_app) {
-            state.active_tab = .Capture
-            state.content_scroll_target = 0.0
-        }
+        select_settings_tab(mut state, mut r, .Capture)
         dirty = true
     }
 
@@ -1024,7 +1084,7 @@ fn flush_side_effects(
     if url_opt is .Some(url) {
         let _ = win32_open_url(url)
     }
-    if state.pending_focus_settings && r.is_open(.Settings) {
+    if state.pending_focus_settings && state.settings_visible && r.is_open(.Settings) {
         state.pending_focus_settings = false
         let _ = win32_focus_window_by_title(SETTINGS_TITLE)
     }
@@ -1063,7 +1123,7 @@ fn flush_side_effects(
         match req {
             .OpenImage | .AddImages => {
                 if win32_open_file_dialog(DIALOG_IMAGES) is .Some(fp) {
-                    let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
+                    select_settings_tab(mut state, mut r, .Convert)
                     load_converter_file(mut state, fp, req == .AddImages)
                 }
             }
@@ -1123,7 +1183,7 @@ fn flush_side_effects(
     if state.pending_clipboard_read_for_converter {
         state.pending_clipboard_read_for_converter = false
         dirty = true
-        let _ = r.send(mut state, .Settings, .SelectTab { tab: .Convert }, update_app)
+        select_settings_tab(mut state, mut r, .Convert)
         if read_clipboard_source(state, win32_unix_secs()) is .Some(src) {
             load_converter_source(mut state, move src)
         } else {
@@ -1180,6 +1240,54 @@ fn sync_window_controls(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
     dirty
 }
 
+fn select_settings_tab(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, tab: SettingsTab) needs { ui.WindowHost } {
+    if !r.send(mut state, .Settings, .SelectTab { tab }, update_app) {
+        let cmds = ui.Cmds.new<Msg>()
+        update_app(mut state, .SelectTab { tab }, mut cmds)
+    }
+}
+
+fn bind_converter_preview(mut state: AppState, tex: ui.ImageId) {
+    state.converter.preview_tex = tex
+    if state.preset_editor_open && state.converter.batch.paths.is_empty() {
+        state.preset_draft.preview_tex = tex
+        state.preset_draft.decoded_dims = state.converter.decoded_dims
+    }
+}
+
+// Image IDs and input focus belong to the old host. Preserve the user's
+// edits, source and decoded preview so a new window can use them again.
+fn sync_settings_host(mut state: AppState, host: u64) {
+    if state.settings_host == host { return }
+    if state.settings_host != 0u64 {
+        state.settings_frameless_applied = false
+        state.window_maximized = false
+        state.app_icon_uploaded = false
+        state.app_icon_tex = ui.ImageId.none()
+        state.postcards_tex = ui.ImageId.none()
+        state.background_tex = ui.ImageId.none()
+        state.icons = IconAtlas {}
+        state.converter.preview_tex = ui.ImageId.none()
+        state.preset_draft.preview_tex = ui.ImageId.none()
+        state.converter.preview_uploaded = false
+        state.converter.zoom_tex = ui.ImageId.none()
+        state.converter.zoom_frame = .None
+        state.pending_release_settings_tex = .None
+        state.content_scroll_grab = .None
+        state.content_scroll_target = 0.0
+        state.content_viewport_h = 0.0
+        state.content_body_h = 0.0
+        state.scrollbar = .Reveal
+        state.capture_options.list.grab = .None
+        state.search_editor.focused = false
+        state.duration_editor.focused = false
+        for i in 0u64..state.converter.editors.len() { state.converter.editors[i].focused = false }
+        for i in 0u64..state.preset_draft.editors.len() { state.preset_draft.editors[i].focused = false }
+        for i in 0u64..state.capture_options.editors.len() { state.capture_options.editors[i].focused = false }
+    }
+    state.settings_host = host
+}
+
 fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
     let dirty = false
     let accepts_files = state.settings_visible && !state.preset_editor_open && !state.confirm_reset_open && !state.hk_editor.open && !state.converter.batch.running
@@ -1188,20 +1296,22 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         state.drag_count = count
         dirty = true
     }
-    if r.is_open(.Settings) && !state.settings_frameless_applied {
+    sync_settings_host(mut state, r.window_handle(.Settings))
+    let settings = state.settings_visible && state.settings_host != 0u64
+    if settings && !state.settings_frameless_applied {
         if win32_setup_frameless(SETTINGS_TITLE) {
             state.settings_frameless_applied = true
             dirty = true
         }
     }
-    if r.is_open(.Settings) {
+    if settings {
         let is_max = win32_is_maximized(SETTINGS_TITLE)
         if is_max != state.window_maximized {
             state.window_maximized = is_max
             dirty = true
         }
     }
-    if r.is_open(.Settings) && !state.app_icon_uploaded {
+    if settings && !state.app_icon_uploaded {
         let icon_rgba = win32_get_app_icon_rgba()
         if icon_rgba.len() == 64u64 * 64u64 * 4u64 {
             let uploaded = ui.ImageId.none()
@@ -1214,13 +1324,13 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             dirty = true
         }
     }
-    if r.is_open(.Settings) && !IconAtlas.is_loaded(state.icons) {
+    if settings && !IconAtlas.is_loaded(state.icons) {
         let _ = r.with_window(.Settings) { mut win =>
             state.icons.textures = upload_icon_sheet(mut win, false)
         }
         dirty = true
     }
-    if r.is_open(.Settings) && (state.duration_editor.focused || state.search_editor.focused || state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open) {
+    if settings && (state.duration_editor.focused || state.search_editor.focused || state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open) {
         let _ = r.with_window(.Settings) { mut win =>
             let host = win.host_handle()
             if state.search_editor.focused { shape_input(mut state.search_editor.text, host) }
@@ -1255,7 +1365,7 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         }
     }
     // Keep one reusable texture for the magnified selection, separate from the source.
-    if r.is_open(.Settings) {
+    if settings {
         let opts = state.converter.frame
         let tex = state.converter.zoom_tex
         let cropped = opts.crop_percent < 100u32 || (opts.ratio_w > 0u32 && opts.ratio_h > 0u32)
@@ -1278,14 +1388,14 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             }
         }
     }
-    if !state.converter.preview_uploaded && r.is_open(.Settings) {
+    if settings && !state.converter.preview_uploaded {
         if state.converter.preview_rgba is .Some(img) {
             let uploaded = ui.ImageId.none()
             let cur_tex = state.converter.preview_tex
             let _ = r.with_window(.Settings) { mut win =>
                 uploaded = win.replace_image(cur_tex, img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
             }
-            state.converter.preview_tex = uploaded
+            bind_converter_preview(mut state, uploaded)
             state.converter.preview_uploaded = true
             dirty = true
         }
@@ -1309,19 +1419,7 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         }
         if !state.cards[ci].card_icons_uploaded && r.is_open(wid) {
             let _ = r.with_window(wid) { mut win =>
-                state.cards[ci].icon_pencil = upload_card_icon(mut win, .Edit)
-                state.cards[ci].icon_chevron = upload_card_icon(mut win, .ChevronRight)
-                state.cards[ci].icon_left = upload_card_icon(mut win, .ChevronLeft)
-                state.cards[ci].icon_close = upload_card_icon(mut win, .Close)
-                if state.cards[ci].status is .ScreenshotCopied {
-                    if !state.cards[ci].result.recording.is_empty() { state.cards[ci].preview_tex = upload_card_icon(mut win, .Video, COL_TINT) }
-                    if state.cards[ci].result.folder { state.cards[ci].icon_folder = upload_card_icon(mut win, .Explorer) }
-                    if state.cards[ci].result.retry { state.cards[ci].icon_done = upload_card_icon(mut win, .Warning, COL_ERR_TEXT) }
-                    else { state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, COL_OK_TEXT) }
-                }
-                if state.cards[ci].status is .Error { is_no_image: true, .. } {
-                    state.cards[ci].icon_warning = upload_card_icon(mut win, .Warning, COL_ERR_TEXT)
-                }
+                upload_card_icons(mut win, mut state.cards[ci])
             }
             state.cards[ci].card_icons_uploaded = true
             dirty = true
@@ -1332,8 +1430,14 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             let show_arrow = before > 0u64 && before != output_size && target_label != "File"
             let glyph = if output_size < before { UiIcon.ArrowDown } else { UiIcon.ArrowUp }
             let _ = r.with_window(wid) { mut win =>
-                state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, accent)
-                if show_arrow { state.cards[ci].icon_delta = upload_card_icon(mut win, glyph, size_change_color(before, output_size)) }
+                if show_arrow {
+                    let specs: Vec<IconSpec> = [icon_spec(.CheckmarkCircle, accent), icon_spec(glyph, size_change_color(before, output_size))]
+                    let ids = upload_icon_batch(mut win, specs.view_of())
+                    state.cards[ci].icon_done = ids[0]
+                    state.cards[ci].icon_delta = ids[1]
+                } else {
+                    state.cards[ci].icon_done = upload_card_icon(mut win, .CheckmarkCircle, accent)
+                }
             }
             dirty = true
         }
@@ -1604,6 +1708,9 @@ pub fn main() -> u8 {
         let results_sink = results_ch.sink()
         let cancel_ids = std.sync.Shared.new_mutex<Vec<u64>>([])
 
+        let wake = SESSION_WAKE && Win32Sys.worker_events(1i32) != 0i32
+        state.worker_wake = wake
+        defer { if wake { let _ = Win32Sys.worker_events(0i32) } }
         scope {
             let worker = fork {
                 let worker_res = std.sync.Sink.share(results_sink)
@@ -1613,9 +1720,13 @@ pub fn main() -> u8 {
                     let res = run_worker_request(
                         move request,
                         |cid| is_id_cancelled(worker_cancels, cid),
-                        |cid, p| { let _ = worker_res.try_send(.Progress { card_id: cid, value: p }) },
+                        |cid, p| {
+                            let _ = worker_res.try_send(.Progress { card_id: cid, value: p })
+                            if wake { Win32Sys.worker_signal() }
+                        },
                     )
                     let _ = worker_res.try_send(move res)
+                    if wake { Win32Sys.worker_signal() }
                 }
                 std.sync.Sink.release(move worker_res)
                 std.sync.Shared.release_mutex(move worker_cancels)
@@ -1633,14 +1744,11 @@ pub fn main() -> u8 {
             let backdrop = SettingsBackdrop {}
             let event_buf: Vec<u8> = []
             let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
+            if !state.cards.is_empty() { runner.wake_now() }
             while runner.next(mut state, run_shell_spec, draw_window, update_app) {
                 let now_ns = std.sys.Clock.now()
-                let dt_ns = if now_ns >= state.last_tick_ns { now_ns - state.last_tick_ns } else { 0u64 }
-                let dt_ms = dt_ns / 1_000_000u64
-                // Coalesce rapid turns during popup animations. Keep elapsed
-                // time until the next frame instead of losing sub-ms ticks.
-                if dt_ms >= 14u64 {
-                    state.last_tick_ns = now_ns
+                let dt_ms = take_frame_ms(mut state, now_ns)
+                if dt_ms != 0u64 {
                     let second = win32_unix_secs()
                     if state.config.language == "auto" && state.last_tick_unix != second &&
                         state.system_ru != (Win32Sys.system_ru() != 0i32) {
@@ -1648,8 +1756,9 @@ pub fn main() -> u8 {
                     }
                     state.last_tick_unix = second
                     advance_card_frames(mut state, mut runner, dt_ms)
+                } else {
+                    reveal_ready_cards(mut state, mut runner)
                 }
-
                 let toast_expired = tick_toast(mut state, now_ns)
 
                 // Drain worker results.
@@ -1657,11 +1766,13 @@ pub fn main() -> u8 {
                 loop {
                     match results_ch.try_recv() {
                         .Ok(res) => {
-                            if !(res is .Progress { .. }) && state.jobs_in_flight > 0u64 {
-                                state.jobs_in_flight -= 1u64
+                            // Progress only retargets the card's spring. Its
+                            // next tick repaints the actual changed pixels.
+                            if !(res is .Progress { .. }) {
+                                if state.jobs_in_flight > 0u64 { state.jobs_in_flight -= 1u64 }
+                                got_res = true
                             }
                             apply_worker_result(mut state, move res)
-                            got_res = true
                         }
                         .Err(_) => break
                     }
@@ -1671,17 +1782,21 @@ pub fn main() -> u8 {
                 let scroll_dirty = sync_settings_layout(mut state, mut runner)
                 if tick_settings_scrollbar(mut state, now_ns) { runner.invalidate(.Settings) }
                 if tick_capture_list(mut state.capture_options, now_ns) { runner.invalidate(.Settings) }
-                sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
                 let update_dirty = tick_updates(mut state)
-                if toast_expired || got_res || eff_dirty || scroll_dirty || update_dirty {
+                if got_res || eff_dirty {
                     runner.invalidate_all()
+                } else if toast_expired || scroll_dirty || update_dirty {
+                    runner.invalidate(.Settings)
                 }
+                for i in 0u64..state.cards.len() {
+                    if request_card_startup(mut state.cards[i]) { runner.wake_now() }
+                }
+                sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
                 if state.quit_requested || session_idle(state) {
                     break
                 }
-                if SESSION_WAKE && !standalone {
-                    runner.set_idle_wait_ms(settings_wait_ms(state, backdrop, now_ns))
-                }
+                let wait_ms = settings_wait_ms(state, backdrop, std.sys.Clock.now())
+                runner.set_idle_wait_ms(if SESSION_WAKE { wait_ms } else { std.num.min<u64>(20u64, wait_ms) })
             }
 
             std.sync.Sink.close(jobs_sink)

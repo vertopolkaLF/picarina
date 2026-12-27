@@ -177,12 +177,14 @@ fn result_light_active(card: view ProgressCard) -> bool {
 // Advance the bottom edge and the result sweep on one clock. The sweep starts
 // when the moving tip actually lands, even if the worker finished before paint.
 fn advance_card_signal(mut card: ProgressCard, dt_ms: u64) -> bool {
+    let previous = card.progress_anim.x
     let filling = false
     if card_progress_target(card.status) is .Some(target) {
         ui.motion.retarget(mut card.progress_anim, target)
         filling = ui.motion.advance(mut card.progress_anim, SPRING_UI, dt_ms.to_f32() / 1000.0, 0.005)
     }
-    if !result_light_active(card) { return filling }
+    // advance returns false on the final step, even when it snaps to a new pixel.
+    if !result_light_active(card) { return filling || previous != card.progress_anim.x }
     let light = card.result_light
     light.age_ms += dt_ms
     if !filling {

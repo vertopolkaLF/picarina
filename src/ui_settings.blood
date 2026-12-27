@@ -92,11 +92,13 @@ priv fn draw_settings_scrollbar(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
-    let shell_st = v.style(ui.Style {
+    // The backdrop is opaque and fills the viewport. Keep the shell fill
+    // only for startup and when there is no usable background texture.
+    let shell_st = if state.background_tex.raw != 0u32 { v.style(ui.Style {}) } else { v.style(ui.Style {
         bg: .Some(c_rgb(COL_SHELL))
         border: .Some(c_rgb(0x1F1F24u32))
         border_w: 1.0
-    })
+    }) }
     let inset = ui.Insets { left: 0.0, top: SHEET_GAP, right: SHEET_GAP, bottom: SHEET_GAP, specified: true }
     let sheet_st = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: c_rgb(0x353842u32, 0.26), to: c_rgb(0x282B34u32, 0.26), vertical: true })

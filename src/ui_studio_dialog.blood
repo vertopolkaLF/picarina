@@ -62,6 +62,7 @@ pub struct StudioDialog {
     close_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
     plus_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
     layer_icons: Vec<ui.ImageId> = []
+    icons_loaded: bool = false
     viewport_w: i32 = 0i32
     viewport_h: i32 = 0i32
     minus_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
@@ -242,6 +243,76 @@ fn refresh_studio_form(mut d: StudioDialog) -> bool needs { Win32Sys } {
     true
 }
 
+fn upload_studio_icons(mut win: ui.Window, mut d: StudioDialog, pack: bool = PACK_ICON_SHEET) needs { ui.WindowHost } {
+    let specs: Vec<IconSpec> = []
+    let has_chrome = d.form.panel == 0u32 || d.form.panel == 1u32 || d.form.panel == 2u32 || d.form.editor
+    if has_chrome { specs.push(icon_spec(.Close)) }
+    if d.form.panel == 0u32 {
+        specs.push(icon_spec(.Minus))
+        specs.push(icon_spec(.Plus))
+    }
+    if d.form.panel == 1u32 {
+        specs.push(icon_spec(.Reset))
+        specs.push(icon_spec(.General))
+    }
+    if d.form.panel == 2u32 {
+        if d.form.overlay.has_audio {
+            specs.push(icon_spec(.Microphone, COL_TEXT))
+            specs.push(icon_spec(.Speaker, COL_TEXT))
+            let separate = d.form.overlay.separate
+            specs.push(icon_spec(if separate { .Microphone } else { .MicrophoneOff }, COL_TEXT_MUTED))
+            specs.push(icon_spec(if separate { .Speaker } else { .SpeakerOff }, COL_TEXT_MUTED))
+        }
+        specs.push(icon_spec(.Pause, COL_TEXT))
+        specs.push(icon_spec(.Play, COL_TEXT))
+        specs.push(icon_spec(.Stop, COL_TEXT))
+        specs.push(icon_spec(.Trash, 0xFFA69Eu32))
+    }
+    if d.form.editor {
+        specs.push(icon_spec(.ArrowUp))
+        specs.push(icon_spec(.ArrowDown))
+        specs.push(icon_spec(.Trash))
+    }
+    let ids = upload_icon_batch(mut win, specs.view_of(), pack)
+    let k = 0u64
+    if has_chrome {
+        d.close_icon = ids[k]
+        k += 1u64
+    }
+    if d.form.panel == 0u32 {
+        d.minus_icon = ids[k]
+        d.plus_icon = ids[k + 1u64]
+        k += 2u64
+    }
+    if d.form.panel == 1u32 || d.form.editor { d.layer_icons.clear() }
+    if d.form.panel == 1u32 {
+        d.layer_icons.push(ids[k])
+        d.layer_icons.push(ids[k + 1u64])
+        k += 2u64
+    }
+    if d.form.panel == 2u32 {
+        if d.form.overlay.has_audio {
+            d.panel.mic = ids[k]
+            d.panel.speaker = ids[k + 1u64]
+            d.panel.mic_off = ids[k + 2u64]
+            d.panel.speaker_off = ids[k + 3u64]
+            k += 4u64
+        }
+        d.panel.pause = ids[k]
+        d.panel.play = ids[k + 1u64]
+        d.panel.stop = ids[k + 2u64]
+        d.panel.discard = ids[k + 3u64]
+        k += 4u64
+    }
+    if d.form.editor {
+        d.layer_icons.push(ids[k])
+        d.layer_icons.push(ids[k + 1u64])
+        d.layer_icons.push(editor_tool_icon(mut win, d.form.canvas.copy_path))
+        d.layer_icons.push(ids[k + 2u64])
+    }
+    d.icons_loaded = !has_chrome || d.close_icon.raw != 0u32
+}
+
 fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> bool needs { Win32Sys, ui.WindowHost } {
     let i = 0u64
     let dirty = false
@@ -324,33 +395,8 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                     state.dialogs[i].scale = state.config.ui_scale_milli
                 }
                 let _ = r.with_window(wid) { mut win =>
-                    if state.dialogs[i].close_icon.raw == 0u32 {
-                        state.dialogs[i].close_icon = upload_card_icon(mut win, .Close)
-                        state.dialogs[i].minus_icon = upload_card_icon(mut win, .Minus)
-                        state.dialogs[i].plus_icon = upload_card_icon(mut win, .Plus)
-                        if state.dialogs[i].form.panel == 1u32 {
-                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .Reset))
-                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .General))
-                        }
-                        if state.dialogs[i].form.panel == 2u32 {
-                            if state.dialogs[i].form.overlay.has_audio {
-                                state.dialogs[i].panel.mic = upload_card_icon(mut win, .Microphone, COL_TEXT)
-                                state.dialogs[i].panel.speaker = upload_card_icon(mut win, .Speaker, COL_TEXT)
-                                let separate = state.dialogs[i].form.overlay.separate
-                                state.dialogs[i].panel.mic_off = upload_card_icon(mut win, if separate { .Microphone } else { .MicrophoneOff }, COL_TEXT_MUTED)
-                                state.dialogs[i].panel.speaker_off = upload_card_icon(mut win, if separate { .Speaker } else { .SpeakerOff }, COL_TEXT_MUTED)
-                            }
-                            state.dialogs[i].panel.pause = upload_card_icon(mut win, .Pause, COL_TEXT)
-                            state.dialogs[i].panel.play = upload_card_icon(mut win, .Play, COL_TEXT)
-                            state.dialogs[i].panel.stop = upload_card_icon(mut win, .Stop, COL_TEXT)
-                            state.dialogs[i].panel.discard = upload_card_icon(mut win, .Trash, 0xFFA69Eu32)
-                        }
-                        if state.dialogs[i].form.editor {
-                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowUp))
-                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .ArrowDown))
-                            state.dialogs[i].layer_icons.push(editor_tool_icon(mut win, state.dialogs[i].form.canvas.copy_path))
-                            state.dialogs[i].layer_icons.push(upload_card_icon(mut win, .Trash))
-                        }
+                    if !state.dialogs[i].icons_loaded && state.dialogs[i].close_icon.raw == 0u32 {
+                        upload_studio_icons(mut win, mut state.dialogs[i])
                         dirty = true
                     }
                     if state.dialogs[i].form.panel == 0u32 && window_needs_ui_scale(win, state.config.ui_scale_milli) {

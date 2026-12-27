@@ -291,48 +291,188 @@ pub fn render_tinted_icon(icon: UiIcon, tone: IconTone, px: u64) -> Option<RgbaI
 // Build.ps1 enables this together with the D3D12 image decoder. Plain Blood
 // builds use stock image handles. Keep a one-pixel gutter for bilinear samples.
 const PACK_ICON_SHEET: bool = false
+const PALETTE_ICONS: bool = false
 const ICON_SHEET_WIDTH: u64 = 512u64
+const ICON_PALETTE_HEIGHT: u64 = 256u64
 const ICON_CELL: u64 = ICON_RASTER_PX + 2u64
 
-fn put_icon_cell(mut sheet: [u8], index: u64, mask: view RgbaImage, rgb: u32) {
-    let cols = ICON_SHEET_WIDTH / ICON_CELL
-    let start = (index / cols * ICON_SHEET_WIDTH + index % cols) * ICON_CELL
-    let r = (rgb >> 16u32).to_u8()
+fn put_icon_cell(mut sheet: [u8], index: u64, mask: view RgbaImage, rgb: u32, width: u64 = ICON_SHEET_WIDTH) {
+    let cols = width / ICON_CELL
+    let start = (index / cols * width + index % cols) * ICON_CELL
+    let r = ((rgb >> 16u32) & 255u32).to_u8()
     let g = ((rgb >> 8u32) & 255u32).to_u8()
     let b = (rgb & 255u32).to_u8()
     for y in 0u64..ICON_CELL {
-        let row = start + y * ICON_SHEET_WIDTH
+        let row = start + y * width
         for x in 0u64..ICON_CELL {
             let p = (row + x) * 4u64
             sheet[p] = r
             sheet[p + 1u64] = g
             sheet[p + 2u64] = b
-            if x > 0u64 && y > 0u64 && x <= ICON_RASTER_PX && y <= ICON_RASTER_PX {
-                sheet[p + 3u64] = mask.pixels[((y - 1u64) * ICON_RASTER_PX + x - 1u64) * 4u64 + 3u64]
-            }
+            sheet[p + 3u64] = if x > 0u64 && y > 0u64 && x <= ICON_RASTER_PX && y <= ICON_RASTER_PX {
+                mask.pixels[((y - 1u64) * ICON_RASTER_PX + x - 1u64) * 4u64 + 3u64]
+            } else { 0u8 }
         }
     }
 }
 
+const ICON_PACK_MAX_DIM: u64 = 2048u64
+
+@derive(Copy)
+pub struct IconSpec {
+    pub glyph: UiIcon
+    pub rgb: u32 = COL_TEXT_SECONDARY
+}
+
+pub fn icon_spec(glyph: UiIcon, rgb: u32 = COL_TEXT_SECONDARY) -> IconSpec {
+    IconSpec { glyph, rgb }
+}
+
+// Compact power-of-two sheet so pp_icon_uv divides by exact powers of two and
+// matches D3D12 128x128 tile geometry (128x64: 2, 128x128: 4, 256x128: 10).
+fn compact_icon_sheet_size(count: u64) -> (u64, u64) {
+    let w = 128u64
+    let h = 64u64
+    while (w / ICON_CELL) * (h / ICON_CELL) < count && (w < ICON_PACK_MAX_DIM || h < ICON_PACK_MAX_DIM) {
+        if h < w { h *= 2u64 } else { w *= 2u64 }
+    }
+    (w, h)
+}
+
+struct PackedIconSheet {
+    w: u64
+    h: u64
+    pixels: buf<u8>
+    ids: Vec<ui.ImageId>
+    placed: u64
+}
+
+fn pack_icon_batch(specs: [IconSpec]) -> PackedIconSheet {
+    let (w, h) = compact_icon_sheet_size(specs.len())
+    let n = w * h * 4u64
+    let pixels = std.buf.filled<u8>(n, 0u8)
+    let ids: Vec<ui.ImageId> = Vec.with_capacity(specs.len())
+    let placed = 0u64
+    for spec in specs {
+        if render_icon_mask(spec.glyph, ICON_RASTER_PX) is .Some(mask) {
+            put_icon_cell(mut pixels.slice_u8_mut(0u64, n), placed, mask, spec.rgb, w)
+            ids.push(ui.ImageId { raw: 0x40000000u32 | (placed.to_u32() << 16u32) })
+            placed += 1u64
+        } else {
+            ids.push(ui.ImageId.none())
+        }
+    }
+    PackedIconSheet { w, h, pixels: move pixels, ids: move ids, placed }
+}
+
+fn upload_icon_singles(mut win: ui.Window, specs: [IconSpec]) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+    let out: Vec<ui.ImageId> = Vec.with_capacity(specs.len())
+    for spec in specs { out.push(upload_card_icon(mut win, spec.glyph, spec.rgb)) }
+    move out
+}
+
+fn upload_icon_batch_sheet(mut win: ui.Window, specs: [IconSpec], tex: ui.ImageId, move ids: Vec<ui.ImageId>) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+    if tex.raw == 0u32 || tex.raw > 0xFFFFu32 {
+        if tex.raw > 0xFFFFu32 { win.release_image(tex) }
+        return upload_icon_singles(mut win, specs)
+    }
+    for i in 0u64..ids.len() {
+        if ids[i].raw != 0u32 { ids[i].raw = ids[i].raw | tex.raw }
+    }
+    move ids
+}
+
+// Uploads a window-lifetime batch of draw-only icons as one compact texture
+// when PACK_ICON_SHEET is enabled, or falls back to single uploads otherwise.
+// Never use returned tagged IDs with win.replace_image.
+fn upload_icon_batch(mut win: ui.Window, specs: [IconSpec], pack: bool = PACK_ICON_SHEET) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+    if specs.is_empty() { return [] }
+    let (w, h) = compact_icon_sheet_size(specs.len())
+    let cap = (w / ICON_CELL) * (h / ICON_CELL)
+    if !pack || specs.len() <= 1u64 || specs.len() > cap || specs.len() > 4096u64 {
+        return upload_icon_singles(mut win, specs)
+    }
+    let sheet = pack_icon_batch(specs)
+    if sheet.placed == 0u64 { return move sheet.ids }
+    let tex = win.upload_image(sheet.pixels.slice_u8(0u64, sheet.pixels.len()), sheet.w, sheet.h)
+    upload_icon_batch_sheet(mut win, specs, tex, move sheet.ids)
+}
+
+fn upload_card_icons(mut win: ui.Window, mut card: ProgressCard, pack: bool = PACK_ICON_SHEET) needs { ui.WindowHost } {
+    let specs: Vec<IconSpec> = [
+        icon_spec(.Edit),
+        icon_spec(.ChevronRight),
+        icon_spec(.ChevronLeft),
+        icon_spec(.Close),
+    ]
+    let copied = card.status is .ScreenshotCopied
+    let has_folder = copied && card.result.folder
+    let no_image = card.status is .Error { is_no_image: true, .. }
+    if copied {
+        // preview_tex may be replaced via win.replace_image, so never tag it.
+        if !card.result.recording.is_empty() { card.preview_tex = upload_card_icon(mut win, .Video, COL_TINT) }
+        if has_folder { specs.push(icon_spec(.Explorer)) }
+        if card.result.retry { specs.push(icon_spec(.Warning, COL_ERR_TEXT)) }
+        else { specs.push(icon_spec(.CheckmarkCircle, COL_OK_TEXT)) }
+    }
+    if no_image { specs.push(icon_spec(.Warning, COL_ERR_TEXT)) }
+    let ids = upload_icon_batch(mut win, specs.view_of(), pack)
+    card.icon_pencil = ids[0]
+    card.icon_chevron = ids[1]
+    card.icon_left = ids[2]
+    card.icon_close = ids[3]
+    let k = 4u64
+    if copied {
+        if has_folder {
+            card.icon_folder = ids[k]
+            k += 1u64
+        }
+        card.icon_done = ids[k]
+        k += 1u64
+    }
+    if no_image { card.icon_warning = ids[k] }
+}
+
+// A mask is shared by all its tones. Store the exact sRGB colors in the last
+// row of the same texture, so the GPU decodes them just like ordinary images.
+fn icon_color(mut sheet: [u8], glyph: UiIcon, index: u64, rgb: u32) -> ui.ImageId {
+    let p = ((ICON_PALETTE_HEIGHT - 1u64) * ICON_SHEET_WIDTH + index) * 4u64
+    sheet[p] = (rgb >> 16u32).to_u8()
+    sheet[p + 1u64] = ((rgb >> 8u32) & 255u32).to_u8()
+    sheet[p + 2u64] = (rgb & 255u32).to_u8()
+    sheet[p + 3u64] = 255u8
+    // Bits 20..25 select the mask, bits 11..19 the color. Low bits are the
+    // actual texture slot, filled in once the whole sheet has been uploaded.
+    ui.ImageId { raw: 0x50000000u32 | (UiIcon.index(glyph).to_u32() << 20u32) | (index.to_u32() << 11u32) }
+}
+
 // All icons live as long as their owning window. Only the sheet owns a GPU
 // texture. The tagged IDs are draw-only references, never individually freed.
-fn upload_icon_sheet(mut win: ui.Window, tray: bool) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+fn upload_icon_sheet(mut win: ui.Window, tray: bool, use_palette: bool = PALETTE_ICONS) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     let tones = icon_tones()
     let variants = if tray { 2u64 } else { tones.len() }
     let count = UI_ICON_COUNT * variants
-    let height = if tray { 512u64 } else { 1024u64 }
     let cols = ICON_SHEET_WIDTH / ICON_CELL
-    let pack = PACK_ICON_SHEET && count <= cols * (height / ICON_CELL)
+    let palette = use_palette && UI_ICON_COUNT <= cols * ((ICON_PALETTE_HEIGHT - 1u64) / ICON_CELL) &&
+        count + 5u64 <= ICON_SHEET_WIDTH
+    let height = if palette { ICON_PALETTE_HEIGHT } else if tray { 512u64 } else { 1024u64 }
+    let pack = palette || (PACK_ICON_SHEET && count <= cols * (height / ICON_CELL))
     let n = if pack { ICON_SHEET_WIDTH * height * 4u64 } else { 0u64 }
     let sheet = std.buf.filled<u8>(n, 0u8)
-    let ids: Vec<ui.ImageId> = Vec.with_capacity(count)
+    let ids: Vec<ui.ImageId> = Vec.with_capacity(count + 5u64)
     for icon in all_ui_icons() {
         let rendered = render_icon_mask(icon, ICON_RASTER_PX)
         for ti in 0u64..variants {
             let rgb = if !tray { IconTone.rgb(tones[ti], icon) }
                 else if ti == 0u64 { COL_TEXT_SECONDARY } else { COL_TINT }
             if rendered is .Some(mask) {
-                if pack {
+                if palette {
+                    if ti == 0u64 {
+                        put_icon_cell(mut sheet.slice_u8_mut(0u64, n), UiIcon.index(icon), mask, 0xFFFFFFu32)
+                    }
+                    let id = icon_color(mut sheet.slice_u8_mut(0u64, n), icon, ids.len(), rgb)
+                    ids.push(id)
+                } else if pack {
                     put_icon_cell(mut sheet.slice_u8_mut(0u64, n), ids.len(), mask, rgb)
                     ids.push(ui.ImageId { raw: 0x40000000u32 | (ids.len().to_u32() << 16u32) })
                 } else {
@@ -342,6 +482,14 @@ fn upload_icon_sheet(mut win: ui.Window, tray: bool) -> Vec<ui.ImageId> needs { 
             } else { ids.push(ui.ImageId.none()) }
         }
     }
+    if tray && palette {
+        let glyphs: [UiIcon; 5] = [.ChevronRight, .ChevronLeft, .Close, .Refresh, .Power]
+        let colors: [u32; 5] = [COL_TEXT_MUTED, COL_TINT, COL_TEXT_MUTED, COL_OK_TEXT, COL_ERR_TEXT]
+        for i in 0u64..5u64 {
+            let id = icon_color(mut sheet.slice_u8_mut(0u64, n), glyphs[i], ids.len(), colors[i])
+            ids.push(if ids[UiIcon.index(glyphs[i]) * variants].raw != 0u32 { id } else { ui.ImageId.none() })
+        }
+    }
     if pack {
         let tex = win.upload_image(sheet.slice_u8(0u64, n), ICON_SHEET_WIDTH, height)
         for i in 0u64..ids.len() {
@@ -349,6 +497,13 @@ fn upload_icon_sheet(mut win: ui.Window, tray: bool) -> Vec<ui.ImageId> needs { 
                 ids[i].raw = if tex.raw == 0u32 { 0u32 } else { ids[i].raw | tex.raw }
             }
         }
+    }
+    if tray && !palette {
+        ids.push(upload_card_icon(mut win, .ChevronRight, COL_TEXT_MUTED))
+        ids.push(upload_card_icon(mut win, .ChevronLeft, COL_TINT))
+        ids.push(upload_card_icon(mut win, .Close, COL_TEXT_MUTED))
+        ids.push(upload_card_icon(mut win, .Refresh, COL_OK_TEXT))
+        ids.push(upload_card_icon(mut win, .Power, COL_ERR_TEXT))
     }
     move ids
 }

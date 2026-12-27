@@ -182,6 +182,47 @@ test "execute_worker_job converts paste-as-format and side-by-side" {
     }
 }
 
+test "a stationary progress bar sleeps, resumes on progress and paints the final snap" {
+    let st = AppState.new(default_config())
+    st.cards.push(ProgressCard { id: 1u64, status: .Running { target_label: "PNG", progress: 0.5 } })
+    present_card(mut st.cards[0])
+    assert tick_cards(mut st, 1600u64)
+    assert !has_any_animation(st) && !tick_cards(mut st, 20u64)
+    assert st.cards[0].progress_anim.x == 0.5
+    st.cards[0].frame_ns = card_period_ns(100u32)
+    let bg = SettingsBackdrop {}
+    // A still-loading Settings window and an unsignalled worker both poll.
+    assert settings_wait_ms(st, bg, 0u64) == 20u64
+    st.settings_visible = false
+    st.jobs_in_flight = 1u64
+    assert settings_wait_ms(st, bg, 0u64) == 20u64
+    st.worker_wake = true
+    assert settings_wait_ms(st, bg, 0u64) == 80u64
+    apply_worker_result(mut st, .Progress { card_id: 1u64, value: 0.75 })
+    assert has_any_animation(st)
+    assert settings_wait_ms(st, bg, 0u64) == 10u64
+    assert tick_cards(mut st, 14u64) && has_any_animation(st)
+    assert tick_cards(mut st, 1000u64) && !has_any_animation(st)
+    assert st.cards[0].progress_anim.x == 0.75
+    assert !tick_cards(mut st, 20u64)
+}
+
+test "a static result sleeps through the countdown but still fades and closes" {
+    let st = AppState.new(default_config())
+    show_error_card(mut st, "Image", "Decode failed")
+    present_card(mut st.cards[0])
+    let _ = tick_cards(mut st, CARD_LIGHT_MS)
+    assert !tick_cards(mut st, 20u64) && !has_any_animation(st)
+    assert st.cards[0].remaining_ms == ERROR_DURATION_MS - CARD_LIGHT_MS - 20u64
+    let wait = st.cards[0].remaining_ms - CARD_EXIT_MS
+    assert tick_cards(mut st, wait) && has_any_animation(st)
+    set_card_hover(mut st, 1u64, true)
+    assert !has_any_animation(st) && !tick_cards(mut st, 100u64)
+    set_card_hover(mut st, 1u64, false)
+    assert has_any_animation(st) && tick_cards(mut st, CARD_EXIT_MS)
+    assert st.cards.is_empty()
+}
+
 test "notification rises and lights once, then fades inside its configured lifetime" {
     let st = AppState.new(default_config())
     show_error_card(mut st, "Image", "Decode failed")
@@ -281,4 +322,30 @@ test "format picker localizes file and size without changing the output format" 
     assert format_bytes_human(512u64, .Ru) == "512 Б"
     assert format_bytes_human(1536u64, .Ru) == "1,5 КБ"
     assert format_bytes_human(1536u64, .En) == "1.5 KB"
+}
+
+test "progress dirties only the moving card and a long idle tick counts full lifetime" {
+    let st = AppState.new(default_config())
+    show_error_card(mut st, "Image", "Failed")
+    st.cards.push(ProgressCard { id: 999u64, status: .Running { target_label: "PNG", progress: 0.5 } })
+    for i in 0u64..2u64 { present_card(mut st.cards[i]) }
+    let _ = tick_cards(mut st, 1600u64)
+    let left = st.cards[0].remaining_ms
+    apply_worker_result(mut st, .Progress { card_id: 999u64, value: 0.75 })
+    assert has_any_animation(st)
+    assert tick_card_timers(mut st, 50u64, 80u64)
+    assert !st.cards[0].frame_dirty && st.cards[1].frame_dirty
+    assert st.cards[0].remaining_ms == left - 80u64
+}
+
+test "failed mount and pending submit cannot request unbounded immediate turns" {
+    let card = ProgressCard { id: 1u64, status: .ScreenshotCopied }
+    assert request_card_startup(mut card)
+    assert !request_card_startup(mut card)
+    card.native_handle = 1u64
+    card.card_icons_uploaded = true
+    assert request_card_startup(mut card)
+    assert !request_card_startup(mut card)
+    present_card(mut card)
+    assert !request_card_startup(mut card)
 }

@@ -46,7 +46,7 @@ static void toggle_screen(HWND hwnd, Picture *pic) {
     toolbar_layout(hwnd, pic);
 }
 
-static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty) {
+static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty, bool pan_only) {
     Overlay *o = &pic->overlay;
     RECT client;
     GetClientRect(hwnd, &client);
@@ -64,16 +64,37 @@ static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty) 
         dirty = client;
     }
     if (!IntersectRect(&dirty, &client, &dirty)) return false;
-    int saved = SaveDC(o->dc);
-    IntersectClipRect(o->dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
-    bool drawn = paint(hwnd, o->dc, pic);
-    RestoreDC(o->dc, saved);
+    RECT area = image_area(hwnd, pic);
+    Span x, y;
+    image_spans(pic, area, &x, &y);
+    RECT image = {x.pos, y.pos, x.pos + x.length, y.pos + y.length};
+    IntersectRect(&image, &area, &image);
+    // Pan, zoom and animation invalidate the canvas. Include vacated pixels
+    // from the last presentation, even when several input events coalesced.
+    if (EqualRect(&dirty, &area) && !IsRectEmpty(&o->image) && !IsRectEmpty(&image))
+        UnionRect(&dirty, &o->image, &image);
+    // With both frames fully visible, a pure translation has exactly the
+    // same GDI sampling grid. Reuse it instead of filtering the source again.
+    bool entire = x.first == 0 && y.first == 0 &&
+        x.count == (int)pic->w && y.count == (int)pic->h &&
+        image.right - image.left == x.length && image.bottom - image.top == y.length;
+    bool moved = pan_only && entire && o->entire_image &&
+        o->image.right - o->image.left == x.length && o->image.bottom - o->image.top == y.length &&
+        BitBlt(o->dc, image.left, image.top, x.length, y.length,
+               o->dc, o->image.left, o->image.top, SRCCOPY);
+    bool drawn = moved, opaque_image = moved;
+    if (!moved) {
+        int saved = SaveDC(o->dc);
+        IntersectClipRect(o->dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
+        drawn = paint_frame(hwnd, o->dc, pic, &opaque_image);
+        RestoreDC(o->dc, saved);
+    }
     RECT slot = {0};
     if (zoom_dirty && dirty.bottom < client.bottom) {
         RECT row = client;
         row.top = row.bottom - dp(pic, 34);
         slot = zoom_slot(row, &pic->bar);
-        saved = SaveDC(o->dc);
+        int saved = SaveDC(o->dc);
         IntersectClipRect(o->dc, slot.left, slot.top, slot.right, slot.bottom);
         paint_status(o->dc, row, &pic->bar, view_scale(pic, image_area(hwnd, pic)));
         RestoreDC(o->dc, saved);
@@ -82,27 +103,36 @@ static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty) 
 
     // GDI does not preserve alpha. Mark the image and controls opaque,
     // leaving only the surrounding empty canvas translucent.
-    RECT area = image_area(hwnd, pic);
     for (int j = slot.top; j < slot.bottom; ++j) {
         DWORD *line = o->bits + (size_t)j * o->w;
         for (int i = slot.left; i < slot.right; ++i) line[i] |= 0xFF000000u;
     }
-    Span x, y;
-    image_spans(pic, area, &x, &y);
+    int left = view_max(dirty.left, view_min(dirty.right, image.left));
+    int right = view_max(left, view_min(dirty.right, image.right));
     for (int j = dirty.top; j < dirty.bottom; ++j) {
         DWORD *line = o->bits + (size_t)j * o->w;
-        bool margin = j >= area.top && j < area.bottom;
-        bool outside = j < y.pos || j >= y.pos + y.length;
-        for (int i = dirty.left; i < dirty.right; ++i) {
-            if (margin && (outside || i < x.pos || i >= x.pos + x.length)) line[i] = 0xD0000000u;
-            else line[i] |= 0xFF000000u;
+        int begin = dirty.left, end = dirty.right;
+        if (j >= area.top && j < area.bottom) {
+            begin = left;
+            end = j >= image.top && j < image.bottom ? right : left;
         }
+        for (int i = dirty.left; i < begin; ++i) line[i] = 0xD0000000u;
+        if (!opaque_image || j < area.top || j >= area.bottom)
+            for (int i = begin; i < end; ++i) line[i] |= 0xFF000000u;
+        for (int i = end; i < dirty.right; ++i) line[i] = 0xD0000000u;
     }
     SIZE size = {o->w, o->h};
     POINT origin = {0};
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    // Repaint just the damaged pixels above, then submit the complete
-    // retained surface. Do not depend on partial compositor updates.
+    o->image = image;
+    o->entire_image = entire;
+    if (!IsRectEmpty(&slot)) UnionRect(&dirty, &dirty, &slot);
+    if (!EqualRect(&dirty, &client)) {
+        UPDATELAYEREDWINDOWINFO update = {.cbSize = sizeof(update), .psize = &size,
+            .hdcSrc = o->dc, .pptSrc = &origin, .pblend = &blend, .dwFlags = ULW_ALPHA,
+            .prcDirty = &dirty};
+        if (UpdateLayeredWindowIndirect(hwnd, &update)) return drawn;
+    }
     if (UpdateLayeredWindow(hwnd, NULL, NULL, &size, o->dc, &origin, 0, &blend, ULW_ALPHA)) return drawn;
 fallback:
     // Revert to a normal window if the display cannot present an overlay.

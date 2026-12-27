@@ -786,16 +786,17 @@ priv fn upload_tray_icons(mut win: ui.Window, app_rgba: [u8]) -> TrayMenuIcons n
     let app = if app_rgba.len == 64u64 * 64u64 * 4u64 {
         win.upload_image(app_rgba, 64u64, 64u64)
     } else { ui.ImageId.none() }
+    let extra = UI_ICON_COUNT * 2u64
     TrayMenuIcons {
         loaded: true
         app
         textures: move normal
         accent_textures: move accent
-        chevron_right: upload_card_icon(mut win, .ChevronRight, COL_TEXT_MUTED)
-        chevron_left: upload_card_icon(mut win, .ChevronLeft, COL_TINT)
-        close: upload_card_icon(mut win, .Close, COL_TEXT_MUTED)
-        update_ok: upload_card_icon(mut win, .Refresh, COL_OK_TEXT)
-        exit_danger: upload_card_icon(mut win, .Power, COL_ERR_TEXT)
+        chevron_right: sheet[extra]
+        chevron_left: sheet[extra + 1u64]
+        close: sheet[extra + 2u64]
+        update_ok: sheet[extra + 3u64]
+        exit_danger: sheet[extra + 4u64]
     }
 }
 
@@ -1094,10 +1095,7 @@ pub fn sync_tray_menu(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             .CheckUpdates => {
                 state.settings_visible = true
                 state.pending_focus_settings = true
-                if !r.send(mut state, .Settings, .SelectTab { tab: .About }, update_app) {
-                    state.active_tab = .About
-                    state.content_scroll_target = 0.0
-                }
+                select_settings_tab(mut state, mut r, .About)
                 state.updates.check = state.updates.available.is_empty()
             }
             .Exit => state.quit_requested = true

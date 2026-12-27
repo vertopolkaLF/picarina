@@ -2006,6 +2006,15 @@ int32_t pp_win_card_file(uint64_t handle, const uint8_t *path, size_t len) {
     return 0;
 }
 
+uint32_t pp_win_card_refresh_hz(uint64_t handle) {
+    HMONITOR monitor = MonitorFromWindow((HWND)(uintptr_t)handle, MONITOR_DEFAULTTONULL);
+    MONITORINFOEXW info = {.cbSize = sizeof(info)};
+    DEVMODEW mode = {.dmSize = sizeof(mode)};
+    if (!monitor || !GetMonitorInfoW(monitor, (MONITORINFO *)&info) ||
+        !EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)) return 0;
+    return mode.dmDisplayFrequency;
+}
+
 uint32_t pp_win_card_input(uint64_t handle) {
     HWND hwnd = (HWND)(uintptr_t)handle;
     if (!hwnd || !IsWindowVisible(hwnd) || !GetPropW(hwnd, L"Picarina.Card")) return 0;

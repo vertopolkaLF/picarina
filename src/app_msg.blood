@@ -187,7 +187,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
             state.preset_edit_id = id
             state.preset_editor_open = true
-            state.status_toast = ""
+            push_toast(mut state, "", false)
             scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .SavePreset => {
@@ -198,13 +198,16 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CancelPreset => {
             state.preset_editor_open = false
             state.preset_draft = ManualConverterState {}
-            state.status_toast = ""
+            push_toast(mut state, "", false)
             scroll_settings_to(mut state, 0.0, mut cmds)
         }
         .SelectTab { tab } => {
             if state.duration_editor.focused { duration_input(mut state, .Blur) }
             commit_capture_input(mut state)
             state.preset_editor_open = false
+            state.preset_edit_id = .None
+            state.preset_draft = ManualConverterState {}
+            state.content_scroll_grab = .None
             if state.active_tab != tab {
                 state.search_query = ""
                 state.search_editor = InputEditor { target: .Search }
@@ -306,8 +309,7 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             push_toast(mut state, tr_feedback_reset(state.lang), false)
         }
         .DismissToast => {
-            state.status_toast = ""
-            state.status_toast_error = false
+            push_toast(mut state, "", false)
         }
         .OpenUrl { url } => {
             state.pending_open_url = .Some(move url)

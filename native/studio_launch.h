@@ -38,8 +38,10 @@ static bool studio_launch(const wchar_t *args, HANDLE section) {
     return ok;
 }
 
-static bool studio_frame(const wchar_t *action, const void *pixels, int stride,
-                         int x, int y, int w, int h, bool opaque) {
+typedef void (*StudioFrameWriter)(const void *context, BYTE *dst);
+
+static bool studio_frame_with(const wchar_t *action, const void *pixels, int stride,
+                              int x, int y, int w, int h, bool opaque, StudioFrameWriter writer) {
     if (!pixels || w <= 0 || h <= 0 || w > stride || (uint64_t)w*h > PP_MAX_CLIP_BYTES/4) return false;
     size_t bytes = (size_t)w*h*4;
     HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)bytes, NULL);
@@ -47,13 +49,16 @@ static bool studio_frame(const wchar_t *action, const void *pixels, int stride,
     uint32_t *dst = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, bytes);
     bool ok = false;
     if (dst) {
-        const BYTE *src = pixels;
-        for (int row = 0; row < h; ++row) {
-            const uint32_t *in = (const uint32_t *)(src + (size_t)row*stride*4);
-            uint32_t *out = dst + (size_t)row*w;
-            if (opaque) {
-                for (int i = 0; i < w; ++i) out[i] = in[i] | 0xff000000u;
-            } else memcpy(out, in, (size_t)w*4);
+        if (writer) writer(pixels, (BYTE *)dst);
+        else {
+            const BYTE *src = pixels;
+            for (int row = 0; row < h; ++row) {
+                const uint32_t *in = (const uint32_t *)(src + (size_t)row*stride*4);
+                uint32_t *out = dst + (size_t)row*w;
+                if (opaque) {
+                    for (int i = 0; i < w; ++i) out[i] = in[i] | 0xff000000u;
+                } else memcpy(out, in, (size_t)w*4);
+            }
         }
         UnmapViewOfFile(dst);
         HANDLE reader, self = GetCurrentProcess();
@@ -67,4 +72,9 @@ static bool studio_frame(const wchar_t *action, const void *pixels, int stride,
     }
     CloseHandle(section);
     return ok;
+}
+
+static inline bool studio_frame(const wchar_t *action, const void *pixels, int stride,
+                                int x, int y, int w, int h, bool opaque) {
+    return studio_frame_with(action, pixels, stride, x, y, w, h, opaque, NULL);
 }

@@ -286,13 +286,77 @@ uint32_t pp_win_upload_wave(uint64_t host, uint32_t image, uint32_t w, uint32_t 
 #endif
 }
 
-int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t height, const PpWave *wave) {
-    const float scale = wave->scale, sidebar = wave->sidebar, margin = wave->margin;
-    const uint32_t phase_ms = wave->phase;
-    if (!rgba || !width || !height || width > 16384 || height > 16384 ||
-        !(scale > 0 && scale <= 32) || !(sidebar >= 0 && sidebar <= 16384) ||
-        !(margin >= 0 && margin <= 16384) || pitch < width * 4) return 0;
+int32_t pp_wave_valid(uint32_t w, uint32_t h, const PpWave *wave) {
+    return wave && w && h && w <= 16384 && h <= 16384 &&
+           wave->scale > 0 && wave->scale <= 32 &&
+           wave->sidebar >= 0 && wave->sidebar <= 16384 &&
+           wave->margin >= 0 && wave->margin <= 16384;
+}
 
+static int wave_fade(float *fade, int cols, const PpWave *wave) {
+    const float left = wave->sidebar * wave->scale;
+    const float span = 64.f * wave->scale;
+    int n = 0;
+    for (; n < cols && left > 2 * n + 1; ++n)
+        fade[n] = fminf(1.f, (left - (2 * n + 1)) / span);
+    return n;
+}
+
+static inline PpWaveRow wave_geometry(int y, int w, int h, const PpWave *wave) {
+    float edge = wave->margin * wave->scale;
+    float left = wave->sidebar * wave->scale;
+    float radius = 14.f * wave->scale;
+    float py = y + .5f;
+    float gap = fminf(py, h - py) - edge;
+    float inset = 0;
+    if (gap >= 0 && gap < radius) inset = radius - sqrtf(gap * (2 * radius - gap));
+    int start = gap < 0 ? w : (int)(left + inset + .5f);
+    int end = (int)(w - edge - inset + .5f);
+    float strength = .62f;
+    float v = py / h;
+    if (v > .45f) strength += .38f * fminf(1.f, (v - .45f) / .15f);
+    if (v > .86f) strength -= .48f * fminf(1.f, (v - .86f) / .10f);
+    return (PpWaveRow){
+        .center = (2 * (y >> 1) + 1) * 640.f / h,
+        .start = start < 0 ? 0 : (start > w ? w : start),
+        .end = end < 0 ? 0 : (end > w ? w : end),
+        .menu = (uint32_t)(strength * 256 + .5f)
+    };
+}
+
+const uint8_t *pp_wave_palette(void) {
+    init_tables();
+    // Ink rounds levels 255 and 256 to the same RGB triple.
+    return (const uint8_t *)g_palette;
+}
+
+void pp_wave_inputs(void *dst, uint32_t w, uint32_t h, const PpWave *wave, const PpWave *previous) {
+    _Static_assert(sizeof(PpWaveTables) == 5120 && sizeof(PpWaveRow) == 16, "Wave shader offsets");
+    init_tables();
+    PpWaveTables *tables = dst;
+    int n = (w + 1) / 2;
+    float *cols = (float *)(tables + 1);
+    float q = (wave->phase % 32000) * (6.28318530718f / 32000.f);
+    wave_columns(n, w, q, cols, cols + n, cols + 2*n, cols + 3*n, cols + 4*n);
+    if (previous && wave->scale == previous->scale && wave->margin == previous->margin &&
+        wave->sidebar == previous->sidebar) return;
+    memcpy(tables->bell, g_bell, sizeof(g_bell));
+    for (int i = 0; i < 64; ++i) {
+        int r = i / 8, c = i % 8;
+        tables->cutoffs[i].a = g_lim_a[r][c];
+        tables->cutoffs[i].b = g_lim_b[r][c];
+        tables->cutoffs[i].d = g_lim_d[r][c];
+        tables->cutoffs[i].rank = bayer[r][c];
+    }
+    int fade = wave_fade(cols + 5*n, n, wave);
+    memset(cols + 5*n + fade, 0, (n - fade) * sizeof(float));
+    PpWaveRow *rows = (PpWaveRow *)(cols + 6*n);
+    for (uint32_t y = 0; y < h; ++y) rows[y] = wave_geometry(y, w, h, wave);
+}
+
+int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t height, const PpWave *wave) {
+    if (!rgba || !pp_wave_valid(width, height, wave) || pitch < width * 4) return 0;
+    const uint32_t phase_ms = wave->phase;
     init_tables();
 
     const int w = (int)width;
@@ -326,21 +390,7 @@ int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t hei
     const float q = (phase_ms % 32000) * (6.28318530718f / 32000.f);
     const WaveBounds wb = wave_columns(cols, w, q, ca, cb, cc, cd, cspread);
 
-    const float edge = margin * scale;
-    const float left = sidebar * scale;
-    const float fade = 64.f * scale;
-    const float radius = 14.f * scale;
-
-    int fade_cols = 0;
-    if (left > 1.f) {
-        int n = (int)(left * .5f) + 1;
-        if (n > cols) n = cols;
-        while (n > 0 && left - (2 * (n - 1) + 1) <= 0.f) --n;
-        fade_cols = n;
-        for (int j = 0; j < fade_cols; ++j) {
-            cfade[j] = fminf(1.f, (left - (2 * j + 1)) / fade);
-        }
-    }
+    int fade_cols = wave_fade(cfade, cols, wave);
 
     // Stream cell rows through a 3-row ring buffer (above, mid, below).
     wave_row(ring[0], cols, 0, h, &wb, ca, cb, cc, cd, cspread);
@@ -359,22 +409,10 @@ int32_t pp_draw_wave(uint8_t *rgba, uint32_t pitch, uint32_t width, uint32_t hei
         const int up = (y & 1) ? 1 : 5;
         const int down = 6 - up;
 
-        float py = y + .5f;
-        float gap = fminf(py, h - py) - edge;
-        float inset = 0;
-        if (gap >= 0 && gap < radius) inset = radius - sqrtf(gap * (2 * radius - gap));
-        int start = gap < 0 ? w : (int)(left + inset + .5f);
-        int end = (int)(w - edge - inset + .5f);
-
-        float strength = .62f;
-        float v = py / h;
-        if (v > .45f) strength += .38f * fminf(1.f, (v - .45f) / .15f);
-        if (v > .86f) strength -= .48f * fminf(1.f, (v - .86f) / .10f);
-        int menu = (int)(strength * 256 + .5f);
-
+        PpWaveRow row = wave_geometry(y, w, h, wave);
+        int menu = row.menu;
         uint8_t *row_out = rgba + (size_t)y * pitch;
-        int seg_start = start < 0 ? 0 : (start > w ? w : start);
-        int seg_end = end < 0 ? 0 : (end > w ? w : end);
+        int seg_start = row.start, seg_end = row.end;
         if (seg_start < seg_end) {
             int j_lo = (seg_start >> 1) - 1;
             if (j_lo < 0) j_lo = 0;

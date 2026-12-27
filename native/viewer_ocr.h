@@ -190,6 +190,11 @@ static void schedule_ocr(HWND hwnd, Picture *pic) {
     if (!ocr.busy) SetTimer(hwnd, ocr_timer, 80, NULL);
 }
 
+static inline BYTE viewer_luma(const BYTE *p, bool white_background) {
+    int v = (29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8;
+    return (BYTE)(white_background ? 255 - (255 - v) * p[3] / 255 : v);
+}
+
 static BYTE *viewer_gray(const Picture *pic, UINT *w, UINT *h, bool white_background) {
     UINT longest = pic->w > pic->h ? pic->w : pic->h;
     double scale = fmin(1, 4096.0 / longest);
@@ -199,20 +204,39 @@ static BYTE *viewer_gray(const Picture *pic, UINT *w, UINT *h, bool white_backgr
     if (!gray) return NULL;
     // OCR uses the displayed pixels. A QR code often has black modules on
     // transparent paper, so give it a white background. Limit each snapshot to 16 MiB.
-    const BYTE *src = white_background && pic->source ? pic->source : pic->pixels;
-    for (UINT y = 0; y < height; ++y) {
-        UINT sy = (UINT)((y + 0.5) * pic->h / height);
-        const BYTE *row = src + 4 * sy * pic->w;
-        for (UINT x = 0; x < width; ++x) {
-            UINT sx = pic->w == width ? x : (UINT)((x + 0.5) * pic->w / width);
-            const BYTE *p = row + 4 * sx;
-            int v = (29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8;
-            if (white_background) v = 255 - (255 - v) * p[3] / 255;
-            gray[y * width + x] = (BYTE)v;
-        }
-    }
     *w = width;
     *h = height;
+    if (pic->blocks && white_background && width == pic->w && height == pic->h) {
+        // Decode sequentially instead of looking up a packed offset per pixel.
+        BYTE block[4 * PIXEL_BLOCK];
+        UINT count = width * height;
+        for (UINT i = 0; i < count; i += PIXEL_BLOCK) {
+            UINT n = count - i < PIXEL_BLOCK ? count - i : PIXEL_BLOCK;
+            UINT tag = pic->blocks[i / PIXEL_BLOCK];
+            const BYTE *p = pic->pixels + 4 * i;
+            if (tag) {
+                memcpy(block, p, 4 * n);
+                restore_colors(pic, tag, block, n);
+                p = block;
+            }
+            for (UINT j = 0; j < n; ++j) gray[i + j] = viewer_luma(p + 4 * j, true);
+        }
+        return gray;
+    }
+    for (UINT y = 0; y < height; ++y) {
+        UINT sy = (UINT)((y + 0.5) * pic->h / height);
+        const BYTE *row = pic->pixels + 4 * sy * pic->w;
+        for (UINT x = 0; x < width; ++x) {
+            UINT sx = pic->w == width ? x : (UINT)((x + 0.5) * pic->w / width);
+            DWORD original;
+            const BYTE *p = row + 4 * sx;
+            if (white_background && pic->source && p[3] && p[3] != 255) {
+                original = original_bgra(pic, sy * pic->w + sx);
+                p = (const BYTE *)&original;
+            }
+            gray[y * width + x] = viewer_luma(p, white_background);
+        }
+    }
     return gray;
 }
 
@@ -351,6 +375,7 @@ static void select_text(HWND hwnd, Picture *pic, OcrPosition anchor, OcrPosition
 }
 
 static void clear_selection(HWND hwnd, Picture *pic) {
+    if (ocr.anchor.word < 0) return;
     OcrPosition none = {-1, 0};
     select_text(hwnd, pic, none, none, false);
 }

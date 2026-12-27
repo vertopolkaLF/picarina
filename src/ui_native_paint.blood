@@ -152,26 +152,29 @@ fn draw_chrome(items: Vec<ChromeItem>, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn chrome_render_items(mut cache: ChromeCache, w: u64, h: u64, items: Vec<ChromeItem>) -> u64 needs { ui.WindowHost } {
-    let surf_w = cache.surf_w
-    let surf_h = cache.surf_h
-    let surf_bytes = surf_w * surf_h * 4u64
-    let out_bytes = w * h * 4u64
-    ensure_byte_len(mut cache.pixels, surf_bytes)
+priv fn chrome_present(mut cache: ChromeCache, w: u64, h: u64, items: Vec<ChromeItem>) needs { ui.WindowHost } {
     let scene = ui.Scene.open<Msg>(items.len() * 5u64 + 32u64, w.to_f32(), h.to_f32())
     scene.prefer(.Instant)
     let frame = scene.step_host_with(items, mut cache.windows[0], draw_chrome)
     let _ = cache.windows[0].present_offscreen(mut scene, frame, false)
-    let got = cache.windows[0].read_pixels(mut cache.pixels.slice_mut(0u64, surf_bytes))
-    for a in items { if a.texture.raw != 0u32 { cache.windows[0].release_image(a.texture) } }
+    // Only standalone image uploads are owned by this display list.
+    for a in items { if a.kind == 2i32 && a.texture.raw != 0u32 { cache.windows[0].release_image(a.texture) } }
     scene.close()
+}
+
+priv fn chrome_read_pixels(mut cache: ChromeCache, w: u64, h: u64) -> u64 needs { ui.WindowHost } {
+    let surf_w = cache.surf_w
+    let surf_bytes = surf_w * cache.surf_h * 4u64
+    ensure_byte_len(mut cache.pixels, surf_bytes)
+    let got = cache.windows[0].read_pixels(mut cache.pixels.slice_mut(0u64, surf_bytes))
     if got != surf_bytes { return 0u64 }
     compact_bgra_top_left(mut cache.pixels, surf_w, w, h)
-    out_bytes
+    w * h * 4u64
 }
 
 priv fn chrome_render(mut cache: ChromeCache, w: u64, h: u64) -> u64 needs { Win32Sys, ui.WindowHost } {
     let items: Vec<ChromeItem> = []
+    Win32Sys.paint_prepare(cache.windows[0].host_handle())
     ensure_byte_len(mut cache.item_buf, NATIVE_PAINT_ITEM_BUF_MIN)
     let meta: [i32; 9] = [0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32]
     for index in 0u64..2048u64 {
@@ -189,9 +192,12 @@ priv fn chrome_render(mut cache: ChromeCache, w: u64, h: u64) -> u64 needs { Win
         let data = cache.item_buf.view_range(0u64, data_len)
         if a.kind == 1i32 { a.text = bytes_to_str_lossy(data) }
         if a.kind == 2i32 { a.texture = cache.windows[0].upload_image(data, meta[6].to_u64(), meta[7].to_u64()) }
+        if a.kind == 4i32 { a.texture = ui.ImageId { raw: a.color } }
         items.push(move a)
     }
-    let out_bytes = chrome_render_items(mut cache, w, h, items)
+    chrome_present(mut cache, w, h, items)
+    if Win32Sys.paint_direct(cache.windows[0].host_handle()) != 0i32 { return 1u64 }
+    let out_bytes = chrome_read_pixels(mut cache, w, h)
     if out_bytes == 0u64 { return 0u64 }
     Win32Sys.paint_finish(cache.pixels.view_range(0u64, out_bytes)).to_u64()
 }
