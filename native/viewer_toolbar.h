@@ -42,7 +42,7 @@ static void color_text(DWORD bgra, DWORD format, wchar_t out[64]) {
 }
 
 static void redraw_toolbar(HWND hwnd, Picture *pic) {
-    RECT r = image_area(hwnd, pic);
+    RECT r = viewer_canvas(hwnd, pic);
     r.bottom = r.top;
     r.top = 0;
     viewer_redraw(hwnd, pic, &r);
@@ -75,7 +75,7 @@ static void toolbar_layout(HWND hwnd, Picture *pic);
 static bool sample_at(HWND hwnd, Picture *pic, POINT point) {
     if (pic->inspect.mode == PICK_MEAN || pic->pin.active) return false;
     DWORD value;
-    if (!sample_pixel(pic, image_area(hwnd, pic), point, &value)) return false;
+    if (pic->hidden || !sample_pixel(pic, image_area(hwnd, pic), point, &value)) return false;
     Toolbar *t = &pic->tools;
     if (!t->sampled || t->bgra != value) {
         bool first = !t->sampled;
@@ -111,6 +111,70 @@ static void copy_text(HWND hwnd, Picture *pic, const wchar_t *value) {
     }
     if (!ok && data) GlobalFree(data);
     const PpLang lang = pp_ui_lang();
+    toolbar_notice(hwnd, pic, ok ? tr_viewer_notice_copied(lang) : tr_viewer_notice_clipboard_unavailable(lang));
+}
+
+// Some paste targets only preserve transparency in the registered PNG format.
+// Encode from straight BGRA before opening the clipboard, never from the canvas.
+static HGLOBAL clipboard_png(const BYTE *pixels, UINT w, UINT h) {
+    IWICImagingFactory *factory = open_imaging();
+    IWICBitmapEncoder *encoder = NULL;
+    IWICBitmapFrameEncode *frame = NULL;
+    IStream *stream = NULL;
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+    HGLOBAL data = NULL;
+    bool ok = factory && SUCCEEDED(CreateStreamOnHGlobal(NULL, FALSE, &stream)) &&
+        SUCCEEDED(IWICImagingFactory_CreateEncoder(factory, &GUID_ContainerFormatPng, NULL, &encoder)) &&
+        SUCCEEDED(IWICBitmapEncoder_Initialize(encoder, stream, WICBitmapEncoderNoCache)) &&
+        SUCCEEDED(IWICBitmapEncoder_CreateNewFrame(encoder, &frame, NULL)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_Initialize(frame, NULL)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_SetSize(frame, w, h)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_SetPixelFormat(frame, &format)) &&
+        IsEqualGUID(&format, &GUID_WICPixelFormat32bppBGRA) &&
+        SUCCEEDED(IWICBitmapFrameEncode_WritePixels(frame, h, w * 4, w * h * 4, (BYTE *)pixels)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_Commit(frame)) && SUCCEEDED(IWICBitmapEncoder_Commit(encoder));
+    if (frame) IWICBitmapFrameEncode_Release(frame);
+    if (encoder) IWICBitmapEncoder_Release(encoder);
+    if (stream) {
+        GetHGlobalFromStream(stream, &data);
+        IStream_Release(stream);
+    }
+    close_imaging(factory);
+    if (!ok && data) { GlobalFree(data); data = NULL; }
+    return data;
+}
+
+static void copy_picture(HWND hwnd, Picture *pic) {
+    if (!pic->pixels) return;
+    const PpLang lang = pp_ui_lang();
+    size_t bytes = (size_t)pic->w * pic->h * 4;
+    HGLOBAL dib = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(BITMAPV5HEADER) + bytes);
+    BITMAPV5HEADER *header = dib ? GlobalLock(dib) : NULL;
+    if (!header) {
+        if (dib) GlobalFree(dib);
+        toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(lang));
+        return;
+    }
+    *header = (BITMAPV5HEADER){.bV5Size = sizeof(*header), .bV5Width = pic->w,
+        .bV5Height = -(LONG)pic->h, .bV5Planes = 1, .bV5BitCount = 32,
+        .bV5Compression = BI_BITFIELDS, .bV5SizeImage = (DWORD)bytes,
+        .bV5RedMask = 0xff0000, .bV5GreenMask = 0xff00, .bV5BlueMask = 0xff,
+        .bV5AlphaMask = 0xff000000, .bV5CSType = LCS_sRGB, .bV5Intent = LCS_GM_IMAGES};
+    BYTE *pixels = (BYTE *)(header + 1);
+    expand_source(pic, pixels);
+    UINT fmt = pic->bar.transparent ? RegisterClipboardFormatW(L"PNG") : 0;
+    HGLOBAL png = fmt ? clipboard_png(pixels, pic->w, pic->h) : NULL;
+    GlobalUnlock(dib);
+    bool ok = false;
+    if (OpenClipboard(hwnd)) {
+        if (EmptyClipboard()) {
+            if (png && SetClipboardData(fmt, png)) { png = NULL; ok = true; }
+            if (SetClipboardData(CF_DIBV5, dib)) { dib = NULL; ok = true; }
+        }
+        CloseClipboard();
+    }
+    if (dib) GlobalFree(dib);
+    if (png) GlobalFree(png);
     toolbar_notice(hwnd, pic, ok ? tr_viewer_notice_copied(lang) : tr_viewer_notice_clipboard_unavailable(lang));
 }
 
@@ -163,12 +227,18 @@ static void choose_color_format(HWND hwnd, Picture *pic) {
     }
     if (IsRectEmpty(&t->bounds[TOOL_EDIT]))
         append_menu_shortcut(menu, MF_STRING, 113, tr_viewer_menu_edit_image(lang), L"E");
+    if (IsRectEmpty(&t->bounds[TOOL_COPY]))
+        append_menu_shortcut(menu, MF_STRING, 114, tr_viewer_menu_copy_image(lang), L"Ctrl+Shift+C");
+    if (IsRectEmpty(&t->bounds[TOOL_DETAILS]))
+        append_menu_shortcut(menu, MF_STRING | (pic->details_open ? MF_CHECKED : 0), 115, tr_viewer_details_title(lang), L"M");
     RECT box = t->bounds[TOOL_FORMAT];
     POINT p = {box.right, box.bottom};
     ClientToScreen(hwnd, &p);
     UINT id = blood_popup(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_NONOTIFY,
                           p.x, p.y, hwnd);
     DestroyMenu(menu);
+    if (id == 114) { copy_picture(hwnd, pic); return; }
+    if (id == 115) { toggle_details(hwnd, pic); return; }
     if (id == 110) { toggle_pin(hwnd, pic); return; }
     if (id == 111) inspect_mode(hwnd, pic, RULER);
     if (id == 112) inspect_mode(hwnd, pic, SCAN_QR);
@@ -200,6 +270,8 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
     case TOOL_PIN: toggle_pin(hwnd, pic); return;
     case TOOL_RULER: inspect_mode(hwnd, pic, RULER); return;
     case TOOL_QR: inspect_mode(hwnd, pic, SCAN_QR); return;
+    case TOOL_COPY: copy_picture(hwnd, pic); return;
+    case TOOL_DETAILS: toggle_details(hwnd, pic); return;
     case TOOL_EDIT: viewer_send(hwnd, pic, L"editor"); return;
     case TOOL_ROTATE: {
         if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
@@ -268,7 +340,11 @@ static SIZE color_widths(const Picture *pic) {
 
 static void toolbar_layout(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
-    RECT area = image_area(hwnd, pic);
+    RECT area = viewer_canvas(hwnd, pic);
+    if (pic->hidden) {
+        memset(t->bounds, 0, sizeof(t->bounds));
+        return;
+    }
     int pad = dp(pic, 12), y = dp(pic, 6), bottom = area.top - y;
     int right = area.right - pad;
     SetRectEmpty(&t->bounds[TOOL_CLOSE]);
@@ -287,8 +363,8 @@ static void toolbar_layout(HWND hwnd, Picture *pic) {
     t->bounds[TOOL_FORMAT] = (RECT){split, y, right, bottom};
     t->bounds[TOOL_SAMPLE] = (RECT){pick + dp(pic, 38), y, split, bottom};
     int x = pad;
-    for (Tool i = TOOL_OUT; i <= TOOL_EDIT; ++i) {
-        if (i == TOOL_FIT || i == TOOL_PIN) x += dp(pic, 8);
+    for (Tool i = TOOL_OUT; i <= TOOL_DETAILS; ++i) {
+        if (i == TOOL_FIT || i == TOOL_PIN || i == TOOL_COPY) x += dp(pic, 8);
         int end = x + dp(pic, i == TOOL_ACTUAL ? 52 : 34);
         t->bounds[i] = end + pad <= pick ? (RECT){x, y, end, bottom} : (RECT){0};
         x = end + dp(pic, 4);
@@ -305,7 +381,7 @@ static RECT viewer_title_box(const Picture *pic, RECT row) {
     const Toolbar *t = &pic->tools;
     int gap = dp(pic, 12);
     row.left = gap;
-    for (Tool i = TOOL_OUT; i <= TOOL_EDIT; ++i)
+    for (Tool i = TOOL_OUT; i <= TOOL_DETAILS; ++i)
         if (!IsRectEmpty(&t->bounds[i])) row.left = t->bounds[i].right + gap;
     int center = row.right / 2;
     row.right = t->bounds[TOOL_PICK].left - gap;
@@ -335,6 +411,8 @@ static const wchar_t *tool_name(Tool tool, PpLang lang) {
     case TOOL_RULER: return tr_viewer_tip_measure_gaps(lang);
     case TOOL_QR: return tr_viewer_tip_read_qr(lang);
     case TOOL_EDIT: return tr_viewer_tip_edit_image(lang);
+    case TOOL_COPY: return tr_viewer_tip_copy_image(lang);
+    case TOOL_DETAILS: return tr_viewer_tip_details(lang);
     case TOOL_PICK: return tr_viewer_tip_pick_pixel(lang);
     case TOOL_SAMPLE: return tr_viewer_tip_copy_color(lang);
     case TOOL_FORMAT: return tr_viewer_tip_color_format(lang);
@@ -395,6 +473,7 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     const BYTE *masks[TOOL_COUNT] = {[TOOL_OUT] = icon_zoom_out_fill, [TOOL_IN] = icon_zoom_in_fill,
         [TOOL_FIT] = icon_fullscreen_fill, [TOOL_ROTATE] = icon_clockwise_fill, [TOOL_PICK] = icon_color_picker_fill,
         [TOOL_PIN] = icon_pin_fill, [TOOL_RULER] = icon_ruler_fill, [TOOL_QR] = icon_qrcode_fill, [TOOL_EDIT] = icon_edit_fill,
+        [TOOL_COPY] = icon_copy_fill, [TOOL_DETAILS] = icon_information_fill,
         [TOOL_SCREEN] = pic->fullscreen ? icon_fullscreen_exit_fill : icon_fullscreen_2_fill,
         [TOOL_CLOSE] = icon_close_fill};
     BloodPaint ui = {0};
@@ -412,7 +491,7 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     // Use the hit rectangles for the group edges, even when the last few
     // tools have collapsed into the format menu.
     static const Tool groups[][2] = {{TOOL_OUT, TOOL_IN}, {TOOL_FIT, TOOL_ROTATE},
-                                      {TOOL_PIN, TOOL_EDIT}, {TOOL_SAMPLE, TOOL_FORMAT}};
+                                      {TOOL_PIN, TOOL_EDIT}, {TOOL_COPY, TOOL_DETAILS}, {TOOL_SAMPLE, TOOL_FORMAT}};
     for (unsigned g = 0; g < ARRAYSIZE(groups); ++g) {
         RECT group = {0};
         for (Tool j = groups[g][0]; j <= groups[g][1]; ++j)
@@ -428,12 +507,13 @@ static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
         RECT box = t->bounds[i];
         if (IsRectEmpty(&box) || !RectVisible(target, &box)) continue;
-        COLORREF normal = i <= TOOL_EDIT ? face : i == TOOL_SAMPLE || i == TOOL_FORMAT ? well : base;
+        COLORREF normal = i <= TOOL_DETAILS ? face : i == TOOL_SAMPLE || i == TOOL_FORMAT ? well : base;
         COLORREF fg = text, bg = normal;
         if (t->hot == i) bg = native_color(p->key_top);
         if (t->pressed == i) bg = native_color(p->key_rim);
         if ((i == TOOL_PICK && pic->inspect.mode >= PICK_PIXEL && pic->inspect.mode <= CONTRAST) ||
             (i == TOOL_RULER && pic->inspect.mode == RULER) ||
+            (i == TOOL_DETAILS && pic->details_open) ||
             (i == TOOL_QR && pic->inspect.mode == SCAN_QR)) {
             fg = native_color(p->tint);
             bg = native_color(p->tile_top);

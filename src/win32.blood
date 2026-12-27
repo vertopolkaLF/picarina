@@ -13,6 +13,7 @@ pub shareable extern service Win32Sys {
     fn paint_direct(host: u64) -> i32 = "pp_win_paint_direct"
     fn paint_next(index: u64, mut meta: [i32], mut data: [u8]) -> i32 = "pp_win_paint_next"
     fn paint_finish(bgra: [u8]) -> i32 = "pp_win_paint_finish"
+    fn viewer_options(sort_by: i32, descending: i32, wrap: i32, wheel_browse: i32, fullscreen: i32, actual_size: i32, keep_zoom: i32, explorer_order: i32, watch_folder: i32, preload: i32, hide_controls: i32) = "pp_win_viewer_options"
     fn viewer_theme(theme: [u32], fonts: [u8]) = "pp_win_viewer_theme"
     fn view_file(path: [u8]) -> i32 = "pp_win_view_file"
     fn gallery_init() -> i32 = "pp_win_gallery_init"

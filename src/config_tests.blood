@@ -18,6 +18,22 @@ test "config json round trip and normalization" {
     assert decoded.hotkeys[0].action == .SelectFormatAndPaste
 }
 
+test "tray and standalone viewer agree on saved options and older profiles" {
+    let old = import_config_json("{\"schema_version\":1}")?
+    assert old.viewer == ViewerOptions {}
+    assert old.viewer.sort_by == .Modified && old.viewer.fullscreen && !old.viewer.descending
+    let cfg = default_config()
+    cfg.viewer = ViewerOptions {
+        sort_by: .Name, descending: true, wrap: true, wheel_browse: true,
+        fullscreen: false, actual_size: true, keep_zoom: true,
+        explorer_order: true, watch_folder: false, preload: false, hide_controls: true
+    }
+    let text = export_config_json(clone_config(cfg))
+    assert import_config_json(text)?.viewer == cfg.viewer
+    assert std.json.decode<StartupPreferences>(text)?.viewer == cfg.viewer
+    assert std.json.decode<StartupPreferences>("{\"viewer\":{\"sort_by\":\"Size\"}}")?.viewer == ViewerOptions { sort_by: .Size }
+}
+
 test "config without ui_scale_milli keeps default scale" {
     let decoded = import_config_json("{\"schema_version\":1,\"launch_with_windows\":true,\"card_duration_secs\":3,\"hotkeys\":[]}")?
     assert decoded.ui_scale_milli == 1000u32
@@ -116,7 +132,7 @@ test "language preserves profiles and resolves automatic UI language" {
     update_app(mut st, .SetLanguage { language: "ru" }, mut cmds)
     assert st.lang == .Ru && st.pending_config_save && st.pending_language
     let text = export_config_json(st.config)
-    let fast = std.json.decode<LanguagePreference>(text)?
+    let fast = std.json.decode<StartupPreferences>(text)?
     assert fast.language == "ru"
     let cfg = import_config_json(text)?
     assert cfg.language == "ru"

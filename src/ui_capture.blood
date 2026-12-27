@@ -166,6 +166,7 @@ fn settings_dropdown(state: view AppState, mut v: ui.View<Msg>, label: str, widt
     let open = c.picker is .Some(_) && c.list.anchor is .Some(_) && c.list.trigger == trigger
     let msg: Msg = match target {
         .Language => .OpenLanguagePicker { trigger }
+        .ViewerSort => .OpenViewerSort { trigger }
         .Field { index } => .CaptureOption { action: .Open { trigger, field: .Some(index) } }
         .Workflow => .CaptureOption { action: .Open { trigger, field: .None } }
     }

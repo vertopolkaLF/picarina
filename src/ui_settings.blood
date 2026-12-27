@@ -601,6 +601,32 @@ priv fn draw_tab_general(state: view AppState, mut v: ui.View<Msg>) {
     }
 }
 
+@derive(Copy)
+pub enum ViewerToggle {
+    Descending
+    Wrap
+    WheelBrowse
+    Fullscreen
+    ActualSize
+    KeepZoom
+    ExplorerOrder
+    WatchFolder
+    Preload
+    HideControls
+}
+
+fn viewer_sorts() -> Vec<ViewerSort> { [.Modified, .Taken, .Created, .Name, .Size] }
+
+fn viewer_sort_label(lang: UiLang, sort: ViewerSort) -> str {
+    match sort {
+        .Modified => tr_settings_viewer_sort_modified(lang)
+        .Taken => tr_settings_viewer_sort_taken(lang)
+        .Created => tr_settings_viewer_sort_created(lang)
+        .Name => tr_settings_viewer_sort_name(lang)
+        .Size => tr_settings_viewer_sort_size(lang)
+    }
+}
+
 priv fn draw_tab_viewer(state: view AppState, mut v: ui.View<Msg>) {
     let lang = state.lang
     let viewer_title = tr_settings_viewer_default_viewer_title(lang)
@@ -611,6 +637,82 @@ priv fn draw_tab_viewer(state: view AppState, mut v: ui.View<Msg>) {
     let jxl_sub = tr_settings_viewer_jxl_thumbnails_subtitle(lang)
     let pane_title = tr_settings_viewer_preview_pane_title(lang)
     let pane_sub = tr_settings_viewer_preview_pane_subtitle(lang)
+
+    let options = state.config.viewer
+    let sort_hint = if options.sort_by == .Taken { tr_settings_viewer_sort_fallback(lang) }
+        else { tr_settings_viewer_sort_subtitle(lang) }
+    let order_hint = match options.sort_by {
+        .Name => if options.descending { tr_settings_viewer_descending_name(lang) } else { tr_settings_viewer_ascending_name(lang) }
+        .Size => if options.descending { tr_settings_viewer_descending_size(lang) } else { tr_settings_viewer_ascending_size(lang) }
+        _ => if options.descending { tr_settings_viewer_descending_subtitle(lang) } else { tr_settings_viewer_ascending_date(lang) }
+    }
+    let wheel_hint = if options.wheel_browse { tr_settings_viewer_wheel_browse_subtitle(lang) }
+        else { tr_settings_viewer_wheel_browse_zoom(lang) }
+
+    v.col("sec_browsing", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        draw_section_heading(mut v, "sh_browsing", tr_settings_viewer_section_browsing(lang))
+        draw_grouped_card(mut v, "browsing_card") { mut v =>
+            draw_setting_row(mut v, "row_sort", state.icons, .Sliders,
+                tr_settings_viewer_sort_title(lang), sort_hint) { mut v =>
+                settings_dropdown(state, mut v, viewer_sort_label(lang, options.sort_by), 190.0, .ViewerSort)
+            }
+            draw_hairline(mut v, "sep_descending")
+            draw_setting_row(mut v, "row_descending", state.icons, if options.descending { .ArrowDown } else { .ArrowUp },
+                tr_settings_viewer_descending_title(lang), order_hint) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_descending", options.descending, .ToggleViewer { option: .Descending })
+            }
+            draw_hairline(mut v, "sep_wrap")
+            draw_setting_row(mut v, "row_wrap", state.icons, .Refresh,
+                tr_settings_viewer_wrap_title(lang), tr_settings_viewer_wrap_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_wrap", options.wrap, .ToggleViewer { option: .Wrap })
+            }
+            draw_hairline(mut v, "sep_wheel_browse")
+            draw_setting_row(mut v, "row_wheel_browse", state.icons, .ChevronRight,
+                tr_settings_viewer_wheel_browse_title(lang), wheel_hint) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_wheel_browse", options.wheel_browse, .ToggleViewer { option: .WheelBrowse })
+            }
+            draw_hairline(mut v, "sep_explorer_order")
+            draw_setting_row(mut v, "row_explorer_order", state.icons, .Explorer,
+                tr_settings_viewer_explorer_order_title(lang), tr_settings_viewer_explorer_order_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_explorer_order", options.explorer_order, .ToggleViewer { option: .ExplorerOrder })
+            }
+            draw_hairline(mut v, "sep_watch_folder")
+            draw_setting_row(mut v, "row_watch_folder", state.icons, .Refresh,
+                tr_settings_viewer_watch_folder_title(lang), tr_settings_viewer_watch_folder_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_watch_folder", options.watch_folder, .ToggleViewer { option: .WatchFolder })
+            }
+            draw_hairline(mut v, "sep_preload")
+            draw_setting_row(mut v, "row_preload", state.icons, .Timer,
+                tr_settings_viewer_preload_title(lang), tr_settings_viewer_preload_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_preload", options.preload, .ToggleViewer { option: .Preload })
+            }
+        }
+    }
+
+    v.col("sec_display", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        draw_section_heading(mut v, "sh_display", tr_settings_viewer_section_display(lang))
+        draw_grouped_card(mut v, "display_card") { mut v =>
+            draw_setting_row(mut v, "row_fullscreen", state.icons, .Desktop,
+                tr_settings_viewer_fullscreen_title(lang), tr_settings_viewer_fullscreen_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_fullscreen", options.fullscreen, .ToggleViewer { option: .Fullscreen })
+            }
+            draw_hairline(mut v, "sep_actual_size")
+            draw_setting_row(mut v, "row_actual_size", state.icons, .CaptureArea,
+                tr_settings_viewer_actual_size_title(lang), tr_settings_viewer_actual_size_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_actual_size", options.actual_size, .ToggleViewer { option: .ActualSize })
+            }
+            draw_hairline(mut v, "sep_keep_zoom")
+            draw_setting_row(mut v, "row_keep_zoom", state.icons, .Search,
+                tr_settings_viewer_keep_zoom_title(lang), tr_settings_viewer_keep_zoom_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_keep_zoom", options.keep_zoom, .ToggleViewer { option: .KeepZoom })
+            }
+            draw_hairline(mut v, "sep_hide_controls")
+            draw_setting_row(mut v, "row_hide_controls", state.icons, .Mica,
+                tr_settings_viewer_hide_controls_title(lang), tr_settings_viewer_hide_controls_subtitle(lang)) { mut v =>
+                draw_pill_switch(mut v, state.btn_fx, "sw_hide_controls", options.hide_controls, .ToggleViewer { option: .HideControls })
+            }
+        }
+    }
 
     v.col("sec_viewer", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
         draw_section_heading(mut v, "sh_viewer", tr_settings_viewer_section_windows_integration(lang))

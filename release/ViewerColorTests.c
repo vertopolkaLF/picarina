@@ -1,13 +1,16 @@
 // No visible windows or clipboard writes. Use a private HKCU subkey for preference tests.
 #define COBJMACROS
 #include <windows.h>
-static HGLOBAL copied;
-static BOOL ctrl;
+static HGLOBAL copied, copied_dib, copied_png;
+static BOOL mock_ctrl, mock_shift;
 // Keep keyboard and clipboard state private even on the inactive desktop.
-#define GetKeyState(key) ((key) == VK_CONTROL && ctrl ? 0x8000 : 0)
+#define GetKeyState(key) (((key) == VK_CONTROL && mock_ctrl) || ((key) == VK_SHIFT && mock_shift) ? 0x8000 : 0)
 #define OpenClipboard(hwnd) TRUE
+#define GetClipboardData(format) NULL
+#define IsClipboardFormatAvailable(format) FALSE
 #define EmptyClipboard() TRUE
-#define SetClipboardData(format, data) ((format) == CF_UNICODETEXT ? (copied = (data)) : NULL)
+#define SetClipboardData(format, data) ((format) == CF_UNICODETEXT ? (copied = (data)) : \
+    (format) == CF_DIBV5 ? (copied_dib = (data)) : (copied_png = (data)))
 #define CloseClipboard() ((void)0)
 #include "../native/viewer.c"
 #include "NativeTheme.h"
@@ -360,7 +363,7 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(ocr.pressed.word < 0 && ocr.anchor.word == 2 && ocr.end.word == 0 && !pic->dx && !pic->dy);
     wchar_t *text = selected_text();
     CHECK(text && !wcscmp(text, L"Hello world\r\n\u043c\u0438\u0440"));
-    ctrl = TRUE;
+    mock_ctrl = TRUE;
     LPARAM second = MAKELPARAM(cx - 50, cy - 20), fourth = MAKELPARAM(cx - 35, cy - 20);
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, fourth);
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, second);
@@ -425,7 +428,7 @@ static int test_ocr_input(HWND hwnd, Picture *pic, int cx, int cy) {
     CHECK(copied && !wcscmp(GlobalLock(copied), text));
     GlobalUnlock(copied);
     copied = GlobalFree(copied);
-    ctrl = FALSE;
+    mock_ctrl = FALSE;
     free(text);
     CHECK(dispatch_frame(hwnd));
     DWORD *row = pic->overlay.bits + (cy - 20) * pic->overlay.w;
@@ -542,9 +545,9 @@ static int test_inspectors(HWND hwnd, Picture *pic, int cx, int cy) {
         else Sleep(10);
     }
     CHECK(qr.value && !wcscmp(qr.value, L"Picarina") && !copied);
-    ctrl = TRUE;
+    mock_ctrl = TRUE;
     SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
-    ctrl = FALSE;
+    mock_ctrl = FALSE;
     CHECK(copied && !wcscmp(GlobalLock(copied), L"Picarina"));
     GlobalUnlock(copied);
     copied = GlobalFree(copied);
@@ -564,6 +567,105 @@ static int test_inspectors(HWND hwnd, Picture *pic, int cx, int cy) {
     SendMessageW(hwnd, WM_KEYDOWN, 'P', 0);
     CHECK(!pic->pin.active && pic->fullscreen && !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
     CHECK(dispatch_frame(hwnd) && pic->overlay.bits);
+    return 0;
+}
+
+static int test_copy_picture(HWND hwnd) {
+    DWORD original[] = {0x00112233u, 0x80445566u, 0xffabcdefu, 0xff000000u, 0x30102030u, 0x00abcdefu};
+    DWORD shown[ARRAYSIZE(original)];
+    memcpy(shown, original, sizeof(shown));
+    Picture image = {.w = 3, .h = 2, .pixels = (BYTE *)shown, .bar.dpi = 96,
+                     .scale = 4, .dx = 20, .dy = 10};
+    CHECK(prepare_pixels(&image, false) && image.bar.transparent);
+    CHECK(memcmp(shown, original, sizeof(shown)));
+    use_tool(hwnd, &image, TOOL_COPY);
+    CHECK(copied_dib && copied_png && !copied);
+    BITMAPV5HEADER *dib = GlobalLock(copied_dib);
+    CHECK(dib && dib->bV5Width == 3 && dib->bV5Height == -2 && dib->bV5AlphaMask == 0xff000000u);
+    CHECK(!memcmp(dib + 1, original, sizeof(original)));
+    GlobalUnlock(copied_dib);
+    copied_dib = GlobalFree(copied_dib);
+    CHECK(!memcmp(GlobalLock(copied_png), "\x89PNG\r\n\x1a\n", 8));
+    GlobalUnlock(copied_png);
+    copied_png = GlobalFree(copied_png);
+    free(image.source);
+    return 0;
+}
+
+// Exercise Explorer order and the two-entry decode cache without opening
+// Explorer, changing its sorting, or touching any user files.
+static int test_shell_order_and_preload(void) {
+    IWICImagingFactory *factory = open_imaging();
+    CHECK(factory);
+    const wchar_t *names[] = {L"assets\\app-32.png", L"assets\\app-64.png", L"assets\\app-128.png"};
+    wchar_t paths[3][MAX_PATH];
+    PIDLIST_ABSOLUTE ids[3] = {0};
+    GalleryFile files[3] = {0};
+    for (int i = 0; i < 3; ++i) {
+        CHECK(GetFullPathNameW(names[i], MAX_PATH, paths[i], NULL));
+        CHECK(SUCCEEDED(SHParseDisplayName(paths[i], NULL, &ids[i], 0, NULL)));
+        WIN32_FILE_ATTRIBUTE_DATA attrs;
+        CHECK(GetFileAttributesExW(paths[i], GetFileExInfoStandard, &attrs));
+        files[i] = (GalleryFile){.path = paths[i], .rank = INT_MAX, .size = attrs.nFileSizeLow,
+                                 .created = attrs.ftCreationTime, .modified = attrs.ftLastWriteTime};
+    }
+    IShellItemArray *items = NULL;
+    CHECK(SUCCEEDED(SHCreateShellItemArrayFromIDLists(3, (PCIDLIST_ABSOLUTE *)ids, &items)));
+    FolderScan scan = {.files = files, .count = 3};
+    qsort(files, 3, sizeof(*files), compare_paths);
+    CHECK(rank_shell_items(&scan, items, 3) == 3);
+    qsort(files, 3, sizeof(*files), compare_files);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(!wcscmp(files[i].path, paths[i]));
+        CoTaskMemFree(ids[i]);
+    }
+    IShellItemArray_Release(items);
+    gallery.files = files;
+    gallery.count = 3;
+    clear_neighbors();
+    warm_neighbors(factory, 1);
+    Picture image = {0};
+    CHECK(take_neighbor(2, &image) && image.w == 128);
+    dispose_image(&image);
+    CHECK(!take_neighbor(2, &image));
+    CHECK(take_neighbor(0, &image) && image.w == 32);
+    dispose_image(&image);
+    clear_neighbors();
+    gallery.files = NULL;
+    gallery.count = 0;
+    close_imaging(factory);
+    return 0;
+}
+
+static int test_open_inputs(HWND hwnd, Picture *pic) {
+    CHECK(pp_win_gallery_init());
+    gallery.hwnd = hwnd;
+    const wchar_t drop_name[] = L"C:\\Picarina-test\\a.png\0";
+    HGLOBAL data = GlobalAlloc(GHND, sizeof(DROPFILES) + sizeof(drop_name));
+    DROPFILES *drop = data ? GlobalLock(data) : NULL;
+    CHECK(drop);
+    drop->pFiles = sizeof(*drop);
+    drop->fWide = TRUE;
+    memcpy(drop + 1, drop_name, sizeof(drop_name));
+    GlobalUnlock(data);
+    SendMessageW(hwnd, WM_DROPFILES, (WPARAM)data, 0);
+    FolderScan *scan = InterlockedExchangePointer(&gallery.pending, NULL);
+    CHECK(scan && scan->mode == OPEN_PATH && !wcscmp(scan->path, drop_name));
+    free_scan(scan);
+    mock_ctrl = TRUE;
+    SendMessageW(hwnd, WM_KEYDOWN, 'V', 0);
+    mock_ctrl = FALSE;
+    BYTE path[256];
+    CHECK(gallery.pending && ((FolderScan *)gallery.pending)->mode == PASTE_PIXELS);
+    CHECK(pp_win_gallery_next(path, sizeof(path)) == INT_MAX);
+    BYTE rgba[] = {255, 0, 0, 255, 0, 255, 0, 255};
+    pic->owned = true;
+    pp_win_gallery_supply(rgba, sizeof(rgba), 2, 1, (const BYTE *)"PNG", 3);
+    CHECK(!pic->path && !gallery.total && !gallery.path && pic->w == 2 && pic->h == 1);
+    CHECK(source_pixel(pic, 0, 0) == 0xffff0000 && source_pixel(pic, 1, 0) == 0xff00ff00);
+    CHECK(!wcscmp(pic->title, tr_viewer_file_clipboard(pp_ui_lang())));
+    CHECK(valid_leaf(L"Photo 2.png") && !valid_leaf(L"..\\x.png") && !valid_leaf(L"x:stream"));
+    CHECK(!valid_leaf(L"image.") && !valid_leaf(L"image "));
     return 0;
 }
 
@@ -621,12 +723,31 @@ static int test_overlay_input(void) {
     SendMessageW(hwnd, WM_LBUTTONUP, 0, pos);
     CHECK(dispatch_frame(hwnd) && pic.scale == 1 && row[cx + 185] == 0xD0000000u);
     CHECK(*tile == 0xFF010203u && *metadata == 0xFF010203u);
+    CHECK(test_copy_picture(hwnd) == 0);
+    mock_ctrl = mock_shift = TRUE;
+    SendMessageW(hwnd, WM_KEYDOWN, 'C', 0);
+    mock_ctrl = mock_shift = FALSE;
+    CHECK(copied_dib && !copied);
+    copied_dib = GlobalFree(copied_dib);
+    SendMessageW(hwnd, WM_KEYDOWN, 'M', 0);
+    CHECK(pic.details_open && dispatch_frame(hwnd));
+    RECT panel = details_box(hwnd, &pic);
+    CHECK(panel.left == 660 && panel.right == 960 && details.count >= 2);
+    CHECK((row[860] >> 24) == 255);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(710, panel.top + 74));
+    CHECK(copied && !wcscmp(GlobalLock(copied), L"test.png"));
+    GlobalUnlock(copied);
+    copied = GlobalFree(copied);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(!pic.details_open && dispatch_frame(hwnd) && IsWindow(hwnd));
     CHECK(test_ocr_input(hwnd, &pic, cx, cy) == 0);
     use_tool(hwnd, &pic, TOOL_ROTATE);
     CHECK(test_inspectors(hwnd, &pic, cx, cy) == 0);
+    CHECK(test_open_inputs(hwnd, &pic) == 0);
     CHECK(!IsWindowVisible(hwnd));
     free(pic.source);
     DestroyWindow(hwnd);
+    pp_win_gallery_close();
     UnregisterClassW(cls.lpszClassName, instance);
     CHECK(SetThreadDesktop(previous));
     CloseDesktop(isolated);
@@ -779,8 +900,9 @@ int32_t pp_win_viewer_tests(int32_t gpu_only) {
     CHECK(save_color_format(root, 200) && read_color_format(root) == COLOR_HEX);
     RegCloseKey(root);
     CHECK(!RegDeleteTreeW(HKEY_CURRENT_USER, key));
+    CHECK(test_shell_order_and_preload() == 0);
     CHECK(test_overlay_input() == 0);
-    puts("Viewer colors, pin, ruler, QR, layered input and OCR passed");
+    puts("Viewer colors, pin, ruler, QR, OCR, shell order, preload, drop and paste passed");
     return 0;
 }
 

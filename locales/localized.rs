@@ -8252,6 +8252,83 @@ pub fn tr_settings_search_title(lang: UiLang) -> &'static str {
     return "Search";
 }
 
+pub fn tr_settings_search_viewer_actual_size(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "масштаб вписать в окно реальный размер пиксели";
+    }
+    return "zoom fit window actual pixels original size";
+}
+
+pub fn tr_settings_search_viewer_descending(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "порядок по возрастанию убыванию сначала новые старые";
+    }
+    return "order ascending descending newest oldest first";
+}
+
+pub fn tr_settings_search_viewer_explorer_order(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "сортировка порядок проводник папка";
+    }
+    return "sort explorer folder order";
+}
+
+pub fn tr_settings_search_viewer_fullscreen(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "запуск окно оконный полноэкранный режим";
+    }
+    return "start window windowed fullscreen";
+}
+
+pub fn tr_settings_search_viewer_hide_controls(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "скрыть интерфейс миниатюры панель лента";
+    }
+    return "distraction free fullscreen toolbar filmstrip";
+}
+
+pub fn tr_settings_search_viewer_keep_zoom(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "запомнить увеличение сдвиг сравнение фото";
+    }
+    return "remember pan zoom compare images";
+}
+
+pub fn tr_settings_search_viewer_preload(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "предзагрузка кэш кеш быстро листать";
+    }
+    return "preload cache speed nearby photos";
+}
+
+pub fn tr_settings_search_viewer_sort(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "сортировка фотографий имя файла дата съёмки изменения создания размер EXIF";
+    }
+    return "sort photos file name date taken modified created size EXIF";
+}
+
+pub fn tr_settings_search_viewer_watch_folder(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "обновить автоматически отслеживание изменения";
+    }
+    return "file watcher monitor refresh reload";
+}
+
+pub fn tr_settings_search_viewer_wheel_browse(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "прокрутка колесо мышь листать масштаб";
+    }
+    return "wheel scroll switch next previous zoom";
+}
+
+pub fn tr_settings_search_viewer_wrap(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "зациклить повтор папка листание";
+    }
+    return "loop wrap around repeat navigation";
+}
+
 pub fn tr_settings_sidebar_quit(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Выход";
@@ -8378,6 +8455,41 @@ pub fn tr_settings_tray_title(lang: UiLang) -> &'static str {
     return "Tray icon";
 }
 
+pub fn tr_settings_viewer_actual_size_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Показывать крупные снимки без уменьшения.";
+    }
+    return "Show large images at their original size.";
+}
+
+pub fn tr_settings_viewer_actual_size_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Открывать в масштабе 100%";
+    }
+    return "Open at 100%";
+}
+
+pub fn tr_settings_viewer_ascending_date(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сначала старые снимки.";
+    }
+    return "Oldest first.";
+}
+
+pub fn tr_settings_viewer_ascending_name(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Имена в алфавитном порядке.";
+    }
+    return "Names in alphabetical order.";
+}
+
+pub fn tr_settings_viewer_ascending_size(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сначала маленькие файлы.";
+    }
+    return "Smallest files first.";
+}
+
 pub fn tr_settings_viewer_default_viewer_button(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Выбрать форматы";
@@ -8399,6 +8511,76 @@ pub fn tr_settings_viewer_default_viewer_title(lang: UiLang) -> &'static str {
     return "Default image viewer";
 }
 
+pub fn tr_settings_viewer_descending_name(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Имена в обратном алфавитном порядке.";
+    }
+    return "Names in reverse alphabetical order.";
+}
+
+pub fn tr_settings_viewer_descending_size(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сначала большие файлы.";
+    }
+    return "Largest files first.";
+}
+
+pub fn tr_settings_viewer_descending_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сначала новые снимки.";
+    }
+    return "Newest first.";
+}
+
+pub fn tr_settings_viewer_descending_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "По убыванию";
+    }
+    return "Descending order";
+}
+
+pub fn tr_settings_viewer_explorer_order_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Если папка закрыта, действует сортировка выше.";
+    }
+    return "Use the order above if the folder is not open.";
+}
+
+pub fn tr_settings_viewer_explorer_order_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Как в Проводнике";
+    }
+    return "Use File Explorer order";
+}
+
+pub fn tr_settings_viewer_fullscreen_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Нажмите F11, чтобы сменить режим.";
+    }
+    return "Press F11 to switch modes.";
+}
+
+pub fn tr_settings_viewer_fullscreen_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Открывать на весь экран";
+    }
+    return "Open full screen";
+}
+
+pub fn tr_settings_viewer_hide_controls_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Нажмите H, чтобы показать или скрыть панели.";
+    }
+    return "Press H to show or hide the controls.";
+}
+
+pub fn tr_settings_viewer_hide_controls_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Скрывать панели при открытии";
+    }
+    return "Start with controls hidden";
+}
+
 pub fn tr_settings_viewer_jxl_thumbnails_subtitle(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Показывать изображения JXL в Проводнике.";
@@ -8411,6 +8593,34 @@ pub fn tr_settings_viewer_jxl_thumbnails_title(lang: UiLang) -> &'static str {
         return "Эскизы JPEG XL";
     }
     return "JPEG XL thumbnails";
+}
+
+pub fn tr_settings_viewer_keep_zoom_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сравнивайте одну деталь на разных снимках.";
+    }
+    return "Compare the same detail across shots.";
+}
+
+pub fn tr_settings_viewer_keep_zoom_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сохранять масштаб и позицию";
+    }
+    return "Keep zoom and position";
+}
+
+pub fn tr_settings_viewer_preload_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Хранить в памяти до двух соседних снимков.";
+    }
+    return "Keep up to two nearby photos in memory.";
+}
+
+pub fn tr_settings_viewer_preload_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Загружать соседние снимки заранее";
+    }
+    return "Preload nearby photos";
 }
 
 pub fn tr_settings_viewer_preview_pane_subtitle(lang: UiLang) -> &'static str {
@@ -8427,11 +8637,81 @@ pub fn tr_settings_viewer_preview_pane_title(lang: UiLang) -> &'static str {
     return "File Explorer preview pane";
 }
 
+pub fn tr_settings_viewer_section_browsing(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Листание";
+    }
+    return "Browsing";
+}
+
+pub fn tr_settings_viewer_section_display(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Отображение";
+    }
+    return "Display";
+}
+
 pub fn tr_settings_viewer_section_windows_integration(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Интеграция с Windows";
     }
     return "Windows integration";
+}
+
+pub fn tr_settings_viewer_sort_created(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Дата создания";
+    }
+    return "Date created";
+}
+
+pub fn tr_settings_viewer_sort_fallback(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Без EXIF — дата изменения.";
+    }
+    return "No date? Use date modified.";
+}
+
+pub fn tr_settings_viewer_sort_modified(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Дата изменения";
+    }
+    return "Date modified";
+}
+
+pub fn tr_settings_viewer_sort_name(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Имя файла";
+    }
+    return "File name";
+}
+
+pub fn tr_settings_viewer_sort_size(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Размер файла";
+    }
+    return "File size";
+}
+
+pub fn tr_settings_viewer_sort_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Порядок в ленте.";
+    }
+    return "Order in the filmstrip.";
+}
+
+pub fn tr_settings_viewer_sort_taken(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Дата съёмки";
+    }
+    return "Date taken";
+}
+
+pub fn tr_settings_viewer_sort_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сортировка";
+    }
+    return "Sort by";
 }
 
 pub fn tr_settings_viewer_svg_thumbnails_subtitle(lang: UiLang) -> &'static str {
@@ -8446,6 +8726,55 @@ pub fn tr_settings_viewer_svg_thumbnails_title(lang: UiLang) -> &'static str {
         return "Эскизы SVG";
     }
     return "SVG thumbnails";
+}
+
+pub fn tr_settings_viewer_watch_folder_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Следить за изменениями файлов в папке.";
+    }
+    return "Follow new, changed and removed images.";
+}
+
+pub fn tr_settings_viewer_watch_folder_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Автообновление папки";
+    }
+    return "Refresh folder automatically";
+}
+
+pub fn tr_settings_viewer_wheel_browse_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Колёсико листает, а с Ctrl меняет масштаб.";
+    }
+    return "Scroll to browse. Hold Ctrl to zoom.";
+}
+
+pub fn tr_settings_viewer_wheel_browse_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Листать колёсиком мыши";
+    }
+    return "Browse with the mouse wheel";
+}
+
+pub fn tr_settings_viewer_wheel_browse_zoom(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Колёсико меняет масштаб снимка.";
+    }
+    return "Scroll over an image to zoom.";
+}
+
+pub fn tr_settings_viewer_wrap_subtitle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "После последнего снимка откроется первый.";
+    }
+    return "Continue from the last image to the first.";
+}
+
+pub fn tr_settings_viewer_wrap_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Листать по кругу";
+    }
+    return "Loop through folder";
 }
 
 pub fn tr_shell_all(lang: UiLang) -> &'static str {
@@ -11284,11 +11613,235 @@ pub fn tr_util_watch_waiting(lang: UiLang) -> &'static str {
     return "Waiting for new images";
 }
 
+pub fn tr_viewer_details_aperture(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Диафрагма";
+    }
+    return "Aperture";
+}
+
+pub fn tr_viewer_details_author(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Автор";
+    }
+    return "Author";
+}
+
+pub fn tr_viewer_details_bias(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Экспокоррекция";
+    }
+    return "Exposure bias";
+}
+
+pub fn tr_viewer_details_camera(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Модель камеры";
+    }
+    return "Camera model";
+}
+
+pub fn tr_viewer_details_copyright(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Авторские права";
+    }
+    return "Copyright";
+}
+
+pub fn tr_viewer_details_created(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Дата создания";
+    }
+    return "Created";
+}
+
+pub fn tr_viewer_details_depth(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Глубина цвета";
+    }
+    return "Bit depth";
+}
+
+pub fn tr_viewer_details_dimensions(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Размеры";
+    }
+    return "Dimensions";
+}
+
+pub fn tr_viewer_details_empty(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Других метаданных нет";
+    }
+    return "No additional metadata";
+}
+
+pub fn tr_viewer_details_exposure(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Выдержка";
+    }
+    return "Exposure time";
+}
+
+pub fn tr_viewer_details_filename(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Имя файла";
+    }
+    return "File name";
+}
+
+pub fn tr_viewer_details_flash(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Вспышка";
+    }
+    return "Flash";
+}
+
+pub fn tr_viewer_details_focal(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Фокусное расстояние";
+    }
+    return "Focal length";
+}
+
+pub fn tr_viewer_details_folder(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Папка";
+    }
+    return "Folder";
+}
+
+pub fn tr_viewer_details_format(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Формат";
+    }
+    return "Format";
+}
+
+pub fn tr_viewer_details_iso(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "ISO";
+    }
+    return "ISO";
+}
+
+pub fn tr_viewer_details_lens(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Объектив";
+    }
+    return "Lens";
+}
+
+pub fn tr_viewer_details_loading(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Чтение метаданных…";
+    }
+    return "Reading metadata…";
+}
+
+pub fn tr_viewer_details_make(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Марка камеры";
+    }
+    return "Camera brand";
+}
+
+pub fn tr_viewer_details_modified(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Дата изменения";
+    }
+    return "Modified";
+}
+
+pub fn tr_viewer_details_resolution(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Разрешение по горизонтали";
+    }
+    return "Horizontal resolution";
+}
+
+pub fn tr_viewer_details_size(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Размер файла";
+    }
+    return "File size";
+}
+
+pub fn tr_viewer_details_software(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Программа";
+    }
+    return "Software";
+}
+
+pub fn tr_viewer_details_subject(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Название";
+    }
+    return "Title";
+}
+
+pub fn tr_viewer_details_tags(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Метки";
+    }
+    return "Tags";
+}
+
+pub fn tr_viewer_details_taken(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Дата съёмки";
+    }
+    return "Date taken";
+}
+
+pub fn tr_viewer_details_title(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Сведения о фото";
+    }
+    return "Image details";
+}
+
 pub fn tr_viewer_error_open_image(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Не удалось открыть это изображение.";
     }
     return "Could not open this image.";
+}
+
+pub fn tr_viewer_file_bad_name(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Проверьте имя файла. Возможно, такое имя уже занято.";
+    }
+    return "Check the file name. A file with this name may already exist.";
+}
+
+pub fn tr_viewer_file_clipboard(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Изображение из буфера";
+    }
+    return "Clipboard image";
+}
+
+pub fn tr_viewer_file_confirm(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Переместить этот файл в корзину?";
+    }
+    return "Move this file to the Recycle Bin?";
+}
+
+pub fn tr_viewer_file_failed(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Не удалось выполнить операцию с файлом.";
+    }
+    return "Could not complete the file operation.";
+}
+
+pub fn tr_viewer_file_removed(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Файл удалён";
+    }
+    return "File removed";
 }
 
 pub fn tr_viewer_gif_paused_resume(lang: UiLang) -> &'static str {
@@ -11522,6 +12075,13 @@ pub fn tr_viewer_menu_average_area(lang: UiLang) -> &'static str {
     return "Average area";
 }
 
+pub fn tr_viewer_menu_cancel(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Отмена";
+    }
+    return "Cancel";
+}
+
 pub fn tr_viewer_menu_close(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Закрыть";
@@ -11536,6 +12096,13 @@ pub fn tr_viewer_menu_contrast(lang: UiLang) -> &'static str {
     return "Contrast (WCAG)";
 }
 
+pub fn tr_viewer_menu_copy_image(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Копировать изображение";
+    }
+    return "Copy image";
+}
+
 pub fn tr_viewer_menu_edit_image(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Изменить";
@@ -11543,11 +12110,39 @@ pub fn tr_viewer_menu_edit_image(lang: UiLang) -> &'static str {
     return "Edit image";
 }
 
+pub fn tr_viewer_menu_file(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Копировать файл";
+    }
+    return "Copy file";
+}
+
+pub fn tr_viewer_menu_hide(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Скрыть панели";
+    }
+    return "Hide controls";
+}
+
 pub fn tr_viewer_menu_measure_gaps(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Замер отступов";
     }
     return "Measure gaps";
+}
+
+pub fn tr_viewer_menu_paste(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Вставить изображение";
+    }
+    return "Paste image";
+}
+
+pub fn tr_viewer_menu_path(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Копировать полный путь";
+    }
+    return "Copy full path";
 }
 
 pub fn tr_viewer_menu_pin_on_top(lang: UiLang) -> &'static str {
@@ -11569,6 +12164,41 @@ pub fn tr_viewer_menu_read_qr(lang: UiLang) -> &'static str {
         return "Чтение QR";
     }
     return "Read QR codes";
+}
+
+pub fn tr_viewer_menu_recycle(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Переместить в корзину";
+    }
+    return "Move to Recycle Bin";
+}
+
+pub fn tr_viewer_menu_refresh(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Обновить папку";
+    }
+    return "Refresh folder";
+}
+
+pub fn tr_viewer_menu_rename(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Переименовать";
+    }
+    return "Rename";
+}
+
+pub fn tr_viewer_menu_reveal(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Показать в Проводнике";
+    }
+    return "Show in File Explorer";
+}
+
+pub fn tr_viewer_menu_show(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Показать панели";
+    }
+    return "Show controls";
 }
 
 pub fn tr_viewer_menu_text_color(lang: UiLang) -> &'static str {
@@ -11599,6 +12229,13 @@ pub fn tr_viewer_notice_copied(lang: UiLang) -> &'static str {
     return "Copied";
 }
 
+pub fn tr_viewer_notice_failed(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Ошибка";
+    }
+    return "Action failed";
+}
+
 pub fn tr_viewer_notice_format_not_saved(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Формат не сохранён";
@@ -11611,6 +12248,20 @@ pub fn tr_viewer_notice_launch_tool_failed(lang: UiLang) -> &'static str {
         return "Не удалось запустить инструмент";
     }
     return "Could not launch the selected tool";
+}
+
+pub fn tr_viewer_notice_no_clip(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Нет картинки";
+    }
+    return "No image";
+}
+
+pub fn tr_viewer_notice_no_images(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Нет снимков";
+    }
+    return "No images";
 }
 
 pub fn tr_viewer_notice_not_enough_memory(lang: UiLang) -> &'static str {
@@ -11744,6 +12395,20 @@ pub fn tr_viewer_tip_copy_color(lang: UiLang) -> &'static str {
         return "Копировать цвет (Ctrl+C)";
     }
     return "Copy color (Ctrl+C)";
+}
+
+pub fn tr_viewer_tip_copy_image(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Копировать изображение (Ctrl+Shift+C)";
+    }
+    return "Copy image (Ctrl+Shift+C)";
+}
+
+pub fn tr_viewer_tip_details(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Метаданные фото (M)";
+    }
+    return "Image details (M)";
 }
 
 pub fn tr_viewer_tip_edit_image(lang: UiLang) -> &'static str {

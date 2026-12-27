@@ -90,7 +90,7 @@ static void pin_menu(HWND hwnd, Picture *pic) {
     if (cmd == 1) toggle_pin(hwnd, pic);
     else if (cmd == 2) DestroyWindow(hwnd);
     else if (cmd == 3) viewer_send(hwnd,pic,L"editor");
-    else if (cmd == 4) viewer_send(hwnd,pic,L"copy");
+    else if (cmd == 4) copy_picture(hwnd, pic);
     else if (cmd == 5) viewer_send(hwnd,pic,L"save-as");
     else if (cmd) pin_opacity(hwnd, &pic->pin, cmd);
 }
@@ -138,8 +138,10 @@ static bool pin_input(HWND hwnd, Picture *pic, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
         if (wp == 'E' && !(lp & (1L << 30))) viewer_send(hwnd,pic,L"editor");
-        else if ((wp == 'C' || wp == 'S') && (GetKeyState(VK_CONTROL)&0x8000) && !(lp & (1L << 30)))
-            viewer_send(hwnd,pic,wp=='C'?L"copy":L"save-as");
+        else if ((wp == 'C' || wp == 'S') && (GetKeyState(VK_CONTROL)&0x8000) && !(lp & (1L << 30))) {
+            if (wp == 'C') copy_picture(hwnd, pic);
+            else viewer_send(hwnd, pic, L"save-as");
+        }
         else if (wp>=VK_LEFT && wp<=VK_DOWN) {
             int delta=GetKeyState(VK_SHIFT)&0x8000 ? 10 : 1;
             RECT r;

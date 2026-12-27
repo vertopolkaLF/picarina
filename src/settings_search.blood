@@ -166,6 +166,30 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
         tr_settings_general_import_title, tr_settings_general_import_subtitle, tr_settings_search_import)
     index_setting(mut s, lang, .General, cfg.child("row_rst"),
         tr_settings_general_reset_title, tr_settings_general_reset_subtitle, tr_settings_search_reset)
+    let browsing = body.child("sec_browsing").child("browsing_card")
+    index_setting(mut s, lang, .Viewer, browsing.child("row_sort"),
+        tr_settings_viewer_sort_title, tr_settings_viewer_sort_subtitle, tr_settings_search_viewer_sort)
+    index_setting(mut s, lang, .Viewer, browsing.child("row_descending"),
+        tr_settings_viewer_descending_title, tr_settings_viewer_descending_subtitle, tr_settings_search_viewer_descending)
+    index_setting(mut s, lang, .Viewer, browsing.child("row_wrap"),
+        tr_settings_viewer_wrap_title, tr_settings_viewer_wrap_subtitle, tr_settings_search_viewer_wrap)
+    index_setting(mut s, lang, .Viewer, browsing.child("row_wheel_browse"),
+        tr_settings_viewer_wheel_browse_title, tr_settings_viewer_wheel_browse_subtitle, tr_settings_search_viewer_wheel_browse)
+    index_setting(mut s, lang, .Viewer, browsing.child("row_explorer_order"),
+        tr_settings_viewer_explorer_order_title, tr_settings_viewer_explorer_order_subtitle, tr_settings_search_viewer_explorer_order)
+    index_setting(mut s, lang, .Viewer, browsing.child("row_watch_folder"),
+        tr_settings_viewer_watch_folder_title, tr_settings_viewer_watch_folder_subtitle, tr_settings_search_viewer_watch_folder)
+    index_setting(mut s, lang, .Viewer, browsing.child("row_preload"),
+        tr_settings_viewer_preload_title, tr_settings_viewer_preload_subtitle, tr_settings_search_viewer_preload)
+    let display = body.child("sec_display").child("display_card")
+    index_setting(mut s, lang, .Viewer, display.child("row_fullscreen"),
+        tr_settings_viewer_fullscreen_title, tr_settings_viewer_fullscreen_subtitle, tr_settings_search_viewer_fullscreen)
+    index_setting(mut s, lang, .Viewer, display.child("row_actual_size"),
+        tr_settings_viewer_actual_size_title, tr_settings_viewer_actual_size_subtitle, tr_settings_search_viewer_actual_size)
+    index_setting(mut s, lang, .Viewer, display.child("row_keep_zoom"),
+        tr_settings_viewer_keep_zoom_title, tr_settings_viewer_keep_zoom_subtitle, tr_settings_search_viewer_keep_zoom)
+    index_setting(mut s, lang, .Viewer, display.child("row_hide_controls"),
+        tr_settings_viewer_hide_controls_title, tr_settings_viewer_hide_controls_subtitle, tr_settings_search_viewer_hide_controls)
     index_setting(mut s, lang, .Viewer, viewer.child("row_viewer"),
         tr_settings_viewer_default_viewer_title, tr_settings_viewer_default_viewer_subtitle, tr_settings_search_default_viewer)
     index_setting(mut s, lang, .Viewer, viewer.child("row_svg"),

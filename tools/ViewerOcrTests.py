@@ -108,7 +108,7 @@ if __name__ == "__main__":
     c.windll.user32.SetThreadDpiAwarenessContext(c.c_void_p(-4))
     with TemporaryDirectory(prefix="picarina-ocr-") as tmp:
         folder = Path(tmp)
-        os.environ["LOCALAPPDATA"] = tmp
+        os.environ.update(APPDATA=tmp, LOCALAPPDATA=tmp)
         bench = Bench(args.exe.resolve(strict=True), folder, 0)
         dll = c.CDLL(str(bench.exe.with_name("picarina_codecs.dll")))
         image = Image.new("L", (600, 180), 255)

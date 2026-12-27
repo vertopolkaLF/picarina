@@ -71,7 +71,7 @@ static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty, 
     IntersectRect(&image, &area, &image);
     // Pan, zoom and animation invalidate the canvas. Include vacated pixels
     // from the last presentation, even when several input events coalesced.
-    if (EqualRect(&dirty, &area) && !IsRectEmpty(&o->image) && !IsRectEmpty(&image))
+    if (!EqualRect(&area, &client) && EqualRect(&dirty, &area) && !IsRectEmpty(&o->image) && !IsRectEmpty(&image))
         UnionRect(&dirty, &o->image, &image);
     // With both frames fully visible, a pure translation has exactly the
     // same GDI sampling grid. Reuse it instead of filtering the source again.
@@ -119,7 +119,9 @@ static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty, 
         for (int i = dirty.left; i < begin; ++i) line[i] = 0xD0000000u;
         if (!opaque_image || j < area.top || j >= area.bottom)
             for (int i = begin; i < end; ++i) line[i] |= 0xFF000000u;
-        for (int i = end; i < dirty.right; ++i) line[i] = 0xD0000000u;
+        int margin = j >= area.top && j < area.bottom ? view_min(dirty.right, area.right) : dirty.right;
+        for (int i = end; i < margin; ++i) line[i] = 0xD0000000u;
+        for (int i = view_max(dirty.left, margin); i < dirty.right; ++i) line[i] |= 0xFF000000u;
     }
     SIZE size = {o->w, o->h};
     POINT origin = {0};

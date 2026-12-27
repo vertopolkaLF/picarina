@@ -49,6 +49,8 @@ pub enum Msg {
     ToggleExplorerMenu
     TogglePreview { pub group: i32 }
     ChooseViewerDefaults
+    OpenViewerSort { pub trigger: ui.Id }
+    ToggleViewer { pub option: ViewerToggle }
     ToggleBackgroundChooser
     StepNumber { pub target: InputTarget, pub delta: i32, pub low: i32, pub high: i32 }
     FinishNumber { pub target: InputTarget }
@@ -136,6 +138,12 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 let language = menu.choices[item].clone()
                 return_capture_list(mut state.capture_options, item)
                 update_app(mut state, .SetLanguage { language: move language }, mut cmds)
+            } else if action is .Pick { item } && state.capture_options.picker is .Some(menu) && menu.target is .ViewerSort {
+                let sorts = viewer_sorts()
+                if state.capture_options.list.returning is .Some(_) || item >= sorts.len() { return }
+                state.config.viewer.sort_by = sorts[item]
+                state.pending_config_save = true
+                return_capture_list(mut state.capture_options, item)
             } else {
                 update_capture_options(mut state, action, mut cmds)
             }
@@ -167,6 +175,34 @@ pub fn update_app(mut state: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .WindowToggleMaximize => {
             state.pending_window_toggle_max = true
+        }
+        .OpenViewerSort { trigger } => {
+            if state.active_tab != .Viewer || state.capture_options.picker is .Some(_) { return }
+            let choices: Vec<str> = []
+            let selected = 0u64
+            for sort in viewer_sorts() {
+                if sort == state.config.viewer.sort_by { selected = choices.len() }
+                choices.push(viewer_sort_label(state.lang, sort))
+            }
+            state.capture_options.list = CaptureList { trigger, morph: true }
+            state.capture_options.picker = .Some(SettingsPicker {
+                target: .ViewerSort, choices: move choices, selected: .Some(selected)
+            })
+        }
+        .ToggleViewer { option } => {
+            match option {
+                .Descending => state.config.viewer.descending = !state.config.viewer.descending
+                .Wrap => state.config.viewer.wrap = !state.config.viewer.wrap
+                .WheelBrowse => state.config.viewer.wheel_browse = !state.config.viewer.wheel_browse
+                .Fullscreen => state.config.viewer.fullscreen = !state.config.viewer.fullscreen
+                .ActualSize => state.config.viewer.actual_size = !state.config.viewer.actual_size
+                .KeepZoom => state.config.viewer.keep_zoom = !state.config.viewer.keep_zoom
+                .ExplorerOrder => state.config.viewer.explorer_order = !state.config.viewer.explorer_order
+                .WatchFolder => state.config.viewer.watch_folder = !state.config.viewer.watch_folder
+                .Preload => state.config.viewer.preload = !state.config.viewer.preload
+                .HideControls => state.config.viewer.hide_controls = !state.config.viewer.hide_controls
+            }
+            state.pending_config_save = true
         }
         .OpenLanguagePicker { trigger } => {
             if state.active_tab != .General || state.capture_options.picker is .Some(_) { return }

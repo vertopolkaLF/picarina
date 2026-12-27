@@ -6,10 +6,17 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <wincodec.h>
+#include <shobjidl.h>
+#include <shlobj.h>
+#include <shlguid.h>
+#include <exdisp.h>
+#include <shellapi.h>
+#include <propsys.h>
 #include <dwmapi.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 #include "ui_theme.h"
@@ -18,6 +25,30 @@
 
 #define CANVAS RGB(20, 20, 23)
 #define MAX_PIXELS (64u * 1024u * 1024u)
+
+// Matches apply_viewer_options. Set once, before either viewer thread starts.
+typedef enum { SORT_MODIFIED, SORT_TAKEN, SORT_CREATED, SORT_NAME, SORT_SIZE } ViewerSort;
+static struct {
+    ViewerSort sort_by;
+    bool descending, wrap, wheel_browse, fullscreen, actual_size, keep_zoom;
+    bool explorer_order, watch_folder, preload, hide_controls;
+} viewer_options = {.fullscreen = true, .watch_folder = true, .preload = true};
+
+void pp_win_viewer_options(int32_t sort_by, int32_t descending, int32_t wrap, int32_t wheel_browse,
+                           int32_t fullscreen, int32_t actual_size, int32_t keep_zoom, int32_t explorer_order,
+                           int32_t watch_folder, int32_t preload, int32_t hide_controls) {
+    viewer_options.sort_by = (ViewerSort)sort_by;
+    viewer_options.descending = descending;
+    viewer_options.wrap = wrap;
+    viewer_options.wheel_browse = wheel_browse;
+    viewer_options.fullscreen = fullscreen;
+    viewer_options.actual_size = actual_size;
+    viewer_options.keep_zoom = keep_zoom;
+    viewer_options.explorer_order = explorer_order;
+    viewer_options.watch_folder = watch_folder;
+    viewer_options.preload = preload;
+    viewer_options.hide_controls = hide_controls;
+}
 
 static NativePalette viewer_theme;
 static NativeFonts viewer_fonts;
@@ -40,6 +71,7 @@ static void register_viewer_fonts(void) {
 
 typedef struct {
     wchar_t format[20], dimensions[40], size[32], ratio[24];
+    uint64_t file_id;
     const wchar_t *ocr, *playback;
     bool transparent;
     UINT dpi;
@@ -48,7 +80,7 @@ typedef struct {
 
 typedef enum {
     TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE, TOOL_PIN, TOOL_RULER, TOOL_QR, TOOL_EDIT,
-    TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
+    TOOL_COPY, TOOL_DETAILS, TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
 } Tool;
 
 typedef enum { BROWSE, PICK_PIXEL, PICK_TEXT, PICK_MEAN, CONTRAST, RULER, SCAN_QR } InspectMode;
@@ -101,7 +133,8 @@ typedef struct {
     bool owned, fullscreen, background_press;
     bool frame_queued, zoom_dirty, pan_only;
     RECT dirty;
-    const wchar_t *title;
+    const wchar_t *title, *path; // Owned by view() or the gallery until the window closes.
+    bool details_open, hidden;
     Overlay overlay;
     double scale; // Zero tracks fit-to-window until the user zooms.
     double dx, dy; // Image centre relative to the client centre, in pixels.
@@ -131,8 +164,22 @@ static void viewer_redraw(HWND hwnd, Picture *pic, const RECT *area) {
         pic->frame_queued = PostMessageW(hwnd, WM_VIEWER_FRAME, 0, 0) != FALSE;
 }
 
+// A short-lived attribute handle lets a refresh follow renames without
+// retaining a lock on the photo or mistaking a copy for the original.
+static uint64_t image_file_id(const wchar_t *path) {
+    HANDLE h = CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION info;
+    uint64_t id = GetFileInformationByHandle(h, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        ? ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow : 0;
+    CloseHandle(h);
+    return id;
+}
+
 static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) {
     StatusBar *bar = &pic->bar;
+    bar->file_id = path ? image_file_id(path) : 0;
     // Some optional Windows decoders share a container ID (HEIC, AVIF).
     const wchar_t *dot = wcsrchr(title, L'.');
     if (!*bar->format && dot && dot[1] && wcslen(dot + 1) < ARRAYSIZE(bar->format)) {
@@ -155,7 +202,7 @@ static void read_stats(Picture *pic, const wchar_t *path, const wchar_t *title) 
         swprintf(bar->ratio, ARRAYSIZE(bar->ratio), L"%u:%u", pic->w / a, pic->h / a);
 
     WIN32_FILE_ATTRIBUTE_DATA data;
-    if (GetFileAttributesExW(path, GetFileExInfoStandard, &data)) {
+    if (path && GetFileAttributesExW(path, GetFileExInfoStandard, &data)) {
         uint64_t bytes = ((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
         wchar_t val[24];
         if (bytes < 1024) {
@@ -195,15 +242,25 @@ static void status_dpi(StatusBar *bar, UINT dpi) {
 }
 
 // Paint and input must use the same origin and bounds at every DPI.
-static RECT image_area(HWND hwnd, const Picture *pic) {
+static RECT viewer_canvas(HWND hwnd, const Picture *pic) {
     RECT r;
     GetClientRect(hwnd, &r);
-    if (pic->pixels && !pic->pin.active) {
+    if (pic->pixels && !pic->pin.active && !pic->hidden) {
         r.top = MulDiv(46, pic->bar.dpi, 96);
         r.bottom -= MulDiv(34, pic->bar.dpi, 96) + MulDiv(82, pic->bar.dpi, 96);
         if (r.bottom < r.top) r.bottom = r.top;
     }
     return r;
+}
+
+static RECT image_area(HWND hwnd, const Picture *pic) {
+    RECT area = viewer_canvas(hwnd, pic);
+    if (pic->details_open && !pic->pin.active && pic->pixels) {
+        int width = MulDiv(300, pic->bar.dpi, 96);
+        int minimum = MulDiv(96, pic->bar.dpi, 96);
+        if (area.right > minimum) area.right = area.right - width > minimum ? area.right - width : minimum;
+    }
+    return area;
 }
 
 static double fit_scale(const Picture *pic, RECT client) {
@@ -242,6 +299,7 @@ static RECT zoom_slot(RECT row, const StatusBar *bar) {
 
 static void redraw_transform(HWND hwnd, Picture *pic) {
     RECT area = image_area(hwnd, pic);
+    if (pic->hidden) { viewer_redraw(hwnd, pic, &area); return; }
     if (pic->fullscreen) {
         // A bounding-box union with the percentage would include the strip.
         pic->zoom_dirty = true;
@@ -389,7 +447,7 @@ static void close_imaging(IWICImagingFactory *factory) {
     CoUninitialize();
 }
 
-static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool thumbnail);
+static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool thumbnail, uint64_t preload_limit);
 #include "viewer_pixels.h"
 #include "viewer_scale.h"
 static void rotate_ocr(HWND hwnd, Picture *pic);
@@ -399,11 +457,14 @@ static void inspect_mode(HWND hwnd, Picture *pic, InspectMode mode);
 static void toggle_pin(HWND hwnd, Picture *pic);
 static void inspect_hover(HWND hwnd, Picture *pic, POINT point);
 #include "viewer_color.h"
+static void toggle_details(HWND hwnd, Picture *pic);
 #include "viewer_toolbar.h"
+#include "viewer_details.h"
 #include "viewer_ocr.h"
 #include "viewer_gif.h"
 #include "viewer_gallery.h"
 #include "viewer_inspect.h"
+#include "viewer_commands.h"
 
 static bool scale_overlay_image(HDC dc, const Picture *pic, Span x, Span y) {
 #if defined(__x86_64__) || defined(_M_X64)
@@ -452,8 +513,8 @@ static bool paint_frame(HWND hwnd, HDC dc, const Picture *pic, bool *opaque_imag
         return false;
     }
     double scale = view_scale(pic, client);
-    RECT top = {0, 0, client.right, client.top};
-    if (!pic->pin.active) {
+    RECT top = {0, 0, viewer_canvas(hwnd, pic).right, client.top};
+    if (!pic->pin.active && !pic->hidden) {
         if (RectVisible(dc, &top)) paint_toolbar(dc, top, pic);
         RECT row;
         GetClientRect(hwnd, &row);
@@ -464,6 +525,7 @@ static bool paint_frame(HWND hwnd, HDC dc, const Picture *pic, bool *opaque_imag
             else paint_gallery(dc, strip, pic);
         }
         paint_status(dc, row, &pic->bar, scale);
+        if (pic->details_open) paint_details(hwnd, dc, pic);
     }
     if (IntersectClipRect(dc, 0, client.top, client.right, client.bottom) == NULLREGION) return false;
     Span x, y;
@@ -533,12 +595,27 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)lp)->lpCreateParams);
         break;
     case WM_ERASEBKGND: return 1;
+    case WM_DETAILS_READY:
+        finish_details(hwnd, pic);
+        return 0;
     case WM_QR_READY:
         finish_qr(hwnd, pic);
         return 0;
+    case WM_DROPFILES: {
+        HDROP drop = (HDROP)wp;
+        wchar_t *path = drop_path(drop);
+        DragFinish(drop);
+        if (path) queue_scan(OPEN_PATH, path, false);
+        free(path);
+        return 0;
+    }
     case WM_RBUTTONUP:
         if (GetCapture() == hwnd) return 0;
         if (tool_at(&pic->tools, point) == TOOL_PICK) choose_color_format(hwnd, pic);
+        else if (pic->pixels) {
+            client = image_area(hwnd, pic);
+            if (PtInRect(&client, point)) image_menu(hwnd, pic, point);
+        }
         return 0;
     case WM_OCR_READY:
         finish_ocr(hwnd, pic);
@@ -548,15 +625,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         present_frame(hwnd, pic);
         return 0;
     case WM_FOLDER_READY:
-        gallery.total = gallery.count;
-        gallery.active = gallery.wanted = gallery.initial;
-        if (gallery.preview.pixels) {
-            gallery.preview.item = gallery.active + 1;
-            gallery.cache[gallery.active % THUMB_SLOTS] = gallery.preview;
-            gallery.preview = (Thumbnail){0};
-        }
-        scroll_gallery(hwnd, pic, 0);
-        refresh_strip(hwnd, pic);
+        accept_folder(hwnd, pic, InterlockedExchangePointer(&gallery.scanned, NULL));
         return 0;
     case WM_IMAGE_READY: {
         Picture *ready = InterlockedExchangePointer(&gallery.delivery, NULL);
@@ -575,7 +644,8 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ScreenToClient(hwnd, &point);
             client = image_area(hwnd, pic);
             RECT strip = strip_rect(hwnd, pic);
-            if ((qr.value && PtInRect(&strip, point)) ||
+            if (details_hit(hwnd, pic, point) != DETAILS_NONE ||
+                (qr.value && PtInRect(&strip, point)) ||
                 tool_at(&pic->tools, point) || tile_at(strip_rect(hwnd, pic), pic, point) != -1) {
                 SetCursor(LoadCursorW(NULL, IDC_HAND));
                 return TRUE;
@@ -610,6 +680,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (pic->pixels && wp != SIZE_MINIMIZED) {
             if (pic->pin.active) return 0;
             clamp_pan(pic, image_area(hwnd, pic));
+            if (pic->details_open) scroll_details(hwnd, pic, 0);
             toolbar_layout(hwnd, pic);
             if (pic->fullscreen) viewer_redraw(hwnd, pic, NULL);
             if (gallery.total) refresh_strip(hwnd, pic);
@@ -626,6 +697,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT cursor = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(hwnd, &cursor);
             client = image_area(hwnd, pic);
+            if (pic->details_open && cursor.x >= client.right &&
+                cursor.y >= client.top && cursor.y < client.bottom) {
+                if (msg == WM_MOUSEWHEEL) scroll_details(hwnd, pic, GET_WHEEL_DELTA_WPARAM(wp));
+                return 0;
+            }
             if (msg == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) &&
                 pic->inspect.mode == RULER) {
                 adjust_ruler(hwnd, pic, cursor, GET_WHEEL_DELTA_WPARAM(wp));
@@ -640,6 +716,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (msg == WM_MOUSEHWHEEL) return 0;
             if (!PtInRect(&client, cursor)) return 0;
+            if (viewer_options.wheel_browse && !pic->inspect.mode && !pic->pin.active &&
+                !(GET_KEYSTATE_WPARAM(wp) & MK_CONTROL)) {
+                scroll_gallery(hwnd, pic, -GET_WHEEL_DELTA_WPARAM(wp));
+                return 0;
+            }
             zoom_at(pic, client, cursor, GET_WHEEL_DELTA_WPARAM(wp));
             sample_at(hwnd, pic, cursor);
             inspect_hover(hwnd, pic, cursor);
@@ -650,6 +731,13 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDBLCLK:
         if (!pic->pixels) return 0;
         client = image_area(hwnd, pic);
+        if (pic->details_open && point.x >= client.right &&
+            point.y >= client.top && point.y < client.bottom) {
+            int hit = details_hit(hwnd, pic, point);
+            if (hit == DETAILS_CLOSE) toggle_details(hwnd, pic);
+            else if (hit >= 0) copy_text(hwnd, pic, details.rows[hit].value);
+            return 0;
+        }
         if (pic->inspect.mode == SCAN_QR && point.y >= client.bottom && point.y < client.bottom + dp(pic,82)) {
             copy_inspection(hwnd, pic);
             return 0;
@@ -750,8 +838,8 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         bool background = pic->background_press;
         if (GetCapture() == hwnd) ReleaseCapture();
         if (item != -1 && item == tile_at(strip_rect(hwnd, pic), pic, point)) {
-            int target = item >= 0 ? item : gallery.wanted + (item == -2 ? -1 : 1);
-            select_file(hwnd, pic, target);
+            if (item >= 0) select_file(hwnd, pic, item);
+            else advance_gallery(hwnd, pic, item == -2 ? -1 : 1);
         } else if (background) {
             client = image_area(hwnd, pic);
             DWORD color;
@@ -778,6 +866,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         return 0;
     case WM_TIMER:
+        if (wp == watch_timer || wp == refresh_timer) {
+            folder_tick(hwnd, pic, wp);
+            return 0;
+        }
         if (wp == ruler_timer) {
             KillTimer(hwnd, ruler_timer);
             if (pic->inspect.show_sensitivity) {
@@ -819,6 +911,20 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
+        if (pic->pixels && !(lp & (1L << 30))) {
+            bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (ctrl && wp == 'V') { viewer_command(hwnd, pic, CMD_PASTE); return 0; }
+            if (ctrl && wp == 'L') { viewer_command(hwnd, pic, CMD_REVEAL); return 0; }
+            if (ctrl && shift && wp == 'P') { viewer_command(hwnd, pic, CMD_PATH); return 0; }
+            if (ctrl && shift && wp == 'F') { viewer_command(hwnd, pic, CMD_FILE); return 0; }
+            if (!ctrl && wp == VK_F2) { viewer_command(hwnd, pic, CMD_RENAME); return 0; }
+            if (!ctrl && wp == VK_F5) { viewer_command(hwnd, pic, CMD_REFRESH); return 0; }
+            if (!ctrl && !shift && wp == VK_DELETE) { viewer_command(hwnd, pic, CMD_RECYCLE); return 0; }
+            if (!ctrl && wp == 'H') { toggle_controls(hwnd, pic); return 0; }
+            if (pic->hidden && !ctrl && (wp == 'M' || wp == 'I' || wp == 'L' ||
+                wp == 'Q' || wp == 'T' || wp == 'A' || wp == 'C')) toggle_controls(hwnd, pic);
+        }
         if (wp == VK_SPACE && pic->gif) {
             if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
             if (!(lp & (1L << 30))) toggle_gif(hwnd, pic);
@@ -829,14 +935,19 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_LEFT || wp == VK_RIGHT) {
-            select_file(hwnd, pic, gallery.wanted + (wp == VK_LEFT ? -1 : 1));
+            advance_gallery(hwnd, pic, wp == VK_LEFT ? -1 : 1);
+            return 0;
+        }
+        if (wp == VK_ESCAPE && pic->details_open && !pic->inspect.mode && ocr.anchor.word < 0) {
+            toggle_details(hwnd, pic);
             return 0;
         }
         if (wp == VK_ESCAPE && !pic->inspect.mode) {
             if (ocr.anchor.word >= 0 || ocr.pressed.word >= 0) {
                 if (ocr.pressed.word >= 0) ReleaseCapture();
                 clear_selection(hwnd, pic);
-            } else DestroyWindow(hwnd);
+            } else if (pic->hidden) toggle_controls(hwnd, pic);
+            else DestroyWindow(hwnd);
             return 0;
         }
         if (wp == VK_ESCAPE) {
@@ -845,6 +956,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (!(GetKeyState(VK_CONTROL) & 0x8000) && !(lp & (1L << 30))) {
             switch (wp) {
+            case 'M': use_tool(hwnd, pic, TOOL_DETAILS); return 0;
             case 'E': use_tool(hwnd, pic, TOOL_EDIT); return 0;
             case VK_TAB: {
                 POINT at;
@@ -873,7 +985,9 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (wp == 'C') {
-                if (ocr.anchor.word >= 0 && !pic->inspect.mode) {
+                if (GetKeyState(VK_SHIFT) & 0x8000) {
+                    if (!(lp & (1L << 30))) use_tool(hwnd, pic, TOOL_COPY);
+                } else if (ocr.anchor.word >= 0 && !pic->inspect.mode) {
                     wchar_t *text = selected_text();
                     if (text) copy_text(hwnd, pic, text);
                     else toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(pp_ui_lang()));
@@ -929,9 +1043,11 @@ static int show_picture(const wchar_t *path, Picture *pic, const MONITORINFO *mo
     for (const wchar_t *p = path; *p; ++p)
         if (*p == L'\\' || *p == L'/') title = p + 1;
     pic->title = title;
+    pic->path = path;
     // Start directly on the target monitor. Creating an overlapped window
     // first would immediately discard its frame and redo layout at full size.
-    pic->fullscreen = pic->pixels && !IsRectEmpty(&monitor->rcMonitor);
+    pic->hidden = viewer_options.hide_controls;
+    pic->fullscreen = viewer_options.fullscreen && pic->pixels && !IsRectEmpty(&monitor->rcMonitor);
     RECT r = pic->fullscreen ? monitor->rcMonitor : monitor->rcWork;
     HWND hwnd = CreateWindowExW(pic->fullscreen ? WS_EX_LAYERED : 0, cls.lpszClassName, title,
         pic->fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW, r.left, r.top,
@@ -942,14 +1058,17 @@ static int show_picture(const wchar_t *path, Picture *pic, const MONITORINFO *mo
     // controls, metadata and selected thumbnail must all be ready by then.
     pic->bar.dpi = GetDpiForWindow(hwnd);
     if (pic->pixels) {
+        if (!pic->fullscreen) position_viewer(hwnd, pic);
+        pic->scale = viewer_options.actual_size ? 1 : 0;
         prepare_first_frame(hwnd, pic, path);
-        if (!pic->fullscreen) toggle_screen(hwnd, pic);
         POINT point;
         if (GetCursorPos(&point) && ScreenToClient(hwnd, &point)) sample_at(hwnd, pic, point);
     } else position_viewer(hwnd, pic);
     BOOL on = TRUE;
     DwmSetWindowAttribute(hwnd, 20 /* immersive dark mode */, &on, sizeof(on));
     DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &on, sizeof(on));
+    gallery.origin = GetForegroundWindow();
+    DragAcceptFiles(hwnd, TRUE);
     ShowWindow(hwnd, SW_SHOWNORMAL);
     viewer_redraw(hwnd, pic, NULL);
     if (pic->fullscreen) present_frame(hwnd, pic);
@@ -957,6 +1076,7 @@ static int show_picture(const wchar_t *path, Picture *pic, const MONITORINFO *mo
     if (pic->pixels && IsWindow(hwnd)) {
         start_gif(hwnd, pic);
         schedule_ocr(hwnd, pic);
+        gallery.current_id = pic->bar.file_id;
         start_gallery(hwnd, path);
         init_tooltips(hwnd, pic);
     }
@@ -990,7 +1110,7 @@ static WICBitmapTransformOptions jpeg_orientation(IWICBitmapFrameDecode *frame) 
 
 // Decode straight into a top-down DIB. Release the decoder (and its file
 // handle) before showing the window so the original can be moved or deleted.
-static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool thumbnail) {
+static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool thumbnail, uint64_t preload_limit) {
     if (!factory) return 0;
     IWICBitmapDecoder *decoder = NULL;
     IWICBitmapFrameDecode *frame = NULL;
@@ -1003,6 +1123,7 @@ static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture 
     TRY_WIC(IWICImagingFactory_CreateDecoderFromFilename(factory, path, NULL, GENERIC_READ,
                             WICDecodeMetadataCacheOnDemand, &decoder));
     TRY_WIC(IWICBitmapDecoder_GetContainerFormat(decoder, &container));
+    if (preload_limit && IsEqualGUID(&container, &GUID_ContainerFormatGif)) goto done;
     if (!thumbnail && IsEqualGUID(&container, &GUID_ContainerFormatGif) &&
         load_gif(path, decoder, pic)) {
         status = 2; // Already composited for the display.
@@ -1013,6 +1134,7 @@ static int decode_wic(IWICImagingFactory *factory, const wchar_t *path, Picture 
     UINT w, h;
     TRY_WIC(IWICBitmapSource_GetSize(source, &w, &h));
     if (!w || !h || (uint64_t)w * h > MAX_PIXELS) { status = -1; goto done; }
+    if (preload_limit && (uint64_t)w * h > preload_limit) goto done;
     bool jpeg = IsEqualGUID(&container, &GUID_ContainerFormatJpeg);
     if (thumbnail && (w > 144 || h > 144)) {
         UINT longest = w > h ? w : h;

@@ -1594,8 +1594,9 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let config_path = join_win_path(win32_get_known_dir(DIR_APPDATA), "Picarina\\config.json")
         let inherited = inherited_tool_language(args.view_of(), Win32Sys.inherited_lang())
+        let prefs = if inherited is .Some(_) { StartupPreferences {} } else { read_startup_preferences(config_path) }
         if inherited is .Some(lang) { publish_language(lang) }
-        else { publish_language(resolve_language(read_language(config_path), Win32Sys.system_ru() != 0i32)) }
+        else { publish_language(resolve_language(prefs.language, Win32Sys.system_ru() != 0i32)) }
         if args.len() >= 2u64 && args[0] == "--native-tool" {
             return if Win32Sys.tool_worker() != 0i32 { 0u8 } else { 1u8 }
         }
@@ -1647,6 +1648,7 @@ pub fn main() -> u8 {
         if cli is .ViewFile { path } {
             let viewer_paint = start_native_paint()
             defer stop_native_paint(viewer_paint)
+            apply_viewer_options(prefs.viewer)
             if Win32Sys.gallery_init() == 0i32 { return view_file(path) }
             let result = 1u8
             scope {

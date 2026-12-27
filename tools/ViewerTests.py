@@ -1,6 +1,7 @@
 """Check real viewer windows and rendered pixels on an inactive desktop."""
 import argparse
 import ctypes
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -239,6 +240,228 @@ def check_gallery(bench, folder, count=80):
     open_once(bench, files[-1], False, check)
 
 
+def check_live_folder(bench, folder):
+    import win32ui
+    folder.mkdir()
+    a, b, c = [folder / name for name in ("a.png", "b.png", "c.png")]
+    Image.new("RGB", (160, 100), "red").save(a)
+    Image.new("RGB", (160, 100), "blue").save(c)
+
+    def check(hwnd):
+        def key(vk):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, vk, 0)
+        def selected(file):
+            wait_for(lambda: gui.GetWindowText(hwnd) == file.name, 5)
+
+        _, _, w, h = gui.GetClientRect(hwnd)
+        hdc = gui.GetDC(hwnd)
+        dc = win32ui.CreateDCFromHandle(hdc)
+        memory = dc.CreateCompatibleDC()
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(dc, w, h)
+        old = memory.SelectObject(bitmap)
+        def sample(x, y):
+            assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
+            return gui.GetPixel(memory.GetSafeHdc(), x, y)
+        try:
+            sleep(.45)
+            bar = sample(2, 2)
+            key(ord("H"))
+            wait_for(lambda: sample(2, 2) != bar, 3)
+            key(wc.VK_RIGHT)
+            selected(c)
+            key(wc.VK_ESCAPE)
+            wait_for(lambda: sample(2, 2) == bar, 3)
+            key(wc.VK_LEFT)
+            selected(a)
+            Image.new("RGB", (160, 100), "green").save(b)
+            sleep(.8)
+            key(wc.VK_RIGHT)
+            selected(b)
+            renamed = b.rename(folder / "new.png")
+            selected(renamed)
+            Image.new("RGB", (160, 100), "magenta").save(renamed)
+            wait_for(lambda: sample(w//2, h//2 - 35) == win32api.RGB(255, 0, 255), 5)
+            renamed.unlink()
+            selected(c)
+            # A native rename prompt is confined to this test desktop.
+            gui.PostMessage(hwnd, wc.WM_KEYDOWN, wc.VK_F2, 0)
+            def dialog():
+                return next((win for win in bench.desktop.EnumDesktopWindows()
+                             if gui.GetClassName(win) == "#32770" and gui.GetWindow(win, wc.GW_OWNER) == hwnd), 0)
+            wait_for(dialog, 4)
+            dlg = dialog()
+            edit = gui.GetDlgItem(dlg, 101)
+            gui.SendMessage(edit, wc.WM_SETTEXT, 0, "test-renamed.png")
+            gui.PostMessage(dlg, wc.WM_COMMAND, wc.IDOK, 0)
+            selected(folder / "test-renamed.png")
+            assert not c.exists()
+            # Test cancellation only. Never put a fixture in the real Recycle Bin.
+            gui.PostMessage(hwnd, wc.WM_KEYDOWN, wc.VK_DELETE, 0)
+            wait_for(dialog, 4)
+            gui.PostMessage(dialog(), wc.WM_COMMAND, wc.IDNO, 0)
+            wait_for(lambda: not dialog())
+            assert (folder / "test-renamed.png").exists()
+        finally:
+            memory.SelectObject(old)
+            gui.DeleteObject(bitmap.GetHandle())
+            memory.DeleteDC()
+            gui.ReleaseDC(hwnd, hdc)
+    config = bench.folder / "Picarina" / "config.json"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text(json.dumps(dict(viewer=dict(sort_by="Name"))), encoding="utf-8")
+    try:
+        open_once(bench, a, True, check)
+    finally:
+        config.unlink()
+
+
+def check_details(bench, folder):
+    # Use the real Windows property handler. Only the camera model differs.
+    import win32ui
+    folder.mkdir()
+    for name, model in [("a.jpg", "A"), ("b.jpg", "Picarina Camera Mark II")]:
+        exif = Image.Exif()
+        exif[0x0110] = model
+        image = Image.new("RGB", (160, 100), "red")
+        image.save(folder / name, exif=exif)
+        os.utime(folder / name, (1700000000, 1700000000))
+
+    def check(hwnd):
+        def key(vk):
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, vk, 0)
+        key(wc.VK_F11)
+        key(ord("M"))
+        _, _, w, h = gui.GetClientRect(hwnd)
+        dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
+        dp = lambda n: (n * dpi + 48) // 96
+        hdc = gui.GetDC(hwnd)
+        dc = win32ui.CreateDCFromHandle(hdc)
+        memory = dc.CreateCompatibleDC()
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(dc, w, h)
+        old = memory.SelectObject(bitmap)
+
+        def camera_ink():
+            gui.RedrawWindow(hwnd, None, None, wc.RDW_UPDATENOW | wc.RDW_NOCHILDREN)
+            assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
+            # First four fields are immediate. A fifth value in bold confirms
+            # the background job completed, independent of the UI language.
+            y = 2 * dp(46) + 4 * dp(52) + dp(25)
+            pixels = bitmap.GetBitmapBits(True)
+            return sum(b > 200 for j in range(y, y + dp(21))
+                       for b in pixels[(j*w + w - dp(284))*4:(j*w + w - dp(30))*4:4])
+
+        try:
+            wait_for(lambda: camera_ink() > 10)
+            first = camera_ink()
+            key(wc.VK_RIGHT)
+            wait_for(lambda: gui.GetWindowText(hwnd) == "b.jpg" and camera_ink() > first * 3)
+            key(wc.VK_ESCAPE)
+            assert gui.IsWindow(hwnd)
+        finally:
+            if gui.IsWindow(hwnd):
+                memory.SelectObject(old)
+                gui.DeleteObject(bitmap.GetHandle())
+                memory.DeleteDC()
+                gui.ReleaseDC(hwnd, hdc)
+
+    open_once(bench, folder / "a.jpg", False, check)
+
+
+def check_viewer_options(bench, folder):
+    folder.mkdir()
+    config = bench.folder / "Picarina" / "config.json"
+    config.parent.mkdir(exist_ok=True)
+    files = []
+    # Each field gives a different order. The middle file has no EXIF.
+    for name, year, modified, width in [
+            ("Photo 10", 2019, 2024, 320), ("Photo 2", None, 2021, 640), ("Photo 1", 2023, 2020, 160)]:
+        path = folder / (name + ".jpg")
+        exif = Image.Exif()
+        if year:
+            exif[0x8769] = {0x9003: f"{year}:06:01 12:00:00"}
+        Image.new("RGB", (width, 100), "red").save(path, exif=exif)
+        timestamp = (modified - 1970) * 31557600
+        os.utime(path, (timestamp, timestamp))
+        files.append(path)
+        sleep(.025)  # Ensure distinct creation times.
+
+    def run(sort_by, descending, order):
+        options = dict(sort_by=sort_by, descending=descending, wrap=True,
+                       wheel_browse=True, fullscreen=False)
+        config.write_text(json.dumps(dict(viewer=options)), encoding="utf-8")
+
+        def check(hwnd):
+            assert not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED
+            _, _, w, h = gui.GetClientRect(hwnd)
+            pos = win32api.MAKELONG(*gui.ClientToScreen(hwnd, (w // 2, h // 2)))
+            def selected(index):
+                wait_for(lambda: gui.GetWindowText(hwnd) == files[order[index]].name, 4)
+            def wheel(delta):
+                gui.SendMessage(hwnd, wc.WM_MOUSEWHEEL, delta << 16, pos)
+            wheel(-120)
+            selected(1)
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, wc.VK_RIGHT, 0)
+            selected(2)
+            gui.SendMessage(hwnd, wc.WM_KEYDOWN, wc.VK_RIGHT, 0)
+            selected(0)
+            wheel(120)
+            selected(2)
+            wheel(-120 * 5)
+            selected(1)
+
+        open_once(bench, files[order[0]], True, check)
+
+    run("Name", False, [2, 1, 0])
+    run("Name", True, [0, 1, 2])
+    run("Modified", True, [0, 1, 2])
+    run("Created", False, [0, 1, 2])
+    run("Size", False, [2, 0, 1])
+    run("Taken", True, [2, 1, 0])
+
+    # At 100%, a 200 px central stripe extends past x + 90. After one
+    # Ctrl+wheel step it extends past x + 110, including on the next image.
+    zoom = folder / "zoom"
+    zoom.mkdir()
+    for name in ("a.png", "b.png"):
+        image = Image.new("RGB", (5000, 200), "blue")
+        image.paste("red", (2400, 0, 2600, 200))
+        image.save(zoom / name)
+    options = dict(sort_by="Name", fullscreen=False, actual_size=True, keep_zoom=True, wheel_browse=True)
+    config.write_text(json.dumps(dict(viewer=options)), encoding="utf-8")
+
+    def check_zoom(hwnd):
+        import win32ui
+        _, _, w, h = gui.GetClientRect(hwnd)
+        cx, cy = w // 2, h // 2
+        hdc = gui.GetDC(hwnd)
+        dc = win32ui.CreateDCFromHandle(hdc)
+        memory = dc.CreateCompatibleDC()
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(dc, w, h)
+        old = memory.SelectObject(bitmap)
+        def sample():
+            gui.RedrawWindow(hwnd, None, None, wc.RDW_UPDATENOW | wc.RDW_NOCHILDREN)
+            assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
+            return tuple(gui.GetPixel(memory.GetSafeHdc(), cx + x, cy) for x in (90, 110))
+        try:
+            red, blue = win32api.RGB(255, 0, 0), win32api.RGB(0, 0, 255)
+            wait_for(lambda: sample() == (red, blue))
+            pos = win32api.MAKELONG(*gui.ClientToScreen(hwnd, (cx, cy)))
+            gui.SendMessage(hwnd, wc.WM_MOUSEWHEEL, (120 << 16) | wc.MK_CONTROL, pos)
+            wait_for(lambda: sample() == (red, red))
+            gui.SendMessage(hwnd, wc.WM_MOUSEWHEEL, -120 << 16, pos)
+            wait_for(lambda: gui.GetWindowText(hwnd) == "b.png" and sample() == (red, red))
+        finally:
+            memory.SelectObject(old)
+            gui.DeleteObject(bitmap.GetHandle())
+            memory.DeleteDC()
+            gui.ReleaseDC(hwnd, hdc)
+
+    open_once(bench, zoom / "a.png", False, check_zoom)
+
+
 def check_controls(hwnd):
     # Importing win32ui creates a hidden window, so switch desktops first.
     import win32ui
@@ -407,6 +630,7 @@ if __name__ == "__main__":
     ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     with TemporaryDirectory(prefix="picarina-controls-") as tmp:
         folder = Path(tmp)
+        os.environ.update(APPDATA=tmp, LOCALAPPDATA=tmp)
         bench = Bench(args.exe.resolve(strict=True), folder, 0)
         sizes = set()
         check_gif(bench, folder / "GIF")
@@ -437,3 +661,9 @@ if __name__ == "__main__":
         check_gallery(bench, folder / "Short gallery", 3)
         print("Centering, file order, wheel, clicks, keyboard and resize passed for 3 and 80 images")
         print(f"Fixed client size {sizes.pop()}, status bar, zoom, drag, reset and Esc passed")
+        check_live_folder(bench, folder / "Live")
+        print("Hidden controls, live folder, refresh, rename and delete cancellation passed")
+        check_details(bench, folder / "Details")
+        print("EXIF panel and camera model refresh passed")
+        check_viewer_options(bench, folder / "Options")
+        print("All five sort keys, EXIF fallback, wrap, windowed startup, wheel and zoom options passed")

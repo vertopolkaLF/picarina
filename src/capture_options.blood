@@ -27,6 +27,7 @@ enum PickerTarget {
     Field { index: u64 }
     Workflow
     Language
+    ViewerSort
 }
 
 struct SettingsPicker {
@@ -337,7 +338,7 @@ fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
             capture_page(mut c, 2u64)
         }
         .Field { index } => capture_pick_field(mut c, index, item, p.choices[item])
-        .Language => return false
+        .Language | .ViewerSort => return false
     }
     c.picker = .Some(move p)
     return_capture_list(mut c, item)

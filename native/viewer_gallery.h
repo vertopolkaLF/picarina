@@ -1,5 +1,5 @@
 // One worker owns directory enumeration and decoding. The UI owns the
-// filmstrip cache. Only the most recent selection needs a full decode.
+// filmstrip cache. The worker warms its two neighbors only when idle.
 #include "viewer_types.h"
 
 #define WM_FOLDER_READY (WM_APP + 201)
@@ -12,10 +12,50 @@ typedef struct {
     int w, h;
 } Thumbnail;
 
-typedef struct { wchar_t *path; FILETIME modified; } GalleryFile;
+typedef struct {
+    wchar_t *path;
+    uint64_t key, size, file_id;
+    FILETIME created, modified;
+    int rank;
+} GalleryFile;
+
+typedef enum { INITIAL, REFRESH_LIST, OPEN_PATH, PASTE_PIXELS } ScanMode;
+typedef struct {
+    ScanMode mode;
+    wchar_t *path;
+    GalleryFile *files;
+    int count, index;
+    bool ok, force;
+    unsigned serial;
+    uint64_t current_id;
+    Picture image;
+} FolderScan;
+
+typedef struct { int index; Picture image; } Neighbor;
+static const UINT_PTR watch_timer = 6, refresh_timer = 7;
+
+static void dispose_image(Picture *img) {
+    free(img->pixels);
+    free(img->source);
+    free_gif(img->gif);
+    *img = (Picture){0};
+}
+
+static void free_files(GalleryFile *files, int count) {
+    for (int i = 0; i < count; ++i) free(files[i].path);
+    free(files);
+}
+
+static void free_scan(FolderScan *scan) {
+    if (!scan) return;
+    free_files(scan->files, scan->count);
+    free(scan->path);
+    dispose_image(&scan->image);
+    free(scan);
+}
 
 static int prepare_first_image(IWICImagingFactory *factory, const wchar_t *path, Picture *pic, bool native) {
-    int status = native ? decode_wic(factory, path, pic, false) : 1;
+    int status = native ? decode_wic(factory, path, pic, false, 0) : 1;
     if (status == 1 && !prepare_pixels(pic, !native)) {
         if (pic->owned) free(pic->pixels);
         pic->pixels = NULL;
@@ -51,7 +91,17 @@ static struct {
     int job;
     wchar_t *path;
     GalleryFile *files;
-    int count, initial;
+    int count;
+    HWND origin;
+    void *volatile pending, *volatile scanned;
+    FolderScan *opening;
+    Neighbor warm[2];
+    volatile LONG center;
+    HANDLE watch;
+    unsigned serial;
+    bool scanning, modal, retry;
+    uint64_t current_id;
+    int retries;
     // Everything below here belongs to the UI thread.
     int total, active, wanted, hover, pressed;
     int wheel;
@@ -89,9 +139,12 @@ void pp_win_gallery_stop(void) {
 }
 
 void pp_win_gallery_close(void) {
-    for (int i = 0; i < gallery.count; ++i) free(gallery.files[i].path);
+    free_scan(InterlockedExchangePointer(&gallery.pending, NULL));
+    free_scan(gallery.opening);
+    if (gallery.watch) FindCloseChangeNotification(gallery.watch);
+    for (int i = 0; i < 2; ++i) dispose_image(&gallery.warm[i].image);
     for (int i = 0; i < THUMB_SLOTS; ++i) free(gallery.cache[i].pixels);
-    free(gallery.files);
+    free_files(gallery.files, gallery.count);
     free(gallery.path);
     CloseHandle(gallery.wake);
 }
@@ -102,9 +155,11 @@ static const wchar_t *file_title(const wchar_t *file) {
 }
 
 static int compare_files(const void *a, const void *b) {
-    const GalleryFile *first = a, *second = b;
-    int time = CompareFileTime(&first->modified, &second->modified);
-    if (time) return time;
+    const GalleryFile *fa = a, *fb = b;
+    if (fa->rank != fb->rank) return fa->rank < fb->rank ? -1 : 1;
+    const GalleryFile *first = viewer_options.descending ? b : a;
+    const GalleryFile *second = viewer_options.descending ? a : b;
+    if (first->key != second->key) return first->key < second->key ? -1 : 1;
     const wchar_t *left = file_title(first->path);
     const wchar_t *right = file_title(second->path);
     int order = CompareStringEx(LOCALE_NAME_USER_DEFAULT, SORT_DIGITSASNUMBERS | NORM_IGNORECASE,
@@ -112,53 +167,152 @@ static int compare_files(const void *a, const void *b) {
     return order && order != CSTR_EQUAL ? order - CSTR_EQUAL : wcscmp(left, right);
 }
 
-static void scan_folder(void) {
+// DateTimeOriginal is a local wall time. Compare it with local file times
+// when a folder mixes camera photos and images without capture metadata.
+static bool date_taken(IWICImagingFactory *factory, const wchar_t *path, FILETIME *result) {
+    IWICBitmapDecoder *decoder = NULL;
+    IWICBitmapFrameDecode *frame = NULL;
+    IWICMetadataQueryReader *reader = NULL;
+    bool found = false;
+    if (!factory || FAILED(IWICImagingFactory_CreateDecoderFromFilename(factory, path, NULL,
+        GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder))) return false;
+    if (SUCCEEDED(IWICBitmapDecoder_GetFrame(decoder, 0, &frame)) &&
+        SUCCEEDED(IWICBitmapFrameDecode_GetMetadataQueryReader(frame, &reader))) {
+        const wchar_t *queries[] = {L"/app1/ifd/exif/{ushort=36867}", L"/ifd/exif/{ushort=36867}"};
+        for (size_t i = 0; i < ARRAYSIZE(queries) && !found; ++i) {
+            PROPVARIANT value = {0};
+            if (SUCCEEDED(IWICMetadataQueryReader_GetMetadataByName(reader, queries[i], &value)) &&
+                value.vt == VT_LPSTR && value.pszVal && strlen(value.pszVal) == 19) {
+                SYSTEMTIME t = {0};
+                if (sscanf(value.pszVal, "%4hu:%2hu:%2hu %2hu:%2hu:%2hu",
+                           &t.wYear, &t.wMonth, &t.wDay, &t.wHour, &t.wMinute, &t.wSecond) == 6)
+                    found = SystemTimeToFileTime(&t, result);
+            }
+            PropVariantClear(&value);
+        }
+    }
+    if (reader) IWICMetadataQueryReader_Release(reader);
+    if (frame) IWICBitmapFrameDecode_Release(frame);
+    IWICBitmapDecoder_Release(decoder);
+    return found;
+}
+
+static uint64_t gallery_key(IWICImagingFactory *factory, const wchar_t *path, const WIN32_FIND_DATAW *data) {
+    FILETIME time = data->ftLastWriteTime;
+    switch (viewer_options.sort_by) {
+    case SORT_NAME: return 0;
+    case SORT_SIZE: return ((uint64_t)data->nFileSizeHigh << 32) | data->nFileSizeLow;
+    case SORT_CREATED: time = data->ftCreationTime; break;
+    case SORT_TAKEN: {
+        // Never fetch cloud placeholders just to sort a folder.
+        DWORD offline = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN;
+        FILETIME local;
+        if ((!(data->dwFileAttributes & offline) && date_taken(factory, path, &local)) ||
+            FileTimeToLocalFileTime(&time, &local)) time = local;
+        break;
+    }
+    case SORT_MODIFIED: break;
+    }
+    return ((uint64_t)time.dwHighDateTime << 32) | time.dwLowDateTime;
+}
+
+#include "viewer_folder.h"
+
+static void scan_folder(IWICImagingFactory *factory, FolderScan *scan) {
     ViewerTypes types = {0};
     viewer_types(&types);
-    const wchar_t *title = file_title(gallery.path);
-    size_t directory = title - gallery.path;
-    wchar_t *pattern = _wcsdup(gallery.path);
-    if (!pattern || !*title || gallery.stop) { free(pattern); return; }
+    const wchar_t *title = file_title(scan->path);
+    size_t directory = title - scan->path;
+    wchar_t *pattern = calloc(directory + 2, sizeof(wchar_t));
+    if (!pattern || !directory || gallery.stop) { free(pattern); return; }
+    wmemcpy(pattern, scan->path, directory);
     pattern[directory] = L'*';
-    pattern[directory + 1] = 0;
     WIN32_FIND_DATAW data;
     HANDLE files = FindFirstFileExW(pattern, FindExInfoBasic, &data, FindExSearchNameMatch, NULL, 0);
     free(pattern);
     if (files == INVALID_HANDLE_VALUE) return;
+    const GalleryFile *current_file = NULL;
+    if (scan->mode == REFRESH_LIST) {
+        for (int i = 0; i < gallery.count; ++i)
+            if (!_wcsicmp(scan->path, gallery.files[i].path)) { current_file = &gallery.files[i]; break; }
+    }
+    // Reuse EXIF for unchanged files. A single new photo must not reopen
+    // every image in a large folder on each change notification.
+    GalleryFile *known = NULL;
+    if (scan->mode == REFRESH_LIST && viewer_options.sort_by == SORT_TAKEN && gallery.count && !scan->force) {
+        size_t bytes = (size_t)gallery.count * sizeof(*known);
+        known = malloc(bytes);
+        if (known) {
+            memcpy(known, gallery.files, bytes);
+            qsort(known, gallery.count, sizeof(*known), compare_paths);
+        }
+    }
     int capacity = 0;
+    bool complete = true;
     do {
         if (gallery.stop) break;
         if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         const wchar_t *ext = wcsrchr(data.cFileName, L'.');
         bool current = !_wcsicmp(data.cFileName, title);
-        if (!current && (!ext || !viewer_has(&types, ext) ||
-            (data.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)))) continue;
-        if (gallery.count == capacity) {
+        // Editors can temporarily rename an open image to a non-image
+        // extension. Keep the displayed frame through that transition.
+        GalleryFile entry = {.size = ((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow,
+            .modified = data.ftLastWriteTime, .created = data.ftCreationTime};
+        bool possible_rename = current_file && scan->current_id && same_version(&entry, current_file);
+        bool visible = ext && viewer_has(&types, ext) &&
+            !(data.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
+        if (!current && !possible_rename && !visible) continue;
+        if (scan->count == capacity) {
             capacity = capacity ? capacity * 2 : 64;
-            GalleryFile *next = realloc(gallery.files, (size_t)capacity * sizeof(*next));
-            if (!next) break;
-            gallery.files = next;
+            GalleryFile *next = realloc(scan->files, (size_t)capacity * sizeof(*next));
+            if (!next) { complete = false; break; }
+            scan->files = next;
         }
         size_t tail = wcslen(data.cFileName) + 1;
         wchar_t *path = malloc((directory + tail) * sizeof(wchar_t));
-        if (!path) break;
-        wmemcpy(path, gallery.path, directory);
+        if (!path) { complete = false; break; }
+        wmemcpy(path, scan->path, directory);
         wmemcpy(path + directory, data.cFileName, tail);
-        gallery.files[gallery.count++] = (GalleryFile){path, data.ftLastWriteTime};
-    } while (FindNextFileW(files, &data));
-    FindClose(files);
-    if (!gallery.count || gallery.stop) return;
-    qsort(gallery.files, gallery.count, sizeof(*gallery.files), compare_files);
-    for (int i = 0; i < gallery.count; ++i) {
-        if (!_wcsicmp(gallery.files[i].path, gallery.path)) {
-            gallery.initial = i;
-            if (!gallery.stop) SendMessageW(gallery.hwnd, WM_FOLDER_READY, 0, 0);
-            break;
+        if (possible_rename || current) entry.file_id = image_file_id(path);
+        if (!current && !visible && (!entry.file_id || entry.file_id != scan->current_id)) {
+            free(path);
+            continue;
         }
+        entry.path = path;
+        GalleryFile *old = known ? bsearch(&entry, known, gallery.count, sizeof(entry), compare_paths) : NULL;
+        entry.key = old && same_version(old, &entry) ? old->key : gallery_key(factory, path, &data);
+        scan->files[scan->count++] = entry;
+    } while (FindNextFileW(files, &data));
+    scan->ok = complete && !gallery.stop && GetLastError() == ERROR_NO_MORE_FILES;
+    FindClose(files);
+    free(known);
+    if (!scan->ok || !scan->count) return;
+    if (viewer_options.explorer_order && factory) explorer_order(scan, directory);
+    qsort(scan->files, scan->count, sizeof(*scan->files), compare_files);
+    scan->index = *title ? file_index(scan, scan->path) : 0;
+}
+
+static void publish_scan(FolderScan *scan) {
+    if (!gallery.stop) {
+        InterlockedExchangePointer(&gallery.scanned, scan);
+        SendMessageW(gallery.hwnd, WM_FOLDER_READY, 0, 0);
+        InterlockedExchangePointer(&gallery.scanned, NULL);
     }
+    free_scan(scan);
 }
 
 static void deliver_image(Picture *image) {
+    if (gallery.opening) {
+        FolderScan *scan = gallery.opening;
+        gallery.opening = NULL;
+        scan->image = *image;
+        if (image->pixels) {
+            const wchar_t *file = scan->mode == PASTE_PIXELS ? NULL : scan->files[scan->index].path;
+            read_stats(&scan->image, file, file ? file_title(file) : L"");
+        }
+        publish_scan(scan);
+        return;
+    }
     if (!gallery.stop) {
         if (gallery.job > 0 && image->pixels) {
             const wchar_t *file = gallery.files[gallery.job - 1].path;
@@ -176,14 +330,82 @@ static void deliver_image(Picture *image) {
     free_gif(image->gif);
 }
 
-// A positive job is a selection, a negative job is a thumbnail. Return
-// the signed UTF-8 path length to Blood only when WIC has no decoder.
+static void clear_neighbors(void) {
+    for (int i = 0; i < 2; ++i) {
+        dispose_image(&gallery.warm[i].image);
+        gallery.warm[i].index = -1;
+    }
+}
+
+static bool local_image(DWORD attr) {
+    return attr != INVALID_FILE_ATTRIBUTES && !(attr & (FILE_ATTRIBUTE_OFFLINE |
+        FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN));
+}
+
+// Only speculate after the request queue has stayed quiet. A decoded image
+// needs 4 bytes per pixel plus at most another 4 for uncomposited colors.
+static void warm_neighbors(IWICImagingFactory *factory, int center) {
+    if (!viewer_options.preload || !factory || gallery.count < 2 || center < 0) return;
+    int targets[2] = {center + 1, center - 1};
+    if (viewer_options.wrap) {
+        targets[0] %= gallery.count;
+        if (targets[1] < 0) targets[1] = gallery.count - 1;
+    }
+    for (int s = 0; s < 2; ++s) {
+        Neighbor *slot = &gallery.warm[s];
+        if (slot->index != targets[0] && slot->index != targets[1]) {
+            dispose_image(&slot->image);
+            slot->index = -1;
+        }
+    }
+    for (int i = 0; i < 2 && !gallery.stop && !gallery.request && !gallery.pending; ++i) {
+        int index = targets[i];
+        if (index < 0 || index >= gallery.count ||
+            gallery.warm[0].index == index || gallery.warm[1].index == index) continue;
+        const wchar_t *path = gallery.files[index].path;
+        if (!local_image(GetFileAttributesW(path))) continue;
+        MEMORYSTATUSEX mem = {.dwLength = sizeof(mem)};
+        if (!GlobalMemoryStatusEx(&mem) || mem.ullAvailPhys < (512ull << 20)) return;
+        uint64_t limit = mem.ullAvailPhys / 256; // at most 1/32 of available RAM per neighbor
+        if (limit > 16u * 1024 * 1024) limit = 16u * 1024 * 1024;
+        Neighbor *slot = &gallery.warm[gallery.warm[0].index >= 0];
+        int status = decode_wic(factory, path, &slot->image, false, limit);
+        if (status == 2 || (status == 1 && prepare_pixels(&slot->image, false))) slot->index = index;
+        else dispose_image(&slot->image);
+    }
+}
+
+static bool take_neighbor(int index, Picture *image) {
+    for (int i = 0; i < 2; ++i) {
+        Neighbor *slot = &gallery.warm[i];
+        if (slot->index != index || !slot->image.pixels) continue;
+        const GalleryFile *file = &gallery.files[index];
+        WIN32_FILE_ATTRIBUTE_DATA attr;
+        if (!GetFileAttributesExW(file->path, GetFileExInfoStandard, &attr) ||
+            CompareFileTime(&file->modified, &attr.ftLastWriteTime) ||
+            CompareFileTime(&file->created, &attr.ftCreationTime) ||
+            file->size != (((uint64_t)attr.nFileSizeHigh << 32) | attr.nFileSizeLow)) return false;
+        *image = slot->image;
+        *slot = (Neighbor){.index = -1};
+        return true;
+    }
+    return false;
+}
+
+// Positive requests select an image, negative requests decode a thumbnail.
+// INT_MAX asks Blood to decode the clipboard in memory instead of a path.
 int32_t pp_win_gallery_next(uint8_t *path, size_t cap) {
-    // Keep the factory on this thread across neighbouring files. Release it
-    // before returning to Blood, which can resume on a different thread.
     IWICImagingFactory *factory = open_imaging();
     int32_t result = 0;
-    while (WaitForSingleObject(gallery.wake, INFINITE) == WAIT_OBJECT_0 && !gallery.stop) {
+    while (!gallery.stop) {
+        DWORD wait = WaitForSingleObject(gallery.wake, gallery.center && viewer_options.preload ? 120 : INFINITE);
+        if (gallery.stop) break;
+        if (wait == WAIT_TIMEOUT) {
+            int center = InterlockedExchange(&gallery.center, 0);
+            if (center) warm_neighbors(factory, center - 1);
+            continue;
+        }
+        if (wait != WAIT_OBJECT_0) break;
 #ifdef PP_CHROME_ATLAS
         FirstDecode *first = gallery.first;
         if (first) {
@@ -193,16 +415,39 @@ int32_t pp_win_gallery_next(uint8_t *path, size_t cap) {
             continue;
         }
 #endif
-        if (!gallery.files) { scan_folder(); continue; }
-        int job = InterlockedExchange(&gallery.request, 0);
-        if (!job) continue;
+        FolderScan *scan = InterlockedExchangePointer(&gallery.pending, NULL);
+        const wchar_t *file;
+        int job;
+        if (scan) {
+            // Do not consume an image request that coincided with this scan.
+            if (gallery.request) SetEvent(gallery.wake);
+            if (scan->mode == PASTE_PIXELS) {
+                gallery.opening = scan;
+                gallery.job = 1;
+                result = INT_MAX;
+                break;
+            }
+            scan_folder(factory, scan);
+            if (scan->mode != OPEN_PATH || !scan->ok || !scan->count || scan->index < 0) {
+                publish_scan(scan);
+                continue;
+            }
+            gallery.opening = scan;
+            job = 1;
+            file = scan->files[scan->index].path;
+        } else {
+            job = InterlockedExchange(&gallery.request, 0);
+            if (!job || abs(job) > gallery.count) continue;
+            file = gallery.files[abs(job)-1].path;
+        }
         gallery.job = job;
-        const wchar_t *file = gallery.files[abs(job) - 1].path;
         Picture image = {0};
-        DWORD attr = GetFileAttributesW(file);
-        // Browsing past a cloud placeholder must not download the file.
-        bool offline = job < 0 && (attr & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS));
-        int status = offline ? -1 : decode_wic(factory, file, &image, job < 0);
+        if (!scan && job > 0 && take_neighbor(job-1, &image)) {
+            deliver_image(&image);
+            continue;
+        }
+        bool offline = job < 0 && !local_image(GetFileAttributesW(file));
+        int status = offline ? -1 : decode_wic(factory, file, &image, job < 0, 0);
         if (status == 1 && !prepare_image(&image, NULL, job > 0, NULL)) {
             free(image.pixels);
             image.pixels = NULL;
@@ -241,20 +486,15 @@ void pp_win_gallery_supply(const uint8_t *rgba, size_t size, uint32_t w, uint32_
 
 static void start_gallery(HWND hwnd, const wchar_t *path) {
     if (!gallery.wake) return;
-    DWORD n = GetFullPathNameW(path, 0, NULL, NULL);
-    if (!n) return;
-    gallery.path = calloc(n, sizeof(wchar_t));
-    if (!gallery.path) return;
-    DWORD written = GetFullPathNameW(path, n, gallery.path, NULL);
-    if (!written || written >= n) return;
     gallery.hwnd = hwnd;
-    SetEvent(gallery.wake);
+    clear_neighbors();
+    queue_scan(INITIAL, path, false);
 }
 
 static RECT strip_rect(HWND hwnd, const Picture *pic) {
-    RECT r = image_area(hwnd, pic);
+    RECT r = viewer_canvas(hwnd, pic);
     r.top = r.bottom;
-    r.bottom += dp(pic, 82);
+    if (!pic->hidden) r.bottom += dp(pic, 82);
     return r;
 }
 
@@ -322,7 +562,7 @@ static void refresh_strip_item(HWND hwnd, Picture *pic, int changed) {
     RECT r = strip_rect(hwnd, pic);
     if (changed >= 0) redraw_gallery_item(hwnd, pic, r, changed);
     else viewer_redraw(hwnd, pic, &r);
-    if (gallery.busy) return;
+    if (gallery.busy || pic->hidden) return;
     // Decode the centre first, then alternate left and right.
     int radius = strip_radius(r, pic);
     for (int i = 0; i <= 2 * radius; ++i) {
@@ -347,16 +587,86 @@ static void select_file(HWND hwnd, Picture *pic, int index) {
     refresh_strip(hwnd, pic);
 }
 
+// Follow the latest requested file even if the decoder is still busy.
+static int gallery_target(int steps) {
+    if (gallery.total < 2) return gallery.wanted;
+    int index = gallery.wanted + steps;
+    if (viewer_options.wrap) {
+        index %= gallery.total;
+        return index < 0 ? index + gallery.total : index;
+    }
+    if (index < 0) return 0;
+    return index < gallery.total ? index : gallery.total - 1;
+}
+
+static void advance_gallery(HWND hwnd, Picture *pic, int steps) {
+    select_file(hwnd, pic, gallery_target(steps));
+}
+
 static void scroll_gallery(HWND hwnd, Picture *pic, int delta) {
     gallery.wheel += delta;
+    if (!gallery.total) return; // Apply queued wheel input when the folder is ready.
     int steps = gallery.wheel / WHEEL_DELTA;
-    if (!steps || !gallery.total) return;
     gallery.wheel %= WHEEL_DELTA;
-    // Follow the latest requested file even if the decoder is still busy.
-    int index = gallery.wanted + steps;
-    if (index < 0) index = 0;
-    if (index >= gallery.total) index = gallery.total - 1;
-    select_file(hwnd, pic, index);
+    if (steps) advance_gallery(hwnd, pic, steps);
+}
+
+static void present_image(HWND hwnd, Picture *pic, Picture *next, const wchar_t *file) {
+    if (pic->pin.active) toggle_pin(hwnd, pic);
+    if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
+    const wchar_t *title = file ? file_title(file) : tr_viewer_file_clipboard(pp_ui_lang());
+    if (pic->owned) free(pic->pixels);
+    free(pic->source);
+    KillTimer(hwnd, gif_timer);
+    free_gif(pic->gif);
+    pic->gif = next->gif;
+    next->gif = NULL;
+    pic->owned = true;
+    pic->pixels = next->pixels;
+    pic->source = next->source;
+    pic->blocks = next->blocks;
+    next->source = next->pixels = NULL;
+    next->blocks = NULL;
+    pic->w = next->w;
+    pic->h = next->h;
+    next->bar.dpi = pic->bar.dpi;
+    next->bar.font = pic->bar.font;
+    next->bar.strong = pic->bar.strong;
+    pic->bar = next->bar;
+    gallery.current_id = pic->bar.file_id;
+    start_gif(hwnd, pic);
+    schedule_ocr(hwnd, pic);
+    if (viewer_options.keep_zoom) {
+        RECT area = image_area(hwnd, pic);
+        if (pic->scale > 0) pic->scale = fmax(pic->scale, fit_scale(pic, area) / 8);
+        clamp_pan(pic, area);
+    } else {
+        pic->scale = viewer_options.actual_size ? 1 : 0;
+        pic->dx = pic->dy = 0;
+    }
+    pic->tools.sampled = false;
+    pic->tools.notice = NULL;
+    toolbar_layout(hwnd, pic);
+    pic->title = title;
+    pic->path = file;
+    if (pic->details_open) load_details(hwnd, pic);
+    SetWindowTextW(hwnd, title);
+    POINT cursor;
+    if (GetCursorPos(&cursor) && ScreenToClient(hwnd, &cursor)) sample_at(hwnd, pic, cursor);
+    viewer_redraw(hwnd, pic, NULL);
+}
+
+static void seed_tile(const Picture *pic) {
+    int job = gallery.active + 1;
+    // Fast scrolling may outrun the thumbnail queue. Seed the
+    // selected tile from the decoded image instead of reading it twice.
+    Thumbnail *selected = &gallery.cache[gallery.active % THUMB_SLOTS];
+    if (selected->item != job || !selected->pixels) {
+        free(selected->pixels);
+        *selected = current_thumbnail(pic);
+        selected->item = job;
+    }
+    InterlockedExchange(&gallery.center, job);
 }
 
 static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
@@ -369,53 +679,132 @@ static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
     } else if (job == gallery.wanted + 1) {
         if (!next->pixels) {
             gallery.wanted = gallery.active;
-            toolbar_notice(hwnd, pic, tr_viewer_notice_cannot_open_image(pp_ui_lang()));
-        } else {
-            if (pic->pin.active) toggle_pin(hwnd, pic);
-            if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
-            gallery.active = job - 1;
-            const wchar_t *file = gallery.files[gallery.active].path;
-            const wchar_t *title = file_title(file);
-            if (pic->owned) free(pic->pixels);
-            free(pic->source);
-            KillTimer(hwnd, gif_timer);
-            free_gif(pic->gif);
-            pic->gif = next->gif;
-            next->gif = NULL;
-            pic->owned = true;
-            pic->pixels = next->pixels;
-            pic->source = next->source;
-            pic->blocks = next->blocks;
-            next->source = next->pixels = NULL;
-            next->blocks = NULL;
-            pic->w = next->w;
-            pic->h = next->h;
-            next->bar.dpi = pic->bar.dpi;
-            next->bar.font = pic->bar.font;
-            next->bar.strong = pic->bar.strong;
-            pic->bar = next->bar;
-            start_gif(hwnd, pic);
-            schedule_ocr(hwnd, pic);
-            pic->scale = pic->dx = pic->dy = 0;
-            pic->tools.sampled = false;
-            pic->tools.notice = NULL;
-            toolbar_layout(hwnd, pic);
-            pic->title = title;
-            SetWindowTextW(hwnd, title);
-            // Fast scrolling may outrun the thumbnail queue. Seed the
-            // selected tile from the decoded image instead of reading it twice.
-            Thumbnail *selected = &gallery.cache[gallery.active % THUMB_SLOTS];
-            if (selected->item != job || !selected->pixels) {
-                free(selected->pixels);
-                *selected = current_thumbnail(pic);
-                selected->item = job;
+            if (gallery.retry && gallery.retries++ < 3) SetTimer(hwnd, refresh_timer, 400, NULL);
+            else {
+                gallery.retry = false;
+                toolbar_notice(hwnd, pic, tr_viewer_notice_cannot_open_image(pp_ui_lang()));
             }
-            POINT cursor;
-            if (GetCursorPos(&cursor) && ScreenToClient(hwnd, &cursor)) sample_at(hwnd, pic, cursor);
-            viewer_redraw(hwnd, pic, NULL);
+        } else {
+            gallery.retry = false;
+            gallery.retries = 0;
+            gallery.active = job - 1;
+            present_image(hwnd, pic, next, gallery.files[gallery.active].path);
+            seed_tile(pic);
         }
     }
     refresh_strip_item(hwnd, pic, job < 0 ? -job - 1 : -1);
+}
+
+// UI thread only, during the worker's synchronous notification. No decode
+// is in flight. Invalidate jobs indexed into the old snapshot before freeing it.
+static void accept_folder(HWND hwnd, Picture *pic, FolderScan *scan) {
+    if (!scan || scan->serial != gallery.serial) return;
+    gallery.scanning = false;
+    bool refresh = scan->mode == REFRESH_LIST;
+    bool replacing = scan->mode == OPEN_PATH || scan->mode == PASTE_PIXELS;
+    if (replacing && !scan->image.pixels) {
+        toolbar_notice(hwnd, pic, scan->mode == PASTE_PIXELS ? tr_viewer_notice_no_clip(pp_ui_lang()) :
+            scan->ok && !scan->count ? tr_viewer_notice_no_images(pp_ui_lang()) :
+            tr_viewer_notice_cannot_open_image(pp_ui_lang()));
+        return;
+    }
+    if (!replacing && !scan->ok) {
+        if (scan->force) toolbar_notice(hwnd, pic, tr_viewer_notice_failed(pp_ui_lang()));
+        return;
+    }
+    if (refresh && (gallery.modal || gallery.active != gallery.wanted || pic->pin.active ||
+                    GetCapture() == hwnd || (pic->path && _wcsicmp(pic->path, scan->path)))) {
+        SetTimer(hwnd, refresh_timer, 240, NULL);
+        return;
+    }
+    int index = scan->index;
+    bool reload = scan->force;
+    if (refresh) {
+        index = file_index(scan, pic->path);
+        if (gallery.total && pic->path) {
+            const GalleryFile *current = &gallery.files[gallery.active];
+            if (index < 0) {
+                // Follow a rename only when a unique file kept the original
+                // timestamps and size. Never treat a duplicate as a rename.
+                for (int i = 0; i < scan->count; ++i) {
+                    if (!pic->bar.file_id || pic->bar.file_id != scan->files[i].file_id ||
+                        !same_version(current, &scan->files[i])) continue;
+                    if (index >= 0) { index = -1; break; }
+                    index = i;
+                }
+            }
+            if (index >= 0 && (!same_version(current, &scan->files[index]) ||
+                (pic->bar.file_id && scan->files[index].file_id && scan->files[index].file_id != pic->bar.file_id)))
+                reload = true;
+        }
+        if (index < 0 && scan->count) {
+            index = view_min(gallery.active, scan->count - 1);
+            reload = true;
+        }
+        if (!reload && gallery.count == scan->count) {
+            int i = 0;
+            while (i < gallery.count && !wcscmp(gallery.files[i].path, scan->files[i].path) &&
+                   same_version(&gallery.files[i], &scan->files[i])) ++i;
+            if (i == gallery.count) return;
+        }
+    }
+    if (scan->mode == INITIAL && (!scan->count || index < 0)) return;
+    InterlockedExchange(&gallery.request, 0);
+    InterlockedExchange(&gallery.center, 0);
+    clear_neighbors();
+    gallery.busy = false;
+    gallery.hover = gallery.pressed = -1;
+    for (int i = 0; i < THUMB_SLOTS; ++i) {
+        free(gallery.cache[i].pixels);
+        gallery.cache[i] = (Thumbnail){0};
+    }
+    GalleryFile *old = gallery.files;
+    int old_count = gallery.count;
+    gallery.count = gallery.total = scan->count;
+    gallery.files = scan->files;
+    scan->files = NULL;
+    scan->count = 0;
+    gallery.active = gallery.wanted = view_max(index, 0);
+    if (!refresh) {
+        free(gallery.path);
+        gallery.path = scan->path;
+        scan->path = NULL;
+        watch_folder(hwnd, gallery.path);
+    }
+    const wchar_t *path = gallery.total ? gallery.files[gallery.active].path : NULL;
+    if (replacing) {
+        gallery.retries = 0;
+        gallery.retry = false;
+        gallery.wheel = 0;
+        present_image(hwnd, pic, &scan->image, path);
+    } else {
+        // A removed file's pixels must never be associated with the next
+        // file's path until the next decode succeeds.
+        if (reload && (!path || !pic->path || _wcsicmp(path, pic->path))) path = NULL;
+        bool changed = !path || !pic->path || wcscmp(pic->path, path);
+        pic->path = path;
+        pic->title = path ? file_title(path) : tr_viewer_file_removed(pp_ui_lang());
+        if (changed) {
+            SetWindowTextW(hwnd, pic->title);
+            if (pic->details_open) load_details(hwnd, pic);
+            viewer_redraw(hwnd, pic, NULL);
+        }
+    }
+    free_files(old, old_count);
+    if (scan->mode == INITIAL && gallery.preview.pixels) {
+        gallery.preview.item = gallery.active + 1;
+        gallery.cache[gallery.active % THUMB_SLOTS] = gallery.preview;
+        gallery.preview = (Thumbnail){0};
+    }
+    free(gallery.preview.pixels);
+    gallery.preview = (Thumbnail){0};
+    if (!gallery.total) gallery.preview = current_thumbnail(pic);
+    else if (reload) {
+        gallery.retry = true;
+        gallery_request(gallery.active + 1);
+    } else seed_tile(pic);
+    scroll_gallery(hwnd, pic, 0);
+    refresh_strip(hwnd, pic);
 }
 
 // Center-crop and anti-alias directly into a row of the RGBA strip.
@@ -576,7 +965,7 @@ static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
         int x = i ? strip.right - dp(pic, 23) : dp(pic, 23);
         RECT edge = {x - arrow, strip.top, x + arrow, strip.bottom};
         if (!RectVisible(dc, &edge)) continue;
-        bool enabled = i ? gallery.wanted + 1 < gallery.total : gallery.wanted > 0;
+        bool enabled = gallery_target(i ? 1 : -1) != gallery.wanted;
         COLORREF color = native_color(!enabled ? viewer_theme.key_rim :
                                      gallery.hover == -2 - i ? viewer_theme.tint : viewer_theme.secondary);
         paint_mask(&ui, i ? icon_right_fill : icon_left_fill, x, middle, arrow, color);
