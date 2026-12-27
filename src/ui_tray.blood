@@ -637,7 +637,7 @@ priv fn activate_tray_item(mut state: AppState, index: u64, mut cmds: ui.Cmds<Ms
         }
         .CaptureArea => {
             state.tray_menu.pending_command = .Some(.CaptureArea)
-            close_tray_menu(mut state, true)
+            close_tray_menu(mut state, false)
         }
         .CaptureDesktop => {
             state.tray_menu.pending_command = .Some(.CaptureDesktop)
@@ -666,7 +666,7 @@ priv fn activate_tray_item(mut state: AppState, index: u64, mut cmds: ui.Cmds<Ms
                 close_tray_menu(mut state, true)
             } else {
                 state.tray_menu.pending_command = .Some(.RunStudioTask { task, foreground: fg })
-                close_tray_menu(mut state, true)
+                close_tray_menu(mut state, !is_capture_tool(task))
             }
         }
     }
@@ -1102,6 +1102,8 @@ pub fn sync_tray_menu(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
             .RunStudioTask { task, foreground } => {
                 if task == 54u32 {
                     state.pending_capture_tab = true
+                } else if is_capture_tool(task) {
+                    trigger_hotkey_action(mut state, .Studio { task })
                 } else if Win32Sys.studio_for_window(task, foreground) == 0i32 {
                     show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_copy_capture(state.lang))
                 }

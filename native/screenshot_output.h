@@ -48,14 +48,37 @@ static bool shot_write(const void *data, DWORD size) {
 
 enum { SHOT_NORMAL, SHOT_EDIT, SHOT_PIN, SHOT_OCR, SHOT_QR, SHOT_COLOR, SHOT_QUICK, SHOT_SAVE, SHOT_TEXT_COLOR, SHOT_ANNOTATE };
 
-static void shot_output(HWND owner, const Screenshot *s, RECT area, bool remember) {
+// Keep the task separate from the temporary keyboard override. Mode zero
+// still enables the selector's full set of shortcuts for Quick, Save and Ruler.
+struct ShotTool { unsigned task; int mode; const wchar_t *command; };
+
+static const ShotTool *shot_tool(unsigned task) {
+    static const ShotTool tools[] = {
+        {1, 5, L"capture-edit"}, {13, 0, L"quick"}, {14, 0, L"capture-save"},
+        {15, 8, L"capture-pin"}, {16, 6, L"ocr"}, {17, 7, L"qr"},
+        {18, 1, L"color"}, {19, 0, L"ruler"}, {60, 0, L"area"}
+    };
+    for (size_t i = 0; i < ARRAYSIZE(tools); ++i)
+        if (tools[i].task == task) return &tools[i];
+    return NULL;
+}
+
+static const wchar_t *shot_command(const Screenshot *s, bool remember) {
     static const wchar_t *actions[] = {
         L"area", L"capture-edit", L"capture-pin", L"ocr", L"qr", L"color", L"quick", L"capture-save", L"text-color", L"annotate"
     };
+    if (s->action >= ARRAYSIZE(actions)) return NULL;
+    if (!remember) return L"desktop";
+    if (s->tool && !s->action) return s->tool->command;
+    return actions[s->action];
+}
+
+static void shot_output(HWND owner, const Screenshot *s, RECT area, bool remember) {
+    const wchar_t *command = shot_command(s, remember);
     int x = area.left+s->x, y = area.top+s->y, w = area.right-area.left, h = area.bottom-area.top;
     shot_result.kind = PP_EV_SHOT_FAILED;
     if (w <= 0 || h <= 0 || area.left < 0 || area.top < 0 || area.right > s->w || area.bottom > s->h ||
-        s->action >= ARRAYSIZE(actions)) return;
+        !command) return;
     bool remember_area = s->mode != 1 && s->mode != 3 && s->mode != 4;
     if (remember && remember_area && s->action != SHOT_ANNOTATE && s->action != SHOT_COLOR && s->action != SHOT_TEXT_COLOR) {
         wchar_t ini[4096], value[80];
@@ -72,8 +95,8 @@ static void shot_output(HWND owner, const Screenshot *s, RECT area, bool remembe
             if (!shot_write(src + (size_t)row*s->w, (DWORD)w*4)) return;
         shot_sent = true;
         shot_result.kind = PP_EV_SHOT_CANCELLED;
-    } else if (s->action || s->workflow) {
-        if (studio_frame(remember ? actions[s->action] : L"desktop", src, s->w, x, y, w, h, true))
+    } else if (s->tool || s->action || s->workflow) {
+        if (studio_frame(command, src, s->w, x, y, w, h, true))
             shot_result.kind = PP_EV_SHOT_CANCELLED;
     } else shot_copy(owner, s, area);
 }

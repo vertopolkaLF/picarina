@@ -2,7 +2,7 @@
 #include "screenshot_targets.h"
 #include "blood_paint.h"
 
-// Owned by the disposable UI thread. Its regular message pump drives selection,
+// Owned by the UI thread. Its regular message pump drives selection,
 // so the converter and tray keep processing events while a drag is in progress.
 typedef struct {
     HDC dc;
@@ -12,10 +12,18 @@ typedef struct {
 
 #include "screenshot_style.h"
 
+// Only the tray opts in. Keep reusable UI assets separate from the two
+// desktop DIBs and the lens samples, which always die with the selector.
+static HWND shot_anchor;
+static HWND shot_active;
+static ShotStyle shot_style;
+
+typedef struct ShotTool ShotTool;
+
 typedef enum { SHOT_QUIET, SHOT_HINT, SHOT_SHORTCUTS } ShotHelp;
 
 typedef struct {
-    ShotSurface original, shaded, frame;
+    ShotSurface original, frame;
     HRGN dirty;
     uint32_t *lens_pixels;
     HPEN guides;
@@ -24,6 +32,7 @@ typedef struct {
     bool pressed, dragging, closing, whole;
     bool adjust, auto_detect, workflow, cursor, hide_lens, fixed, square, zoomed, precise;
     unsigned action, grip;
+    const ShotTool *tool;
     int mode;
     RECT region, original_region;
     POINT zoom_anchor, precision_anchor;
@@ -34,6 +43,8 @@ typedef struct {
     unsigned level;
     bool level_locked, probe_queued;
     ShotHelp help;
+    unsigned dispatch_depth;
+    bool style_ready, destroyed;
     ShotStyle ui;
 } Screenshot;
 
@@ -70,12 +81,17 @@ static bool shot_surface(ShotSurface *s, HDC screen, int w, int h) {
 static void shot_free(Screenshot *s) {
     if (s->probe) shot_probe_send(s->probe, NULL);
     shot_release_surface(&s->original);
-    shot_release_surface(&s->shaded);
     shot_release_surface(&s->frame);
     if (s->dirty) DeleteObject(s->dirty);
     if (s->guides) DeleteObject(s->guides);
     free(s->lens_pixels);
-    shot_release_style(&s->ui);
+    if (shot_anchor && s->style_ready && !shot_style.unit) {
+        // F1 can be much larger than the regular hint at high DPI.
+        shot_release_surface(&s->ui.shortcuts.image);
+        s->ui.shortcuts.image = (ShotSurface){0};
+        s->ui.shortcuts.stamp = 0;
+        shot_style = s->ui;
+    } else shot_release_style(&s->ui);
     free(s);
 }
 
@@ -340,14 +356,14 @@ static int shot_width(HDC dc, const wchar_t *text) {
 // The cached panel carries the antialiased edge and shadow. Render the
 // interior and every control in a single offscreen Blood scene.
 static void shot_ui_begin(BloodPaint *paint, HDC dc, const ShotStyle *style, const ShotPanel *panel, int x, int y) {
-    shot_place(dc, panel, x, y);
+    if (dc) shot_place(dc, panel, x, y);
     const NativePalette *p = &style->palette;
     RECT box = {x, y, x + panel->w, y + panel->h};
     bp_begin(paint, box, native_color(p->floating));
     bp_add(paint, 3, box, native_color(native_mix(p->card, p->accent, .034f)), 0, p->floating, 0);
 }
 
-static void shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
+static bool shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
     int saved = SaveDC(dc);
     RECT r = paint->bounds;
     int d = MulDiv(style->palette.radius, style->unit, 4);
@@ -356,8 +372,9 @@ static void shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
         ExtSelectClipRgn(dc, inside, RGN_AND);
         DeleteObject(inside);
     }
-    bp_finish(paint, dc);
+    bool ok = bp_finish(paint, dc);
     RestoreDC(dc, saved);
+    return ok;
 }
 
 static void shot_ui_tile(BloodPaint *paint, const ShotStyle *style, int x, int y) {
@@ -385,8 +402,8 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
     shot_text(paint, ui->key, r, key, ui->palette.key_text, DT_CENTER);
 }
 
-static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
-    const PpLang lang = pp_ui_lang();
+static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
+    const PpLang lang = s->ui.lang;
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
     const struct { const wchar_t *key, *action; } keys[] = {
         {tr_capture_overlay_click(lang), s->mode == 1 ? tr_capture_overlay_pick_color(lang) : s->auto_detect || shot_monitor_fallback(s) ? tr_capture_overlay_select_target(lang) : tr_capture_overlay_select_window(lang)}, {tr_capture_overlay_space(lang), tr_capture_overlay_this_monitor(lang)},
@@ -399,16 +416,28 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
         {L"L / Z", tr_capture_overlay_lens_zoom(lang)}, {L"Tab", tr_capture_overlay_copy_color(lang)},
         {L"F3", tr_capture_overlay_annotate_first(lang)}, {L"Ctrl", tr_capture_overlay_slow_move(lang)}
     };
-    const ShotStyle *ui = &s->ui;
+    ShotStyle *ui = &s->ui;
     const NativePalette *p = &ui->palette;
     bool compact = s->help == SHOT_HINT;
-    const ShotPanel *panel = compact ? &ui->hint : &ui->shortcuts;
+    ShotPanel *panel = compact ? &ui->hint : &ui->shortcuts;
     int w = panel->w, h = panel->h;
     if (w > m.right-m.left || h + 6*u > m.bottom-m.top) return (RECT){0};
+    if (!shot_prepare_card(panel, ui)) return (RECT){0};
     int x = (m.left + m.right - w)/2;
     int y = s->pointer.y < m.top + h + 5*u ? m.bottom - h - 3*u : m.top + 3*u;
+    RECT placed = {x, y, x+w, y+h};
+    // Both help panels are static during pointer motion. Paint the opaque
+    // interior into the panel once, keeping the premultiplied shadow intact.
+    unsigned stamp = 1u + s->mode + (s->action << 4) + (s->fixed << 8) +
+        (s->adjust << 9) + (s->auto_detect << 10) + (s->workflow << 11) +
+        ((shot_pipe || s->tool) << 12) + ((unsigned)lang << 13);
+    if (panel->stamp == stamp) {
+        shot_place(dc, panel, x, y);
+        return placed;
+    }
+    x = y = panel->pad;
     BloodPaint paint;
-    shot_ui_begin(&paint, dc, ui, panel, x, y);
+    shot_ui_begin(&paint, NULL, ui, panel, x, y);
     int left = x + 2*u;
     if (ui->tile.w) {
         shot_ui_tile(&paint, ui, left, y + 3*u/2);
@@ -429,7 +458,7 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
                   s->adjust ? tr_capture_overlay_select_an_area_then_press_enter(lang) :
                   shot_monitor_fallback(s) && !s->auto_detect ? tr_capture_overlay_click_window_or_screen_or_drag(lang) :
                   !s->auto_detect ? tr_capture_overlay_click_a_window_or_drag_an_area(lang) :
-                  s->action || shot_pipe || s->workflow ? tr_capture_overlay_click_a_target_or_drag_to_select(lang) :
+                  s->action || shot_pipe || s->tool || s->workflow ? tr_capture_overlay_click_a_target_or_drag_to_select(lang) :
                   tr_capture_overlay_click_to_copy_or_drag_to_select(lang), p->secondary, DT_LEFT);
         shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
         shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, tr_capture_overlay_shortcuts(lang), p->secondary, DT_LEFT);
@@ -447,8 +476,17 @@ static RECT shot_help(HDC dc, const Screenshot *s, RECT m, int u) {
                       keys[i].action, p->secondary, DT_LEFT);
         }
     }
-    shot_ui_end(&paint, dc, ui);
-    return (RECT){x, y, x+w, y+h};
+    if (shot_ui_end(&paint, panel->image.dc, ui)) {
+        panel->stamp = stamp;
+    } else if (panel->stamp) {
+        // Never show instructions for the previous mode on GPU failure.
+        panel->stamp = 0;
+        shot_release_surface(&panel->image);
+        panel->image = (ShotSurface){0};
+        if (!shot_prepare_card(panel, ui)) return (RECT){0};
+    }
+    shot_place(dc, panel, placed.left, placed.top);
+    return placed;
 }
 
 static void shot_frame(HDC dc, RECT r, const NativePalette *p) {
@@ -463,18 +501,16 @@ static void shot_frame(HDC dc, RECT r, const NativePalette *p) {
 #include "screenshot_loupe.h"
 #include "screenshot_adjust.h"
 
+#include "screenshot_backdrop.h"
+
 // Restore the frozen pixels and compose all decorations offscreen.
 static void shot_compose(Screenshot *s, HRGN dirty) {
     HDC dc = s->frame.dc;
-    SelectClipRgn(dc, dirty);
     RECT r = shot_selection(s);
     bool selected = !IsRectEmpty(&r);
-    if (selected) {
-        BitBlt(dc, r.left, r.top, r.right-r.left, r.bottom-r.top, s->original.dc, r.left, r.top, SRCCOPY);
-        ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
-    }
-    BitBlt(dc, 0, 0, s->w, s->h, s->shaded.dc, 0, 0, SRCCOPY);
-    if (selected) SelectClipRgn(dc, dirty);
+    // Zoom stretches the original across the entire clip.
+    if (!s->zoomed) dirty = shot_backdrop(s, dirty, r);
+    SelectClipRgn(dc, dirty);
     int unit = s->ui.unit;
     RECT monitor = shot_monitor(s);
     HGDIOBJ old = SelectObject(dc, s->ui.body);
@@ -500,36 +536,43 @@ static void shot_paint(HWND hwnd, Screenshot *s) {
     PAINTSTRUCT ps;
     HDC window = BeginPaint(hwnd, &ps);
     RECT r = ps.rcPaint;
-    if (window && !IsRectEmpty(&r)) {
+    if (window && !s->destroyed && !IsRectEmpty(&r)) {
         shot_compose(s, region > NULLREGION ? s->dirty : NULL);
         // The window DC retains the system clip for this single presentation.
-        BitBlt(window, r.left, r.top, r.right-r.left, r.bottom-r.top,
-               s->frame.dc, r.left, r.top, SRCCOPY);
+        if (!s->destroyed)
+            BitBlt(window, r.left, r.top, r.right-r.left, r.bottom-r.top,
+                   s->frame.dc, r.left, r.top, SRCCOPY);
     }
     EndPaint(hwnd, &ps);
 }
+
+// A menu or a previous selector can disappear just before the next hotkey.
+// Only those transitions need a compositor barrier on an otherwise idle tray.
+static ULONGLONG shot_hidden_at;
 
 static void shot_finish(HWND hwnd, Screenshot *s, const RECT *area) {
     if (s->closing) return;
     s->closing = true;
     if (area) shot_output(hwnd, s, *area, true);
     else shot_result.kind = PP_EV_SHOT_CANCELLED;
-    DestroyWindow(hwnd);
+    if (!s->destroyed) DestroyWindow(hwnd);
 }
 
-static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    if (msg == WM_NCDESTROY && s) {
+static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCDESTROY) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        shot_active = NULL;
+        shot_hidden_at = GetTickCount64();
+        s->destroyed = true;
         if (!s->closing) shot_result.kind = PP_EV_SHOT_CANCELLED;
+        s->closing = true;
         // A sent button-up can close the standalone selector inside GetMessage.
         // Wake that private loop even if no more input is queued. Never post
         // WM_QUIT to the main UI session.
         if (shot_pipe) PostQuitMessage(0);
-        shot_free(s);
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
-    if (!s || s->closing) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (s->closing) return DefWindowProcW(hwnd, msg, wp, lp);
     POINT p = shot_point(s, (POINT){(short)LOWORD(lp), (short)HIWORD(lp)});
     switch (msg) {
     case WM_TIMER:
@@ -738,23 +781,83 @@ static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// Win32 may synchronously dispatch cancellation or destruction from inside
+// paint, activation or mouse capture. Keep the DIBs until the outer call exits.
+static LRESULT CALLBACK shot_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!s) return DefWindowProcW(hwnd, msg, wp, lp);
+    ++s->dispatch_depth;
+    LRESULT result = shot_dispatch(hwnd, s, msg, wp, lp);
+    if (!--s->dispatch_depth && s->destroyed) shot_free(s);
+    return result;
+}
+
 // Hide our transient result cards only for the screen read. A card still
 // waiting for its first paint is already cloaked and must stay that way.
-static BOOL CALLBACK shot_cloak_card(HWND hwnd, LPARAM hide) {
-    if (!GetPropW(hwnd, L"Picarina.Card")) return TRUE;
-    BOOL cloak = hide != 0;
-    if (hide) {
+static BOOL CALLBACK shot_cloak_card(HWND hwnd, LPARAM param) {
+    if (!GetPropW(hwnd, L"Picarina.Card") && !GetPropW(hwnd, L"Picarina.TrayMenu")) return TRUE;
+    BOOL cloak = param != 0;
+    if (cloak) {
         DWORD cloaked;
         if (!IsWindowVisible(hwnd) ||
             FAILED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) ||
             cloaked || !SetPropW(hwnd, L"Picarina.ShotHidden", (HANDLE)(uintptr_t)1)) return TRUE;
     } else if (!RemovePropW(hwnd, L"Picarina.ShotHidden")) return TRUE;
-    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    if (cloak) {
+        if (SUCCEEDED(hr)) *(bool *)param = true;
+        else RemovePropW(hwnd, L"Picarina.ShotHidden");
+    }
     return TRUE;
 }
 
-int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
+void pp_win_release_capture(void) {
+    if (shot_active) DestroyWindow(shot_active);
+    shot_release_style(&shot_style);
+    shot_style = (ShotStyle){0};
+    if (shot_anchor) DestroyWindow(shot_anchor);
+    shot_anchor = NULL;
+}
+
+// Windows tears down text input when the last window on a GUI thread dies.
+// Keep a hidden, non-interactive window on this thread across captures. It
+// also gives us the expected DPI for the first headless render. No desktop
+// pixels, input handles or timers are needed to prime the selector.
+void pp_win_prepare_capture(const uint32_t *theme, size_t count, const uint8_t *icon, size_t icon_len,
+                            const uint8_t *fonts, size_t fonts_len) {
+    if (shot_active || !theme || count != sizeof(NativePalette)/sizeof(*theme) || theme[0] < 750 || theme[0] > 1600) return;
+    DPI_AWARENESS_CONTEXT old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (!shot_anchor) shot_anchor = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"",
+        WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    int dpi = shot_anchor ? GetDpiForWindow(shot_anchor) : 0;
+    if (old) SetThreadDpiAwarenessContext(old);
+    if (!dpi) return;
+    shot_release_style(&shot_style);
+    shot_style = (ShotStyle){0};
+    Screenshot *s = calloc(1, sizeof(*s));
+    if (!s) return;
+    memcpy(&s->ui.palette, theme, sizeof(NativePalette));
+    if (shot_init_style(&s->ui, dpi, icon, icon_len, fonts, fonts_len)) {
+        s->style_ready = true;
+        shot_options(s);
+        int u = s->ui.unit;
+        s->help = SHOT_HINT;
+        s->hide_lens = true;
+        s->w = s->ui.hint.w + 4*u;
+        s->h = 24*u;
+        s->pointer = (POINT){2*u, 12*u};
+        RECT bounds = {0, 0, s->w, s->h};
+        if (shot_surface(&s->frame, NULL, s->w, s->h)) {
+            RECT hint = shot_help(s->frame.dc, s, bounds, u);
+            shot_readout(s->frame.dc, s, bounds, hint, bounds, u);
+        }
+    }
+    shot_free(s);
+}
+
+static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t *theme, size_t count,
                           const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len) {
+    if (shot_active) return 0;
     if (!desktop && (!theme || count != sizeof(NativePalette)/sizeof(*theme))) return 0;
     static const wchar_t name[] = L"PicarinaScreenshot";
     WNDCLASSW wc = { .style = CS_DBLCLKS, .lpfnWndProc = shot_proc, .hInstance = GetModuleHandleW(NULL),
@@ -764,7 +867,8 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     if (!s) return 0;
     DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     shot_options(s);
-    s->mode=shot_mode;
+    s->tool = tool;
+    s->mode = tool ? tool->mode : shot_mode;
     s->windows.taskbar_is_desktop = shot_monitor_fallback(s);
     if (s->mode==1) {
         s->adjust=false;
@@ -777,8 +881,10 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     s->h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     bool ok = s->w > 0 && s->h > 0 && s->w <= 32767 && s->h <= 32767 &&
               (size_t)s->w * s->h * 4 <= PP_MAX_CLIP_BYTES - sizeof(BITMAPINFOHEADER);
-    EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, TRUE);
-    DwmFlush(); // Let the tray menu disappear before freezing the desktop.
+    bool cloaked = false;
+    EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, (LPARAM)&cloaked);
+    if (cloaked || shot_pipe || (shot_hidden_at && GetTickCount64() - shot_hidden_at < 100)) DwmFlush();
+    shot_hidden_at = 0;
     HDC screen = GetDC(NULL);
     ok = ok && screen && shot_surface(&s->original, screen, s->w, s->h) &&
          BitBlt(s->original.dc, 0, 0, s->w, s->h, screen, s->x, s->y, SRCCOPY | CAPTUREBLT) &&
@@ -786,17 +892,19 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     if (ok) shot_cursor(s);
     if (ok && !desktop) {
         s->dirty = CreateRectRgn(0, 0, 0, 0);
-        ok = s->dirty && shot_surface(&s->shaded, screen, s->w, s->h) &&
-             shot_surface(&s->frame, screen, s->w, s->h);
+        ok = s->dirty && shot_surface(&s->frame, screen, s->w, s->h);
     }
     if (screen) ReleaseDC(NULL, screen);
-    EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, FALSE);
+    if (cloaked) EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, 0);
     if (ok && !desktop && s->mode != 1) EnumWindows(shot_window, (LPARAM)&s->windows);
     HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, name, L"Picarina Screenshot",
         WS_POPUP, s->x, s->y, s->w, s->h, NULL, NULL, wc.hInstance, NULL) : NULL;
     if (hwnd && !desktop) {
+        BOOL disable = TRUE;
+        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &disable, sizeof(disable));
         GetCursorPos(&s->pointer);
         ScreenToClient(hwnd, &s->pointer);
+        s->pointer = shot_point(s, s->pointer);
     }
     if (previous) SetThreadDpiAwarenessContext(previous);
     if (!hwnd) { shot_free(s); return 0; }
@@ -806,24 +914,51 @@ int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
         shot_free(s);
         return 1;
     }
-    for (int i = 0; i < s->w * s->h; ++i)
-        s->shaded.pixels[i] = ((s->original.pixels[i] >> 1) & 0x007f7f7fu) + 0x00050912u;
-    memcpy(&s->ui.palette, theme, sizeof(s->ui.palette));
-    if (s->ui.palette.scale < 750 || s->ui.palette.scale > 1600 ||
-        !shot_init_style(&s->ui, GetDpiForWindow(hwnd), icon, icon_len, fonts, fonts_len)) {
+    int dpi = GetDpiForWindow(hwnd);
+    if (shot_style.unit && shot_style.unit == MulDiv(8*dpi, theme[0], 96000) &&
+        shot_style.lang == pp_ui_lang() && !memcmp(&shot_style.palette, theme, sizeof(NativePalette))) {
+        s->ui = shot_style;
+        shot_style = (ShotStyle){0};
+    } else {
+        shot_release_style(&shot_style);
+        shot_style = (ShotStyle){0};
+        memcpy(&s->ui.palette, theme, sizeof(s->ui.palette));
+        if (s->ui.palette.scale < 750 || s->ui.palette.scale > 1600 ||
+            !shot_init_style(&s->ui, dpi, icon, icon_len, fonts, fonts_len)) {
+            DestroyWindow(hwnd);
+            shot_free(s);
+            return 0;
+        }
+    }
+    s->style_ready = true;
+    shot_init_loupe(s);
+    SetLastError(ERROR_SUCCESS);
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)s);
+    if (GetLastError() != ERROR_SUCCESS) {
         DestroyWindow(hwnd);
         shot_free(s);
         return 0;
     }
-    shot_init_loupe(s);
-    SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)s);
+    shot_active = hwnd;
     if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
     if (s->auto_detect) s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);
     ShowWindow(hwnd, SW_SHOW);
-    SetForegroundWindow(hwnd);
-    UpdateWindow(hwnd);
+    if (shot_active == hwnd) SetForegroundWindow(hwnd);
+    if (shot_active == hwnd) UpdateWindow(hwnd);
     return 1;
+}
+
+int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
+    const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len) {
+    return shot_start(NULL, desktop, theme, count, icon, icon_len, fonts, fonts_len);
+}
+
+int32_t pp_win_capture_tool(uint32_t task, const uint32_t *theme, size_t count,
+    const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len) {
+    const ShotTool *tool = shot_tool(task);
+    if (!tool || shot_pipe) return 0;
+    return shot_start(tool, 0, theme, count, icon, icon_len, fonts, fonts_len);
 }
 
 int32_t pp_win_grab(int32_t mode, const uint32_t *theme, size_t count, const uint8_t *icon, size_t icon_len,

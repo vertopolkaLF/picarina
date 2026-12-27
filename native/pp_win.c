@@ -597,18 +597,6 @@ static LRESULT CALLBACK mouse_hook_proc(int nCode, WPARAM wParam, LPARAM lParam)
 
 // ---- Hidden tray / IPC window procedure ----
 
-// Deliver the tray menu click directly to Blood UI together with the prior
-// foreground window, update indicator and title from the tray session bridge.
-static int64_t prepare_tray_menu_event(uint64_t *meta, uint8_t *buf, size_t buf_cap) {
-    HWND fg = GetForegroundWindow();
-    if (fg && GetPropW(fg, L"Picarina.TrayMenu")) fg = NULL;
-    meta[3] = (uint64_t)(uintptr_t)fg;
-    meta[4] = (session && session->update_available) ? 1uLL : 0uLL;
-    if (!session || !buf || !buf_cap) return 0;
-    int64_t n = copy_wide_to_utf8_buf(session->menu_title, buf, buf_cap);
-    return n > 0 ? n : 0;
-}
-
 // A registered shortcut lets the chooser or capture overlay take focus.
 // Keep hook dispatch for mouse chords, modifier-only triggers and unavailable shortcuts.
 static void unregister_shortcuts(HWND hwnd) {
@@ -1068,15 +1056,18 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
         g_image_drop = NULL;
         return n;
     }
-    if (in_session && meta && meta_cap >= 5) {
-        int64_t n = session_poll(meta, buf, buf_cap);
-        if (meta[0] == PP_EV_TRAY_MENU)
-            return prepare_tray_menu_event(meta, buf, buf_cap);
-        return n;
+    if (!meta || meta_cap < 5u) return 0;
+    int64_t length = in_session ? session_poll(meta, buf, buf_cap) : poll_queued_event(meta, buf, buf_cap);
+    if (length >= 0 && meta[0] == PP_EV_TRAY_MENU) {
+        HWND fg = GetForegroundWindow();
+        if (fg && GetPropW(fg, L"Picarina.TrayMenu")) fg = NULL;
+        meta[3] = (uint64_t)(uintptr_t)fg;
     }
-    if (!g_lock_ready || !meta || meta_cap < 5u) {
-        return 0;
-    }
+    return length;
+}
+
+static int64_t poll_queued_event(uint64_t *meta, uint8_t *buf, size_t buf_cap) {
+    if (!g_lock_ready) { meta[0] = PP_EV_NONE; return 0; }
     EnterCriticalSection(&g_lock);
     if (g_q_count == 0u) {
         LeaveCriticalSection(&g_lock);
@@ -1084,20 +1075,17 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
         return 0;
     }
     pp_event_t *front = &g_queue[g_q_head];
-    if (front->payload_len > buf_cap || (front->payload_len > 0u && !buf)) {
-        int64_t needed = -(int64_t)front->payload_len;
-        meta[0] = front->kind;
-        LeaveCriticalSection(&g_lock);
-        return needed;
-    }
     meta[0] = front->kind;
     meta[1] = front->a;
     meta[2] = front->b;
     meta[3] = front->c;
-    meta[4] = front->d;
-    size_t plen = front->payload_len;
-    if (plen > 0u && front->payload) {
-        memcpy(buf, front->payload, plen);
+    bool menu = front->kind == PP_EV_TRAY_MENU;
+    meta[4] = menu ? update_available : front->d;
+    int64_t length = menu ? copy_wide_to_utf8_buf(update_title, buf, buf_cap)
+                          : copy_bytes_to_buf(front->payload, front->payload_len, buf, buf_cap);
+    if (length < 0) {
+        LeaveCriticalSection(&g_lock);
+        return length;
     }
     free(front->payload);
     front->payload = NULL;
@@ -1106,7 +1094,7 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
     g_q_count--;
     if (!g_q_count) ResetEvent(queue_ready);
     LeaveCriticalSection(&g_lock);
-    return (int64_t)plen;
+    return length;
 }
 
 // ---- Clipboard helpers ----
@@ -1717,6 +1705,19 @@ static bool card_drag_area(HWND hwnd, UINT_PTR width, DWORD_PTR geometry, POINT 
 // can confirm the hit is a visible text editor, outside the window procedure.
 static HWND edit_menu_owner;
 static POINT edit_menu_pos;
+
+// The runner has closed all its windows. Keep reusable chrome but never
+// keep a result card's desktop pixels or an input target across sessions.
+void pp_win_end_local_ui(void) {
+    if (shot_active) DestroyWindow(shot_active);
+    pp_win_set_recording(0);
+    if (picker_window) pp_win_chooser_keys((uintptr_t)picker_window, 0);
+    edit_menu_owner = NULL;
+    if (g_image_drop) { DragFinish(g_image_drop); g_image_drop = NULL; }
+    while (shot_cards) shot_card_drop(&shot_cards);
+    memset(&shot_result, 0, sizeof(shot_result));
+}
+
 static void request_edit_menu(HWND hwnd, LPARAM lp) {
     edit_menu_owner = hwnd;
     edit_menu_pos = (POINT){(short)LOWORD(lp), (short)HIWORD(lp)};
@@ -1759,6 +1760,7 @@ int32_t pp_win_show_edit_menu(uint64_t owner, int32_t selected) {
 
 static LRESULT CALLBACK card_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                   UINT_PTR width, DWORD_PTR geometry) {
+    if (msg == WM_NCDESTROY || (msg == WM_SHOWWINDOW && !wp)) shot_hidden_at = GetTickCount64();
     if (msg == WM_CONTEXTMENU) { request_edit_menu(hwnd, lp); return 0; }
     if (msg == WM_HOTKEY && wp >= PICK_BASE && wp < PICK_BASE + ARRAYSIZE(picker_keys)) {
         if (hwnd == picker_window) picker_key(picker_keys[wp - PICK_BASE].action);
@@ -1903,6 +1905,7 @@ int32_t pp_win_tray_monitor_area(int32_t px, int32_t py, int32_t use_cursor, int
 
 static LRESULT CALLBACK tray_menu_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                        UINT_PTR width, DWORD_PTR geometry) {
+    if (msg == WM_NCDESTROY || (msg == WM_SHOWWINDOW && !wp)) shot_hidden_at = GetTickCount64();
     if (msg == WM_ACTIVATE) {
         if (LOWORD(wp) != WA_INACTIVE) {
             SetPropW(hwnd, L"Picarina.TrayActive", (HANDLE)(uintptr_t)1);
@@ -1986,7 +1989,7 @@ uint32_t pp_win_tray_menu_state(uint64_t handle) {
 void pp_win_close_tray_menu(uint64_t handle, uint64_t restore_foreground) {
     HWND hwnd = (HWND)(uintptr_t)handle;
     if (hwnd && IsWindow(hwnd) && GetPropW(hwnd, L"Picarina.TrayMenu")) {
-        ShowWindow(hwnd, SW_HIDE);
+        if (ShowWindow(hwnd, SW_HIDE)) shot_hidden_at = GetTickCount64();
     }
     HWND prev = (HWND)(uintptr_t)restore_foreground;
     if (prev && IsWindow(prev) && !IsIconic(prev) && prev != hwnd && !GetPropW(prev, L"Picarina.TrayMenu")) {
@@ -2147,7 +2150,7 @@ static LRESULT CALLBACK frameless_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARA
         }
 
         case WM_DESTROY:
-            if (!tool_proc && in_session) {
+            if (!tool_proc && session) {
                 WINDOWPLACEMENT pos = {0};
                 pos.length = sizeof(pos);
                 if (GetWindowPlacement(hwnd, &pos)) {
@@ -2309,7 +2312,7 @@ int32_t pp_win_setup_frameless(const uint8_t *title_utf8, size_t title_len) {
     enable_window_drop(hwnd);
 
     apply_frameless_style(hwnd);
-    if (in_session && session->placement.length == sizeof(WINDOWPLACEMENT))
+    if (session && session->placement.length == sizeof(WINDOWPLACEMENT))
         SetWindowPlacement(hwnd, &session->placement);
     return 1;
 }

@@ -76,6 +76,7 @@ int32_t pp_win_save_image(uint32_t slot, const uint8_t *src, size_t len);
 int32_t pp_win_load_image(uint32_t slot, uint8_t *dst, size_t len);
 int32_t pp_win_run_session(void);
 int32_t pp_win_wait_event(uint32_t timeout);
+void pp_win_end_local_ui(void);
 int32_t pp_win_session_update(int32_t action, const uint8_t *version, size_t len, uint8_t *result, size_t cap);
 
 int32_t pp_win_set_hotkeys(const uint8_t *packed, size_t len, uint32_t count);
@@ -100,6 +101,11 @@ int32_t pp_win_grab(int32_t mode, const uint32_t *theme, size_t count, const uin
                     const uint8_t *fonts, size_t fonts_len);
 int32_t pp_win_screenshot(int32_t desktop, const uint32_t *theme, size_t count,
     const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len);
+int32_t pp_win_capture_tool(uint32_t task, const uint32_t *theme, size_t count,
+    const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len);
+void pp_win_prepare_capture(const uint32_t *theme, size_t count,
+    const uint8_t *icon, size_t icon_len, const uint8_t *fonts, size_t fonts_len);
+void pp_win_release_capture(void);
 
 int32_t pp_win_wait_keys_released(uint32_t timeout_ms);
 int32_t pp_win_send_ctrl_v(void);

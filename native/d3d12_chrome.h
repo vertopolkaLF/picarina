@@ -47,6 +47,13 @@ void pp_gpu_prepare_paint(UiGpu *g, BloodPaint *ui) {
     // Recovery invalidates both the sheet and its slot. Do it before handing
     // out any draw IDs, including the all-cache-hits case.
     if (!g || !g->headless || !ui || !check_device_ok(g)) return;
+    // A one-off help sheet can be many MiB at high DPI. Its synchronous
+    // readback is complete by the time the selector draws coordinates.
+    // Leave frequently alternating viewer strips and toolbars alone.
+    if (ui->trim_readback && g->readback_cap > 1024u * 1024u) {
+        COM_RELEASE(g->readback_buf);
+        g->readback_cap = 0;
+    }
     g->pp_native = true;
     g->pp_blit_fence = 0;
     g->pp_blit_w = (uint32_t)(ui->bounds.right - ui->bounds.left);

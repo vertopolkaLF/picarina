@@ -6,12 +6,14 @@
 typedef struct {
     ShotSurface image;
     int w, h, pad;
+    unsigned stamp;
 } ShotPanel;
 
 typedef struct {
     NativePalette palette;
     uint8_t glyph[48*48];
     int unit;
+    PpLang lang;
     HFONT title, body, meta, key;
     NativeFonts fonts;
     ShotPanel hint, shortcuts, readout, coords, tile, keycap, micro, lens_rim;
@@ -36,7 +38,7 @@ static void shot_release_style(ShotStyle *ui) {
 // Premultiplied BGRA. Cache the rounded gradients, edge light and drop
 // shadows for each panel size. Mouse motion only requires a clipped blend.
 static bool shot_panel(ShotPanel *panel, int w, int h, float radius, int pad,
-                       uint32_t top, uint32_t bottom, uint32_t rim, uint32_t light) {
+                       uint32_t top, uint32_t bottom, uint32_t rim, uint32_t light, float hole) {
     panel->w = w;
     panel->h = h;
     panel->pad = pad;
@@ -46,19 +48,42 @@ static bool shot_panel(ShotPanel *panel, int w, int h, float radius, int pad,
         float t = (y + .5f) / h;
         float dy = fabsf(y + .5f - h*.5f) - h*.5f + radius;
         uint32_t base = native_mix(top, bottom, t);
+        uint32_t *row = panel->image.pixels + (y+pad)*stride + pad;
+        // The lens clip is centered on integer pixels, unlike the outer gradient.
+        float cy = y - h/2;
+        float span = hole*hole - cy*cy;
+        int half = hole > 0 && span >= 0 ? (int)sqrtf(span) : -1;
         for (int x = -pad; x < w+pad; ++x) {
+            if (half >= 0 && x == w/2-half) {
+                memset(row+x, 0, (2*half+1)*sizeof(*row));
+                x += 2*half;
+                continue;
+            }
             float dx = fabsf(x + .5f - w*.5f) - w*.5f + radius;
             float dist = (dx > 0 && dy > 0 ? sqrtf(dx*dx + dy*dy) : (dx > dy ? dx : dy)) - radius;
             float cover = native_clamp(.5f - dist);
             float shadow = pad ? native_clamp(1 - dist/pad) : 0;
             float alpha = cover + (1-cover)*shadow*shadow*(.32f + .34f*native_clamp(t));
+            uint32_t opacity = (uint32_t)(alpha*255 + .5f) << 24;
+            if (!cover) {
+                row[x] = opacity;
+                continue;
+            }
+            if (!hole && dist <= -1.5f && (!light || fabsf(y+.5f) >= radius*1.4f)) {
+                row[x] = opacity | base;
+                continue;
+            }
             float lobe = light ? native_clamp(1 - fabsf(2*(x+.5f)/w - 1)) : 0;
             float glow = lobe*lobe*native_clamp(1 - fabsf(y+.5f)/(radius*1.4f));
             uint32_t edge = native_mix(rim, light, glow * .88f);
             uint32_t fill = native_mix(base, light, glow * .10f);
             uint32_t rgb = native_mix(fill, edge, dist + 1.5f);
-            panel->image.pixels[(y+pad)*stride + x+pad] =
-                ((uint32_t)(alpha*255 + .5f) << 24) | native_mix(0, rgb, cover);
+            row[x] = opacity | native_mix(0, rgb, cover);
+            if (hole > 0) {
+                float cx = x - w/2;
+                float a = sqrtf(cx*cx + cy*cy) - hole;
+                if (a < 1) row[x] = ((uint32_t)(a*255 + .5f) << 24) | native_mix(0, row[x], a);
+            }
         }
     }
     return true;
@@ -79,40 +104,34 @@ static void shot_lens_rim(HDC dc, ShotStyle *ui, int x, int y, int d) {
         shot_release_surface(&rim->image);
         *rim = (ShotPanel){0};
         NativePalette p = ui->palette;
-        if (!shot_panel(rim, w, w, w*.5f, 2*ui->unit, p.card, p.deep, p.accent, p.tint)) return;
-        for (int j = 0; j < w; ++j) {
-            float dy = j - w/2;
-            for (int i = 0; i < w; ++i) {
-                float dx = i - w/2;
-                float a = sqrtf(dx*dx + dy*dy) - (d*.5f - 2);
-                if (a >= 1) continue;
-                uint32_t *pixel = &rim->image.pixels[(j+rim->pad)*(w+2*rim->pad)+i+rim->pad];
-                *pixel = a <= 0 ? 0 : ((uint32_t)(a*255 + .5f) << 24) | native_mix(0, *pixel, a);
-            }
+        if (!shot_panel(rim, w, w, w*.5f, 2*ui->unit, p.card, p.deep, p.accent, p.tint, d*.5f - 2)) {
+            shot_release_surface(&rim->image);
+            *rim = (ShotPanel){0};
+            return;
         }
     }
     if (rim->image.pixels) shot_place(dc, rim, x-2, y-2);
 }
 
-static void shot_tile_icon(ShotStyle *ui, const uint8_t *icon) {
-    for (int i = 0; i < 48*48; ++i) ui->glyph[i] = icon[i*4 + 3];
-    int w = ui->tile.w, glyph = MulDiv(17, ui->unit, 8), inset = (w-glyph)/2;
-    for (int y = 0; y < glyph; ++y) {
-        for (int x = 0; x < glyph; ++x) {
-            unsigned alpha = 0;
-            for (int j = 0; j < 3; ++j) for (int i = 0; i < 3; ++i) {
-                int sx = (6*x+2*i+1)*48/(6*glyph), sy = (6*y+2*j+1)*48/(6*glyph);
-                alpha += icon[(sy*48 + sx)*4 + 3];
-            }
-            uint32_t *pixel = &ui->tile.image.pixels[(y+inset)*w + x+inset];
-            *pixel = (*pixel & 0xff000000u) | native_mix(*pixel, ui->palette.glyph, alpha/(9.f*255));
-        }
+// Blood paints the interior. Cache the GDI border and shadow only for cards
+// that actually reach the screen, including when Blood submission fails.
+static bool shot_prepare_card(ShotPanel *panel, const ShotStyle *ui) {
+    if (panel->image.pixels) return true;
+    NativePalette p = ui->palette;
+    ShotPanel card = {0};
+    if (!shot_panel(&card, panel->w, panel->h, p.radius*ui->unit/8.f, panel->pad,
+                    native_mix(p.card, p.accent, .034f), p.floating, p.rim, p.accent, 0)) {
+        shot_release_surface(&card.image);
+        return false;
     }
+    *panel = card;
+    return true;
 }
 
 static bool shot_init_style(ShotStyle *ui, int dpi, const uint8_t *icon, size_t icon_len,
                             const uint8_t *fonts, size_t fonts_len) {
     NativePalette p = ui->palette;
+    if (dpi <= 0) return false;
     native_load_fonts(&ui->fonts, fonts, fonts_len);
     int u = ui->unit = MulDiv(8*dpi, p.scale, 96000);
     const wchar_t *medium = ui->fonts.files[0][0] ? L"Google Sans Medium" : L"Segoe UI";
@@ -120,19 +139,18 @@ static bool shot_init_style(ShotStyle *ui, int dpi, const uint8_t *icon, size_t 
     ui->body = native_font(u, 25, FW_MEDIUM, medium);
     ui->meta = native_font(u, 21, FW_MEDIUM, medium);
     ui->key = native_font(u, 23, FW_BOLD, ui->fonts.files[2][0] ? L"Google Sans" : L"Segoe UI");
-    float r = p.radius*u/8.f;
-    uint32_t top = native_mix(p.card, p.accent, .034f);
-    // Leave room for longer localized selection instructions and shortcut names.
-    const int help_width = (pp_ui_lang() == PP_LANG_RU ? 58 : 48) * u;
-    if (!shot_panel(&ui->hint, help_width, 7*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
-        !shot_panel(&ui->shortcuts, help_width, 45*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
-        !shot_panel(&ui->coords, 17*u, 4*u, r, 2*u, top, p.floating, p.rim, p.accent) ||
-        !shot_panel(&ui->keycap, 7*u, 3*u, .75f*u, u/2, p.key_top, p.key_bottom, p.key_rim, 0) ||
-        !shot_panel(&ui->micro, 4*u, 3*u, .75f*u, u/2, p.key_top, p.key_bottom, p.key_rim, 0))
-        return false;
+    if (!ui->title || !ui->body || !ui->meta || !ui->key) return false;
+    ui->lang = pp_ui_lang();
+    const int help_width = (ui->lang == PP_LANG_RU ? 58 : 48) * u;
+    ui->hint = (ShotPanel){.w=help_width, .h=7*u, .pad=2*u};
+    ui->shortcuts = (ShotPanel){.w=help_width, .h=45*u, .pad=2*u};
+    ui->coords = (ShotPanel){.w=17*u, .h=4*u, .pad=2*u};
+    // Keycaps and the icon are drawn directly from geometry and the alpha mask.
+    ui->keycap = (ShotPanel){.w=7*u, .h=3*u, .pad=u/2};
+    ui->micro = (ShotPanel){.w=4*u, .h=3*u, .pad=u/2};
     if (icon && icon_len == 48*48*4) {
-        if (!shot_panel(&ui->tile, 4*u, 4*u, 1.125f*u, 0, p.tile_top, p.tile_bottom, p.tile_rim, p.tile_glow)) return false;
-        shot_tile_icon(ui, icon);
+        ui->tile = (ShotPanel){.w=4*u, .h=4*u};
+        for (int i = 0; i < 48*48; ++i) ui->glyph[i] = icon[i*4 + 3];
     }
     return true;
 }

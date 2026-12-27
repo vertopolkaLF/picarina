@@ -13,10 +13,14 @@ static wchar_t test_ini[MAX_PATH];
 static HDC paint_dc;
 static unsigned presents;
 static POINT rim, caption;
-static bool check_frame, complete;
+static bool check_frame, complete, cancel_in_paint;
 
 static HDC test_begin_paint(HWND hwnd, PAINTSTRUCT *ps) {
     paint_dc = BeginPaint(hwnd, ps);
+    if (cancel_in_paint) {
+        cancel_in_paint = false;
+        SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
+    }
     return paint_dc;
 }
 
@@ -99,8 +103,17 @@ static int test_style(void) {
         CHECK(shot_init_style(&ui, 96, test_icon, sizeof(test_icon), font_path, font_len));
         CHECK(ui.unit == MulDiv(8, scales[i], 1000));
         CHECK(ui.tile.w == 4*ui.unit && ui.keycap.h == 3*ui.unit);
-        CHECK(GetPixel(ui.tile.image.dc, ui.tile.w/2, ui.tile.h/2) == native_color(ui.palette.glyph));
+        CHECK(!ui.tile.image.dc && ui.glyph[24*48+24] == 255);
+        BloodPaint tile = {0};
+        shot_ui_tile(&tile, &ui, 0, 0);
+        CHECK(tile.count == 3 && tile.items[2].mask == ui.glyph && tile.items[2].a == 48);
+        CHECK((uint32_t)tile.items[2].color == ui.palette.glyph);
+        bp_finish(&tile, NULL);
+        CHECK(!ui.hint.image.dc && !ui.shortcuts.image.dc && !ui.coords.image.dc);
+        CHECK(!ui.keycap.image.dc && !ui.micro.image.dc);
+        CHECK(shot_prepare_card(&ui.hint, &ui));
         HDC dc = ui.hint.image.dc;
+        CHECK(shot_prepare_card(&ui.hint, &ui) && ui.hint.image.dc == dc);
         HGDIOBJ old = SelectObject(dc, ui.title);
         wchar_t face[64];
         CHECK(GetTextFaceW(dc, ARRAYSIZE(face), face) && !wcscmp(face, L"Google Sans SemiBold"));
@@ -162,7 +175,7 @@ static int test_loupe(void) {
     s->w = 960; s->h = 720; s->x = -960; s->y = -100;
     s->pointer = (POINT){250, 180};
     CHECK(shot_surface(&s->original, NULL, s->w, s->h));
-    CHECK(shot_surface(&s->shaded, NULL, s->w, s->h));
+    CHECK(shot_surface(&s->frame, NULL, s->w, s->h));
     memcpy(&s->ui.palette, theme, sizeof(theme));
     CHECK(shot_init_style(&s->ui, 96, NULL, 0, NULL, 0));
     shot_init_loupe(s);
@@ -170,7 +183,7 @@ static int test_loupe(void) {
     int pos = s->pointer.y * s->w + s->pointer.x;
     s->original.pixels[pos] = 0x273cab;
     s->original.pixels[pos - s->w + 1] = 0xc13264;
-    HDC dc = s->shaded.dc;
+    HDC dc = s->frame.dc;
     SelectObject(dc, GetStockObject(DC_PEN));
     SelectObject(dc, GetStockObject(DC_BRUSH));
     SetBkMode(dc, TRANSPARENT);
@@ -201,6 +214,62 @@ static int test_loupe(void) {
     s->pointer = (POINT){0, 0};
     shot_loupe_pixels(s, scale);
     CHECK(s->lens_pixels[SHOT_CELLS * scale + 1] == s->ui.palette.deep);
+    shot_free(s);
+    return 0;
+}
+
+// Reference compositor retained only for synthetic DIB comparisons.
+static void old_backdrop(Screenshot *s, ShotSurface shaded, HDC dc, HRGN dirty, RECT r) {
+    SelectClipRgn(dc, dirty);
+    if (!IsRectEmpty(&r)) {
+        BitBlt(dc, r.left, r.top, r.right-r.left, r.bottom-r.top, s->original.dc, r.left, r.top, SRCCOPY);
+        ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+    }
+    BitBlt(dc, 0, 0, s->w, s->h, shaded.dc, 0, 0, SRCCOPY);
+    SelectClipRgn(dc, NULL);
+}
+
+static int check_backdrop(void) {
+    Screenshot *s = calloc(1, sizeof(*s));
+    CHECK(s);
+    s->w = 2308; s->h = 137; s->x = -1920; s->y = -200;
+    ShotSurface shaded = {0}, expected = {0};
+    CHECK(shot_surface(&s->original, NULL, s->w, s->h));
+    CHECK(shot_surface(&s->frame, NULL, s->w, s->h));
+    CHECK(shot_surface(&shaded, NULL, s->w, s->h));
+    CHECK(shot_surface(&expected, NULL, s->w, s->h));
+    for (int i = 0; i < s->w*s->h; ++i) {
+        uint32_t p = s->original.pixels[i] = i * 2654435761u;
+        shaded.pixels[i] = ((p >> 1) & 0x007f7f7fu) + 0x00050912u;
+    }
+    HRGN clips[] = {NULL, CreateRectRgn(0,0,0,0), CreateRectRgn(-5,3,310,92),
+                    CreateRectRgn(0,8,303,10), CreateRectRgn(0,0,0,0)};
+    HRGN strip = CreateRectRgn(2,-9,5,130);
+    CHECK(CombineRgn(clips[3], clips[3], strip, RGN_OR) == COMPLEXREGION);
+    for (int x = 0; x < s->w; x += 23) {
+        CHECK(SetRectRgn(strip, x, 0, x+1, s->h));
+        CHECK(CombineRgn(clips[4], clips[4], strip, RGN_OR) != ERROR);
+    }
+    RECT selections[] = {{0}, {1,3,302,101}, {-5,-3,23,50}, {301,100,310,120},
+                         {0,0,2308,137}, {19,12,3,2}, {7,3,7,4}, {2301,133,2310,145}};
+    s->anchor = (POINT){150,51};
+    for (size_t j = 0; j < ARRAYSIZE(clips); ++j) {
+        for (size_t i = 0; i < ARRAYSIZE(selections) + 12; ++i) {
+            s->pointer = (POINT){(int)i*19 % s->w, (int)i*13 % s->h};
+            s->mode = 1;
+            s->dragging = i >= ARRAYSIZE(selections) + 4;
+            RECT r = i < ARRAYSIZE(selections) ? selections[i] : shot_selection(s);
+            CHECK(PatBlt(expected.dc, 0, 0, s->w, s->h, WHITENESS));
+            CHECK(PatBlt(s->frame.dc, 0, 0, s->w, s->h, WHITENESS));
+            old_backdrop(s, shaded, expected.dc, clips[j], r);
+            CHECK(shot_backdrop(s, clips[j], r) == clips[j]);
+            CHECK(!memcmp(expected.pixels, s->frame.pixels, (size_t)s->w*s->h*4));
+        }
+        if (clips[j]) DeleteObject(clips[j]);
+    }
+    DeleteObject(strip);
+    shot_release_surface(&expected);
+    shot_release_surface(&shaded);
     shot_free(s);
     return 0;
 }
@@ -535,7 +604,90 @@ static int test_precision(void) {
     return 0;
 }
 
+static int test_tool_commands(void) {
+    static const ShotTool expected[] = {
+        {1, 5, L"capture-edit"}, {13, 0, L"quick"}, {14, 0, L"capture-save"},
+        {15, 8, L"capture-pin"}, {16, 6, L"ocr"}, {17, 7, L"qr"},
+        {18, 1, L"color"}, {19, 0, L"ruler"}, {60, 0, L"area"}
+    };
+    Screenshot selector = {0};
+    CHECK(!wcscmp(shot_command(&selector, true), L"area"));
+    CHECK(!wcscmp(shot_command(&selector, false), L"desktop"));
+    for (size_t i = 0; i < ARRAYSIZE(expected); ++i) {
+        selector.tool = shot_tool(expected[i].task);
+        CHECK(selector.tool && selector.tool->mode == expected[i].mode);
+        CHECK(!wcscmp(shot_command(&selector, true), expected[i].command));
+        selector.action = SHOT_TEXT_COLOR;
+        CHECK(!wcscmp(shot_command(&selector, true), L"text-color"));
+        selector.action = SHOT_NORMAL;
+        CHECK(!wcscmp(shot_command(&selector, true), expected[i].command));
+    }
+    selector.action = SHOT_ANNOTATE + 1;
+    CHECK(!shot_command(&selector, true));
+    CHECK(!shot_tool(0) && !shot_tool(11) && !shot_tool(12) && !shot_tool(61));
+    CHECK(!shot_tool(1045) && !shot_tool(UINT32_MAX));
+    CHECK(!shot_pipe);
+    shot_pipe = INVALID_HANDLE_VALUE;
+    CHECK(!pp_win_capture_tool(1, NULL, 0, NULL, 0, NULL, 0));
+    CHECK(shot_pipe == INVALID_HANDLE_VALUE);
+    shot_pipe = NULL;
+    return 0;
+}
+
+static int test_resident_capture(void) {
+    CHECK(!shot_active && !shot_anchor && !shot_style.unit);
+    pp_win_prepare_capture(theme, ARRAYSIZE(theme), test_icon, sizeof(test_icon), font_path, font_len);
+    CHECK(shot_anchor && !IsWindowVisible(shot_anchor) && !shot_active);
+    CHECK(shot_style.unit && shot_style.hint.image.dc && !shot_style.shortcuts.image.dc);
+    CHECK(!shot_result.kind && !copied);
+    HWND anchor = shot_anchor;
+    uint64_t meta[5] = {0};
+    const unsigned tasks[] = {0, 0, 1, 13, 14, 15, 16, 17, 18, 19, 60};
+    HFONT first_title = NULL;
+    for (size_t i = 0; i < ARRAYSIZE(tasks); ++i) {
+        unsigned task = tasks[i];
+        CHECK(task ? pp_win_capture_tool(task, theme, ARRAYSIZE(theme), test_icon,
+            sizeof(test_icon), font_path, font_len) : capture(0));
+        HWND hwnd = shot_active;
+        CHECK(hwnd && IsWindowVisible(hwnd) && shot_anchor == anchor && !shot_style.unit);
+        CHECK(!capture(0) && !capture(1) && shot_active == hwnd);
+        Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+        CHECK(s && s->style_ready && s->tool == shot_tool(task));
+        CHECK(s->mode == (task ? s->tool->mode : 0));
+        if (!i) first_title = s->ui.title;
+        else CHECK(s->ui.title == first_title);
+        if (i == 1) {
+            SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
+            UpdateWindow(hwnd);
+            CHECK(s->help == SHOT_SHORTCUTS && s->ui.shortcuts.image.dc);
+        }
+        if (i == 2) DestroyWindow(hwnd);
+        else if (i == 3) {
+            cancel_in_paint = true;
+            InvalidateRect(hwnd, NULL, FALSE);
+            UpdateWindow(hwnd);
+            CHECK(!cancel_in_paint);
+        }
+        else SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+        CHECK(!shot_active && !copied && !IsWindow(hwnd) && shot_style.unit);
+        CHECK(!shot_style.shortcuts.image.dc && shot_style.title == first_title);
+        CHECK(!shot_poll(meta, NULL, 0) && meta[0] == PP_EV_SHOT_CANCELLED);
+    }
+    test_lang = PP_LANG_RU;
+    CHECK(capture(0));
+    Screenshot *s = (Screenshot *)GetWindowLongPtrW(shot_active, GWLP_USERDATA);
+    CHECK(s && s->ui.lang == PP_LANG_RU && s->ui.hint.w == s->ui.unit * 58);
+    pp_win_release_capture();
+    CHECK(!shot_anchor && !shot_active && !IsWindow(anchor) && !shot_style.unit);
+    CHECK(!shot_poll(meta, NULL, 0) && meta[0] == PP_EV_SHOT_CANCELLED);
+    test_lang = PP_LANG_EN;
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    CHECK(!test_tool_commands());
+    CHECK(!check_backdrop());
+    if (argc == 2 && !strcmp(argv[1], "--backdrop-only")) return 0;
     wchar_t name[64];
     swprintf(name, ARRAYSIZE(name), L"PicarinaShotTest-%lu", GetCurrentProcessId());
     HDESK isolated = CreateDesktopW(name, NULL, NULL, 0, GENERIC_ALL, NULL);
@@ -556,6 +708,7 @@ int main(int argc, char **argv) {
     CHECK(!test_style());
     test_lang = PP_LANG_EN;
     CHECK(!test_loupe());
+    CHECK(!test_resident_capture());
     CHECK(!test_window_selection(false));
     CHECK(!test_precision());
 

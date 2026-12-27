@@ -27,6 +27,48 @@ test "background relaunch sends no command to the running tray" {
     assert cli_command(open) == "open-settings"
 }
 
+test "only shortcuts that open the interactive selector keep capture ready" {
+    let cfg = default_config()
+    assert !has_capture_shortcut(cfg)
+    cfg.hotkeys[0].action = .CaptureDesktop
+    assert !has_capture_shortcut(cfg)
+    cfg.hotkeys[0].action = .CaptureArea
+    assert has_capture_shortcut(cfg)
+    for task in [1u32, 13u32, 14u32, 15u32, 16u32, 17u32, 18u32, 19u32, 60u32] {
+        cfg.hotkeys[0].action = .Studio { task }
+        assert has_capture_shortcut(cfg)
+    }
+    for task in [2u32, 11u32, 12u32, 20u32, 54u32, 61u32, 1045u32] {
+        cfg.hotkeys[0].action = .Studio { task }
+        assert !has_capture_shortcut(cfg)
+    }
+}
+
+test "resident UI drops transient hosts but preserves hotkeys and pending updates" {
+    let st = AppState.new(default_config())
+    st.config.hotkeys[0].action = .CaptureArea
+    st.settings_host = 42u64
+    st.settings_visible = false
+    st.active_tab = .Convert
+    st.search_query = "JXL"
+    st.worker_wake = true
+    st.updates.busy = true
+    st.next_card_id = 101u64
+    st.converter.quality = 73u8
+    st.converter.preview_uploaded = true
+    st.converter.preview_tex = ui.ImageId { raw: 99u32 }
+    st.origin_cache.stored = .Some(StoredImage { format: .Png, stem: "x", from_file: false, ext: "png", size: 2u64 })
+    let before = session_json(st)
+    reset_local_ui(mut st)
+    assert session_json(st) == before
+    assert session_idle(st) && st.settings_host == 0u64 && !st.worker_wake
+    assert !st.converter.preview_uploaded && st.converter.preview_tex.raw == 0u32
+    assert has_capture_shortcut(st.config) && st.origin_cache.stored is .Some(_)
+    st.capturing = true
+    assert !session_idle(st) && !update_idle(st)
+    assert settings_wait_ms(st, SettingsBackdrop {}, 0u64) == 250u64
+}
+
 test "Explorer verbs forward every supported extension and the full path to the tray" {
     let path = "C:\\My Pictures\\Фото 1.svg"
     let extensions: Vec<str> = ["png", "jpg", "webp", "bmp", "gif", "ico", "avif", "tiff", "jxl"]

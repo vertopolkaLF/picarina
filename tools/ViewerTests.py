@@ -258,6 +258,10 @@ def check_controls(hwnd):
 
     def sample():
         # PW_CLIENTONLY | PW_RENDERFULLCONTENT works without activating the desktop.
+        # Flush any invalidated client area first. Windowed painting after F11
+        # is asynchronous and can otherwise leave the old status strip in the copy.
+        if not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED:
+            gui.RedrawWindow(hwnd, None, None, wc.RDW_UPDATENOW | wc.RDW_NOCHILDREN)
         assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
         return [gui.GetPixel(memory.GetSafeHdc(), cx + x, cy + y)
                 for x, y in [(-115, 0), (-50, 0), (5, 0), (105, 0), (0, -65)]]
@@ -284,16 +288,24 @@ def check_controls(hwnd):
         post_mouse(wc.WM_LBUTTONDOWN, dp(x), dp(23), wc.MK_LBUTTON)
         post_mouse(wc.WM_LBUTTONUP, dp(x), dp(23))
 
-    def swatch(x, y):
-        gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(cx + x, cy + y))
-        sample()
-        # The readout grows with the selected format. Find the swatch without
-        # assuming a format or modifying the user's preference.
+    def expect_swatch(x, y, expected):
+        # Keep the move behind any posted toolbar click (e.g. rotate).
+        gui.PostMessage(hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(cx + x, cy + y))
+        # WM_MOUSEMOVE invalidates the toolbar. PrintWindow can still return
+        # the previous frame, especially just after the F11 surface change.
+        # Send one move and wait for its exact color before moving again.
         colors = (win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0))
-        for col in range(w - dp(430), w - dp(120), 4):
-            value = gui.GetPixel(memory.GetSafeHdc(), col, dp(23))
-            if value in colors:
-                return value
+
+        def painted():
+            sample()
+            # The readout grows with the selected format.
+            for col in range(w - dp(430), w - dp(120), 4):
+                value = gui.GetPixel(memory.GetSafeHdc(), col, dp(23))
+                if value in colors:
+                    return value == expected
+            return False
+
+        wait_for(painted, 2)
 
     try:
         red, green = win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0)
@@ -326,13 +338,15 @@ def check_controls(hwnd):
             assert gui.GetWindowRect(hwnd) == original
             wait_for(lambda: sample() == start)
         initial = bar_pixels()
-        assert swatch(-45, 0) == red and swatch(45, 0) == green
+        expect_swatch(-45, 0, red)
+        expect_swatch(45, 0, green)
         click(125)  # zoom in
         wait_for(lambda: sample() == [red, red, green, green, green])
         click(73)  # actual size
         wait_for(lambda: sample() == start)
         click(208)  # rotate clockwise
-        wait_for(lambda: swatch(0, -50) == red and swatch(0, 50) == green)
+        expect_swatch(0, -50, red)
+        expect_swatch(0, 50, green)
         for _ in range(3):
             gui.SendMessage(hwnd, wc.WM_KEYDOWN, ord("R"), 0)
         wait_for(lambda: sample() == start)
@@ -374,7 +388,8 @@ def check_controls(hwnd):
         gui.SendMessage(hwnd, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, end)
         gui.SendMessage(hwnd, wc.WM_LBUTTONUP, 0, end)
         wait_for(lambda: sample() == [red, red, red, green, red])
-        assert swatch(10, 0) == red and swatch(120, 0) == green
+        expect_swatch(10, 0, red)
+        expect_swatch(120, 0, green)
         assert bar_pixels() == before_drag
         click(170)  # fit
         wait_for(lambda: sample() == start)

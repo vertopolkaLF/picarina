@@ -30,6 +30,8 @@ Automatic selection uses native window bounds and Windows UI Automation. Apps th
 
 Choose **Capture full desktop** in the tray to copy all monitors immediately. Assign either action under **Settings** > **Hotkeys** > **Quick setup**. Both shortcuts start unassigned.
 
+When you assign a shortcut that opens the area selector, Picarina prepares its graphics device, fonts and controls in the tray. This uses some extra memory while idle so the selector can open immediately. Picarina reads the screen only when you request a capture. Opening a file in the standalone viewer still leaves the tray app closed if it was not running.
+
 Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed. Open **More actions** to run a workflow on that frame or use **Choose actions** for a one-time combination. The card stays open while you choose. **Esc** goes back.
 
 ## Capture and editing tools

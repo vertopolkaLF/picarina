@@ -92,7 +92,9 @@ The packaged build sizes the Direct3D upload ring from actual frame counts and s
 
 On Windows, `native/text_storage.h` reserves address space for DirectWrite caches and commits memory as glyphs arrive. The GPU atlas starts at 64 rows and grows to 2048. Settings render the backdrop directly into the mapped upload buffer, including any row padding. The packaged window host also waits on the tray command event, so idle settings can sleep between backdrop updates. The plain Blood build keeps the 20 ms polling interval. Run `tools/Build.ps1 -TextTests` to check cache growth and DPI resets. The session tests in `tools/Release.ps1 -TestOnly` check that the command event remains signaled through a buffer retry.
 
-The tray process owns the system hooks and command queue. A separate instance of the same executable opens windows and converts images. It exits once the last window closes and all jobs finish. When needed, Picarina keeps the original images for repeat pastes and manual conversion in two temporary files with exclusive access and `CryptProtectMemory` protection. Windows deletes the files when their handles close.
+The tray owns the system hooks and command queue. A hotkey can start a UI session on the tray's main thread while the hook thread continues to process input. Assigning an area selection shortcut keeps the D3D12 device, fonts and small control surfaces ready and shares them with other UI sessions in the same process. Preparation never reads the desktop. The selector releases its screen buffers on close. The separate result card can keep the selected region until the card expires.
+
+Without a shortcut that needs the selector, the tray can delegate other UI requests to a short-lived copy of the executable. Both paths drop the UI state when the last window closes and all jobs finish. Picarina can keep the original images for repeat pastes and manual conversion in two temporary files with exclusive access and `CryptProtectMemory` protection. Windows deletes the files when their handles close.
 
 The benchmark requires Windows x64, Python x64, pywin32, psutil, and Pillow. Close Picarina and set `RELEASE_REPO` to an empty string before building. The benchmark uses a temporary profile and a separate, inactive Windows desktop.
 
@@ -101,7 +103,7 @@ The benchmark requires Windows x64, Python x64, pywin32, psutil, and Pillow. Clo
 python tools/Benchmark.py dist/picarina.exe --cycles 2 --seconds 30
 ```
 
-The benchmark sums the working sets of the tray process and its children, so shared pages may count twice. It reports CPU usage as a percentage of total system capacity. Conversion measurements include the time the notification remains visible. Sampling can miss brief memory spikes. The benchmark fails if a child process remains idle or the idle working set exceeds 20 MiB.
+The benchmark sums the working sets of the tray process and its children, so shared pages may count twice. It reports CPU usage as a percentage of total system capacity. Conversion measurements include the time the notification remains visible. Sampling can miss brief memory spikes. The benchmark uses a fresh profile without an area shortcut and fails if a child process remains idle or the idle working set exceeds 20 MiB. Measure a profile with a prepared selector separately to include the graphics driver's resident memory.
 
 ## Publish on GitHub
 

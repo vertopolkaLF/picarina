@@ -197,8 +197,8 @@ typedef struct WinShell {'
     Push-Location $work
     try {
         $entry = if ($RecordGapTest) { 'gaplab.main' } elseif ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
-        # The tray and command-line processes do not create a GPU device.
-        # Only resolve UI and codec DLLs on first use in this executable.
+        # A tray with an area shortcut primes its renderer at startup.
+        # Other paths only resolve UI and codec DLLs when first needed.
         $priorLink = $env:LINK
         try {
             $env:LINK = "$priorLink /defaultlib:delayimp.lib /delayload:d3d12.dll /delayload:dxgi.dll /delayload:DWrite.dll /delayload:dcomp.dll /delayload:WindowsCodecs.dll /delayload:COMDLG32.dll /delayload:COMCTL32.dll /delayload:CRYPT32.dll /delayload:dwmapi.dll"

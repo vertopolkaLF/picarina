@@ -1,4 +1,4 @@
-//! Native capture and editing worker. No graphics/UI runtime is initialized in the tray.
+//! Native worker for editing, capture workflows and standalone tools.
 use crate::localized as loc;
 use image::RgbaImage;
 use serde_json::{json, Value};

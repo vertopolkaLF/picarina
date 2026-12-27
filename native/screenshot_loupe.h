@@ -167,19 +167,16 @@ static void shot_readout(HDC dc, Screenshot *s, RECT monitor, RECT help, RECT ta
     ShotPanel *panel = selected ? &s->ui.readout : &s->ui.coords;
     int width = info_text.width;
     if (selected && panel->w != width) {
-        ShotPanel resized = {0};
-        if (!shot_panel(&resized, width, 7*u, p->radius*u/8.f, 2*u,
-                        native_mix(p->card, p->accent, .034f), p->floating, p->rim, p->accent)) {
-            shot_release_surface(&resized.image);
-            return;
-        }
+        ShotPanel resized = {.w=width, .h=7*u, .pad=2*u};
+        if (!shot_prepare_card(&resized, ui)) return;
         shot_release_surface(&panel->image);
         *panel = resized;
-    }
+    } else if (!shot_prepare_card(panel, ui)) return;
     int left = box.left + (box.right - box.left - width)/2;
     int top = box.bottom - panel->h;
     BloodPaint paint;
     shot_ui_begin(&paint, dc, ui, panel, left, top);
+    paint.trim_readback = ui->shortcuts.image.dc != NULL;
     if (!selected) {
         shot_text(&paint, ui->meta, (RECT){left, top, left+width, box.bottom},
                   info_text.coords, p->secondary, DT_CENTER);

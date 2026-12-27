@@ -128,8 +128,8 @@ struct SessionState {
     error: bool
 }
 
-fn session_json(state: view AppState) -> str {
-    let saved = SessionState {
+fn session_snapshot(state: view AppState) -> SessionState {
+    SessionState {
         config: clone_config(state.config)
         language_unsaved: state.language_unsaved
         updates: state.updates.clone()
@@ -162,11 +162,13 @@ fn session_json(state: view AppState) -> str {
         message: state.converter.status_message.clone()
         error: state.converter.status_is_error
     }
-    std.json.encode(saved)
 }
 
-fn restore_session(mut state: AppState, json: str) -> bool {
-    let saved = try { std.json.decode<SessionState>(json)? } catch { _ => return false }
+fn session_json(state: view AppState) -> str {
+    std.json.encode(session_snapshot(state))
+}
+
+fn restore_snapshot(mut state: AppState, move saved: SessionState) {
     state.config = move saved.config
     state.language_unsaved = saved.language_unsaved
     state.lang = resolve_language(state.config.language, state.system_ru)
@@ -202,7 +204,21 @@ fn restore_session(mut state: AppState, json: str) -> bool {
     state.converter.name_pattern = move saved.name_pattern
     state.converter.status_message = move saved.message
     state.converter.status_is_error = saved.error
+}
+
+fn restore_session(mut state: AppState, json: str) -> bool {
+    let saved = try { std.json.decode<SessionState>(json)? } catch { _ => return false }
+    restore_snapshot(mut state, move saved)
     true
+}
+
+// Keep the same durable values without serializing to the bounded IPC map.
+// In particular, release all images and window-bound IDs before waiting.
+fn reset_local_ui(mut state: AppState) {
+    let saved = session_snapshot(state)
+    state = AppState.new(default_config())
+    state.settings_visible = false
+    restore_snapshot(mut state, move saved)
 }
 
 fn save_session(state: view AppState) -> bool needs { Win32Sys } {
@@ -233,10 +249,34 @@ fn cli_command(cli: view CliAction) -> str {
     }
 }
 
-// Keep the single-instance endpoint alive through UI startup and teardown.
-// While a session runs it owns the Blood state, and the tray serves native calls.
-fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.sys.Stdio, std.sys.Fs } {
+fn has_capture_shortcut(cfg: view AppConfig) -> bool {
+    for key in cfg.hotkeys {
+        if key.action == .CaptureArea { return true }
+        if key.action is .Studio { task } && is_capture_tool(task) { return true }
+    }
+    false
+}
+
+// The main tray thread owns the selector. Hooks keep their own message pump.
+// If the capture renderer is already resident, reuse it for other windows too.
+// Without an area shortcut the tray can still discard a heavy UI process.
+fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.sys.Stdio, std.sys.Fs, std.sys.Clock, ui.WindowHost, std.tasks.Tasks } {
+    let paint_id = start_native_paint()
+    defer stop_native_paint(paint_id)
+    defer Win32Sys.release_capture()
+    let prepared_scale = 0u32
+    let prepared_lang = state.lang
     loop {
+        let capture = has_capture_shortcut(state.config)
+        if capture && (prepared_scale != state.config.ui_scale_milli || prepared_lang != state.lang) {
+            prepare_capture_paint(state.config.ui_scale_milli)
+            prepared_scale = state.config.ui_scale_milli
+            prepared_lang = state.lang
+        } else if !capture && prepared_scale != 0u32 {
+            Win32Sys.release_capture()
+            clear_native_paint(paint_id)
+            prepared_scale = 0u32
+        }
         state.last_tick_unix = win32_unix_secs()
         let _ = tick_updates(mut state)
         if state.quit_requested { return 0u8 }
@@ -246,6 +286,18 @@ fn run_tray(mut state: AppState, config_path: str) -> u8 needs { Win32Sys, std.s
         let ready = Win32Sys.wait_event(timeout)
         if ready < 0i32 { return 0u8 }
         if ready == 0i32 { continue }
+        if capture || ready == 2i32 {
+            if state.config.language == "auto" { sync_language(mut state) }
+            state.config_path = config_path.clone()
+            run_ui(mut state, paint_id)
+            Win32Sys.end_local_ui()
+            if state.quit_requested { return 0u8 }
+            if !capture && !has_capture_shortcut(state.config) { clear_native_paint(paint_id) }
+            suspend_images(mut state)
+            reset_local_ui(mut state)
+            sync_language(mut state)
+            continue
+        }
         if !save_session(state) { return 1u8 }
         let rc = Win32Sys.run_session()
         if rc == 10i32 { return 0u8 }

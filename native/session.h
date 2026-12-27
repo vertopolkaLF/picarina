@@ -1,10 +1,9 @@
 #pragma once
 #include <dpapi.h>
 
-// The tray owns the hooks, single-instance endpoint and updater for its whole
-// lifetime. A short-lived copy of this same executable owns the UI and codecs.
-// No window titles, named IPC objects or polling threads are needed for this link.
-// Only the UI main thread makes calls. The hook thread never waits on the UI.
+// The tray owns the hooks, single-instance endpoint and updater. Shortcuts run
+// on the main thread. A disposable UI process can also use the same queue and
+// image store through inherited handles. The hook thread never waits on the UI.
 enum { SESSION_POLL, SESSION_KEYS, SESSION_RECORD, SESSION_UPDATE, SESSION_STORE, SESSION_LOAD, SESSION_LANGUAGE };
 #define PP_SESSION_MAGIC 0x50505331u
 #define PP_SESSION_CAP (128u * 1024u) // one UTF-8 Windows path + command
@@ -19,8 +18,6 @@ typedef struct {
     uint8_t data[PP_SESSION_CAP];
     size_t saved_len;
     uint8_t saved[PP_SESSION_CAP];
-    wchar_t menu_title[64];
-    bool update_available;
     WINDOWPLACEMENT placement;
 } pp_session_t;
 
@@ -33,7 +30,7 @@ static HANDLE images[2]; // original behind a pasted file, manual converter
 // Borrowed for one MsgWaitForMultipleObjectsEx on the UI thread. The tray
 // resets this manual-reset event only after polling the last queued command.
 HANDLE pp_win_session_pending(void) {
-    return in_session ? session->pending : NULL;
+    return in_session ? session->pending : (g_lock_ready ? queue_ready : NULL);
 }
 
 // Only the UI process and its conversion thread use this event. The UI
@@ -146,15 +143,40 @@ int64_t pp_win_load_session(uint8_t *data, size_t cap) {
 // Only the consumer resets queue_ready, under the same lock as the producer.
 // Events arriving during process teardown stay queued for the next session.
 int32_t pp_win_wait_event(uint32_t timeout) {
-    DWORD rc = WaitForSingleObject(queue_ready, timeout);
-    if (rc == WAIT_TIMEOUT) return 0;
-    if (rc != WAIT_OBJECT_0) return -1;
+    // Direct capture leaves the renderer and system message windows on this
+    // thread. Dispatch their notifications without polling or extending the
+    // updater's deadline. The command event always has priority.
+    ULONGLONG started = GetTickCount64();
+    DWORD left = timeout;
+    DWORD flags = MWMO_INPUTAVAILABLE;
+    for (;;) {
+        DWORD rc = MsgWaitForMultipleObjectsEx(1, &queue_ready, left, QS_ALLINPUT, flags);
+        if (rc == WAIT_OBJECT_0) break;
+        if (rc == WAIT_TIMEOUT) return 0;
+        if (rc != WAIT_OBJECT_0 + 1) return -1;
+        MSG msg;
+        // A sent message may already have been dispatched by PeekMessage.
+        // If the queue is empty, wait for new input rather than a stale bit.
+        flags = 0;
+        for (int i = 0; i < 32 && PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE); ++i) {
+            if (msg.message == WM_QUIT) return -1;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            flags = MWMO_INPUTAVAILABLE;
+        }
+        if (timeout != INFINITE) {
+            ULONGLONG elapsed = GetTickCount64() - started;
+            if (elapsed >= timeout) return 0;
+            left = timeout - (DWORD)elapsed;
+        }
+    }
     EnterCriticalSection(&g_lock);
     pp_event_t *first = &g_queue[g_q_head];
     bool quit = g_q_count && (first->kind == PP_EV_TRAY_EXIT ||
         (first->kind == PP_EV_IPC_COMMAND && first->payload_len == 4 && !memcmp(first->payload, "quit", 4)));
+    bool shortcut = g_q_count && first->kind == PP_EV_HOTKEY_FIRED;
     LeaveCriticalSection(&g_lock);
-    return quit ? -1 : 1;
+    return quit ? -1 : shortcut ? 2 : 1;
 }
 
 static bool session_call(int op, int arg) {
@@ -202,18 +224,21 @@ static bool image_chunk(unsigned slot, bool save) {
 }
 
 static int32_t transfer_image(uint32_t slot, const uint8_t *src, uint8_t *dst, size_t len) {
-    if (!in_session || !len || slot >= 2) return 0;
+    if (!session || !len || slot >= 2) return 0;
+    bool ok = true;
     for (size_t pos = 0; pos < len;) {
         size_t size = len - pos > PP_SESSION_CAP ? PP_SESSION_CAP : len - pos;
         session->meta[0] = pos;
         session->meta[1] = size;
         if (src) memcpy(session->data, src + pos, size);
-        if (!session_call(src ? SESSION_STORE : SESSION_LOAD, (int)slot) || !session->result) return 0;
+        ok = in_session ? session_call(src ? SESSION_STORE : SESSION_LOAD, (int)slot) && session->result
+                        : image_chunk(slot, src != NULL);
+        if (!ok) break;
         if (dst) memcpy(dst + pos, session->data, size);
         pos += size;
     }
     SecureZeroMemory(session->data, sizeof(session->data));
-    return 1;
+    return ok;
 }
 
 int32_t pp_win_save_image(uint32_t slot, const uint8_t *src, size_t len) {
@@ -257,17 +282,15 @@ int32_t pp_win_session_update(int32_t action, const uint8_t *version, size_t len
     return (int32_t)session->result;
 }
 
+static int64_t poll_queued_event(uint64_t *meta, uint8_t *buf, size_t buf_cap);
+
 static int64_t serve_request(DWORD pid) {
     int arg = session->arg;
     switch (session->op) {
     case SESSION_POLL: {
         if (arg < 0 || (size_t)arg > sizeof(session->data)) return 0;
-        int64_t n = pp_win_poll_event(session->meta, 5, session->data, (size_t)arg);
+        int64_t n = poll_queued_event(session->meta, session->data, (size_t)arg);
         session->last_vk = InterlockedCompareExchange(&g_last_fired_vk_shared, 0, 0);
-        if (session->meta[0] == PP_EV_TRAY_MENU) {
-            memcpy(session->menu_title, update_title, sizeof(update_title));
-            session->update_available = update_available;
-        }
         if (session->meta[0] == PP_EV_HOTKEY_FIRED || session->meta[0] == PP_EV_TRAY_OPEN_SETTINGS ||
             session->meta[0] == PP_EV_TRAY_MENU ||
             (session->meta[0] == PP_EV_IPC_COMMAND &&
@@ -300,6 +323,7 @@ static bool start_session(PROCESS_INFORMATION *pi) {
     swprintf(cmd, 4200, L"\"%ls\" --ui-session %llu", exe, (unsigned long long)(uintptr_t)session_map);
     STARTUPINFOEXW info = {0};
     info.StartupInfo.cb = sizeof(info);
+    info.StartupInfo.dwFlags = STARTF_FORCEOFFFEEDBACK;
     HANDLE handles[] = {session_map, session->parent, queue_ready, session->request, session->reply};
     SIZE_T bytes = 0;
     InitializeProcThreadAttributeList(NULL, 1, 0, &bytes);

@@ -15,6 +15,7 @@ static bool studio_launch(const wchar_t *args, HANDLE section) {
     swprintf(cmd, len, L"\"%ls\" --native-tool %ls", exe, args);
     STARTUPINFOEXW si = {0};
     si.StartupInfo.cb = section ? sizeof(si) : sizeof(STARTUPINFOW);
+    if (section) si.StartupInfo.dwFlags = STARTF_FORCEOFFFEEDBACK;
     SIZE_T bytes = 0;
     bool ready = !section, allocated = false;
     if (section) {

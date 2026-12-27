@@ -41,8 +41,9 @@ fn take_frame_ms(mut state: AppState, now_ns: u64) -> u64 {
 fn settings_wait_ms(state: view AppState, bg: view SettingsBackdrop, now_ns: u64) -> u64 {
     // The pointer overlay samples button edges as well as cursor position.
     for d in state.dialogs { if d.form.panel == 4u32 { return 3u64 } }
+    // The native selector is driven by window messages, including its timers.
     let polling = !state.dialogs.is_empty() ||
-        state.capturing || state.tray_menu.open || state.hk_editor.recording ||
+        state.tray_menu.open || state.hk_editor.recording ||
         (!state.worker_wake && (state.jobs_in_flight != 0u64 || state.converter.batch.running)) ||
         (state.settings_visible && state.background_tex.raw == 0u32)
     let idle_ns = if state.cards.is_empty() { 250_000_000u64 } else { 80_000_000u64 }
@@ -160,12 +161,23 @@ fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32),
     }
 }
 
+fn is_capture_tool(task: u32) -> bool {
+    match task {
+        1u32 | 13u32 | 14u32 | 15u32 | 16u32 | 17u32 | 18u32 | 19u32 | 60u32 => true
+        _ => false
+    }
+}
+
 fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win32Sys, std.sys.Fs } {
     if state.capturing { return }
     let now_unix = win32_unix_secs()
     match action {
         .Studio { task } => {
             if task == 54u32 { state.pending_capture_tab = true }
+            else if is_capture_tool(task) {
+                state.capturing = win32_capture_tool(task, state.config.ui_scale_milli)
+                if !state.capturing { show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_screen(state.lang)) }
+            }
             else if Win32Sys.studio(task) == 0i32 { show_error_card(mut state, "Picarina", tr_feedback_capture_tools(state.lang)) }
         }
         .CaptureArea | .CaptureDesktop => {
@@ -869,9 +881,9 @@ fn flush_side_effects(
         if ev is .None { break }
         dirty = true
         polled += 1u32
-        // The selector is gone, but settings may keep this UI session alive.
+        // Keep the tray's prepared capture surface through a burst of shots.
         if ev is .Screenshot { .. } | .ScreenshotCancelled | .ScreenshotFailed {
-            clear_native_paint(paint_id)
+            if !has_capture_shortcut(state.config) { clear_native_paint(paint_id) }
         }
         match move ev {
             .None => break
@@ -1688,128 +1700,132 @@ pub fn main() -> u8 {
             sync_language(mut state)
             return run_tray(mut state, config_path)
         }
-        // Even a windowless Blood shell reserves frame vectors. Only install
-        // the native painter in processes that can actually draw controls.
         let paint_id = start_native_paint()
         defer stop_native_paint(paint_id)
         state.config_path = move config_path
-        refresh_previews(mut state)
-        state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
-        state.temp_dir = win32_get_known_dir(DIR_TEMP)
-        state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
-        state.work_area = win32_get_work_area()
-        state.last_tick_ns = std.sys.Clock.now()
-        state.last_tick_unix = win32_unix_secs()
-
-        // Background conversion worker channel + shared cancellation list.
-        let jobs_ch = std.sync.Channel.unbounded<WorkerRequest>()
-        let jobs_sink = jobs_ch.sink()
-        let results_ch = std.sync.Channel.unbounded<WorkerResult>()
-        let results_sink = results_ch.sink()
-        let cancel_ids = std.sync.Shared.new_mutex<Vec<u64>>([])
-
-        let wake = SESSION_WAKE && Win32Sys.worker_events(1i32) != 0i32
-        state.worker_wake = wake
-        defer { if wake { let _ = Win32Sys.worker_events(0i32) } }
-        scope {
-            let worker = fork {
-                let worker_res = std.sync.Sink.share(results_sink)
-                let worker_cancels = std.sync.Shared.share(cancel_ids)
-                loop {
-                    let request = try { jobs_ch.recv()? } catch { std.sync.ChannelClosed => break }
-                    let res = run_worker_request(
-                        move request,
-                        |cid| is_id_cancelled(worker_cancels, cid),
-                        |cid, p| {
-                            let _ = worker_res.try_send(.Progress { card_id: cid, value: p })
-                            if wake { Win32Sys.worker_signal() }
-                        },
-                    )
-                    let _ = worker_res.try_send(move res)
-                    if wake { Win32Sys.worker_signal() }
-                }
-                std.sync.Sink.release(move worker_res)
-                std.sync.Shared.release_mutex(move worker_cancels)
-            }
-
-            let runner = ui.app.Runner.open<WinId, Msg>()
-            register_app_fonts(mut runner)
-            runner.set_quit_policy(.Explicit)
-            // next() returns on timeout even without windows. A periodic shell
-            // message would rebuild unchanged settings on every idle poll.
-            runner.set_idle_wait_ms(20u64)
-            defer runner.close()
-
-            // Submit work before initializing the first surface.
-            let backdrop = SettingsBackdrop {}
-            let event_buf: Vec<u8> = []
-            let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
-            if !state.cards.is_empty() { runner.wake_now() }
-            while runner.next(mut state, run_shell_spec, draw_window, update_app) {
-                let now_ns = std.sys.Clock.now()
-                let dt_ms = take_frame_ms(mut state, now_ns)
-                if dt_ms != 0u64 {
-                    let second = win32_unix_secs()
-                    if state.config.language == "auto" && state.last_tick_unix != second &&
-                        state.system_ru != (Win32Sys.system_ru() != 0i32) {
-                        state.pending_language = true
-                    }
-                    state.last_tick_unix = second
-                    advance_card_frames(mut state, mut runner, dt_ms)
-                } else {
-                    reveal_ready_cards(mut state, mut runner)
-                }
-                let toast_expired = tick_toast(mut state, now_ns)
-
-                // Drain worker results.
-                let got_res = false
-                loop {
-                    match results_ch.try_recv() {
-                        .Ok(res) => {
-                            // Progress only retargets the card's spring. Its
-                            // next tick repaints the actual changed pixels.
-                            if !(res is .Progress { .. }) {
-                                if state.jobs_in_flight > 0u64 { state.jobs_in_flight -= 1u64 }
-                                got_res = true
-                            }
-                            apply_worker_result(mut state, move res)
-                        }
-                        .Err(_) => break
-                    }
-                }
-
-                let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
-                let scroll_dirty = sync_settings_layout(mut state, mut runner)
-                if tick_settings_scrollbar(mut state, now_ns) { runner.invalidate(.Settings) }
-                if tick_capture_list(mut state.capture_options, now_ns) { runner.invalidate(.Settings) }
-                let update_dirty = tick_updates(mut state)
-                if got_res || eff_dirty {
-                    runner.invalidate_all()
-                } else if toast_expired || scroll_dirty || update_dirty {
-                    runner.invalidate(.Settings)
-                }
-                for i in 0u64..state.cards.len() {
-                    if request_card_startup(mut state.cards[i]) { runner.wake_now() }
-                }
-                sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
-                if state.quit_requested || session_idle(state) {
-                    break
-                }
-                let wait_ms = settings_wait_ms(state, backdrop, std.sys.Clock.now())
-                runner.set_idle_wait_ms(if SESSION_WAKE { wait_ms } else { std.num.min<u64>(20u64, wait_ms) })
-            }
-
-            std.sync.Sink.close(jobs_sink)
-            std.sync.Sink.release(move jobs_sink)
-            worker.join_ok()
-        }
-        std.sync.Sink.release(move results_sink)
-        std.sync.Channel.release(move jobs_ch)
-        std.sync.Channel.release(move results_ch)
-        std.sync.Shared.release_mutex(move cancel_ids)
+        run_ui(mut state, paint_id)
         if state.quit_requested { return 10u8 }
         if standalone { return 0u8 }
         suspend_images(mut state)
         if save_session(state) { 0u8 } else { 1u8 }
     }
+}
+
+// A tray shortcut and a disposable UI session share the same event loop.
+// Keep window, worker and converter lifetimes bounded to this invocation.
+fn run_ui(mut state: AppState, paint_id: u64) needs { Win32Sys, ui.WindowHost, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    refresh_previews(mut state)
+    state.explorer_menu_enabled = Win32Sys.explorer_menu(-1i32) != 0i32
+    state.temp_dir = win32_get_known_dir(DIR_TEMP)
+    state.downloads_dir = win32_get_known_dir(DIR_DOWNLOADS)
+    state.work_area = win32_get_work_area()
+    state.last_tick_ns = std.sys.Clock.now()
+    state.last_tick_unix = win32_unix_secs()
+
+    // Background conversion worker channel + shared cancellation list.
+    let jobs_ch = std.sync.Channel.unbounded<WorkerRequest>()
+    let jobs_sink = jobs_ch.sink()
+    let results_ch = std.sync.Channel.unbounded<WorkerResult>()
+    let results_sink = results_ch.sink()
+    let cancel_ids = std.sync.Shared.new_mutex<Vec<u64>>([])
+
+    let wake = SESSION_WAKE && Win32Sys.worker_events(1i32) != 0i32
+    state.worker_wake = wake
+    defer { if wake { let _ = Win32Sys.worker_events(0i32) } }
+    scope {
+        let worker = fork {
+            let worker_res = std.sync.Sink.share(results_sink)
+            let worker_cancels = std.sync.Shared.share(cancel_ids)
+            loop {
+                let request = try { jobs_ch.recv()? } catch { std.sync.ChannelClosed => break }
+                let res = run_worker_request(
+                    move request,
+                    |cid| is_id_cancelled(worker_cancels, cid),
+                    |cid, p| {
+                        let _ = worker_res.try_send(.Progress { card_id: cid, value: p })
+                        if wake { Win32Sys.worker_signal() }
+                    },
+                )
+                let _ = worker_res.try_send(move res)
+                if wake { Win32Sys.worker_signal() }
+            }
+            std.sync.Sink.release(move worker_res)
+            std.sync.Shared.release_mutex(move worker_cancels)
+        }
+
+        let runner = ui.app.Runner.open<WinId, Msg>()
+        register_app_fonts(mut runner)
+        runner.set_quit_policy(.Explicit)
+        // next() returns on timeout even without windows. A periodic shell
+        // message would rebuild unchanged settings on every idle poll.
+        runner.set_idle_wait_ms(20u64)
+        defer runner.close()
+
+        // Submit work before initializing the first surface.
+        let backdrop = SettingsBackdrop {}
+        let event_buf: Vec<u8> = []
+        let _ = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
+        if !state.cards.is_empty() { runner.wake_now() }
+        while runner.next(mut state, run_shell_spec, draw_window, update_app) {
+            let now_ns = std.sys.Clock.now()
+            let dt_ms = take_frame_ms(mut state, now_ns)
+            if dt_ms != 0u64 {
+                let second = win32_unix_secs()
+                if state.config.language == "auto" && state.last_tick_unix != second &&
+                    state.system_ru != (Win32Sys.system_ru() != 0i32) {
+                    state.pending_language = true
+                }
+                state.last_tick_unix = second
+                advance_card_frames(mut state, mut runner, dt_ms)
+            } else {
+                reveal_ready_cards(mut state, mut runner)
+            }
+            let toast_expired = tick_toast(mut state, now_ns)
+
+            // Drain worker results.
+            let got_res = false
+            loop {
+                match results_ch.try_recv() {
+                    .Ok(res) => {
+                        // Progress only retargets the card's spring. Its
+                        // next tick repaints the actual changed pixels.
+                        if !(res is .Progress { .. }) {
+                            if state.jobs_in_flight > 0u64 { state.jobs_in_flight -= 1u64 }
+                            got_res = true
+                        }
+                        apply_worker_result(mut state, move res)
+                    }
+                    .Err(_) => break
+                }
+            }
+
+            let eff_dirty = flush_side_effects(mut state, mut runner, jobs_sink, cancel_ids, paint_id, mut event_buf)
+            let scroll_dirty = sync_settings_layout(mut state, mut runner)
+            if tick_settings_scrollbar(mut state, now_ns) { runner.invalidate(.Settings) }
+            if tick_capture_list(mut state.capture_options, now_ns) { runner.invalidate(.Settings) }
+            let update_dirty = tick_updates(mut state)
+            if got_res || eff_dirty {
+                runner.invalidate_all()
+            } else if toast_expired || scroll_dirty || update_dirty {
+                runner.invalidate(.Settings)
+            }
+            for i in 0u64..state.cards.len() {
+                if request_card_startup(mut state.cards[i]) { runner.wake_now() }
+            }
+            sync_backdrop(mut backdrop, mut state, mut runner, now_ns / 1_000_000u64)
+            if state.quit_requested || session_idle(state) {
+                break
+            }
+            let wait_ms = settings_wait_ms(state, backdrop, std.sys.Clock.now())
+            runner.set_idle_wait_ms(if SESSION_WAKE { wait_ms } else { std.num.min<u64>(20u64, wait_ms) })
+        }
+
+        std.sync.Sink.close(jobs_sink)
+        std.sync.Sink.release(move jobs_sink)
+        worker.join_ok()
+    }
+    std.sync.Sink.release(move results_sink)
+    std.sync.Channel.release(move jobs_ch)
+    std.sync.Channel.release(move results_ch)
+    std.sync.Shared.release_mutex(move cancel_ids)
 }

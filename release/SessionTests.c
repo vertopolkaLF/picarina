@@ -5,6 +5,7 @@ static HWND mouse_target;
 #define GetAsyncKeyState(vk) key_state[(vk)]
 #define CallNextHookEx(hook, code, wp, lp) 0
 #define WindowFromPoint(pt) mouse_target
+#define GetForegroundWindow() NULL
 #define PP_SESSION_TEST
 #include "../native/pp_win.c"
 #include "../native/ui_wait.h"
@@ -45,6 +46,29 @@ static int test_worker_wake(void) {
     return 0;
 }
 
+static void fill_image(uint8_t *data, size_t n, unsigned seed) {
+    for (size_t i = 0; i < n; ++i) data[i] = (uint8_t)(i*7 + (i >> 16) + seed);
+}
+
+static int test_local_images(void) {
+    const size_t n = 2 * PP_SESSION_CAP + 13;
+    uint8_t *expected = malloc(n), *actual = malloc(n);
+    CHECK(expected && actual && !in_session);
+    CHECK(!pp_win_load_image(0, actual, n));
+    CHECK(!pp_win_save_image(2, expected, n));
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        fill_image(expected, n, slot);
+        CHECK(pp_win_save_image(slot, expected, n));
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        fill_image(expected, n, i % 2);
+        CHECK(pp_win_load_image(i % 2, actual, n) && !memcmp(actual, expected, n));
+    }
+    free(actual);
+    free(expected);
+    return 0;
+}
+
 static int child(const char *handle) {
     CHECK(pp_win_attach_session(strtoull(handle, NULL, 10)));
     uint8_t mode[2] = {0};
@@ -56,7 +80,7 @@ static int child(const char *handle) {
     size_t n = sizes[index];
     uint8_t *expected = malloc(n), *actual = malloc(n);
     CHECK(expected && actual);
-    for (size_t i = 0; i < n; ++i) expected[i] = (uint8_t)(i*7 + (i >> 18) + index);
+    fill_image(expected, n, index + (mode[1] == 'm' ? 17 : 0));
     if (mode[1] == 'w') {
         CHECK(pp_win_save_image(slot, expected, n));
         uint64_t meta[5] = {0};
@@ -236,6 +260,66 @@ static int test_hotkey_recording(void) {
     CHECK(record_event(PP_EV_RECORD_CAPTURED, PP_MOD_WIN, 0, PP_MOUSE_L));
     CHECK(DestroyWindow(g_hwnd));
     g_hwnd = NULL;
+    return 0;
+}
+
+static int test_local_queue(void) {
+    HANDLE waits[2] = {0};
+    uint64_t meta[5] = {0};
+    uint8_t buf[64];
+    CHECK(queue_ready && pp_win_session_pending() == queue_ready && !pp_win_wait_event(0));
+    g_hotkeys[0] = (pp_hotkey_t){.id = 42, .vk = VK_SNAPSHOT, .shortcut_mode = PP_SHORTCUT_SCREENSHOT};
+    g_hotkey_count = 1;
+    KBDLLHOOKSTRUCT key = {.vkCode = VK_SNAPSHOT};
+    // Both presses are swallowed, but auto-repeat must enqueue only one shortcut.
+    for (int i = 0; i < 2; ++i)
+        CHECK(kbd_hook_proc(HC_ACTION, WM_KEYDOWN, (LPARAM)&key) == 1);
+    key_event(VK_SNAPSHOT, false);
+    g_hotkey_count = 0;
+    push_event(PP_EV_IPC_COMMAND, 0, 0, 0, 0, (const uint8_t *)"grab", 4);
+    CHECK(pp_win_wait_event(0) == 2 && pp_win_wait_event(0) == 2);
+    CHECK(pp_wait_for_ui(waits, 0, 0, NULL) == WAIT_OBJECT_0);
+    CHECK(!pp_win_poll_event(meta, 5, NULL, 0) && meta[0] == PP_EV_HOTKEY_FIRED && meta[1] == 42);
+    CHECK(pp_win_wait_event(0) == 1);
+    CHECK(pp_win_poll_event(meta, 5, buf, 3) == -4 && meta[0] == PP_EV_IPC_COMMAND);
+    CHECK(pp_wait_for_ui(waits, 0, 0, NULL) == WAIT_OBJECT_0);
+    CHECK(pp_win_poll_event(meta, 5, buf, 4) == 4 && !memcmp(buf, "grab", 4));
+    CHECK(!pp_win_wait_event(0) && pp_wait_for_ui(waits, 0, 0, NULL) != WAIT_OBJECT_0);
+
+    // A new notification after draining must survive a higher-priority preview.
+    update_available = true;
+    wcscpy(update_title, L"Test");
+    push_event(PP_EV_TRAY_MENU, 11, 22, 0, 0, NULL, 0);
+    shot_result.kind = PP_EV_SCREENSHOT;
+    shot_result.width = 320;
+    shot_result.height = 200;
+    shot_result.pw = shot_result.ph = 1;
+    memcpy(shot_result.rgba, "RGBA", 4);
+    CHECK(pp_win_poll_event(meta, 5, buf, 3) == -4);
+    CHECK(pp_win_poll_event(meta, 5, buf, sizeof(buf)) == 4 && !memcmp(buf, "RGBA", 4));
+    CHECK(meta[0] == PP_EV_SCREENSHOT && meta[1] == 320 && meta[2] == 200 && meta[3] == 1 && meta[4] == 1);
+    CHECK(pp_wait_for_ui(waits, 0, 0, NULL) == WAIT_OBJECT_0 && pp_win_wait_event(0) == 1);
+    CHECK(pp_win_poll_event(meta, 5, buf, 3) == -4 && meta[0] == PP_EV_TRAY_MENU);
+    CHECK(pp_win_wait_event(0) == 1);
+    CHECK(pp_win_poll_event(meta, 5, buf, 4) == 4 && !memcmp(buf, "Test", 4));
+    CHECK(meta[0] == PP_EV_TRAY_MENU && meta[1] == 11 && meta[2] == 22 && !meta[3] && meta[4] == 1);
+    update_available = false;
+    wcscpy(update_title, L"Picarina");
+    CHECK(!pp_win_poll_event(meta, 5, buf, sizeof(buf)) && meta[0] == PP_EV_NONE);
+    CHECK(!pp_win_wait_event(0));
+    push_event(PP_EV_TRAY_EXIT, 0, 0, 0, 0, NULL, 0);
+    CHECK(pp_win_wait_event(0) == -1);
+    CHECK(!pp_win_poll_event(meta, 5, NULL, 0) && meta[0] == PP_EV_TRAY_EXIT);
+    CHECK(!pp_win_wait_event(0));
+    // A local session can be torn down with a pending result and input target.
+    uint32_t pixels[4] = {0};
+    Screenshot s = {.w=2, .h=2, .original.pixels=pixels};
+    shot_card_keep(&s, (RECT){0, 0, 2, 2});
+    shot_result.kind = PP_EV_SCREENSHOT;
+    edit_menu_owner = (HWND)(uintptr_t)1;
+    CHECK(shot_cards && shot_card_bytes == sizeof(pixels));
+    pp_win_end_local_ui();
+    CHECK(!shot_cards && !shot_card_bytes && !shot_result.kind && !edit_menu_owner);
     return 0;
 }
 
@@ -523,6 +607,8 @@ int main(int argc, char **argv) {
     InitializeCriticalSection(&g_lock);
     g_lock_ready = true;
     CHECK(test_hotkey_recording() == 0);
+    CHECK(test_local_queue() == 0);
+    CHECK(test_local_images() == 0);
     for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
         uint8_t mode[2] = {(uint8_t)i, 'w'}, message[7000] = {0};
         message[22] = (uint8_t)i;
@@ -537,6 +623,20 @@ int main(int argc, char **argv) {
         CHECK(pp_win_save_session(mode, 2) && pp_win_run_session() == 0);
         CHECK(pp_ui_lang() == PP_LANG_EN);
         CHECK(GetEnvironmentVariableW(L"PICARINA_UI_LANGUAGE", tag, ARRAYSIZE(tag)) == 2 && !wcscmp(tag, L"en"));
+        if (sizes[i] > PP_SESSION_CAP) {
+            size_t n = sizes[i];
+            uint8_t *expected = malloc(n), *actual = malloc(n);
+            CHECK(expected && actual);
+            fill_image(expected, n, i);
+            CHECK(pp_win_load_image(i % 2, actual, n) && !memcmp(expected, actual, n));
+            // Change the pattern so a stale child write cannot pass the reverse trip.
+            fill_image(expected, n, i + 17);
+            CHECK(pp_win_save_image(i % 2, expected, n));
+            free(actual);
+            free(expected);
+            mode[1] = 'm';
+            CHECK(pp_win_save_session(mode, 2) && pp_win_run_session() == 0);
+        }
     }
     push_event(PP_EV_IPC_COMMAND, 0, 0, 0, 0, (const uint8_t *)"quit", 4);
     CHECK(pp_win_wait_event(0) == -1);

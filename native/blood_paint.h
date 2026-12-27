@@ -19,6 +19,7 @@ typedef struct BloodPaint {
     BloodItem *items;
     size_t count, capacity;
     bool failed;
+    bool trim_readback;
 } BloodPaint;
 
 static inline BloodItem *bp_add(BloodPaint *ui, int kind, RECT box, COLORREF color, int a, int b, int length) {

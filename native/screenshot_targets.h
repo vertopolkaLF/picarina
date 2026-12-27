@@ -21,7 +21,7 @@ typedef struct {
 static BOOL CALLBACK shot_window(HWND hwnd, LPARAM param) {
     ShotWindows *windows = (ShotWindows *)param;
     if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || hwnd == GetShellWindow() ||
-        GetPropW(hwnd, L"Picarina.Card")) return TRUE;
+        GetPropW(hwnd, L"Picarina.Card") || GetPropW(hwnd, L"Picarina.TrayMenu")) return TRUE;
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     if ((ex & WS_EX_TRANSPARENT) && (ex & WS_EX_LAYERED)) return TRUE;
     wchar_t cls[64] = {0};
