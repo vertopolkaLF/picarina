@@ -165,6 +165,15 @@ pub(super) fn workflow(
             .get(frame.action as usize)
             .ok_or(loc::tr_tools_bad_mode(crate::ui_lang()))?
     };
+    // The sample is input to the picker, never a screenshot for the result card.
+    if matches!(cmd, "color" | "text-color") {
+        let value = appearance::color(
+            &frame.img,
+            prefs["ColorFormat"].as_str().unwrap_or("HEX"),
+            cmd == "text-color",
+        );
+        return copy_text(&value);
+    }
     let mut flow = selected.unwrap_or_else(|| prefs["Flows"][0].clone());
     let mut direct = None;
     let mut layered_project = None;
@@ -173,14 +182,6 @@ pub(super) fn workflow(
         "capture-pin" => return recognition::pin(&frame.img, pos, prefs),
         "ruler" | "editor" => return editor::edit(frame.img, None, cmd, prefs).map(|_| ()),
         "capture-save" => flow = choice(8, prefs, &flow)?,
-        "color" | "text-color" => {
-            direct = Some(appearance::color(
-                &frame.img,
-                prefs["ColorFormat"].as_str().unwrap_or("HEX"),
-                cmd == "text-color",
-            ));
-            flow = json!({"Notify":true,"Clipboard":"Text"});
-        }
         "qr" | "ocr" => {
             let mut s = recognition::qr(&frame.img)?;
             if cmd == "ocr" && s.is_empty() {

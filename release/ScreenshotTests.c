@@ -16,6 +16,15 @@ static POINT rim, caption;
 static bool check_frame, complete, cancel_in_paint;
 static COLORREF sample_color = CLR_INVALID;
 static unsigned live_reads, frozen_reads;
+static POINT physical_pointer;
+static bool physical_pointer_ready;
+
+static BOOL test_cursor_position(POINT *point) {
+    if (!physical_pointer_ready) return FALSE;
+    *point = physical_pointer;
+    return TRUE;
+}
+#define GetPhysicalCursorPos test_cursor_position
 
 static HDC test_begin_paint(HWND hwnd, PAINTSTRUCT *ps) {
     paint_dc = BeginPaint(hwnd, ps);
@@ -682,6 +691,25 @@ static HWND start_picker(void) {
                                font_path, font_len) ? shot_active : NULL;
 }
 
+// Exercise the real WM_TIMER pump without sending movement to the selector.
+// A transparent desktop can deliver every WM_MOUSEMOVE to the window below.
+static bool wait_for_picker(HWND hwnd, POINT expected) {
+    ULONGLONG until = GetTickCount64() + 1000;
+    while (GetTickCount64() < until) {
+        MSG msg;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_MOUSEMOVE) continue;
+            DispatchMessageW(&msg);
+            if (!IsWindow(hwnd)) return false;
+            Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+            if (s->picker.sampled.x == expected.x && s->picker.sampled.y == expected.y)
+                return true;
+        }
+        MsgWaitForMultipleObjects(0, NULL, FALSE, 20, QS_ALLINPUT);
+    }
+    return false;
+}
+
 // Inspect the actual private --grab reply without launching a clipboard worker.
 static int picker_reply(HWND hwnd, WPARAM keys, LPARAM point, int x, int y, int w, int h, int action, int rgb) {
     HANDLE reader;
@@ -722,14 +750,22 @@ static int test_screen_picker(void) {
     sample_color = RGB(125, 44, 12);
     live_reads = frozen_reads = 0;
     HWND hwnd = start_picker();
-    CHECK(hwnd && GetCapture() == hwnd && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED));
+    CHECK(hwnd && !GetCapture() && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED));
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     int ox = s->x, oy = s->y;
     CHECK(s->mode == 1 && !s->probe && !s->prefill && !s->lens_pixels && s->help == SHOT_QUIET);
+    CHECK(s->picker.input.installed);
     CHECK(live_reads == 1 && !frozen_reads);
+    physical_pointer_ready = true;
+    POINT path[] = {{641, 180}, {184, 298}, {512, 88}, {320, 310}};
+    for (unsigned i = 0; i < ARRAYSIZE(path); ++i) {
+        physical_pointer = (POINT){ox+path[i].x, oy+path[i].y};
+        CHECK(wait_for_picker(hwnd, path[i]));
+        CHECK(!s->frame.pixels[(size_t)path[i].y*s->w+path[i].x]);
+        CHECK(s->picker.card.stamp == 0x7d2c0c+1);
+    }
+    physical_pointer_ready = false;
     LPARAM at = MAKELPARAM(320, 310);
-    SendMessageW(hwnd, WM_MOUSEMOVE, 0, at);
-    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
     int u = s->ui.unit;
     RECT card = picker_card_bounds(s->pointer, shot_monitor(s), u);
     size_t chip = (size_t)(card.top+3*u)*s->w + card.left+3*u;
@@ -737,7 +773,11 @@ static int test_screen_picker(void) {
     sample_color = RGB(1, 202, 255);
     SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
     CHECK(s->frame.pixels[chip] == 0xff01caff && !frozen_reads);
-    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    CHECK(picker_route_mouse(&s->picker.input, WM_LBUTTONDOWN, physical_pointer, 0, 0));
+    MSG press;
+    CHECK(PeekMessageW(&press, hwnd, WM_LBUTTONDOWN, WM_LBUTTONDOWN, PM_REMOVE));
+    CHECK(press.lParam == at && press.wParam == MK_LBUTTON);
+    DispatchMessageW(&press);
     sample_color = RGB(255, 0, 0);
     SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
     CHECK(!picker_reply(hwnd, 0, at, ox+320, oy+310, 1, 1, SHOT_COLOR, 0x01caff));
@@ -746,12 +786,18 @@ static int test_screen_picker(void) {
     CHECK(hwnd);
     s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     ShotPicker *p = &s->picker;
-    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(8, 9));
-    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), 0);
+    POINT wheel_at = {ox+8, oy+9};
+    CHECK(!picker_route_mouse(&p->input, WM_MOUSEMOVE, wheel_at, 0, 0));
+    CHECK(!picker_route_mouse(&p->input, WM_LBUTTONUP, wheel_at, 0, 0));
+    CHECK(picker_route_mouse(&p->input, WM_MOUSEWHEEL, wheel_at, 60u<<16, 0));
+    MSG wheel;
+    CHECK(PeekMessageW(&wheel, hwnd, WM_MOUSEWHEEL, WM_MOUSEWHEEL, PM_REMOVE));
+    DispatchMessageW(&wheel);
     CHECK(!p->level && !frozen_reads);
-    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), 0);
+    LPARAM focus = MAKELPARAM(wheel_at.x, wheel_at.y);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), focus);
     CHECK(p->level == 1 && picker_pixel(s).x == 8 && picker_pixel(s).y == 9);
-    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 3*WHEEL_DELTA), 0);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 3*WHEEL_DELTA), focus);
     p->zoom_start -= PICKER_ZOOM_MS;
     SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
     CHECK(p->level == PICKER_LEVELS && frozen_reads == 1 && p->card.stamp == 0x0b1621+1);
@@ -760,8 +806,10 @@ static int test_screen_picker(void) {
     CHECK(grid.right-grid.left == p->target_side);
     int x = grid.left + (10-p->origin.x)*cell, y = grid.top + (10-p->origin.y)*cell;
     at = MAKELPARAM(x+cell-1, y+cell-1);
-    SendMessageW(hwnd, WM_MOUSEMOVE, 0, at);
-    SendMessageW(hwnd, WM_TIMER, PICKER_TIMER, 0);
+    physical_pointer = (POINT){ox+x+cell-1, oy+y+cell-1};
+    physical_pointer_ready = true;
+    CHECK(wait_for_picker(hwnd, (POINT){x+cell-1,y+cell-1}));
+    physical_pointer_ready = false;
     CHECK(EqualRect(&p->grid, &grid) && picker_pixel(s).x == 10 && picker_pixel(s).y == 10);
     CHECK(p->card.stamp == 0x2c3742+1 && s->frame.pixels[(y+1)*s->w+x+1] == 0xff2c3742);
     CHECK(s->frame.pixels[y*s->w+x] == 0xffffffff && frozen_reads == 1);
@@ -791,7 +839,12 @@ static int test_screen_picker(void) {
     shot_sent = false;
     hwnd = start_picker();
     CHECK(hwnd);
-    SendMessageW(hwnd, WM_RBUTTONDOWN, 0, 0);
+    s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    CHECK(picker_route_mouse(&s->picker.input, WM_RBUTTONDOWN, physical_pointer, 0, 0));
+    CHECK(picker_route_mouse(&s->picker.input, WM_RBUTTONUP, physical_pointer, 0, 0));
+    MSG cancel;
+    CHECK(PeekMessageW(&cancel, hwnd, WM_CANCELMODE, WM_CANCELMODE, PM_REMOVE));
+    DispatchMessageW(&cancel);
     CHECK(!shot_active && !GetCapture() && !copied);
     uint64_t meta[5];
     CHECK(!shot_poll(meta, NULL, 0) && meta[0] == PP_EV_SHOT_CANCELLED);

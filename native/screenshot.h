@@ -11,6 +11,7 @@ typedef struct {
 } ShotSurface;
 
 #include "screenshot_style.h"
+#include "screenshot_picker_input.h"
 
 // Only the tray opts in. Keep reusable UI assets separate from the two
 // desktop DIBs and the lens samples, which always die with the selector.
@@ -23,6 +24,7 @@ typedef struct ShotTool ShotTool;
 typedef enum { SHOT_QUIET, SHOT_HINT, SHOT_SHORTCUTS } ShotHelp;
 
 typedef struct {
+    PickerInput input;
     ShotPanel card, lens;
     RECT grid, drawn, previous, badge;
     POINT origin, focus, sampled;
@@ -98,6 +100,7 @@ static bool shot_read_pixels(Screenshot *s, HDC screen, int x, int y, int w, int
 static bool shot_finish_prefill(Screenshot *s, const RECT *selection);
 
 static void shot_free(Screenshot *s) {
+    picker_input_stop(&s->picker.input);
     shot_finish_prefill(s, NULL);
     if (s->probe) shot_probe_send(s->probe, NULL);
     shot_release_surface(&s->original);
@@ -593,6 +596,7 @@ static void shot_finish(HWND hwnd, Screenshot *s, const RECT *area) {
 
 static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY) {
+        if (s->mode == 1) UnregisterHotKey(hwnd, PICKER_START);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         shot_active = NULL;
         shot_hidden_at = GetTickCount64();

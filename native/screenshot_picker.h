@@ -178,9 +178,18 @@ static bool picker_read(HWND hwnd, Screenshot *s, RECT box) {
     if ((patch && IntersectRect(&overlap, &box, &p->drawn)) ||
         (p->valid && s->frame.pixels[(size_t)at.y*s->w+at.x])) {
         picker_clear(s);
-        if (!picker_present(hwnd, s, (RECT){0})) return false;
+        // Crossing the old swatch must not make it blink off for a frame.
+        // Move the cached card clear of the sample before asking DWM to flush.
+        RECT moved = {0};
+        if (!patch && p->card.image.dc) {
+            moved = picker_card_bounds(at, shot_monitor(s), s->ui.unit);
+            shot_place(s->frame.dc, &p->card, moved.left, moved.top);
+            InflateRect(&moved, p->card.pad, p->card.pad);
+        }
+        if (!picker_present(hwnd, s, moved)) return false;
         DwmFlush();
-        p->badge = p->previous = (RECT){0};
+        p->badge = moved;
+        p->previous = (RECT){0};
     } else if (IntersectRect(&overlap, &box, &p->previous)) {
         DwmFlush();
         p->previous = (RECT){0};
@@ -341,28 +350,36 @@ static void picker_motion(HWND hwnd, Screenshot *s, POINT at, WPARAM keys) {
         s->help = SHOT_QUIET;
     }
     s->pointer = at;
-    if (GetTickCount64()-p->updated >= 8 && !picker_draw(hwnd, s, false)) picker_fail(hwnd, s);
 }
 
-// Capture mouse messages for the lifetime of the transparent window, including
-// the wheel and the button-up over another application. No global input hook.
+// Even a successful SetCapture does not guarantee mouse moves over the
+// transparent desktop. Sample the physical position on each display tick.
+static void picker_sync_position(HWND hwnd, Screenshot *s) {
+    POINT screen;
+    if (!GetPhysicalCursorPos(&screen)) return;
+    POINT at = shot_point(s, (POINT){screen.x-s->x, screen.y-s->y});
+    if (s->pointer.x != at.x || s->pointer.y != at.y)
+        picker_motion(hwnd, s, at, s->pressed ? picker_modifiers() : 0);
+}
+
 static bool picker_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARAM lp) {
     ShotPicker *p = &s->picker;
     POINT at = shot_point(s, (POINT){(short)LOWORD(lp), (short)HIWORD(lp)});
     switch (msg) {
     case PICKER_START:
         s->ui.shortcuts.h = 29*s->ui.unit;
-        if (!picker_draw(hwnd, s, true) || !SetTimer(hwnd, PICKER_TIMER, 16, NULL)) {
+        if (!picker_draw(hwnd, s, true) || !SetTimer(hwnd, PICKER_TIMER, 16, NULL) ||
+            !picker_input_start(&p->input, hwnd, s->x, s->y)) {
             picker_fail(hwnd, s);
             return true;
         }
         ShowWindow(hwnd, SW_SHOW);
         if (!s->closing) SetForegroundWindow(hwnd);
-        if (!s->closing) {
-            SetCapture(hwnd);
-            if (GetCapture() != hwnd) picker_fail(hwnd, s);
-            else picker_cursor(hwnd, p);
-        }
+        if (!s->closing && GetForegroundWindow() != hwnd)
+            RegisterHotKey(hwnd, PICKER_START, MOD_NOREPEAT, VK_ESCAPE);
+        return true;
+    case WM_HOTKEY:
+        if (wp == PICKER_START) shot_finish(hwnd, s, NULL);
         return true;
     case WM_PAINT:
         ValidateRect(hwnd, NULL);
@@ -370,8 +387,14 @@ static bool picker_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARA
     case WM_SETCURSOR:
         picker_cursor(hwnd, p);
         return true;
+    case PICKER_MOVED:
     case WM_TIMER:
-        if (wp != PICKER_TIMER) return true;
+        if (msg == PICKER_MOVED) {
+            InterlockedExchange(&p->input.motion_pending, 0);
+            if (GetTickCount64()-p->updated < 8) return true;
+        } else if (wp != PICKER_TIMER) return true;
+        picker_sync_position(hwnd, s);
+        if (s->closing) return true;
         if (p->level && !s->pressed && p->grid.right-p->grid.left != p->target_side) {
             picker_animate(hwnd, s);
         } else if ((!p->level && !s->pressed) ||
@@ -381,9 +404,14 @@ static bool picker_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARA
         return true;
     case WM_MOUSEMOVE:
         picker_motion(hwnd, s, at, wp);
+        if (!s->closing && GetTickCount64()-p->updated >= 8 && !picker_draw(hwnd, s, false))
+            picker_fail(hwnd, s);
         return true;
     case WM_MOUSEWHEEL:
         if (!s->pressed) {
+            POINT screen = {(short)LOWORD(lp), (short)HIWORD(lp)};
+            at = shot_point(s, (POINT){screen.x-s->x, screen.y-s->y});
+            picker_motion(hwnd, s, at, wp);
             p->wheel += GET_WHEEL_DELTA_WPARAM(wp);
             int steps = p->wheel / WHEEL_DELTA;
             p->wheel %= WHEEL_DELTA;
@@ -416,9 +444,6 @@ static bool picker_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARA
             else picker_pick(hwnd, s, (wp & MK_SHIFT) != 0);
         }
         return true;
-    case WM_CAPTURECHANGED:
-        shot_finish(hwnd, s, NULL);
-        return true;
     case WM_KEYUP:
     case WM_SYSKEYUP:
         if (wp == 'Z' && p->temporary) {
@@ -430,6 +455,7 @@ static bool picker_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARA
     case WM_SYSKEYDOWN: {
         if (wp == VK_ESCAPE || (msg == WM_SYSKEYDOWN && wp == VK_F4)) return false;
         if (s->pressed) return true;
+        picker_sync_position(hwnd, s);
         int dx = (wp == VK_RIGHT || wp == 'D') - (wp == VK_LEFT || wp == 'A');
         int dy = (wp == VK_DOWN || wp == 'S') - (wp == VK_UP || wp == 'W');
         bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
