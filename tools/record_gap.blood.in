@@ -11,7 +11,7 @@ fn render_gap(lang: UiLang, path: str) -> u8 needs { std.sys.Fs, ui.WindowHost, 
     let p = st.dialogs[0].panel.clone()
     let win = ui.Window.open(p.w, p.h, "Gap", .Dark, .Headless { scale: .Scale1x })
     if !win.is_open() { return 2u8 }
-    // Exercise the packaged D3D12 path and the same-size replacement. The
+    // Exercise the packaged renderer and the same-size replacement. The
     // CPU fallback would silently keep a second full-size staging buffer.
     let bg = SettingsBackdrop {}
     let px = win.pixel_size()

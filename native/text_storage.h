@@ -38,7 +38,7 @@ static void pp_reserve_text(UiText *t) {
 #endif
 }
 
-// Only the D3D12 output buffer is reserved virtual memory. Text measurement
+// Only the renderer output buffer is reserved virtual memory. Text measurement
 // and standalone callers supply their own already writable glyph arrays.
 void pp_bind_glyph_output(UiText *t, GlyphInst *output) {
     if (t) t->pp_output = output;

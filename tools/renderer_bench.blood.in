@@ -1,0 +1,107 @@
+namespace picarina
+
+// Build.ps1 fixes the headless surface at 125% for this entry point.
+priv fn print_latencies(mode: u64, values: view Vec<u64>) needs { std.sys.Stdio } {
+    let n = values.len()
+    let i: u64 = 0u64
+    while i < n {
+        let end = if i + 20u64 < n { i + 20u64 } else { n }
+        let line = "lat $mode"
+        let j = i
+        while j < end {
+            let v = values[j]
+            line = "$line $v"
+            j += 1u64
+        }
+        std.sys.Stdio.eprintln(line)
+        i = end
+    }
+}
+
+fn bench_settings(path: str) -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, ui.WindowHost, Win32Sys } {
+    let d_start = std.sys.Clock.now()
+    let st = AppState.new(default_config())
+    st.lang = .En
+    st.active_tab = .General
+    let win = ui.Window.open(900.0, 640.0, "Settings Bench", .Dark, .Headless { scale: .Scale1x })
+    if !win.is_open() { return 2u8 }
+    let .Some(regular) = find_bundled_font("GoogleSans-Regular.ttf") else { return 3u8 }
+    let .Some(medium) = find_bundled_font("GoogleSans-Medium.ttf") else { return 4u8 }
+    let .Some(strong) = find_bundled_font("GoogleSans-SemiBold.ttf") else { return 5u8 }
+    let .Some(bold) = find_bundled_font("GoogleSans-Bold.ttf") else { return 6u8 }
+    if !win.font(FACE_SANS_REGULAR, regular, 0u8) { return 7u8 }
+    if !win.font(FACE_SANS_MEDIUM, medium, 1u8) { return 7u8 }
+    if !win.font(FACE_SANS_SEMIBOLD, strong, 2u8) { return 7u8 }
+    if !win.font(FACE_SANS_BOLD, bold, 3u8) { return 7u8 }
+    if !win.font(FACE_KEYCAP, bold, 3u8) { return 7u8 }
+    let px = win.pixel_size()
+    if px.w != 1125u32 || px.h != 800u32 { return 12u8 }
+    let n = px.byte_len()
+
+    let bg = SettingsBackdrop {}
+    st.background_tex = upload_backdrop(mut bg, mut win, ui.ImageId.none(), px, 1.25, sidebar_width(900.0))
+    if st.background_tex.raw == 0u32 { return 13u8 }
+    st.icons.textures = upload_icon_sheet(mut win, false)
+    st.postcards_tex = upload_postcards(mut win)
+    let icon = win32_get_app_icon_rgba()
+    if icon.len() != 16384u64 { return 21u8 }
+    st.app_icon_tex = win.upload_image(icon.view_of(), 64u64, 64u64)
+    let scene = ui.Scene.open<Msg>(256u64, 900.0, 640.0)
+    scene.prefer(.Instant)
+    let first_frame = scene.step_host_with(st, mut win) { s, mut v => draw_settings_window(s, mut v) }
+    if win.present_offscreen(mut scene, first_frame, false) == 0u64 { return 15u8 }
+    let first_us = (std.sys.Clock.now() - d_start) / 1000u64
+    std.sys.Stdio.eprintln("first $first_us")
+    Win32Sys.sleep_ms(100u32)
+
+    // Mode 0: warmup (20 frames, 10 ms pace, full redraw)
+    // Mode 1: wave-only backdrop update (75 frames, 80 ms pace, cached UI reuse)
+    // Mode 2: full redraw at 100 Hz (600 frames, 10 ms pace, wave every 8 frames)
+    for mode in 0u64..3u64 {
+        let iterations = if mode == 0u64 { 20u64 } else if mode == 1u64 { 75u64 } else { 600u64 }
+        let step = if mode == 1u64 { 80_000_000u64 } else { 10_000_000u64 }
+        let phase_step = if mode == 1u64 { 1u64 } else { 8u64 }
+        let samples: Vec<u64> = Vec.with_capacity(iterations)
+        std.sys.Stdio.eprintln("start $mode")
+        let start = std.sys.Clock.now()
+        for i in 0u64..iterations {
+            let begin = std.sys.Clock.now()
+            if i % phase_step == 0u64 {
+                bg.phase_ms = (bg.phase_ms + 80u32) % 32000u32
+                st.background_tex = upload_backdrop(mut bg, mut win, st.background_tex, px, 1.25, sidebar_width(900.0))
+                if st.background_tex.raw == 0u32 { return 14u8 }
+            }
+            if mode == 1u64 {
+                if win.present_offscreen(mut scene, .Paint, false) == 0u64 { return 16u8 }
+            } else {
+                scene.invalidate()
+                let frame = scene.step_host_with(st, mut win) { s, mut v => draw_settings_window(s, mut v) }
+                if win.present_offscreen(mut scene, frame, false) == 0u64 { return 16u8 }
+            }
+            let now = std.sys.Clock.now()
+            let took = now - begin
+            if mode != 0u64 { samples.push(took / 1000u64) }
+            let next = start + step * (i + 1u64)
+            if next > now { Win32Sys.sleep_ms(((next - now) / 1_000_000u64).to_u32()) }
+        }
+        let elapsed_ms = (std.sys.Clock.now() - start) / 1_000_000u64
+        std.sys.Stdio.eprintln("done $mode $elapsed_ms")
+        Win32Sys.sleep_ms(120u32)
+        if mode != 0u64 { print_latencies(mode, samples) }
+    }
+
+    let pixels = alloc_zero_bytes(n)
+    let got = win.read_pixels(mut pixels.slice_mut(0u64, n))
+    scene.close()
+    win.close()
+    if got != n { return 17u8 }
+    try { std.sys.Fs.write(path, pixels)? } catch { _ => return 18u8 }
+    0u8
+}
+
+namespace gaplab
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, picarina.Win32Sys } {
+        picarina.bench_settings("frame.raw")
+    }
+}

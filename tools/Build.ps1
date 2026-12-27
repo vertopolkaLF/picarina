@@ -1,7 +1,19 @@
-# Tune the locked Blood UI D3D12 and DirectWrite hosts in a private workspace.
-param([string]$Output = "dist\picarina.exe", [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater, [switch]$RecordGapTest, [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab)
-if ($RecordGapTest -and ($TextTests -or $Lab -or $ViewerTests -or $SyntheticCapture -or $CodecCheck -or !$PSBoundParameters.ContainsKey('Output'))) {
-    throw 'RecordGapTest requires its own explicit test output path and no other test mode'
+# Build the locked Blood UI renderer and DirectWrite host in a private workspace.
+param(
+    [string]$Output = "dist\picarina.exe",
+    [switch]$ViewerTests, [switch]$SyntheticCapture, [switch]$CodecCheck, [switch]$SkipUpdater,
+    [switch]$RecordGapTest, [switch]$TextTests, [ValidateSet('uilab','fontlab')][string]$Lab,
+    [ValidateSet('D3D12','D3D11')][string]$Renderer = 'D3D12',
+    [switch]$RendererSmoke, [switch]$DebugLayer, [switch]$RendererBench
+)
+$offscreen = $RecordGapTest -or $RendererBench
+if (($offscreen -or $RendererSmoke) -and ($TextTests -or $Lab -or $ViewerTests -or $SyntheticCapture -or $CodecCheck)) {
+    throw 'Select just one renderer test mode'
+}
+if ($RendererSmoke -and $offscreen) { throw 'RendererSmoke is a standalone test mode' }
+if ($DebugLayer -and !$RendererSmoke) { throw 'DebugLayer is only available for RendererSmoke' }
+if ($offscreen -and (($RecordGapTest -and $RendererBench) -or !$PSBoundParameters.ContainsKey('Output'))) {
+    throw 'RecordGapTest and RendererBench require separate explicit test output paths'
 }
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -33,6 +45,7 @@ try {
     [void][IO.Directory]::CreateDirectory("$work\app")
     Copy-Item src,native "$work\app" -Recurse
     if ($RecordGapTest) { Copy-Item "$PSScriptRoot\record_gap.blood.in" "$work\app\src\gap.blood" }
+    if ($RendererBench) { Copy-Item "$PSScriptRoot\renderer_bench.blood.in" "$work\app\src\gap.blood" }
     $app = [IO.File]::ReadAllText("$root\package.blood").Replace(', source: .Blood','')
     $app = $app.Replace(', allow_callbacks: ["blood_ui_live_relayout_cb"]','')
     $app = Replace-HostFragment $app '"-std=c23"' '"-std=c23", "-DPP_DIRECT_WAVE", "-DPP_CHROME_ATLAS"'
@@ -142,7 +155,15 @@ static DWRITE_FONT_WEIGHT map_weight('
     $pkg = Replace-HostFragment $pkg '"-DCOBJMACROS"' '"-DCOBJMACROS", "-O3"'
     [IO.File]::WriteAllText("$ui\package.blood",$pkg,$utf8)
 
-    & "$root\native\UiD3D12.ps1" -Work $work
+    if ($Renderer -eq 'D3D11') {
+        & "$root\native\UiD3D11.ps1" -Work $work
+    } else {
+        & "$root\native\UiD3D12.ps1" -Work $work
+    }
+    if ($RendererSmoke) {
+        & "$root\tools\RendererSmoke.ps1" -Work $work -Renderer $Renderer -DebugLayer:$DebugLayer
+        return
+    }
 
     # Wake a sleeping settings window on the tray's existing command event.
     # Windows messages and the GPU frame-latency handle keep their own wakeups.
@@ -182,13 +203,13 @@ typedef struct WinShell {'
     $mainPath = "$work\app\src\main.blood"
     $mainSource = Replace-HostFragment ([IO.File]::ReadAllText($mainPath)) 'const SESSION_WAKE: bool = false' 'const SESSION_WAKE: bool = true'
     [IO.File]::WriteAllText($mainPath,$mainSource,$utf8)
-    if ($RecordGapTest) {
+    if ($offscreen) {
         # Blood exposes only 1x/2x for headless surfaces. Use the Windows 120 DPI scale.
         $shell = Replace-HostFragment $shell 's->scale = (kind & UI_WINDOW_SCALE_1X) != 0uLL ? 1.0f : 2.0f;' 's->scale = 1.25f;'
     }
     [IO.File]::WriteAllText("$ui\win\shell_win.c",$shell,$utf8)
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$RecordGapTest -and !$Lab) {
+    if (!$ViewerTests -and !$SyntheticCapture -and !$CodecCheck -and !$offscreen -and !$Lab) {
         & "$PSScriptRoot\Codecs.ps1" -Destination (Split-Path -Parent $target)
         if (!$SkipUpdater) {
             & "$PSScriptRoot\Updater.ps1" -Destination (Split-Path -Parent $target)
@@ -196,12 +217,12 @@ typedef struct WinShell {'
     }
     Push-Location $work
     try {
-        $entry = if ($RecordGapTest) { 'gaplab.main' } elseif ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
+        $entry = if ($offscreen) { 'gaplab.main' } elseif ($Lab) { "$Lab.main" } elseif ($CodecCheck) { 'codeccheck.main' } else { 'picarina.main' }
         # A tray with an area shortcut primes its renderer at startup.
         # Other paths only resolve UI and codec DLLs when first needed.
         $priorLink = $env:LINK
         try {
-            $env:LINK = "$priorLink /defaultlib:delayimp.lib /delayload:d3d12.dll /delayload:dxgi.dll /delayload:DWrite.dll /delayload:dcomp.dll /delayload:WindowsCodecs.dll /delayload:COMDLG32.dll /delayload:COMCTL32.dll /delayload:CRYPT32.dll /delayload:dwmapi.dll"
+            $env:LINK = "$priorLink /defaultlib:delayimp.lib /delayload:$($Renderer.ToLowerInvariant()).dll /delayload:dxgi.dll /delayload:DWrite.dll /delayload:dcomp.dll /delayload:WindowsCodecs.dll /delayload:COMDLG32.dll /delayload:COMCTL32.dll /delayload:CRYPT32.dll /delayload:dwmapi.dll"
             blood build $entry --release -o $target
             if ($LASTEXITCODE) { throw 'Blood build failed' }
         } finally { $env:LINK = $priorLink }
