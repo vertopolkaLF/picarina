@@ -50,7 +50,7 @@ Drag without zoom to average an area. **Shift+click** samples contrasting text n
 
 ## Capture and editing tools
 
-Open **Settings** and choose **Viewer**, **Capture** or **Converter**. Switches and menus apply immediately. Press **Enter** or leave an input to save its value. Automatic element detection is off by default under **Capture** / **General**.
+Open **Settings** and choose **Viewer**, **Capture**, **Recording** or **Converter**. Switches and menus apply immediately. Press **Enter** or leave an input to save its value. Automatic element detection is off by default under **Capture** / **General**.
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
@@ -70,7 +70,9 @@ In the main window, choose **Capture** (Ctrl+4). The tray command **Capture** > 
 
 Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Local image history is opt-in. Editable history, projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
-**Record screen** sits at the top level of the tray menu next to capture. It records a selected area or window to MP4 using the built-in `clot-win` recorder compiled into `picarina_codecs.dll`, with no FFmpeg or standalone `clot.exe` required. Region selection and the countdown stay the same, pause works without stitching segments, running the command again finishes the recording, and closing the bar cancels it. Window mode uses Windows Graphics Capture and never falls back to desktop capture. Settings under **Capture** > **Recording** include the audio source (`none`, `system`, `mic`, `both`), microphone selection, native resolution (default) or a 1080p or 4K limit, H.264 or HEVC, click zoom and click highlights. System audio captures the entire audio device, and HEVC depends on an available encoder.
+**Record screen** sits at the top level of the tray menu next to capture. It records a selected area or window to MP4 using the built-in `clot-win` recorder compiled into `picarina_codecs.dll`, with no FFmpeg or standalone `clot.exe` required. Region selection and the countdown stay the same, pause works without stitching segments, running the command again finishes the recording, and closing the bar cancels it. Window mode uses Windows Graphics Capture and never falls back to desktop capture. Open **Recording** (Ctrl+5) in Settings. The **General** section includes the audio source (`none`, `system`, `mic`, `both`), microphone selection, native resolution (default) or a 1080p or 4K limit, H.264 or HEVC, click zoom and click highlights. System audio captures the entire audio device, and HEVC depends on an available encoder.
+
+Under **Recording** > **Mouse highlight**, choose which clicks to highlight and adjust the halo, colors and duration. The tray command and global shortcut also work outside a recording.
 
 Choose **Extras** > **Image utilities** for image contact sheets. Choose **Video and GIF** directly from the tray menu for **Record GIF**, video conversion, trimming and video thumbnails. GIF recording, video conversion, trimming and video thumbnails still require a local FFmpeg installation.
 
@@ -145,7 +147,7 @@ The switches apply to the current Windows user. Previews work with Picarina clos
 ## Convert existing files
 
 - **In File Explorer**, right-click an image and choose **Convert with Picarina**. On Windows 11, you may need to select **Show more options** first.
-- **For a batch**, open **Converter** (Ctrl+5) or drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
+- **For a batch**, open **Converter** (Ctrl+6) or drag files into Picarina, choose a format, and click **Convert**. Picarina saves copies next to the originals and adds a suffix if a name is taken.
 - **For repeated exports**, save your settings as a preset.
 
 Picarina reads and writes PNG, JPEG, WebP, BMP, GIF, ICO, AVIF, TIFF, and JPEG XL. It can also convert SVG files to raster images. All image processing runs locally.

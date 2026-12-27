@@ -1382,12 +1382,12 @@ fn sync_window_assets(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -> 
         }
         dirty = true
     }
-    if settings && (state.duration_editor.focused || state.search_editor.focused || state.active_tab == .Convert || state.active_tab == .Capture || state.preset_editor_open) {
+    if settings && (state.duration_editor.focused || state.search_editor.focused || state.active_tab == .Convert || uses_capture_options(state.active_tab) || state.preset_editor_open) {
         let _ = r.with_window(.Settings) { mut win =>
             let host = win.host_handle()
             if state.search_editor.focused { shape_input(mut state.search_editor.text, host) }
             if state.duration_editor.focused { shape_input(mut state.duration_editor.text, host) }
-            if state.active_tab == .Capture {
+            if uses_capture_options(state.active_tab) {
                 for i in 0u64..state.capture_options.editors.len() {
                     shape_input(mut state.capture_options.editors[i].text, host)
                 }

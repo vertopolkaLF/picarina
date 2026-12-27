@@ -4937,9 +4937,9 @@ pub fn tr_media_ffmpeg_processing_title(lang: UiLang) -> str {
 
 pub fn tr_media_ffmpeg_required(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Для записи и инструментов видео требуется FFmpeg. Выберите ffmpeg.exe в настройках захвата в разделе «Запись»."
+        return "Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках."
     }
-    "FFmpeg is required for recording and video tools. Select ffmpeg.exe in Capture settings under Recording."
+    "GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings."
 }
 
 pub fn tr_media_ffmpeg_save_with_extension(lang: UiLang, p_ext: str) -> str {
@@ -8165,9 +8165,9 @@ pub fn tr_settings_search_background_chooser(lang: UiLang) -> str {
 
 pub fn tr_settings_search_capture(lang: UiLang) -> str {
     if lang == .Ru {
-        return "захват скриншоты снимки съёмка сценарии редактор история после захвата запись ocr текст настройки"
+        return "захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки"
     }
-    "capture screenshots workflow editor history after capture recording ocr settings"
+    "capture screenshots workflow editor history after capture ocr settings"
 }
 
 pub fn tr_settings_search_card_duration(lang: UiLang) -> str {
@@ -8245,6 +8245,13 @@ pub fn tr_settings_search_preview_pane(lang: UiLang) -> str {
         return "проводник область просмотра предпросмотр svg jxl jpeg xl alt p"
     }
     "file explorer preview pane svg jxl jpeg xl alt p"
+}
+
+pub fn tr_settings_search_recording(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "запись экрана видео mp4 gif звук микрофон подсветка мыши курсора клики"
+    }
+    "screen recording video mp4 gif audio microphone mouse highlight pointer clicks"
 }
 
 pub fn tr_settings_search_reset(lang: UiLang) -> str {

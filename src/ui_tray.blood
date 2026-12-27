@@ -1200,7 +1200,7 @@ priv fn sample_studio_menu_payload(tray: bool, extras: str) -> str {
     out = "${out}T\tImages\t24\tPin clipboard\n"
     out = "${out}T\tWorkflows\t55\t1. Review\nT\tWorkflows\t1045\t45. Фото & Art\n"
     if !tray { out = "${out}T\tVideo and GIF\t11\tRecord screen\n" }
-    out = "${out}T\tVideo and GIF\t12\tRecord GIF\nT\tVideo and GIF\t41\tPlay video...\n"
+    out = "${out}T\tVideo and GIF\t12\tRecord GIF\nT\tVideo and GIF\t40\tVideo thumbnails...\n"
     out = "${out}T\tImage utilities\t69\tImage contact sheet...\n"
     out = "${out}T\tText and data\t45\tCheck file hashes...\n"
     out = "${out}T\tSystem\t52\tNetwork monitor\n"
@@ -1539,7 +1539,8 @@ test "native studio menu data covers every Studio task with zero duplicates" {
         assert pick_ids.contains(1u32) && pick_ids.contains(11u32) && pick_ids.contains(16u32) && pick_ids.contains(20u32) && pick_ids.contains(22u32) && pick_ids.contains(54u32)
         // Record GIF and Extras tasks remain present in both modes.
         assert tray_ids.contains(12u32) && pick_ids.contains(12u32)
-        assert tray_ids.contains(41u32) && tray_ids.contains(69u32) && tray_ids.contains(45u32) && tray_ids.contains(52u32)
+        assert !tray_ids.contains(41u32) && !pick_ids.contains(41u32)
+        assert tray_ids.contains(40u32) && tray_ids.contains(69u32) && tray_ids.contains(45u32) && tray_ids.contains(52u32)
         // Building the full Blood UI menu tree from live native data succeeds in both modes,
         // with task 11 only on the tray root and never duplicated inside submenus.
         let st = AppState.new(default_config())

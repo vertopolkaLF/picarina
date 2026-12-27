@@ -4935,9 +4935,9 @@ pub fn tr_media_ffmpeg_processing_title(lang: UiLang) -> &'static str {
 
 pub fn tr_media_ffmpeg_required(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Для записи и инструментов видео требуется FFmpeg. Выберите ffmpeg.exe в настройках захвата в разделе «Запись».";
+        return "Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках.";
     }
-    return "FFmpeg is required for recording and video tools. Select ffmpeg.exe in Capture settings under Recording.";
+    return "GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings.";
 }
 
 pub fn tr_media_ffmpeg_save_with_extension(lang: UiLang, p_ext: &str) -> String {
@@ -8163,9 +8163,9 @@ pub fn tr_settings_search_background_chooser(lang: UiLang) -> &'static str {
 
 pub fn tr_settings_search_capture(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "захват скриншоты снимки съёмка сценарии редактор история после захвата запись ocr текст настройки";
+        return "захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки";
     }
-    return "capture screenshots workflow editor history after capture recording ocr settings";
+    return "capture screenshots workflow editor history after capture ocr settings";
 }
 
 pub fn tr_settings_search_card_duration(lang: UiLang) -> &'static str {
@@ -8243,6 +8243,13 @@ pub fn tr_settings_search_preview_pane(lang: UiLang) -> &'static str {
         return "проводник область просмотра предпросмотр svg jxl jpeg xl alt p";
     }
     return "file explorer preview pane svg jxl jpeg xl alt p";
+}
+
+pub fn tr_settings_search_recording(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "запись экрана видео mp4 gif звук микрофон подсветка мыши курсора клики";
+    }
+    return "screen recording video mp4 gif audio microphone mouse highlight pointer clicks";
 }
 
 pub fn tr_settings_search_reset(lang: UiLang) -> &'static str {

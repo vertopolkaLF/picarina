@@ -138,6 +138,7 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
     let body = settings_content_body_id()
     for tab in settings_nav_order() {
         let tags = if tab == .Capture { "${tr_settings_search_capture(.En)} ${tr_settings_search_capture(.Ru)}" }
+            else if tab == .Recording { "${tr_settings_search_recording(.En)} ${tr_settings_search_recording(.Ru)}" }
             else if tab == .Convert { tr_settings_converter_empty_formats(lang) } else { "" }
         add_search(mut s, lang, tab, ui.Id.none(), tab_label(lang, tab), tags)
     }
@@ -224,19 +225,22 @@ fn build_settings_search(state: view AppState) -> SettingsSearch {
         add_search(mut s, lang, .Hotkeys, body.child("ideas").child("presets").child("preset_$i"), title, hint)
     }
 
-    let pages = capture_pages()
-    for page in 0u64..pages.len() {
-        let section = capture_label(lang, pages[page])
-        let names = "${pages[page]} ${capture_label(.Ru, pages[page])}"
-        add_search(mut s, lang, .Capture, ui.Id.none(), section, names, .Some(page))
-        let fields = capture_fields(page)
-        let start = 0u64
-        for i in 0u64..fields.len() {
-            let f = fields[i]
-            if f.group != fields[start].group { start = i }
-            let row = body.child("section_${page}_$start").child("options").child(f.key)
-            let tags = "${f.label} ${capture_label(.Ru, f.label)} ${f.group} ${capture_label(.Ru, f.group)} $names"
-            add_search(mut s, lang, .Capture, row, capture_label(lang, f.label), tags, .Some(page), "${tab_label(lang, .Capture)} / $section")
+    let capture_tabs: Vec<SettingsTab> = [.Capture, .Recording]
+    for tab in capture_tabs {
+        for entry in capture_pages(tab) {
+            let page = entry.id
+            let section = capture_label(lang, entry.title)
+            let names = "${entry.title} ${capture_label(.Ru, entry.title)}"
+            add_search(mut s, lang, tab, ui.Id.none(), section, names, .Some(page))
+            let fields = capture_fields(page)
+            let start = 0u64
+            for i in 0u64..fields.len() {
+                let f = fields[i]
+                if f.group != fields[start].group { start = i }
+                let row = body.child("section_${page}_$start").child("options").child(f.key)
+                let tags = "${f.label} ${capture_label(.Ru, f.label)} ${f.group} ${capture_label(.Ru, f.group)} $names"
+                add_search(mut s, lang, tab, row, capture_label(lang, f.label), tags, .Some(page), "${tab_label(lang, tab)} / $section")
+            }
         }
     }
     index_converter(mut s, state)

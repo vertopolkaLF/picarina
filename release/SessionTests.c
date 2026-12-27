@@ -138,6 +138,7 @@ static int test_capture_menu(void) {
     CHECK(!wcscmp(studio_tasks[11].group, L"Video and GIF"));
     CHECK(!wcscmp(studio_tasks[12].key, L"gif"));
     CHECK(!wcscmp(studio_tasks[12].group, L"Video and GIF"));
+    CHECK(!wcscmp(studio_tasks[41].key, L"play"));
     for (unsigned tray = 0; tray <= 1; ++tray) {
         // Exercise the exact UTF-8 menu payload the Blood renderer consumes.
         uint8_t data[32768];
@@ -165,9 +166,9 @@ static int test_capture_menu(void) {
         CHECK(seen_record_in_video == (tray == 0));
         CHECK(seen_gif_in_video);
         for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
-            bool native = task == 60 || task == 61;
+            bool hidden = task == 41 || task == 60 || task == 61;
             bool on_root = task == 1 || task == 11 || task == 16 || task == 20 || task == 22 || task == 54;
-            CHECK(counts[task] == (unsigned)(!native && !(tray && on_root)));
+            CHECK(counts[task] == (unsigned)(!hidden && !(tray && on_root)));
         }
     }
     return 0;

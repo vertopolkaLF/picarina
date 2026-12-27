@@ -7,7 +7,8 @@ priv fn search_destination_id(v: view ui.View<Msg>, target: SearchTarget) -> ui.
         let rail = layout.child("sheet").child("capture_pages").child("sections")
         let track = rail.child("viewport").child("offset").child("track")
         let parent = if v.decl.find(track) is .Some(_) { track } else { rail }
-        return parent.child("choices").child("opt_$page")
+        let index = capture_page_index(capture_pages(target.tab), page)
+        return parent.child("choices").child("opt_$index")
     }
     settings_nav_row_id(layout, target.tab)
 }

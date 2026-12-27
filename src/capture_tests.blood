@@ -26,7 +26,7 @@ fn capture_fixture() -> CaptureOptions {
     move c
 }
 
-test "Capture renders all seven native pages in the main sheet at minimum size" {
+test "Capture and Recording render all seven native pages in the main sheet at minimum size" {
     let st = AppState.new(default_config())
     st.active_tab = .Capture
     st.capture_options = capture_fixture()
@@ -36,6 +36,7 @@ test "Capture renders all seven native pages in the main sheet at minimum size" 
     for pass in 0u64..14u64 {
         st.lang = if pass < 7u64 { .En } else { .Ru }
         let page = pass % 7u64
+        st.active_tab = if page == POINTER_PAGE || page == RECORDING_PAGE { .Recording } else { .Capture }
         capture_page(mut st.capture_options, page)
         scene.invalidate()
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
@@ -48,6 +49,35 @@ test "Capture renders all seven native pages in the main sheet at minimum size" 
         let (_, buttons) = settings_drag_regions(scene, 1.0)
         assert buttons.len() == 12u64
     }
+}
+
+test "Recording has its own pointer settings and remembers them independently of Capture" {
+    let st = AppState.new(default_config())
+    st.lang = .Ru
+    st.capture_options = capture_fixture()
+    let cmds = ui.Cmds.new<Msg>()
+    update_app(mut st, .SelectTab { tab: .Capture }, mut cmds)
+    update_app(mut st, .CaptureOption { action: .Page { page: 2u64 } }, mut cmds)
+    update_app(mut st, .SelectTab { tab: .Recording }, mut cmds)
+    assert st.capture_options.page == RECORDING_PAGE && st.capture_options.fields[0].key == "PreRoll"
+    let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
+    scene.prefer(.Instant)
+    settings_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
+    let rail = ui.key("settings_root").child("layout").child("sheet").child("capture_pages").child("sections").child("choices")
+    assert scene.rect_of(rail.child("opt_2")) is .None
+    let .Some(pointer) = scene.rect_of(rail.child("opt_1")) else { assert false; return }
+    let x = pointer.x + pointer.w * 0.5
+    let y = pointer.y + pointer.h * 0.5
+    settings_input(mut scene, mut st, .Down { x, y })
+    settings_input(mut scene, mut st, .Up { x, y })
+    assert st.capture_options.page == POINTER_PAGE && st.capture_options.fields[0].key == "Pointer.Halo"
+    update_app(mut st, .CaptureOption { action: .Edit { index: 0u64 } }, mut cmds)
+    update_app(mut st, .SelectTab { tab: .Capture }, mut cmds)
+    assert st.capture_options.page == 2u64 && st.capture_options.fields[0].key == "Name"
+    update_app(mut st, .SelectTab { tab: .Recording }, mut cmds)
+    assert st.capture_options.page == POINTER_PAGE && capture_value(st.capture_options, "Pointer.Halo") == "true"
+    assert st.capture_options.pending_write
+    scene.close()
 }
 
 test "Capture hover lights only the pointed tab and leaves the selection in place" {
@@ -85,7 +115,7 @@ test "Capture tab light retargets mid-flight without moving the labels" {
     let labels = rail.child("choices")
     settings_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
     let .Some(first) = scene.rect_of(light) else { assert false; return }
-    let .Some(last) = scene.rect_of(labels.child("opt_6")) else { assert false; return }
+    let .Some(last) = scene.rect_of(labels.child("opt_4")) else { assert false; return }
     let .Some(next) = scene.rect_of(labels.child("opt_1")) else { assert false; return }
     let y = last.y + last.h * 0.5
     let x = last.x + last.w * 0.5
@@ -93,7 +123,7 @@ test "Capture tab light retargets mid-flight without moving the labels" {
     settings_input(mut scene, mut st, .Up { x, y })
     settings_input(mut scene, mut st, .Tick { now_ns: 61_000_000u64 })
     let .Some(moving) = scene.rect_of(light) else { assert false; return }
-    assert st.capture_options.page == 6u64 && moving.x > first.x && moving.x < last.x
+    assert st.capture_options.page == 4u64 && moving.x > first.x && moving.x < last.x
     let back = next.x + next.w * 0.5
     settings_input(mut scene, mut st, .Down { x: back, y })
     settings_input(mut scene, mut st, .Up { x: back, y })
@@ -122,7 +152,7 @@ test "Capture controls save immediately and inputs only commit on Enter or blur"
     for field in st.capture_options.fields {
         assert field.key != "Delay" && field.key != "Links"
     }
-    capture_page(mut st.capture_options, 6u64)
+    update_app(mut st, .SelectTab { tab: .Recording }, mut cmds)
     let scene = ui.Scene.open<Msg>(4096u64, 900.0, 640.0)
     let sh = ui.FakeShell {}
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
@@ -155,7 +185,7 @@ test "Capture controls save immediately and inputs only commit on Enter or blur"
     settings_input(mut scene, mut st, .Commit { text: "20" })
     update_app(mut st, .SelectTab { tab: .Viewer }, mut cmds)
     assert capture_value(st.capture_options, "PreRoll") == "20" && st.capture_options.pending_write
-    update_app(mut st, .SelectTab { tab: .Capture }, mut cmds)
+    update_app(mut st, .SelectTab { tab: .Recording }, mut cmds)
     st.capture_options.pending_write = false
     settings_input(mut scene, mut st, .Focus { id })
     settings_input(mut scene, mut st, .Key { key: .Char { ch: 97u32 }, mods: ui.Mods { cmd: true } })

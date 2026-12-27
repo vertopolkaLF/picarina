@@ -82,12 +82,10 @@ fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
     let pad = content_padding(v.width())
     let inset = ui.Insets { left: pad, right: pad, top: 16.0, bottom: 0.0, specified: true }
     v.col("capture_pages", ui.Box { w: .Fill, h: .Hug, pad: inset }) { mut v =>
-        let raw_pages = if settings_group_width(v.width()) < 630.0 {
-            let short: Vec<str> = ["General", "After capture", "Workflows", "Editor & pins", "Scroll", "Pointer", "Record"]
-            move short
-        } else { capture_pages() }
+        let pages = capture_pages(state.active_tab, settings_group_width(v.width()) < 630.0)
         let labels: Vec<str> = []
-        for page in raw_pages { labels.push(capture_label(state.lang, page)) }
+        let selected = capture_page_index(pages, c.page)
+        for entry in pages { labels.push(capture_label(state.lang, entry.title)) }
         let rail = FormatRail {
             owner: .Capture
             width: settings_group_width(v.width())
@@ -95,8 +93,8 @@ fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
             left: IconAtlas.get(state.icons, .ChevronLeft, .Secondary)
             right: IconAtlas.get(state.icons, .ChevronRight, .Secondary)
         }
-        draw_format_selector(mut v, "sections", rail, labels.view_of(), c.page, false) { page =>
-            .CaptureOption { action: .Page { page } }
+        draw_format_selector(mut v, "sections", rail, labels.view_of(), selected, false) { index =>
+            .CaptureOption { action: .Page { page: pages[index].id } }
         }
     }
 }

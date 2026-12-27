@@ -27,8 +27,41 @@ fn capture_field(group: str, key: str, label: str, kind: CaptureControl, low: i3
     CaptureField { group: group.clone(), key: key.clone(), label: label.clone(), kind, low, high }
 }
 
-fn capture_pages() -> Vec<str> {
-    ["General", "After capture", "Workflows", "Editor and pins", "Scrolling", "Mouse highlight", "Recording"]
+const POINTER_PAGE: u64 = 5u64
+const RECORDING_PAGE: u64 = 6u64
+
+fn uses_capture_options(tab: SettingsTab) -> bool {
+    tab == .Capture || tab == .Recording
+}
+
+// Page IDs address the shared field model and search anchors, independently
+// of each tab's visible order.
+struct CapturePage {
+    id: u64
+    title: str
+}
+
+fn capture_pages(tab: SettingsTab, compact: bool = false) -> Vec<CapturePage> {
+    if tab == .Recording {
+        return [
+            CapturePage { id: RECORDING_PAGE, title: "General" },
+            CapturePage { id: POINTER_PAGE, title: "Mouse highlight" },
+        ]
+    }
+    [
+        CapturePage { id: 0u64, title: "General" },
+        CapturePage { id: 1u64, title: "After capture" },
+        CapturePage { id: 2u64, title: "Workflows" },
+        CapturePage { id: 3u64, title: if compact { "Editor & pins" } else { "Editor and pins" } },
+        CapturePage { id: 4u64, title: if compact { "Scroll" } else { "Scrolling" } },
+    ]
+}
+
+fn capture_page_index(pages: view Vec<CapturePage>, page: u64) -> u64 {
+    for i in 0u64..pages.len() {
+        if pages[i].id == page { return i }
+    }
+    0u64
 }
 
 // After capture edits the default workflow. Named workflows add their own

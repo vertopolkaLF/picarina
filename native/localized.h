@@ -5123,9 +5123,9 @@ static inline const wchar_t * tr_media_ffmpeg_processing_title(PpLang lang) {
 
 static inline const wchar_t * tr_media_ffmpeg_required(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Для записи и инструментов видео требуется FFmpeg. Выберите ffmpeg.exe в настройках захвата в разделе «Запись».";
+        return L"Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках.";
     }
-    return L"FFmpeg is required for recording and video tools. Select ffmpeg.exe in Capture settings under Recording.";
+    return L"GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings.";
 }
 
 static inline int tr_media_ffmpeg_save_with_extension(PpLang lang, const wchar_t *p_ext, wchar_t *out, size_t cap) {
@@ -8641,9 +8641,9 @@ static inline const wchar_t * tr_settings_search_background_chooser(PpLang lang)
 
 static inline const wchar_t * tr_settings_search_capture(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"захват скриншоты снимки съёмка сценарии редактор история после захвата запись ocr текст настройки";
+        return L"захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки";
     }
-    return L"capture screenshots workflow editor history after capture recording ocr settings";
+    return L"capture screenshots workflow editor history after capture ocr settings";
 }
 
 static inline const wchar_t * tr_settings_search_card_duration(PpLang lang) {
@@ -8721,6 +8721,13 @@ static inline const wchar_t * tr_settings_search_preview_pane(PpLang lang) {
         return L"проводник область просмотра предпросмотр svg jxl jpeg xl alt p";
     }
     return L"file explorer preview pane svg jxl jpeg xl alt p";
+}
+
+static inline const wchar_t * tr_settings_search_recording(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"запись экрана видео mp4 gif звук микрофон подсветка мыши курсора клики";
+    }
+    return L"screen recording video mp4 gif audio microphone mouse highlight pointer clicks";
 }
 
 static inline const wchar_t * tr_settings_search_reset(PpLang lang) {

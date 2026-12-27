@@ -196,8 +196,8 @@
     "ru": "Обработка видео"
   },
   "media.ffmpeg.required": {
-    "en": "FFmpeg is required for recording and video tools. Select ffmpeg.exe in Capture settings under Recording.",
-    "ru": "Для записи и инструментов видео требуется FFmpeg. Выберите ffmpeg.exe в настройках захвата в разделе «Запись»."
+    "en": "GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings.",
+    "ru": "Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках."
   },
   "media.ffmpeg.save_with_extension": {
     "en": "Save this output with a .{ext} extension.",

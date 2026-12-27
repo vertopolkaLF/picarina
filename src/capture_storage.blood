@@ -86,8 +86,10 @@ fn sync_capture_options(mut state: AppState) -> bool needs { Win32Sys } {
         }
         return dirty
     }
-    if state.active_tab != .Capture { return dirty }
+    if !uses_capture_options(state.active_tab) { return dirty }
     if !state.capture_options.ready {
+        // A restored session can open directly on Recording without a tab click.
+        select_capture_tab(mut state.capture_options, state.active_tab)
         if !state.capture_options.error.is_empty() { return dirty }
         load_capture_options(mut state.capture_options)
         if !state.capture_options.ready { return true }

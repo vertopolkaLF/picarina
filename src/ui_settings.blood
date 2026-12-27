@@ -6,6 +6,7 @@ fn tab_label(lang: UiLang, tab: SettingsTab) -> str {
         .Hotkeys => tr_settings_tabs_hotkeys(lang)
         .Viewer => tr_settings_tabs_viewer(lang)
         .Capture => tr_settings_tabs_capture(lang)
+        .Recording => tr_capture_group_recording(lang)
         .Convert => tr_settings_tabs_converter(lang)
         .Presets => tr_settings_tabs_presets(lang)
         .About => tr_settings_tabs_about(lang)
@@ -18,6 +19,7 @@ fn tab_icon(tab: SettingsTab) -> UiIcon {
         .Hotkeys => .Hotkeys
         .Viewer => .Desktop
         .Capture => .CaptureArea
+        .Recording => .Video
         .Convert => .Convert
         .Presets => .Sliders
         .About => .About
@@ -113,7 +115,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
             v.key(.Char { ch: 107u32 }, ctrl, .OpenSearch)
             if state.active_tab == .Presets && state.preset_editor_open {
                 v.key(.Escape, ui.Mods {}, .CancelPreset)
-            } else if state.active_tab == .Capture {
+            } else if uses_capture_options(state.active_tab) {
                 if state.capture_options.editing is .Some(index) && state.capture_options.fields[index].kind != .Number {
                     v.key(.Enter, ui.Mods {}, .CommitCaptureInput)
                 }
@@ -142,7 +144,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                 draw_sheet_header(state, mut v)
                 v.rect("hdr_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0x080A10u32, 0.55)) }) })
 
-                if state.active_tab == .Capture { draw_capture_pages(state, mut v) }
+                if uses_capture_options(state.active_tab) { draw_capture_pages(state, mut v) }
                 v.stack("content_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                     // A stack caps its Hug children at the viewport height. Measure in a column.
                     v.col("flow", ui.Box.fill()) { mut v =>
@@ -150,7 +152,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
                             match state.active_tab {
                                 .General => draw_tab_general(state, mut v)
                                 .Viewer => draw_tab_viewer(state, mut v)
-                                .Capture => draw_capture_options(state, mut v)
+                                .Capture | .Recording => draw_capture_options(state, mut v)
                                 .Hotkeys => draw_tab_hotkeys(state, mut v)
                                 .Presets => draw_tab_presets(state, mut v)
                                 .Convert => draw_tab_convert(state, mut v)
@@ -219,7 +221,7 @@ pub fn draw_settings_window(state: view AppState, mut v: ui.View<Msg>) {
 }
 
 fn settings_nav_order() -> Vec<SettingsTab> {
-    [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
+    [.General, .Hotkeys, .Viewer, .Capture, .Recording, .Convert, .Presets, .About]
 }
 
 fn settings_nav_row_id(layout: ui.Id, tab: SettingsTab) -> ui.Id {
@@ -489,7 +491,7 @@ priv fn draw_sheet_header(state: view AppState, mut v: ui.View<Msg>) {
                         draw_btn_primary(mut v, state.btn_fx, "new_preset", tr_settings_header_new_preset(lang), .OpenPreset { id: .None })
                     }
                 }
-                .Capture | .Viewer | .About => ()
+                .Capture | .Recording | .Viewer | .About => ()
             }
             if state.active_tab == .Hotkeys || state.active_tab == .Presets || state.active_tab == .Convert {
                 v.spacer("actions_gap", .Fixed { pt: 14.0 }, .Fixed { pt: 1.0 })
@@ -1227,7 +1229,7 @@ priv fn draw_tab_about(state: view AppState, mut v: ui.View<Msg>) {
         draw_grouped_card(mut v, "list") { mut v =>
             let shortcuts: Vec<(str, str, str)> = [
                 (tr_settings_search_hint(state.lang), "Ctrl", "K"),
-                (tr_settings_about_shortcuts_switch_tabs(state.lang), "Ctrl", "1–7"),
+                (tr_settings_about_shortcuts_switch_tabs(state.lang), "Ctrl", "1–8"),
                 (tr_settings_about_shortcuts_open_image(state.lang), "Ctrl", "O"),
                 (tr_settings_about_shortcuts_load_clipboard(state.lang), "Ctrl", "V"),
                 (tr_settings_about_shortcuts_rename_popup(state.lang), "", "F2"),

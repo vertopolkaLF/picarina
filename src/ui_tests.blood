@@ -409,11 +409,11 @@ test "converter accepts a dropped image and preserves it on a failed replacement
     }
 }
 
-test "settings window renders all seven tabs without errors" {
+test "settings window renders all eight tabs without errors" {
     let st = AppState.new(default_config())
     let sh = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(1024u64, 900.0, 640.0)
-    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Recording, .Convert, .Presets, .About]
     let rendered_tabs: u64 = 0u64
     for tab in tabs {
         st.active_tab = tab
@@ -422,7 +422,7 @@ test "settings window renders all seven tabs without errors" {
         }
         rendered_tabs += 1u64
     }
-    assert rendered_tabs == 7u64
+    assert rendered_tabs == 8u64
 }
 
 test "settings search and modals render cleanly" {
@@ -1516,7 +1516,7 @@ test "settings search opens from every tab, focuses input and navigates by keybo
         assert st.search.open && scene.focused() == search_input_id()
         let .Some(r) = scene.rect_of(palette) else { assert false; return }
         assert std.f32.abs(r.x * 2.0 + r.w - 740.0) < 1.0 && std.f32.abs(r.y * 2.0 + r.h - 520.0) < 1.0
-        assert st.search.results.len() == 7u64 && st.search.selected == 0u64
+        assert st.search.results.len() == 8u64 && st.search.selected == 0u64
         settings_input(mut scene, mut st, .Key { key: .Down })
         assert st.search.selected == 1u64
         settings_input(mut scene, mut st, .Key { key: .Up })
@@ -1610,7 +1610,7 @@ test "sidebar search reveals the standard button on hover without moving the tar
     }
 }
 
-test "settings search sidebar click selects a deep capture field and dismisses outside" {
+test "settings search sidebar click selects a deep recording field and dismisses outside" {
     let st = AppState.new(default_config())
     st.lang = .Ru
     st.active_tab = .Presets
@@ -1634,7 +1634,7 @@ test "settings search sidebar click selects a deep capture field and dismisses o
     let .Some(hit) = scene.rect_of(list.child("result_0")) else { assert false; return }
     settings_input(mut scene, mut st, .Down { x: hit.x + 50.0, y: hit.y + 20.0 })
     settings_input(mut scene, mut st, .Up { x: hit.x + 50.0, y: hit.y + 20.0 })
-    assert !st.search.open && st.active_tab == .Capture && st.capture_options.page == 6u64
+    assert !st.search.open && st.active_tab == .Recording && st.capture_options.page == RECORDING_PAGE
     let .Some(y) = search_scroll_offset(mut st.search, scene, 1_000_000_000u64) else { assert false; return }
     assert y > 0.0 && st.search.destination is .Some(_)
     assert search_scroll_offset(mut st.search, scene, 1_500_000_000u64) is .None
@@ -1643,6 +1643,13 @@ test "settings search sidebar click selects a deep capture field and dismisses o
     assert st.search.strength == 0.5
     assert tick_search_highlight(mut st.search, 3_000_000_000u64)
     assert st.search.destination is .None && st.search.until_ns == 0u64
+    settings_input(mut scene, mut st, .Activate { id: button })
+    settings_input(mut scene, mut st, .Commit { text: "Подсветка курсора" })
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.active_tab == .Recording && st.capture_options.page == POINTER_PAGE
+    let rail = root.child("layout").child("sheet").child("capture_pages").child("sections").child("choices")
+    let .Some(pointer) = scene.slab.v.decl.find(rail.child("opt_1")) else { assert false; return }
+    assert scene.slab.v.decl.style_of(pointer.to_u64()).border is .Some(_)
     scene.close()
 }
 
@@ -1686,9 +1693,12 @@ test "settings search destinations exist across all tabs and capture pages" {
     scene.prefer(.Instant)
     for tab in settings_nav_order() {
         st.active_tab = tab
-        let pages = if tab == .Capture { capture_pages().len() } else { 1u64 }
-        for page in 0u64..pages {
-            if tab == .Capture { capture_page(mut st.capture_options, page) }
+        let pages: Vec<u64> = []
+        if uses_capture_options(tab) {
+            for entry in capture_pages(tab) { pages.push(entry.id) }
+        } else { pages.push(0u64) }
+        for page in pages {
+            if uses_capture_options(tab) { capture_page(mut st.capture_options, page) }
             scene.invalidate()
             let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
             for item in search.items {
@@ -2200,7 +2210,7 @@ test "compact sidebar hides shortcut hints and Ctrl digits follow the click orde
     let scene = ui.Scene.open<Msg>(1024u64, 740.0, 520.0)
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
     let nav = ui.key("settings_root").child("layout").child("sidebar").child("nav")
-    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Convert, .Presets, .About]
+    let tabs: Vec<SettingsTab> = [.General, .Hotkeys, .Viewer, .Capture, .Recording, .Convert, .Presets, .About]
     for i in 0u64..tabs.len() {
         let id = nav.child("nav_$i")
         let .Some(tab) = scene.rect_of(id) else { assert false; return }

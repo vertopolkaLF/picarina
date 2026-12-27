@@ -109,6 +109,8 @@ pub struct CaptureOptions {
     ready: bool = false
     error: str = ""
     page: u64 = 0u64
+    capture_section: u64 = 0u64
+    recording_section: u64 = RECORDING_PAGE
     profile: u64 = 1u64
     fields: Vec<CaptureField> = []
     editors: Vec<InputEditor> = []
@@ -170,8 +172,17 @@ fn capture_set(mut c: CaptureOptions, index: u64, value: str) {
     if key == "Pattern" || key == "Format" { c.refresh_example = true }
 }
 
+fn select_capture_tab(mut c: CaptureOptions, tab: SettingsTab) {
+    if !uses_capture_options(tab) { return }
+    let page = if tab == .Recording { c.recording_section } else { c.capture_section }
+    if page != c.page { capture_page(mut c, page) }
+}
+
 fn capture_page(mut c: CaptureOptions, page: u64) {
+    if page == RECORDING_PAGE || page == POINTER_PAGE { c.recording_section = page }
+    else { c.capture_section = page }
     c.page = page
+    c.browse = .None
     c.fields = capture_fields(page)
     c.editors.clear()
     c.offset = .None

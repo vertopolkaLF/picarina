@@ -342,7 +342,7 @@ fn lab_view(id: WinId, s: AppState, mut v: ui.View<Msg>) {
                 v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 12.0, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
                     match s.active_tab {
                         .General => lab_buttons(s, mut v)
-                        .Capture => lab_controls(s, mut v)
+                        .Capture | .Recording => lab_controls(s, mut v)
                         .Hotkeys => lab_keys(s, mut v)
                         .Viewer => lab_patterns(s, mut v)
                         .Convert => lab_cards(s, mut v)

@@ -839,9 +839,13 @@
     "en": "background keyboard chooser picker focus format paste active app",
     "ru": "фон клавиатура выбор формат фокус вставка активное окно"
   },
+  "settings.search.recording": {
+    "en": "screen recording video mp4 gif audio microphone mouse highlight pointer clicks",
+    "ru": "запись экрана видео mp4 gif звук микрофон подсветка мыши курсора клики"
+  },
   "settings.search.capture": {
-    "en": "capture screenshots workflow editor history after capture recording ocr settings",
-    "ru": "захват скриншоты снимки съёмка сценарии редактор история после захвата запись ocr текст настройки"
+    "en": "capture screenshots workflow editor history after capture ocr settings",
+    "ru": "захват скриншоты снимки съёмка сценарии редактор история после захвата ocr текст настройки"
   },
   "settings.search.card_duration": {
     "en": "card duration time visibility seconds popup",
