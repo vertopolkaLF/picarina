@@ -1,4 +1,5 @@
-"""Build the real panel on a 120 DPI offscreen D3D12 surface and check glyph spacing."""
+"""Build the real panel on a 120 DPI offscreen surface and check glyph spacing."""
+import argparse
 from pathlib import Path
 import subprocess
 import tempfile
@@ -34,12 +35,16 @@ def measure(path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--renderer", choices=("D3D11", "D3D12"), default="D3D12")
+    args = parser.parse_args()
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dist, prefix="gap-") as folder:
         exe = Path(folder) / "gaplab.exe"
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                        "-File", "tools/Build.ps1", "-RecordGapTest", "-Output", str(exe)],
+                        "-File", "tools/Build.ps1", "-Renderer", args.renderer,
+                        "-RecordGapTest", "-Output", str(exe)],
                        cwd=ROOT, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
         subprocess.run([str(exe)], cwd=folder, check=True, timeout=30,
                        creationflags=subprocess.CREATE_NO_WINDOW)

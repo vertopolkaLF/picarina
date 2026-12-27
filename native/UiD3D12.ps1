@@ -12,7 +12,7 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     # Compile only the two shaders that differ from the pinned UI backend.
     Copy-Item native\d3d12_upload.h,native\d3d12_queue.h,native\d3d12_paint.h "$ui\win"
-    Copy-Item native\d3d12_chrome.h,native\blood_paint.h "$ui\win"
+    Copy-Item native\ui_chrome.h,native\blood_paint.h,native\ui_instances.h "$ui\win"
     Copy-Item native\background_upload.h,native\d3d12_wave.h "$ui\win"
     $dxc = Get-Command dxc.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
     if (!$dxc) {
@@ -33,20 +33,7 @@ try {
     $iconsPath = "$work\app\src\icons.blood"
     $icons = Replace-HostFragment ([IO.File]::ReadAllText($iconsPath)) 'const PACK_ICON_SHEET: bool = false' 'const PACK_ICON_SHEET: bool = true'
     if ($dxc) {
-        # Preserve the stock tint, premultiplication and clip code. Fetch the
-        # constant sRGB color once per icon sample instead of storing an entire
-        # additional 48x48 image for every tone.
-        $hlsl = [IO.File]::ReadAllText("$ui\win\shaders.hlsl")
-        $waveSample = [IO.File]::ReadAllText("$PSScriptRoot\wave_sample.hlsl")
-        $hlsl = Replace-HostFragment $hlsl 'float4 image_fs(ImageVOut inp)' ($waveSample + "`nfloat4 image_fs(ImageVOut inp)")
-        $sample = 'float4 c = image_tex.SampleLevel(image_samp, inp.uv, 0.0);'
-        $hlsl = Replace-HostFragment $hlsl $sample 'float4 c;
-    [branch] if ((image_flags & 2u) != 0u)
-        c = pp_sample_wave(inp.uv);
-    else
-        c = image_tex.SampleLevel(image_samp, inp.uv, 0.0);
-    if ((m.image & 0xf0000000u) == 0x50000000u)
-        c.rgb = image_tex.Load(int3((m.image >> 11u) & 511u, 255, 0)).rgb;'
+        $hlsl = & "$PSScriptRoot\UiImageShader.ps1" -UiWin "$ui\win"
         [IO.File]::WriteAllText("$ui\win\shaders.hlsl",$hlsl,$utf8)
         & $dxc -T ps_6_0 -E image_fs -O3 -Qstrip_debug -Qstrip_reflect -Vn pp_image_dxil -Fh "$ui\win\pp_image_dxil.h" "$ui\win\shaders.hlsl"
         if ($LASTEXITCODE) { throw 'UI image shader compilation failed' }
@@ -222,7 +209,7 @@ if (wave && !pp_draw_wave(mapped, aligned_pitch, w, h, wave)) {
     $gpu = Replace-HostFragment $gpu 'rb, fmt, &tex)' 'rb, fmt, NULL, NULL, &tex)'
     $gpu = Replace-HostFragment $gpu 'uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h) {' @'
 uint32_t pp_gpu_image(UiGpu *, uint32_t, const uint8_t *, uint64_t, uint32_t, uint32_t, const PpWave *);
-#include "d3d12_chrome.h"
+#include "ui_chrome.h"
 uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h) {
     return pp_gpu_image(g, image, rgba, len, w, h, NULL);
 }

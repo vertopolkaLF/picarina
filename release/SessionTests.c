@@ -574,8 +574,36 @@ static int test_record_frame(void) {
     return 0;
 }
 
+// A launcher can override the first SW_SHOW with SW_HIDE. Exercise the
+// existing-window path used by the tray, entirely on an inactive desktop.
+static int test_hidden_settings(void) {
+    HDESK original = GetThreadDesktop(GetCurrentThreadId());
+    wchar_t name[64];
+    swprintf(name, ARRAYSIZE(name), L"PicarinaOpenTest-%lu", GetCurrentProcessId());
+    HDESK isolated = CreateDesktopW(name, NULL, NULL, 0, GENERIC_ALL, NULL);
+    CHECK(original && isolated && SetThreadDesktop(isolated));
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"Settings test", WS_POPUP,
+                                0, 0, 64, 64, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(hwnd);
+    g_settings_hwnd = hwnd;
+    static const uint8_t title[] = "Picarina Settings";
+    ShowWindow(hwnd, SW_SHOW);
+    ShowWindow(hwnd, SW_HIDE);
+    CHECK(!IsWindowVisible(hwnd));
+    CHECK(pp_win_focus_window_by_title(title, sizeof(title) - 1) && IsWindowVisible(hwnd));
+    ShowWindow(hwnd, SW_MINIMIZE);
+    CHECK(IsIconic(hwnd));
+    CHECK(pp_win_focus_window_by_title(title, sizeof(title) - 1) && !IsIconic(hwnd));
+    g_settings_hwnd = NULL;
+    CHECK(DestroyWindow(hwnd));
+    CHECK(SetThreadDesktop(original));
+    CHECK(CloseDesktop(isolated));
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--ui-session")) return child(argv[2]);
+    CHECK(test_hidden_settings() == 0);
     const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
                                  L"update-failed",L"ui-session",L"grab",L"settings"};
     for (size_t i=1;i<ARRAYSIZE(studio_tasks);++i) {

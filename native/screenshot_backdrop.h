@@ -50,6 +50,49 @@ static void shot_backdrop_rect(Screenshot *s, RECT area, RECT selection) {
 #endif
 }
 
+// Shade the first frame while Windows prepares the popup. Only the original
+// DIB's frozen pixels, dimensions and saved selection are read by workers.
+// The frame DIB is private until the first paint joins all submitted work.
+static void shot_fill_rows(Screenshot *s) {
+    for (;;) {
+        int y = InterlockedExchangeAdd(&s->prefill_row, 128);
+        if (y >= s->h) break;
+        shot_backdrop_rect(s, (RECT){0, y, s->w, y + 128}, s->prefill_selection);
+    }
+}
+
+static void CALLBACK shot_prefill_worker(PTP_CALLBACK_INSTANCE instance, void *arg, PTP_WORK work) {
+    (void)instance;
+    (void)work;
+    shot_fill_rows(arg);
+}
+
+static void shot_start_prefill(Screenshot *s) {
+    DWORD cpus = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    if (cpus <= 1 || (size_t)s->w * s->h < 1024 * 1024) return;
+    DWORD jobs = 1 + (DWORD)((size_t)s->w * s->h / (2560 * 1080));
+    if (jobs >= cpus) jobs = cpus - 1;
+    if (jobs > 4) jobs = 4;
+    s->prefill = CreateThreadpoolWork(shot_prefill_worker, s, NULL);
+    if (!s->prefill) return;
+    s->prefill_row = 0;
+    s->prefill_selection = shot_selection(s);
+    for (DWORD i = 0; i < jobs; ++i) SubmitThreadpoolWork(s->prefill);
+}
+
+static bool shot_finish_prefill(Screenshot *s, const RECT *selection) {
+    if (!s->prefill) return false;
+    bool valid = selection && EqualRect(selection, &s->prefill_selection);
+    // The UI thread takes any remaining bands instead of waiting for a busy
+    // thread pool. Cancellation or a changed selection discards the result.
+    if (valid) shot_fill_rows(s);
+    else InterlockedExchange(&s->prefill_row, s->h);
+    WaitForThreadpoolWorkCallbacks(s->prefill, TRUE);
+    CloseThreadpoolWork(s->prefill);
+    s->prefill = NULL;
+    return valid;
+}
+
 // Client coordinates already index the top-down DIB, including on left monitors.
 // Return the matching GDI clip so a fallback also repaints all decorations.
 static HRGN shot_backdrop(Screenshot *s, HRGN dirty, RECT selection) {

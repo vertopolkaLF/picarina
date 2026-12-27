@@ -25,6 +25,9 @@ typedef enum { SHOT_QUIET, SHOT_HINT, SHOT_SHORTCUTS } ShotHelp;
 typedef struct {
     ShotSurface original, frame;
     HRGN dirty;
+    PTP_WORK prefill;
+    RECT prefill_selection;
+    volatile LONG prefill_row;
     uint32_t *lens_pixels;
     HPEN guides;
     int x, y, w, h;
@@ -78,7 +81,10 @@ static bool shot_surface(ShotSurface *s, HDC screen, int w, int h) {
     return s->dc && s->bitmap && SelectObject(s->dc, s->bitmap);
 }
 
+static bool shot_finish_prefill(Screenshot *s, const RECT *selection);
+
 static void shot_free(Screenshot *s) {
+    shot_finish_prefill(s, NULL);
     if (s->probe) shot_probe_send(s->probe, NULL);
     shot_release_surface(&s->original);
     shot_release_surface(&s->frame);
@@ -509,7 +515,7 @@ static void shot_compose(Screenshot *s, HRGN dirty) {
     RECT r = shot_selection(s);
     bool selected = !IsRectEmpty(&r);
     // Zoom stretches the original across the entire clip.
-    if (!s->zoomed) dirty = shot_backdrop(s, dirty, r);
+    if (!shot_finish_prefill(s, &r) && !s->zoomed) dirty = shot_backdrop(s, dirty, r);
     SelectClipRgn(dc, dirty);
     int unit = s->ui.unit;
     RECT monitor = shot_monitor(s);
@@ -943,6 +949,7 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
     if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
     if (s->auto_detect) s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);
+    shot_start_prefill(s);
     ShowWindow(hwnd, SW_SHOW);
     if (shot_active == hwnd) SetForegroundWindow(hwnd);
     if (shot_active == hwnd) UpdateWindow(hwnd);
