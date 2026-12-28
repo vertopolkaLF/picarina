@@ -194,7 +194,7 @@ fn select_capture_tab(mut c: CaptureOptions, tab: SettingsTab) {
 }
 
 fn capture_page(mut c: CaptureOptions, page: u64) {
-    if page == RECORDING_PAGE || page == POINTER_PAGE { c.recording_section = page }
+    if page == RECORDING_PAGE || page == POINTER_PAGE || page == AFTER_RECORDING_PAGE { c.recording_section = page }
     else { c.capture_section = page }
     c.page = page
     c.browse = .None
@@ -286,6 +286,7 @@ fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
             move out
         }
         "RecordingSource" => ["Area", "Window"]
+        "RecordingOutput" => ["Save and copy", "Save only", "Copy only", "Ask every time"]
         "VideoCodec" => ["H.264", "HEVC"]
         "Resolution" => ["Native", "1080p", "4K"]
         "AudioMode" => ["No audio", "System audio", "Microphone", "System and mic"]
@@ -303,6 +304,12 @@ fn capture_choices(c: view CaptureOptions, key: str) -> Vec<str> {
 }
 
 fn capture_display(key: str, raw: str) -> str {
+    if key == "RecordingOutput" { return match raw {
+        "save" => "Save only"
+        "copy" => "Copy only"
+        "ask" => "Ask every time"
+        _ => "Save and copy"
+    } }
     if key == "RecordingSource" { return if raw == "window" { "Window" } else { "Area" } }
     if key == "VideoCodec" { return if raw == "hevc" { "HEVC" } else { "H.264" } }
     if key == "Resolution" { return match raw {
@@ -379,6 +386,9 @@ fn capture_pick_field(mut c: CaptureOptions, index: u64, item: u64, raw: str) {
         let _ = c.editors[i].text.paste(raw)
         let updated = c.editors[i].text.value.clone()
         capture_set(mut c, index, updated)
+    } else if key == "RecordingOutput" {
+        let values: Vec<str> = ["both", "save", "copy", "ask"]
+        capture_set(mut c, index, values[item].clone())
     } else if key == "RecordingSource" {
         capture_set(mut c, index, if item == 1u64 { "window" } else { "area" })
     } else if key == "VideoCodec" {

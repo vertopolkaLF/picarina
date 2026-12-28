@@ -33,6 +33,13 @@ static inline const wchar_t * tr_capture_card_copied_to_clipboard(PpLang lang) {
     return L"Copied to clipboard";
 }
 
+static inline const wchar_t * tr_capture_card_copy(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать";
+    }
+    return L"Copy";
+}
+
 static inline const wchar_t * tr_capture_card_could_not_copy(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Не удалось скопировать";
@@ -612,6 +619,13 @@ static inline const wchar_t * tr_capture_field_record_the_pointer(PpLang lang) {
     return L"Record the pointer";
 }
 
+static inline const wchar_t * tr_capture_field_recording_output(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сохранение и копирование";
+    }
+    return L"Save and copy options";
+}
+
 static inline const wchar_t * tr_capture_field_remember_window_size_and_position(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Запоминать размер и место окна";
@@ -892,6 +906,13 @@ static inline const wchar_t * tr_capture_group_mp4(PpLang lang) {
     return L"MP4";
 }
 
+static inline const wchar_t * tr_capture_group_mp4_and_gif(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"MP4 и GIF";
+    }
+    return L"MP4 and GIF";
+}
+
 static inline const wchar_t * tr_capture_group_output(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Результат";
@@ -1014,11 +1035,25 @@ static inline const wchar_t * tr_capture_note_program(PpLang lang) {
     return L"Use a trusted program. Quote {file} or {folder} in its arguments and enable saving.";
 }
 
+static inline const wchar_t * tr_capture_note_recording_output(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Вставьте файл в чат через Ctrl+V. При сохранении запись попадёт в папку снимков. В режиме «Только копировать» файл останется во временной папке.";
+    }
+    return L"Paste the file into a chat with Ctrl+V. Save uses the capture folder. Copy only keeps a temporary file.";
+}
+
 static inline const wchar_t * tr_capture_other_after_capture(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"После снимка";
     }
     return L"After capture";
+}
+
+static inline const wchar_t * tr_capture_other_after_recording(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"После записи";
+    }
+    return L"After recording";
 }
 
 static inline const wchar_t * tr_capture_other_auto_detect_ffmpeg_exe(PpLang lang) {
@@ -2013,6 +2048,13 @@ static inline const wchar_t * tr_capture_value_area(PpLang lang) {
     return L"Area";
 }
 
+static inline const wchar_t * tr_capture_value_ask_every_time(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Спрашивать каждый раз";
+    }
+    return L"Ask every time";
+}
+
 static inline const wchar_t * tr_capture_value_automatic(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Автоматически";
@@ -2060,6 +2102,13 @@ static inline const wchar_t * tr_capture_value_contrast(PpLang lang) {
         return L"Контраст";
     }
     return L"Contrast";
+}
+
+static inline const wchar_t * tr_capture_value_copy_only(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Только копировать";
+    }
+    return L"Copy only";
 }
 
 static inline const wchar_t * tr_capture_value_custom_region(PpLang lang) {
@@ -2291,6 +2340,20 @@ static inline const wchar_t * tr_capture_value_saturation(PpLang lang) {
         return L"Насыщенность";
     }
     return L"Saturation";
+}
+
+static inline const wchar_t * tr_capture_value_save_and_copy(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сохранить и скопировать";
+    }
+    return L"Save and copy";
+}
+
+static inline const wchar_t * tr_capture_value_save_only(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Только сохранить";
+    }
+    return L"Save only";
 }
 
 static inline const wchar_t * tr_capture_value_scrolling_area(PpLang lang) {
@@ -5522,6 +5585,20 @@ static inline const wchar_t * tr_media_player_unmute(PpLang lang) {
         return L"Включить звук";
     }
     return L"Unmute";
+}
+
+static inline const wchar_t * tr_media_record_ask_output(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Что сделать с записью? Если закрыть окно, файл сохранится без копирования.";
+    }
+    return L"What would you like to do with this recording? Closing this window saves the file without copying it.";
+}
+
+static inline const wchar_t * tr_media_record_card_both(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сохранено и скопировано";
+    }
+    return L"Saved and copied";
 }
 
 static inline const wchar_t * tr_media_record_card_saved(PpLang lang) {

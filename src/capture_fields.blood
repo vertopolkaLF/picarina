@@ -29,6 +29,7 @@ fn capture_field(group: str, key: str, label: str, kind: CaptureControl, low: i3
 
 const POINTER_PAGE: u64 = 5u64
 const RECORDING_PAGE: u64 = 6u64
+const AFTER_RECORDING_PAGE: u64 = 7u64
 
 fn uses_capture_options(tab: SettingsTab) -> bool {
     tab == .Capture || tab == .Recording
@@ -45,6 +46,7 @@ fn capture_pages(tab: SettingsTab, compact: bool = false) -> Vec<CapturePage> {
     if tab == .Recording {
         return [
             CapturePage { id: RECORDING_PAGE, title: "General" },
+            CapturePage { id: AFTER_RECORDING_PAGE, title: "After recording" },
             CapturePage { id: POINTER_PAGE, title: "Mouse highlight" },
         ]
     }
@@ -159,6 +161,10 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
             fields.push(capture_field("Appearance", "Pointer.Primary", "Primary", .Color))
             fields.push(capture_field("Appearance", "Pointer.Secondary", "Secondary", .Color))
             fields.push(capture_field("Appearance", "Pointer.Auxiliary", "Middle button", .Color))
+        }
+        7u64 => {
+            fields.push(capture_field("MP4 and GIF", "RecordingOutput", "Save and copy options", .Choice))
+            fields.push(capture_field("MP4 and GIF", "RecordingNotify", "Show completion preview", .Switch))
         }
         _ => {
             fields.push(capture_field("Recording", "PreRoll", "Countdown", .Number, 0i32, 30i32))

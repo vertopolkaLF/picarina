@@ -32,6 +32,13 @@ pub fn tr_capture_card_copied_to_clipboard(lang: UiLang) -> str {
     "Copied to clipboard"
 }
 
+pub fn tr_capture_card_copy(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Копировать"
+    }
+    "Copy"
+}
+
 pub fn tr_capture_card_could_not_copy(lang: UiLang) -> str {
     if lang == .Ru {
         return "Не удалось скопировать"
@@ -606,6 +613,13 @@ pub fn tr_capture_field_record_the_pointer(lang: UiLang) -> str {
     "Record the pointer"
 }
 
+pub fn tr_capture_field_recording_output(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сохранение и копирование"
+    }
+    "Save and copy options"
+}
+
 pub fn tr_capture_field_remember_window_size_and_position(lang: UiLang) -> str {
     if lang == .Ru {
         return "Запоминать размер и место окна"
@@ -886,6 +900,13 @@ pub fn tr_capture_group_mp4(lang: UiLang) -> str {
     "MP4"
 }
 
+pub fn tr_capture_group_mp4_and_gif(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "MP4 и GIF"
+    }
+    "MP4 and GIF"
+}
+
 pub fn tr_capture_group_output(lang: UiLang) -> str {
     if lang == .Ru {
         return "Результат"
@@ -998,11 +1019,25 @@ pub fn tr_capture_note_program(lang: UiLang) -> str {
     "Use a trusted program. Quote {file} or {folder} in its arguments and enable saving."
 }
 
+pub fn tr_capture_note_recording_output(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Вставьте файл в чат через Ctrl+V. При сохранении запись попадёт в папку снимков. В режиме «Только копировать» файл останется во временной папке."
+    }
+    "Paste the file into a chat with Ctrl+V. Save uses the capture folder. Copy only keeps a temporary file."
+}
+
 pub fn tr_capture_other_after_capture(lang: UiLang) -> str {
     if lang == .Ru {
         return "После снимка"
     }
     "After capture"
+}
+
+pub fn tr_capture_other_after_recording(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "После записи"
+    }
+    "After recording"
 }
 
 pub fn tr_capture_other_auto_detect_ffmpeg_exe(lang: UiLang) -> str {
@@ -1957,6 +1992,13 @@ pub fn tr_capture_value_area(lang: UiLang) -> str {
     "Area"
 }
 
+pub fn tr_capture_value_ask_every_time(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Спрашивать каждый раз"
+    }
+    "Ask every time"
+}
+
 pub fn tr_capture_value_automatic(lang: UiLang) -> str {
     if lang == .Ru {
         return "Автоматически"
@@ -2004,6 +2046,13 @@ pub fn tr_capture_value_contrast(lang: UiLang) -> str {
         return "Контраст"
     }
     "Contrast"
+}
+
+pub fn tr_capture_value_copy_only(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Только копировать"
+    }
+    "Copy only"
 }
 
 pub fn tr_capture_value_custom_region(lang: UiLang) -> str {
@@ -2235,6 +2284,20 @@ pub fn tr_capture_value_saturation(lang: UiLang) -> str {
         return "Насыщенность"
     }
     "Saturation"
+}
+
+pub fn tr_capture_value_save_and_copy(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сохранить и скопировать"
+    }
+    "Save and copy"
+}
+
+pub fn tr_capture_value_save_only(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Только сохранить"
+    }
+    "Save only"
 }
 
 pub fn tr_capture_value_scrolling_area(lang: UiLang) -> str {
@@ -5311,6 +5374,20 @@ pub fn tr_media_player_unmute(lang: UiLang) -> str {
         return "Включить звук"
     }
     "Unmute"
+}
+
+pub fn tr_media_record_ask_output(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Что сделать с записью? Если закрыть окно, файл сохранится без копирования."
+    }
+    "What would you like to do with this recording? Closing this window saves the file without copying it."
+}
+
+pub fn tr_media_record_card_both(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сохранено и скопировано"
+    }
+    "Saved and copied"
 }
 
 pub fn tr_media_record_card_saved(lang: UiLang) -> str {

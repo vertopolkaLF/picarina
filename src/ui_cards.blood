@@ -135,6 +135,10 @@ priv fn draw_card_header(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState,
                 if card.status is .ScreenshotCopied {
                     if !card.result.recording.is_empty() {
                         v.text("format", card.result.recording, meta)
+                        draw_icon_tex(mut v, "check", card.icon_done, 14.0, 14.0)
+                        v.text("verb", capture_card_text(lang, card.result.verb), v.style(ui.Style {
+                            color: .Some(c_rgb(card_accent(card))), font: font_medium(10.5)
+                        }))
                     } else {
                         v.text("dims", "${card.src_dims.0} x ${card.src_dims.1} px", meta)
                     }
@@ -207,10 +211,13 @@ priv fn draw_card_result(lang: UiLang, mut v: ui.View<Msg>, fx: view BtnFxState,
         v.on_click(.CardClickBody { card_id })
         match card.status {
             .ScreenshotCopied => {
-                draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
-                v.text("verb", if card.has_capture { capture_card_text(lang, card.result.verb) } else { tr_capture_card_copied_to_clipboard(lang) }, status)
+                if card.result.recording.is_empty() {
+                    draw_icon_tex(mut v, "check", card.icon_done, 18.0, 18.0)
+                    v.text("verb", if card.has_capture { capture_card_text(lang, card.result.verb) } else { tr_capture_card_copied_to_clipboard(lang) }, status)
+                }
                 if !card.result.recording.is_empty() {
-                    v.spacer("offset", .Fill, .Fill)
+                    let copy = if card.result.retry { tr_capture_card_retry_copy(lang) } else { tr_capture_card_copy(lang) }
+                    draw_shortcut_button(mut v, fx, "copy_recording", copy, "", true, true, .ShotAction { card_id, action: 14u32 })
                     draw_shortcut_button(mut v, fx, "open_recording", tr_capture_card_open(lang), "", false, true, .ShotAction { card_id, action: 1u32 })
                     draw_icon_btn(mut v, fx, "show_file", card.icon_folder, .Neutral, .ShotAction { card_id, action: 15u32 })
                 } else if card.has_capture {

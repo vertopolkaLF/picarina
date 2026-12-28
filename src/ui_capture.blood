@@ -106,7 +106,8 @@ fn capture_icon(f: view CaptureField) -> UiIcon {
     if f.key == "Editor" { return .Edit }
     if f.key == "Audio" || f.key == "SeparateAudio" { return .Microphone }
     if f.key == "AudioMode" { return .Speaker }
-    if f.key == "Notify" { return .CheckmarkCircle }
+    if f.key == "Notify" || f.key == "RecordingNotify" { return .CheckmarkCircle }
+    if f.key == "RecordingOutput" { return .Video }
     if f.key == "Reveal" { return .Explorer }
     if f.kind == .Color || f.key == "ColorFormat" { return .Mica }
     if f.kind == .Folder || f.kind == .Exe || f.kind == .Model { return .Explorer }
@@ -220,6 +221,7 @@ fn capture_group_note(lang: UiLang, group: str) -> str {
         "Local action" => tr_capture_note_program(lang)
         "GIF and video tools" => tr_capture_note_ffmpeg(lang)
         "MP4" => tr_capture_note_audio(lang)
+        "MP4 and GIF" => tr_capture_note_recording_output(lang)
         "Mouse highlight" => tr_capture_note_pointer(lang)
         _ => ""
     }

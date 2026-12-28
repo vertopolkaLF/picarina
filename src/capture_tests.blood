@@ -2,7 +2,7 @@ namespace picarina
 
 fn capture_fixture() -> CaptureOptions {
     let c = CaptureOptions { ready: true }
-    for page in 0u64..7u64 {
+    for page in 0u64..8u64 {
         if page == 1u64 { continue }
         let fields = capture_fields(page)
         for f in fields {
@@ -26,17 +26,17 @@ fn capture_fixture() -> CaptureOptions {
     move c
 }
 
-test "Capture and Recording render all seven native pages in the main sheet at minimum size" {
+test "Capture and Recording render all eight native pages in the main sheet at minimum size" {
     let st = AppState.new(default_config())
     st.active_tab = .Capture
     st.capture_options = capture_fixture()
     let scene = ui.Scene.open<Msg>(4096u64, 740.0, 520.0)
     let sh = ui.FakeShell {}
     let sheet = ui.key("settings_root").child("layout").child("sheet")
-    for pass in 0u64..14u64 {
-        st.lang = if pass < 7u64 { .En } else { .Ru }
-        let page = pass % 7u64
-        st.active_tab = if page == POINTER_PAGE || page == RECORDING_PAGE { .Recording } else { .Capture }
+    for pass in 0u64..16u64 {
+        st.lang = if pass < 8u64 { .En } else { .Ru }
+        let page = pass % 8u64
+        st.active_tab = if page == POINTER_PAGE || page == RECORDING_PAGE || page == AFTER_RECORDING_PAGE { .Recording } else { .Capture }
         capture_page(mut st.capture_options, page)
         scene.invalidate()
         let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_settings_window(s, mut v) }
@@ -64,8 +64,8 @@ test "Recording has its own pointer settings and remembers them independently of
     scene.prefer(.Instant)
     settings_input(mut scene, mut st, .Tick { now_ns: 1_000_000u64 })
     let rail = ui.key("settings_root").child("layout").child("sheet").child("capture_pages").child("sections").child("choices")
-    assert scene.rect_of(rail.child("opt_2")) is .None
-    let .Some(pointer) = scene.rect_of(rail.child("opt_1")) else { assert false; return }
+    assert scene.rect_of(rail.child("opt_3")) is .None
+    let .Some(pointer) = scene.rect_of(rail.child("opt_2")) else { assert false; return }
     let x = pointer.x + pointer.w * 0.5
     let y = pointer.y + pointer.h * 0.5
     settings_input(mut scene, mut st, .Down { x, y })
@@ -280,6 +280,28 @@ test "Only committed workflow removal releases its own shortcuts, tray clicks an
     assert st.config.tray_actions.left == before.tray_actions.left
     assert st.config.tray_pins.len() == 2u64
     assert st.config.tray_pins[0] == "group:Workflows" && st.config.tray_pins[1] == "task:1046"
+}
+
+test "Recording outputs are independent of the screenshot workflow" {
+    let c = capture_fixture()
+    capture_page(mut c, 1u64)
+    capture_set(mut c, 3u64, "Image")
+    capture_page(mut c, AFTER_RECORDING_PAGE)
+    let modes: Vec<str> = ["both", "save", "copy", "ask"]
+    let choices = capture_choices(c, "RecordingOutput")
+    assert choices.len() == modes.len()
+    for item in 0u64..modes.len() {
+        let _ = capture_action(mut c, .Edit { index: 0u64 })
+        let _ = capture_pick(mut c, item)
+        assert capture_value(c, "RecordingOutput") == modes[item]
+        assert capture_display("RecordingOutput", modes[item]) == choices[item]
+        assert capture_visible_value(.Ru, "RecordingOutput", modes[item]) != choices[item]
+    }
+    let _ = capture_action(mut c, .Edit { index: 1u64 })
+    select_capture_tab(mut c, .Capture)
+    assert c.page == 1u64 && capture_value(c, "Clipboard") == "Image" && capture_value(c, "Notify") == "false"
+    select_capture_tab(mut c, .Recording)
+    assert c.page == AFTER_RECORDING_PAGE && capture_value(c, "RecordingNotify") == "true"
 }
 
 test "MP4 choices use flat storage keys and keep the microphone when muted" {

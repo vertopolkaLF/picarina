@@ -307,6 +307,42 @@
     "en": "Countdown",
     "ru": "Обратный отсчёт"
   },
+  "capture.other.after_recording": {
+    "en": "After recording",
+    "ru": "После записи"
+  },
+  "capture.group.mp4_and_gif": {
+    "en": "MP4 and GIF",
+    "ru": "MP4 и GIF"
+  },
+  "capture.field.recording_output": {
+    "en": "Save and copy options",
+    "ru": "Сохранение и копирование"
+  },
+  "capture.note.recording_output": {
+    "en": "Paste the file into a chat with Ctrl+V. Save uses the capture folder. Copy only keeps a temporary file.",
+    "ru": "Вставьте файл в чат через Ctrl+V. При сохранении запись попадёт в папку снимков. В режиме «Только копировать» файл останется во временной папке."
+  },
+  "capture.value.save_and_copy": {
+    "en": "Save and copy",
+    "ru": "Сохранить и скопировать"
+  },
+  "capture.value.save_only": {
+    "en": "Save only",
+    "ru": "Только сохранить"
+  },
+  "capture.value.copy_only": {
+    "en": "Copy only",
+    "ru": "Только копировать"
+  },
+  "capture.value.ask_every_time": {
+    "en": "Ask every time",
+    "ru": "Спрашивать каждый раз"
+  },
+  "capture.card.copy": {
+    "en": "Copy",
+    "ru": "Копировать"
+  },
   "capture.field.confirm_recording": {
     "en": "Confirm before recording",
     "ru": "Подтверждать начало записи"

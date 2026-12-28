@@ -142,7 +142,6 @@ fn frame_disposal_preserves_previous_and_clears_only_patch() {
 #[test]
 fn media_localization_en_ru_and_plurals() {
     use crate::localized::*;
-    use serde_json::json;
     use std::path::Path;
 
     // File filters keep technical glob patterns intact across locales.
@@ -242,11 +241,12 @@ fn media_localization_en_ru_and_plurals() {
     );
 
     // Recording result card keeps protocol tags ("card", "MP4"/"GIF") unchanged while localizing verb.
-    let card_en = super::record::recording_card_lang(&json!({}), Path::new("clip.mp4"), false, UiLang::En).unwrap();
+    use super::record::{recording_card_lang, RecordingAction};
+    let card_en = recording_card_lang(Path::new("clip.mp4"), false, RecordingAction::Save, false, UiLang::En);
     assert_eq!(card_en["kind"], "card");
     assert_eq!(card_en["recording"], "MP4");
     assert_eq!(card_en["verb"], "Saved");
-    let card_ru = super::record::recording_card_lang(&json!({}), Path::new("clip.gif"), true, UiLang::Ru).unwrap();
+    let card_ru = recording_card_lang(Path::new("clip.gif"), true, RecordingAction::Save, false, UiLang::Ru);
     assert_eq!(card_ru["kind"], "card");
     assert_eq!(card_ru["recording"], "GIF");
     assert_eq!(card_ru["verb"], "Сохранено");

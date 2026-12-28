@@ -676,7 +676,9 @@ pub(self) fn move_new(src: &Path, dir: &Path, stem: &str, ext: &str) -> Res<Path
             }
             let s: Vec<u16> = src.as_os_str().encode_wide().chain([0]).collect();
             let d: Vec<u16> = dest.as_os_str().encode_wide().chain([0]).collect();
-            if unsafe { MoveFileExW(s.as_ptr(), d.as_ptr(), 0) } != 0 {
+            // "Ask every time" stages in TEMP, possibly on another drive.
+            const MOVEFILE_COPY_ALLOWED: u32 = 2;
+            if unsafe { MoveFileExW(s.as_ptr(), d.as_ptr(), MOVEFILE_COPY_ALLOWED) } != 0 {
                 return Ok(dest);
             }
             let err = std::io::Error::last_os_error();

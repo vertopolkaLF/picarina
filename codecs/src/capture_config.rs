@@ -150,6 +150,10 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
             .into());
         }
     }
+    // Older versions used the default screenshot workflow for recording cards.
+    if data["RecordingNotify"].is_null() {
+        data["RecordingNotify"] = json!(data["Flows"][0]["Notify"] != false);
+    }
     Ok(data)
 }
 
@@ -469,6 +473,10 @@ mod tests {
             .unwrap();
         assert_eq!(detection["value"], "false");
         detection["value"] = json!("true");
+        let output = draft["values"].as_array_mut().unwrap().iter_mut()
+            .find(|pair| pair["key"] == "RecordingOutput").unwrap();
+        assert_eq!(output["value"], "both");
+        output["value"] = json!("copy");
         let mut profile = draft["flows"][1].clone();
         profile["id"] = json!(45);
         draft["flows"].as_array_mut().unwrap().push(profile);
@@ -476,6 +484,8 @@ mod tests {
         save(&root, data, &draft).unwrap();
         let mut back = read(&root).unwrap();
         assert_eq!(back["AutoDetect"], true);
+        assert_eq!(back["RecordingOutput"], "copy");
+        assert_eq!(back["RecordingNotify"], true);
         assert!(fs::read_to_string(root.join("Capture.ini"))
             .unwrap()
             .contains("AutoDetect=1"));

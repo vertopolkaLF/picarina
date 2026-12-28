@@ -616,9 +616,14 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             .audio
             .store(clot::modes(prefs, lang)?.0, Ordering::SeqCst);
     }
-    let dest_dir = pref_folder(prefs);
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let folder = dest_dir.join(format!(".picarina-recording-{}", unique_token()));
+    let mode = prefs["RecordingOutput"].as_str().unwrap_or("both");
+    let cache = std::env::temp_dir().join("Picarina").join("recordings");
+    let staging = if matches!(mode, "copy" | "ask") {
+        cache.clone()
+    } else {
+        pref_folder(prefs)
+    };
+    let folder = staging.join(format!(".picarina-recording-{}", unique_token()));
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let ext = if gif { ".gif" } else { ".mp4" };
     let output = folder.join(format!("result{ext}"));
@@ -753,18 +758,32 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             Ok(())
         }
         Ok(true) => {
+            let action = recording_action(mode, || {
+                dialog(recording_question(lang), None).map_or(5, |(code, _)| code)
+            });
+            let dest_dir = if action == RecordingAction::Copy {
+                cache.join(format!("clip-{}", unique_token()))
+            } else {
+                pref_folder(prefs)
+            };
             let stem = format_name(&pref_pattern(prefs), rw, rh, 1);
             match move_new(&output, &dest_dir, &stem, ext) {
                 Ok(dest) => {
                     cleanup(&folder);
-                    if let Some(model) = recording_card(prefs, &dest, gif) {
-                        match dialog(model, None) {
-                            Ok((1, _)) => workflow::show_file(&dest, false)?,
-                            Ok((15, _)) => workflow::show_file(&dest, true)?,
-                            _ => (),
-                        }
-                    }
-                    Ok(())
+                    deliver_recording(
+                        &dest,
+                        gif,
+                        action,
+                        pref_bool(prefs, "RecordingNotify", true),
+                        lang,
+                        || {
+                            check_recording_output(true, &dest, lang)?;
+                            copy_files(std::slice::from_ref(&dest))?;
+                            prune_recording_cache(&cache, &dest);
+                            Ok(())
+                        },
+                        |model| dialog(model, None).map(|(code, _)| code),
+                    )
                 }
                 Err(e) => {
                     if !gif {
@@ -813,35 +832,244 @@ fn has_recorded_segments(folder: &Path) -> bool {
     })
 }
 
-fn recording_card(prefs: &Value, path: &Path, gif: bool) -> Option<Value> {
-    recording_card_lang(prefs, path, gif, ui_lang())
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RecordingAction {
+    Save,
+    Copy,
+    Both,
+}
+
+fn recording_action(mode: &str, ask: impl FnOnce() -> u32) -> RecordingAction {
+    use RecordingAction::*;
+    match mode {
+        "save" => Save,
+        "copy" => Copy,
+        "ask" => match ask() {
+            11 => Copy,
+            12 => Both,
+            _ => Save, // Closing the dialog must not discard a finished recording.
+        },
+        _ => Both,
+    }
+}
+
+fn recording_question(lang: UiLang) -> Value {
+    dialog_model(
+        tr_capture_other_after_recording(lang),
+        tr_media_record_ask_output(lang),
+        vec![],
+        &[
+            tr_capture_value_save_only(lang),
+            tr_capture_value_copy_only(lang),
+            tr_capture_value_save_and_copy(lang),
+        ],
+        590,
+        220,
+    )
+}
+
+fn deliver_recording(
+    path: &Path,
+    gif: bool,
+    action: RecordingAction,
+    notify: bool,
+    lang: UiLang,
+    mut copy: impl FnMut() -> Res<()>,
+    card: impl FnOnce(Value) -> Res<u32>,
+) -> Res<()> {
+    let preserved =
+        |e: String| tr_media_record_error_preserved_at(lang, &e, &path.display().to_string());
+    let failure = if action == RecordingAction::Save {
+        None
+    } else {
+        copy().err()
+    };
+    if !notify && failure.is_none() {
+        return Ok(());
+    }
+    let model = recording_card_lang(path, gif, action, failure.is_some(), lang);
+    match card(model) {
+        Ok(1) => workflow::show_file(path, false),
+        Ok(14) => copy().map_err(preserved),
+        Ok(15) => workflow::show_file(path, true),
+        Err(_) => failure.map_or(Ok(()), |e| Err(preserved(e))),
+        _ => Ok(()),
+    }
+}
+
+// CF_HDROP references a live file even after the worker exits. Only prune
+// old clips after a new recording has successfully replaced the clipboard.
+fn prune_recording_cache(cache: &Path, current: &Path) {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    for dir in entries.flatten() {
+        let name = dir.file_name();
+        let Some(token) = name.to_str().and_then(|n| n.strip_prefix("clip-")) else {
+            continue;
+        };
+        if token.len() != 32
+            || !token.bytes().all(|b| b.is_ascii_hexdigit())
+            || !dir
+                .metadata()
+                .is_ok_and(|m| m.is_dir() && m.file_attributes() & REPARSE_POINT == 0)
+            || current.parent() == Some(dir.path().as_path())
+        {
+            continue;
+        }
+        let Ok(files) = fs::read_dir(dir.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            let ext = path.extension().and_then(|s| s.to_str());
+            if !matches!(ext, Some("mp4" | "gif")) {
+                continue;
+            }
+            let Ok(meta) = file.metadata() else { continue };
+            let age = meta.modified().ok().and_then(|t| t.elapsed().ok());
+            if meta.is_file() && age.is_some_and(|d| d >= Duration::from_secs(86400)) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        let _ = fs::remove_dir(dir.path());
+    }
 }
 
 pub(super) fn recording_card_lang(
-    prefs: &Value,
     path: &Path,
     gif: bool,
+    action: RecordingAction,
+    retry: bool,
     lang: UiLang,
-) -> Option<Value> {
-    if prefs["Flows"][0]["Notify"] == false {
-        return None;
-    }
-    Some(json!({
+) -> Value {
+    let verb = if retry {
+        tr_capture_card_could_not_copy(lang)
+    } else {
+        match action {
+            RecordingAction::Save => tr_media_record_card_saved(lang),
+            RecordingAction::Copy => tr_capture_card_copied_to_clipboard(lang),
+            RecordingAction::Both => tr_media_record_card_both(lang),
+        }
+    };
+    json!({
         "kind": "card", "recording": if gif { "GIF" } else { "MP4" },
-        "title": path.file_name()?.to_string_lossy(), "verb": tr_media_record_card_saved(lang), "folder": true
-    }))
+        "title": path.file_name().unwrap_or_default().to_string_lossy(),
+        "verb": verb, "folder": true, "retry": retry
+    })
+}
+
+#[test]
+fn recording_output_actions_and_manual_copy() {
+    use RecordingAction::*;
+    let path = Path::new("clip.mp4");
+    for (mode, action) in [("save", Save), ("copy", Copy), ("both", Both)] {
+        assert_eq!(recording_action(mode, || panic!()), action);
+        let mut copies = 0;
+        deliver_recording(
+            path,
+            false,
+            action,
+            false,
+            UiLang::En,
+            || {
+                copies += 1;
+                Ok(())
+            },
+            |_| panic!(),
+        )
+        .unwrap();
+        assert_eq!(copies, i32::from(action != Save));
+    }
+    for (code, action) in [(5, Save), (10, Save), (11, Copy), (12, Both)] {
+        assert_eq!(recording_action("ask", || code), action);
+    }
+    assert_eq!(
+        recording_question(UiLang::Ru)["buttons"][2],
+        "Сохранить и скопировать"
+    );
+    let mut copies = 0;
+    deliver_recording(
+        path,
+        false,
+        Save,
+        true,
+        UiLang::En,
+        || {
+            copies += 1;
+            Ok(())
+        },
+        |model| {
+            assert_eq!(model["verb"], "Saved");
+            Ok(14)
+        },
+    )
+    .unwrap();
+    assert_eq!(copies, 1);
+    let mut attempts = 0;
+    deliver_recording(
+        path,
+        false,
+        Copy,
+        false,
+        UiLang::Ru,
+        || {
+            attempts += 1;
+            if attempts == 1 {
+                Err("busy".into())
+            } else {
+                Ok(())
+            }
+        },
+        |model| {
+            assert_eq!(model["retry"], true);
+            Ok(14)
+        },
+    )
+    .unwrap();
+    assert_eq!(attempts, 2);
+}
+
+#[test]
+fn recording_cache_retains_current_and_recent_files() {
+    let cache = std::env::temp_dir().join(format!("picarina-clips-{}", unique_token()));
+    let clip = |name: &str| {
+        let dir = cache.join(format!("clip-{}", unique_token()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        fs::write(&path, b"clip").unwrap();
+        path
+    };
+    let current = clip("current.mp4");
+    let old = clip("old.gif");
+    let recent = clip("recent.mp4");
+    let unrelated = clip("keep.txt");
+    for path in [&old, &current, &unrelated] {
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(90000))
+            .unwrap();
+    }
+    prune_recording_cache(&cache, &current);
+    assert!(!old.exists());
+    assert!(current.exists() && recent.exists() && unrelated.exists());
+    fs::remove_dir_all(cache).unwrap();
 }
 
 #[test]
 fn recording_success_uses_result_card_only() {
     for (name, gif) in [("clip.mp4", false), ("clip.gif", true)] {
         let path = Path::new(name);
-        let model = recording_card(&json!({}), path, gif).unwrap();
+        let model = recording_card_lang(path, gif, RecordingAction::Both, false, UiLang::En);
         assert_eq!(model["kind"], "card");
         assert_eq!(model["title"], name);
         assert_eq!(model["recording"], if gif { "GIF" } else { "MP4" });
         assert!(model.get("buttons").is_none());
-        assert!(recording_card(&json!({"Flows":[{"Notify":false}]}), path, gif).is_none());
+        assert_eq!(model["verb"], "Saved and copied");
+        let failed = recording_card_lang(path, gif, RecordingAction::Copy, true, UiLang::En);
+        assert_eq!(failed["retry"], true);
+        assert_eq!(failed["verb"], "Could not copy");
     }
 }
 

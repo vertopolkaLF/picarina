@@ -9,6 +9,8 @@
   "VideoCodec": "h264",
   "Resolution": "native",
   "RecordingSource": "area",
+  "RecordingOutput": "both",
+  "RecordingNotify": true,
   "ZoomOnClick": false,
   "Quality": 92,
   "Fps": 30,

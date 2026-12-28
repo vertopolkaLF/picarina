@@ -1693,8 +1693,14 @@ test "settings search sidebar click selects a deep recording field and dismisses
     settings_input(mut scene, mut st, .Key { key: .Enter })
     assert st.active_tab == .Recording && st.capture_options.page == POINTER_PAGE
     let rail = root.child("layout").child("sheet").child("capture_pages").child("sections").child("choices")
-    let .Some(pointer) = scene.slab.v.decl.find(rail.child("opt_1")) else { assert false; return }
+    let .Some(pointer) = scene.slab.v.decl.find(rail.child("opt_2")) else { assert false; return }
     assert scene.slab.v.decl.style_of(pointer.to_u64()).border is .Some(_)
+    settings_input(mut scene, mut st, .Activate { id: button })
+    settings_input(mut scene, mut st, .Commit { text: "После записи" })
+    settings_input(mut scene, mut st, .Key { key: .Enter })
+    assert st.active_tab == .Recording && st.capture_options.page == AFTER_RECORDING_PAGE
+    let .Some(output) = scene.slab.v.decl.find(rail.child("opt_1")) else { assert false; return }
+    assert scene.slab.v.decl.style_of(output.to_u64()).border is .Some(_)
     scene.close()
 }
 
@@ -2318,9 +2324,10 @@ test "sidebar notice wraps above the footer and can be dismissed" {
 
 test "Recording IPC presents a timed card without image actions or a modal" {
     let st = AppState.new(default_config())
+    st.lang = .Ru
     st.settings_visible = false
     let token = "0123456789abcdef0123456789abcdef"
-    let model = StudioRequest { kind: "card", title: "Clip.mp4", verb: "Saved", recording: "MP4", folder: true }
+    let model = StudioRequest { kind: "card", title: "Clip.mp4", verb: tr_media_record_card_both(st.lang), recording: "MP4", folder: true }
     assert present_studio_card(mut st, token, move model, [])
     assert st.dialogs.is_empty() && !st.settings_visible && st.cards[0].studio_key == token
     assert st.cards[0].remaining_ms == card_done_duration_ms(st.config) && !st.cards[0].should_paste
@@ -2330,12 +2337,19 @@ test "Recording IPC presents a timed card without image actions or a modal" {
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_card_window(s, 1u64, mut v) }
     let surface = ui.key("card_1").child("surface")
     let row = surface.child("result")
+    let .Some(copy) = scene.rect_of(row.child("copy_recording")) else { assert false; return }
+    assert scene.rect_of(surface.child("top").child("info").child("meta").child("verb")) is .Some(_)
     assert scene.rect_of(row.child("open_recording")) is .Some(_)
     assert scene.rect_of(row.child("show_file")) is .Some(_)
     assert scene.rect_of(row.child("edit_shot")) is .None
     assert scene.rect_of(row.child("save_shot")) is .None
     assert scene.rect_of(row.child("pin_shot")) is .None
     assert scene.rect_of(surface.child("top").child("info").child("meta").child("more")) is .None
+    let x = copy.x + copy.w * 0.5
+    let y = copy.y + copy.h * 0.5
+    card_input(mut scene, mut st, .Down { x, y })
+    card_input(mut scene, mut st, .Up { x, y })
+    assert st.pending_shot_action == .Some((1u64, 14u32))
     dismiss_card(mut st, 1u64)
     let _ = tick_cards(mut st, 400u64)
     assert st.pending_studio_dismiss.len() == 1u64 && st.pending_release_shots.is_empty()

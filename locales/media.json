@@ -491,6 +491,14 @@
     "en": "Unmute",
     "ru": "Включить звук"
   },
+  "media.record.ask_output": {
+    "en": "What would you like to do with this recording? Closing this window saves the file without copying it.",
+    "ru": "Что сделать с записью? Если закрыть окно, файл сохранится без копирования."
+  },
+  "media.record.card_both": {
+    "en": "Saved and copied",
+    "ru": "Сохранено и скопировано"
+  },
   "media.record.card_saved": {
     "en": "Saved",
     "ru": "Сохранено"

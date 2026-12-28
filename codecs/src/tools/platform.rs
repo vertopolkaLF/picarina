@@ -1829,6 +1829,12 @@ mod tests {
         assert_eq!(actual, expected);
         assert_eq!(parse_first_dropfile(drop), Some(p1));
 
+        let mut video = MockClipboard::new();
+        let clip = PathBuf::from(r"C:\Видео\Запись 1.mp4");
+        copy_files_with(&mut video, std::slice::from_ref(&clip)).unwrap();
+        assert_eq!(parse_first_dropfile(&video.formats[&CF_HDROP]), Some(clip));
+        assert!(!video.formats.contains_key(&CF_UNICODETEXT));
+
         let mut mock_empty = MockClipboard::new();
         assert!(copy_files_with(&mut mock_empty, &[]).is_err());
         assert_eq!(mock_empty.opens, 0);
