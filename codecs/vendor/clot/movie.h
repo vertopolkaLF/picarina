@@ -1,5 +1,4 @@
-// Media Foundation accepts BGRA frames and supplies the color converter,
-// H.264 encoder and MP4 muxer. Hardware transforms are allowed, not required.
+// The D3D11 path submits NV12 surfaces. CPU sources submit packed BGRA.
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -7,6 +6,7 @@
 typedef struct {
     IMFByteStream *file;
     IMFSinkWriter *writer;
+    IMFDXGIDeviceManager *manager; // borrowed from GpuPipe when using DXGI samples
     DWORD stream, audio;
     BOOL sound, hevc;
     UINT32 width, height, fps;
@@ -29,15 +29,21 @@ static HRESULT video_type(Movie *m, IMFMediaType **out, BOOL encoded) {
     CHECK(IMFMediaType_SetGUID(t, &MF_MT_MAJOR_TYPE, &MFMediaType_Video));
     CHECK(IMFMediaType_SetGUID(t, &MF_MT_SUBTYPE,
                                encoded ? (m->hevc ? &MFVideoFormat_HEVC : &MFVideoFormat_H264)
-                                       : &MFVideoFormat_RGB32));
+                                       : (m->manager ? &MFVideoFormat_NV12 : &MFVideoFormat_RGB32)));
     CHECK(IMFMediaType_SetUINT32(t, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
     CHECK(IMFMediaType_SetUINT64(t, &MF_MT_FRAME_SIZE, pair(m->width, m->height)));
     CHECK(IMFMediaType_SetUINT64(t, &MF_MT_FRAME_RATE, pair(m->fps, 1)));
     CHECK(IMFMediaType_SetUINT64(t, &MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1)));
+    if (m->manager) {
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235));
+    }
     if (encoded) {
         CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AVG_BITRATE,
                                      (m->fps < 24 ? 24 : m->fps) * (m->width > 1920 ? 650000 : 250000)));
-    } else {
+    } else if (!m->manager) {
         CHECK(IMFMediaType_SetUINT32(t, &MF_MT_DEFAULT_STRIDE, m->width * 4));
     }
 done:
@@ -76,6 +82,10 @@ static HRESULT begin_movie(Movie *m, const WCHAR *path) {
     CHECK(MFCreateAttributes(&attrs, 2));
     CHECK(IMFAttributes_SetGUID(attrs, &MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4));
     CHECK(IMFAttributes_SetUINT32(attrs, &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE));
+    if (m->manager) {
+        CHECK(IMFAttributes_SetUnknown(attrs, &MF_SINK_WRITER_D3D_MANAGER, (IUnknown *)m->manager));
+        CHECK(IMFAttributes_SetUINT32(attrs, &MF_LOW_LATENCY, TRUE));
+    }
     hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, path, &m->file);
     if (FAILED(hr)) goto done;
     CHECK(MFCreateSinkWriterFromURL(NULL, m->file, attrs, &m->writer));

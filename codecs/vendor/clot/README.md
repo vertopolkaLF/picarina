@@ -27,3 +27,10 @@ AAC stream with silence for muted intervals. Passing a writable, seekable
 tracks handle instead writes synchronized stereo pairs to that file and a
 video-only MP4. Keep the handle open and pass it to clot_mix with a new MP4
 path and the final source mask. For silent export use the original video.
+
+Window capture and single full monitors use D3D11 video processing when
+available. The Windows SDK must include d3d11_4.h. No option or callback
+layout changed. Progress.ticks is the active timeline. Progress.frames is
+the number of produced pictures, including the picture pending its final
+duration. The difference can include intentionally skipped idle ticks.
+The fallback keeps capture restricted to the original source.
