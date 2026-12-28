@@ -43,9 +43,10 @@ fn shot_menu_height(menu: view ShotMenu) -> f32 {
     396.0
 }
 
-// Bit 4 is retired in the frame action protocol. Keep the other bits stable.
+// Bits 4 and 8 are retired in the frame action protocol. Keep the other bits stable.
 fn shot_flag(index: u64) -> u32 {
-    1u32 << (if index < 4u64 { index.to_u32() } else { index.to_u32() + 1u32 })
+    let skipped = if index < 4u64 { 0u32 } else if index < 7u64 { 1u32 } else { 2u32 }
+    1u32 << (index.to_u32() + skipped)
 }
 
 fn fill_shot_menu(mut menu: ShotMenu, prefs: view CaptureOptions) {
@@ -64,7 +65,7 @@ fn fill_shot_menu(mut menu: ShotMenu, prefs: view CaptureOptions) {
     for i in 0u64..modes.len() { if modes[i] == mode { menu.clipboard = i } }
     if capture_lookup(base.values, "Save") == "true" { menu.file = 1u64 }
     if capture_lookup(base.values, "SaveAs") == "true" { menu.file = 2u64 }
-    let keys: Vec<str> = ["Editor", "Thumbnail", "Pin", "Print", "Reveal", "Analyze", "Notify", "ShowText", "ShowQR", "RunApp"]
+    let keys: Vec<str> = ["Editor", "Thumbnail", "Pin", "Print", "Reveal", "Analyze", "Notify", "ShowQR", "RunApp"]
     for i in 0u64..keys.len() {
         if capture_lookup(base.values, keys[i]) == "true" { menu.flags = menu.flags | shot_flag(i) }
     }
@@ -111,7 +112,7 @@ fn edit_shot_menu(mut state: AppState, card_id: u64, edit: ShotMenuEdit) {
             if index <= 2u64 { state.cards[i].shot_menu.file = index }
         }
         .Toggle { index } => {
-            if index < 9u64 || (index == 9u64 && state.cards[i].shot_menu.has_program) {
+            if index < 8u64 || (index == 8u64 && state.cards[i].shot_menu.has_program) {
                 state.cards[i].shot_menu.flags = state.cards[i].shot_menu.flags ^ shot_flag(index)
             }
         }

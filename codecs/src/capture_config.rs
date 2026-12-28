@@ -108,7 +108,9 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
                 .into(),
         );
     }
-    data.as_object_mut().unwrap().remove("HistoryLimit");
+    for key in ["HistoryLimit", "ReviewOcr", "CopyReviewedText"] {
+        data.as_object_mut().unwrap().remove(key);
+    }
     // Migrate before both the settings form and the recorder apply defaults.
     if data["AudioMode"].is_null() && data["Audio"].as_str().is_some_and(|s| !s.is_empty()) {
         data["AudioMode"] = json!("mic");
@@ -129,7 +131,9 @@ pub(crate) fn read(root: &Path) -> Result<Value> {
                 crate::localized::tr_capture_validation_invalid_workflow(crate::ui_lang()).into(),
             );
         }
-        f.as_object_mut().unwrap().remove("History");
+        for key in ["History", "ShowText"] {
+            f.as_object_mut().unwrap().remove(key);
+        }
         if i < 4 {
             f["Id"] = json!(i);
         }
@@ -195,7 +199,6 @@ fn active(f: &Value) -> bool {
         "ApplyWatermark",
         "RunApp",
         "Analyze",
-        "ShowText",
         "ShowQR",
     ]
     .iter()
@@ -484,10 +487,16 @@ mod tests {
         assert_eq!(back["NextFlowId"], 46);
         back["Flows"][0]["History"] = json!(true);
         back["HistoryLimit"] = json!(30);
+        back["ReviewOcr"] = json!(true);
+        back["CopyReviewedText"] = json!(true);
+        back["Flows"][0]["ShowText"] = json!(true);
         assert!(!active(&back["Flows"][0]));
         write(&root, "Capture.json", &serde_json::to_vec(&back).unwrap()).unwrap();
         let mut back = read(&root).unwrap();
         assert!(back.get("HistoryLimit").is_none());
+        assert!(back.get("ReviewOcr").is_none());
+        assert!(back.get("CopyReviewedText").is_none());
+        assert!(back["Flows"][0].get("ShowText").is_none());
         assert!(back["Flows"][0].get("History").is_none());
         back["Flows"][0]["Save"] = json!(true);
         assert!(active(&back["Flows"][0]));

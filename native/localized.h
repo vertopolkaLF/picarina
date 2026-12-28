@@ -255,13 +255,6 @@ static inline const wchar_t * tr_capture_field_audio_source(PpLang lang) {
     return L"Audio source";
 }
 
-static inline const wchar_t * tr_capture_field_automatically_copy_text_in_the_review_window(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Копировать текст при проверке";
-    }
-    return L"Automatically copy text in the review window";
-}
-
 static inline const wchar_t * tr_capture_field_background(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Фон";
@@ -640,13 +633,6 @@ static inline const wchar_t * tr_capture_field_review_in_the_editor_first(PpLang
     return L"Review in the editor first";
 }
 
-static inline const wchar_t * tr_capture_field_review_text_after_area_ocr(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Проверять распознанный текст";
-    }
-    return L"Review text after area OCR";
-}
-
 static inline const wchar_t * tr_capture_field_run_a_program_with_the_saved_file(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Передать файл программе";
@@ -743,13 +729,6 @@ static inline const wchar_t * tr_capture_field_show_qr_contents(PpLang lang) {
         return L"Показать данные QR-кода";
     }
     return L"Show QR contents";
-}
-
-static inline const wchar_t * tr_capture_field_show_recognized_text(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Показать распознанный текст";
-    }
-    return L"Show recognized text";
 }
 
 static inline const wchar_t * tr_capture_field_show_saved_file_in_explorer(PpLang lang) {
@@ -1799,13 +1778,6 @@ static inline const wchar_t * tr_capture_shot_show_in_explorer(PpLang lang) {
         return L"В Проводнике";
     }
     return L"Show in Explorer";
-}
-
-static inline const wchar_t * tr_capture_shot_show_ocr_text(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Текст OCR";
-    }
-    return L"Show OCR text";
 }
 
 static inline const wchar_t * tr_capture_shot_show_preview(PpLang lang) {
@@ -3535,13 +3507,6 @@ static inline const wchar_t * tr_editor_file_print(PpLang lang) {
         return L"Печать";
     }
     return L"Print";
-}
-
-static inline const wchar_t * tr_editor_file_recognize_text(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознать текст";
-    }
-    return L"Recognize text";
 }
 
 static inline const wchar_t * tr_editor_file_remove_background(PpLang lang) {
@@ -6105,60 +6070,11 @@ static inline const wchar_t * tr_media_video_trim_title(PpLang lang) {
     return L"Trim video";
 }
 
-static inline const wchar_t * tr_ocr_add(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Добавить строку";
-    }
-    return L"Add line";
-}
-
-static inline const wchar_t * tr_ocr_auto(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Автоматически";
-    }
-    return L"Automatic";
-}
-
-static inline const wchar_t * tr_ocr_automatic_copy(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Копировать автоматически";
-    }
-    return L"Auto-copy";
-}
-
-static inline const wchar_t * tr_ocr_clipboard(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Буфер обмена";
-    }
-    return L"Clipboard";
-}
-
-static inline const wchar_t * tr_ocr_close(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Закрыть";
-    }
-    return L"Close";
-}
-
 static inline const wchar_t * tr_ocr_copied(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Текст скопирован.";
     }
     return L"Text copied.";
-}
-
-static inline const wchar_t * tr_ocr_copy(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Копировать";
-    }
-    return L"Copy";
-}
-
-static inline const wchar_t * tr_ocr_editable(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Текст можно исправить. Изменение настроек распознавания сбросит правки.";
-    }
-    return L"You can edit this text. Changing recognition settings replaces edits.";
 }
 
 static inline const wchar_t * tr_ocr_empty(PpLang lang) {
@@ -6168,58 +6084,11 @@ static inline const wchar_t * tr_ocr_empty(PpLang lang) {
     return L"Image is empty.";
 }
 
-static inline const wchar_t * tr_ocr_image(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Открыть изображение";
-    }
-    return L"Select image";
-}
-
 static inline const wchar_t * tr_ocr_init(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Не удалось запустить распознавание текста Windows (COM MTA).";
     }
     return L"Windows OCR could not initialize COM MTA.";
-}
-
-static inline const wchar_t * tr_ocr_language(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Язык";
-    }
-    return L"Language";
-}
-
-static inline int tr_ocr_line(PpLang lang, const wchar_t *p_index, wchar_t *out, size_t cap) {
-    if (!out || !cap) return -1;
-    int written;
-    if (lang == PP_LANG_RU) {
-        written = swprintf(out, cap, L"Строка %ls", p_index); goto finish;
-    }
-    written = swprintf(out, cap, L"Line %ls", p_index); goto finish;
-finish:
-    if (written < 0 || (size_t)written >= cap) { out[0] = 0; return -1; }
-    return written;
-}
-
-static inline const wchar_t * tr_ocr_next(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Следующие строки";
-    }
-    return L"Next lines";
-}
-
-static inline const wchar_t * tr_ocr_not_found(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Текст не найден. Попробуйте другой язык или масштаб.";
-    }
-    return L"No text found. Try another language or scale.";
-}
-
-static inline const wchar_t * tr_ocr_nothing(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Нет распознанного текста для сохранения.";
-    }
-    return L"There is no recognized text to save.";
 }
 
 static inline const wchar_t * tr_ocr_pinned(PpLang lang) {
@@ -6229,72 +6098,11 @@ static inline const wchar_t * tr_ocr_pinned(PpLang lang) {
     return L"Pinned image";
 }
 
-static inline const wchar_t * tr_ocr_prev(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Предыдущие строки";
-    }
-    return L"Previous lines";
-}
-
 static inline const wchar_t * tr_ocr_qr_error(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Не удалось прочитать QR-код.";
     }
     return L"QR decoding failed.";
-}
-
-static inline const wchar_t * tr_ocr_region(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Выбрать область";
-    }
-    return L"Select region";
-}
-
-static inline const wchar_t * tr_ocr_remove(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Удалить последнюю строку";
-    }
-    return L"Remove last line";
-}
-
-static inline const wchar_t * tr_ocr_repeat(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознать снова";
-    }
-    return L"Recognize again";
-}
-
-static inline const wchar_t * tr_ocr_review(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Текст скопирован. Ниже можно исправить результат.";
-    }
-    return L"Text copied. Edit below to correct the result.";
-}
-
-static inline const wchar_t * tr_ocr_save(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Сохранить текст";
-    }
-    return L"Save text";
-}
-
-static inline int tr_ocr_saved(PpLang lang, const wchar_t *p_path, wchar_t *out, size_t cap) {
-    if (!out || !cap) return -1;
-    int written;
-    if (lang == PP_LANG_RU) {
-        written = swprintf(out, cap, L"Сохранено в %ls", p_path); goto finish;
-    }
-    written = swprintf(out, cap, L"Saved %ls", p_path); goto finish;
-finish:
-    if (written < 0 || (size_t)written >= cap) { out[0] = 0; return -1; }
-    return written;
-}
-
-static inline const wchar_t * tr_ocr_scale(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Масштаб";
-    }
-    return L"Scale";
 }
 
 static inline const wchar_t * tr_ocr_scale_error(PpLang lang) {
@@ -6304,39 +6112,11 @@ static inline const wchar_t * tr_ocr_scale_error(PpLang lang) {
     return L"Could not scale image.";
 }
 
-static inline const wchar_t * tr_ocr_single(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Одна строка";
-    }
-    return L"Single line";
-}
-
-static inline const wchar_t * tr_ocr_title(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознанный текст";
-    }
-    return L"Recognized text";
-}
-
-static inline const wchar_t * tr_ocr_txt(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Сохраните текст в файле с расширением .txt.";
-    }
-    return L"Save recognized text as a .txt file.";
-}
-
 static inline const wchar_t * tr_ocr_unavailable(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим.";
     }
     return L"Windows OCR could not read this image. Select an installed recognition language or try Automatic.";
-}
-
-static inline const wchar_t * tr_ocr_working(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознавание на этом компьютере…";
-    }
-    return L"Recognizing on this computer…";
 }
 
 static inline int tr_platform_access(PpLang lang, const wchar_t *p_code, wchar_t *out, size_t cap) {
@@ -10173,9 +9953,9 @@ static inline const wchar_t * tr_tray_images(PpLang lang) {
 
 static inline const wchar_t * tr_tray_ocr(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Распознать текст…";
+        return L"Распознать текст в области…";
     }
-    return L"Recognize text...";
+    return L"Recognize text in area...";
 }
 
 static inline const wchar_t * tr_tray_paste(PpLang lang) {
@@ -10183,6 +9963,13 @@ static inline const wchar_t * tr_tray_paste(PpLang lang) {
         return L"Вставить как PNG";
     }
     return L"Paste as PNG";
+}
+
+static inline const wchar_t * tr_tray_qr_codes(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"QR-коды";
+    }
+    return L"QR codes";
 }
 
 static inline const wchar_t * tr_tray_quick_access(PpLang lang) {
@@ -10278,9 +10065,9 @@ static inline const wchar_t * tr_tray_task_15(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_16(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Распознать текст";
+        return L"Распознать текст в области";
     }
-    return L"Recognize text";
+    return L"Recognize text in area";
 }
 
 static inline const wchar_t * tr_tray_task_17(PpLang lang) {
@@ -10584,13 +10371,6 @@ static inline const wchar_t * tr_tray_task_58(PpLang lang) {
     return L"Annotate full screen";
 }
 
-static inline const wchar_t * tr_tray_task_59(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознать текст из файла";
-    }
-    return L"Recognize text in file";
-}
-
 static inline const wchar_t * tr_tray_task_6(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Последняя область";
@@ -10701,20 +10481,6 @@ static inline const wchar_t * tr_tray_task_73(PpLang lang) {
         return L"Сохранить из буфера";
     }
     return L"Save clipboard image";
-}
-
-static inline const wchar_t * tr_tray_task_74(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознать текст с экрана";
-    }
-    return L"Recognize text on desktop";
-}
-
-static inline const wchar_t * tr_tray_task_75(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Распознать текст из буфера";
-    }
-    return L"Recognize text in clipboard";
 }
 
 static inline const wchar_t * tr_tray_task_8(PpLang lang) {

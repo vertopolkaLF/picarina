@@ -38,7 +38,7 @@ def check_commands():
     dispatcher = (root / "codecs/src/tools.rs").read_text(encoding="utf-8")
     commands = re.findall(r'^\s*L"([^"]+)", // (\d+)', header, re.MULTILINE)
     ids = [int(number) for _, number in commands]
-    assert ids == [i for i in range(1, 76) if i not in (19, 22, 23)]
+    assert ids == [i for i in range(1, 76) if i not in (19, 22, 23, 59, 74, 75)]
     for key, number in commands:
         entry = tray[f"tray.task_{number}"]
         assert entry["en"].strip() and entry["ru"].strip(), key
@@ -176,7 +176,7 @@ def check_frames(bench, image, folder, language="en"):
         "launch_with_windows": False, "card_duration_secs": 4
     }), encoding="utf-8")
     flows = [dict(Id=i, Clipboard="None", Save=True, Notify=True) for i in range(4)]
-    settings = dict(Flows=flows, Folder=str(folder), Pattern="Test-{width}x{height}", ReviewOcr=True, CopyReviewedText=False)
+    settings = dict(Flows=flows, Folder=str(folder), Pattern="Test-{width}x{height}")
     (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
     # Simulate a live language change that could not be written to config.json.
     other = "ru" if language == "en" else "en"
@@ -184,11 +184,10 @@ def check_frames(bench, image, folder, language="en"):
         ("area", "Picarina Card ", None), ("quick", "Picarina Card ", None),
         ("capture-pin", localized_title("recognition", "ocr.pinned", language), None),
         ("capture-pin", localized_title("recognition", "ocr.pinned", other), other),
-        ("ocr", localized_title("recognition", "ocr.title", language), "invalid"),
     ]:
         with synthetic_frame(bench, image, mode, inherited) as worker:
             handle = wait_for(lambda: next((hw for hw, t in windows(bench) if title in t), None), 10)
-            time.sleep(1 if mode in ("capture-pin", "ocr") else .15)
+            time.sleep(1 if mode == "capture-pin" else .15)
             assert gui.IsWindowVisible(handle)
             client = psutil.Process(win32process.GetWindowThreadProcessId(handle)[1])
             assert client.exe() == worker.exe()
@@ -201,7 +200,7 @@ def check_frames(bench, image, folder, language="en"):
             client.wait(6)
     # Use the same name twice, preserve the first capture and keep clipboard
     # publication disabled throughout the isolated workflow.
-    flows[0].update(Notify=False, Effect="Invert", Thumbnail=True, ThumbnailSize=96, History=True)
+    flows[0].update(Notify=False, Effect="Invert", Thumbnail=True, ThumbnailSize=96, History=True, ShowText=True)
     (profile / "Capture.json").write_text(json.dumps(settings), encoding="utf-8")
     with synthetic_frame(bench, image, "area") as worker:
         worker.wait(8)
@@ -213,7 +212,7 @@ def check_frames(bench, image, folder, language="en"):
         assert max(thumb.size) == 96
     # Even a profile from an older version must only produce the requested files.
     assert not (profile / "History").exists()
-    print("Native frame, exact PNG, cards, pin, OCR, unique naming, filters and thumbnail passed")
+    print("Native frame, exact PNG, cards, pin, unique naming, filters and thumbnail passed")
 
 
 def check_editor(bench, output=None, expected=(48, 96, 164), language="en"):

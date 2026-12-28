@@ -63,7 +63,7 @@ static const wchar_t *const studio_tasks[] = {
     L"workflow-2", // 56
     L"workflow-3", // 57
     L"annotate", // 58
-    L"local-ocr", // 59
+    NULL, // 59 reserved
     L"area", // 60
     L"desktop", // 61
     L"project", // 62
@@ -78,8 +78,8 @@ static const wchar_t *const studio_tasks[] = {
     L"batch-effects", // 71
     L"remove-meta", // 72
     L"save-clipboard", // 73
-    L"screen-text", // 74
-    L"clipboard-ocr", // 75
+    NULL, // 74 reserved
+    NULL, // 75 reserved
 };
 
 enum { STUDIO_PROFILE_BASE = 1000, STUDIO_PROFILE_MAX = 60000 };
@@ -258,7 +258,8 @@ int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, s
     }
     if (path_len) return -1;
     // An obsolete shortcut must not fall through to opening Settings.
-    if (!wcscmp(command, L"ruler")) return 0;
+    if (!wcscmp(command, L"ruler") || !wcscmp(command, L"local-ocr") ||
+        !wcscmp(command, L"screen-text") || !wcscmp(command, L"clipboard-ocr")) return 0;
     if (!wcsncmp(command, L"workflow-", 9)) {
         unsigned task = studio_profile_task(studio_profile_id(command + 9, NULL));
         return task ? pp_win_studio(task) : 0;

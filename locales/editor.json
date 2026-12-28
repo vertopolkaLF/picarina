@@ -531,10 +531,6 @@
     "en": "Print",
     "ru": "Печать"
   },
-  "editor.file.recognize_text": {
-    "en": "Recognize text",
-    "ru": "Распознать текст"
-  },
   "editor.file.remove_background": {
     "en": "Remove background",
     "ru": "Удалить фон"

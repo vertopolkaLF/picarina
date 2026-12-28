@@ -2,7 +2,7 @@ namespace picarina
 
 // Stable IDs shared with the native tray and the CLI. See native/studio.h.
 fn retired_studio_task(task: u32) -> bool {
-    task == 19u32 || task == 22u32 || task == 23u32
+    task == 19u32 || task == 22u32 || task == 23u32 || task == 59u32 || task == 74u32 || task == 75u32
 }
 
 fn studio_task_label(task: u32) -> str {
@@ -70,7 +70,6 @@ pub fn studio_task_label_lang(lang: UiLang, task: u32) -> str {
         56u32 => tr_tray_task_56(lang)
         57u32 => tr_tray_task_57(lang)
         58u32 => tr_tray_task_58(lang)
-        59u32 => tr_tray_task_59(lang)
         60u32 => tr_tray_task_60(lang)
         61u32 => tr_tray_task_61(lang)
         62u32 => tr_tray_task_62(lang)
@@ -85,8 +84,6 @@ pub fn studio_task_label_lang(lang: UiLang, task: u32) -> str {
         71u32 => tr_tray_task_71(lang)
         72u32 => tr_tray_task_72(lang)
         73u32 => tr_tray_task_73(lang)
-        74u32 => tr_tray_task_74(lang)
-        75u32 => tr_tray_task_75(lang)
         _ => tr_tray_tools(lang)
     }
 }

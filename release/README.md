@@ -41,7 +41,7 @@ python tools/ViewerTests.py dist/picarina.exe
 python tools/ViewerOcrTests.py dist/picarina.exe
 ~~~
 
-The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, OCR review, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
+The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, migration of legacy capture settings, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
 
 The installed application uses picarina.exe, picarina_codecs.dll, Picarina.Update.exe, the fonts and license files. Rust handles the full-resolution document, and `picarina_codecs.dll` also includes the `clot-win` MP4 screen recording backend (no separate `clot.exe` is shipped; HEVC depends on an available encoder, and system audio captures the entire audio device). Blood receives preview pixels and a short-lived UI model. File, folder and print dialogs come from Windows. FFmpeg remains an optional local dependency for GIF recording (`Record GIF` under `Video and GIF`), video conversion, video trimming, and video thumbnails; ONNX models remain optional for background removal.
 

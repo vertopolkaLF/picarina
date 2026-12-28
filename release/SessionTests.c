@@ -710,9 +710,15 @@ int main(int argc, char **argv) {
     CHECK(test_hidden_settings() == 0);
     const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
                                  L"update-failed",L"ui-session",L"grab",L"settings"};
-    CHECK(!studio_tasks[19] && !studio_tasks[22] && !studio_tasks[23]);
-    CHECK(!studio_run(19, NULL) && !studio_run(22, NULL) && !studio_run(23, NULL));
-    CHECK(pp_win_studio_cli((const uint8_t *)"--ruler", 7, NULL, 0) == 0);
+    const unsigned retired[] = {19, 22, 23, 59, 74, 75};
+    for (unsigned i = 0; i < ARRAYSIZE(retired); ++i) {
+        CHECK(!studio_tasks[retired[i]]);
+        CHECK(!studio_run(retired[i], NULL));
+    }
+    const char *obsolete[] = {"--ruler", "--local-ocr", "--screen-text", "--clipboard-ocr"};
+    for (unsigned i = 0; i < ARRAYSIZE(obsolete); ++i) {
+        CHECK(pp_win_studio_cli((const uint8_t *)obsolete[i], strlen(obsolete[i]), NULL, 0) == 0);
+    }
     for (size_t i=1;i<ARRAYSIZE(studio_tasks);++i) {
         if (!studio_tasks[i]) continue;
         for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i],reserved[k]));

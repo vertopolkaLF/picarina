@@ -57,7 +57,7 @@ test "additional capture tasks round-trip through settings and use screenshot ho
 }
 
 test "retired tool shortcuts are removed without reassigning other commands" {
-    for task in [19u32, 22u32, 23u32] {
+    for task in [19u32, 22u32, 23u32, 59u32, 74u32, 75u32] {
         let cfg = default_config()
         cfg.hotkeys[0].action = .Studio { task }
         cfg.tray_actions.middle = .StudioTask { task }
@@ -143,7 +143,7 @@ test "More actions expands the same card, pauses expiry and runs one-shot choice
     }
     assert id == 1u64 && choice == (65536u32 | 16384u32 | 2048u32 | 4u32)
     assert capture_lookup(prefs.data.flows[0].values, "Pin") == "false"
-    assert shot_flag(4u64) == 32u32 && shot_flag(9u64) == 1024u32
+    assert shot_flag(4u64) == 32u32 && shot_flag(7u64) == 512u32 && shot_flag(8u64) == 1024u32
 }
 
 test "paged screenshot workflows use stable IDs and Back restores expiration" {

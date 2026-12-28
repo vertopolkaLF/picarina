@@ -204,7 +204,7 @@ priv fn studio_task_icon(group: str, task: u32) -> UiIcon {
         11u32 | 12u32 => .Video
         14u32 | 73u32 => .Export
         30u32 | 37u32 => .Convert
-        16u32 | 17u32 | 49u32 | 59u32 | 63u32 | 64u32 | 74u32 | 75u32 => .Search
+        16u32 | 17u32 | 49u32 | 63u32 | 64u32 => .Search
         18u32 => .Eyedropper
         34u32 | 36u32 | 43u32 | 68u32 | 71u32 => .Mica
         26u32 => .Close
@@ -357,8 +357,9 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
     pages[cap].items.push(move capture_settings)
 
     pages[0].items.push(tray_task(cfg, lang, "Images", 20u32))
-    let text = tray_group(mut pages, 0u64, "Text and QR", tr_tray_text_qr(lang))
-    tray_section(mut pages[text].items, cfg, lang, "Text and QR", [16u32, 74u32, 75u32, 59u32])
+    let qr_only = mode == .Tray && cfg.tray_pins.contains("task:16")
+    let text = tray_group(mut pages, 0u64, "Text and QR", if qr_only { tr_tray_qr_codes(lang) } else { tr_tray_text_qr(lang) })
+    tray_section(mut pages[text].items, cfg, lang, "Text and QR", [16u32])
     tray_section(mut pages[text].items, cfg, lang, "Text and QR", [17u32, 64u32, 63u32, 42u32])
     let flows = tray_group(mut pages, 0u64, "Workflows", tr_tray_workflows(lang))
     tray_workflows(mut pages[flows].items, cfg, lang, raw_studio)
@@ -1398,9 +1399,10 @@ test "tray menu builds full hierarchy with workflows, Extras and hotkey badges" 
     assert root.items[2].label == "Record screen..." && root.items[2].icon == .Video
     assert root.items[2].action == .StudioTask { task: 11u32 } && root.items[2].hotkey_hint == "Ctrl + Shift + R"
     assert root.items[3].action == .StudioTask { task: 16u32 }
+    assert root.items[3].label == "Recognize text in area..."
     assert root.items[4].label == "Capture"
     assert root.items[5].action == .StudioTask { task: 20u32 }
-    assert root.items[6].label == "Text and QR" && root.items[6].icon == .Search
+    assert root.items[6].label == "QR codes" && root.items[6].icon == .Search
     assert root.items[7].label == "Workflows"
     assert root.items[8].label == "Extras"
     assert root.items[10].label == "Update available..." && root.items[10].tone == .Success
@@ -1620,7 +1622,7 @@ test "tray submenu shortcuts dispatch the original commands" {
         (4u64, 11u64, .RunStudioTask { task: 12u32, foreground: 42u64 }),
         (4u64, 12u64, .RunStudioTask { task: 18u32, foreground: 42u64 }),
         (4u64, 13u64, .CaptureSettings),
-        (6u64, 0u64, .RunStudioTask { task: 74u32, foreground: 42u64 }),
+        (6u64, 0u64, .RunStudioTask { task: 17u32, foreground: 42u64 }),
         (8u64, 5u64, .CheckUpdates),
     ]
     for c in checks {
@@ -1677,9 +1679,9 @@ test "tray, click and shortcut pickers expose each public task exactly once" {
         }
         for task in 1u32..76u32 {
             let visible = match task {
-                19u32 | 21u32 | 22u32 | 23u32 | 33u32 | 34u32 | 36u32 | 41u32 | 60u32 | 61u32 |
+                21u32 | 33u32 | 34u32 | 36u32 | 41u32 | 60u32 | 61u32 |
                 62u32 | 66u32 | 67u32 | 68u32 | 70u32 => false
-                _ => true
+                _ => !retired_studio_task(task)
             }
             assert seen.contains(task) == visible
         }
@@ -1710,7 +1712,12 @@ test "language tray preserves task IDs hotkeys and custom workflow labels" {
     let ru = localized_tray_pages(.Tray, raw, false, cfg, .Ru)
     assert ru.len() == en.len()
     assert ru[0].items[10].label == "Выход"
-    assert ru[0].items[6].label == "Текст и QR"
+    assert ru[0].items[3].label == "Распознать текст в области…"
+    assert ru[0].items[6].label == "QR-коды"
+    cfg.tray_pins = []
+    let unpinned = localized_tray_pages(.Tray, raw, false, cfg, .Ru)
+    assert unpinned[3].title == "Текст и QR"
+    assert unpinned[3].items[0].action == .StudioTask { task: 16u32 }
     assert ru[0].items[8].label == "Дополнительно"
     assert ru[0].items[2].label == "Запись экрана…"
     let .Submenu { page } = ru[0].items[7].action else { assert false; return }

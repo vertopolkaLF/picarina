@@ -170,25 +170,21 @@ fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             }
         }
         "unpin" => recognition::unpin(),
-        "local-ocr" | "qr-file" | "clipboard-ocr" | "screen-text" | "qr-screen" => {
-            let img = match cmd {
-                "clipboard-ocr" => clipboard_image()?,
-                "screen-text" | "qr-screen" => capture::get("desktop", fg, prefs)?.img,
-                _ => load(&pick(IMAGES)?)?,
-            };
-            if cmd.starts_with("qr-") {
-                let s = recognition::qr(&img)?;
-                report(
-                    loc::tr_tools_qr(lang),
-                    if s.is_empty() {
-                        loc::tr_tools_no_qr(lang)
-                    } else {
-                        &s
-                    },
-                )
+        "qr-file" | "qr-screen" => {
+            let img = if cmd == "qr-screen" {
+                capture::get("desktop", fg, prefs)?.img
             } else {
-                recognition::review(&img, prefs)
-            }
+                load(&pick(IMAGES)?)?
+            };
+            let s = recognition::qr(&img)?;
+            report(
+                loc::tr_tools_qr(lang),
+                if s.is_empty() {
+                    loc::tr_tools_no_qr(lang)
+                } else {
+                    &s
+                },
+            )
         }
         "save-clipboard" => workflow(clipboard_image()?.into(), "capture-save", prefs, None),
         "auto" => capture::auto(prefs, fg),

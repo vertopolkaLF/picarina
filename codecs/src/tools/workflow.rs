@@ -61,25 +61,20 @@ pub(super) fn choice(id: u32, prefs: &Value, source: &Value) -> Res<Value> {
             f["Clipboard"] = json!(copy);
             f["Save"] = json!(file == 1);
             f["SaveAs"] = json!(file == 2);
+            // Bits 4 (history) and 8 (OCR review) are retired. Keep action IDs stable.
             for (bit, key) in [
-                "Editor",
-                "Thumbnail",
-                "Pin",
-                "Print",
-                "Reveal",
-                "Analyze",
-                "Notify",
-                "ShowText",
-                "ShowQR",
-                "RunApp",
-            ]
-            .iter()
-            .enumerate()
-            {
-                // Bit 4 is retired. Preserve all later one-shot action IDs.
-                let bit = if bit < 4 { bit } else { bit + 1 };
-                f[*key] =
-                    json!(id & (1 << bit) != 0 && (*key != "RunApp" || source["RunApp"] == true));
+                (0, "Editor"),
+                (1, "Thumbnail"),
+                (2, "Pin"),
+                (3, "Print"),
+                (5, "Reveal"),
+                (6, "Analyze"),
+                (7, "Notify"),
+                (9, "ShowQR"),
+                (10, "RunApp"),
+            ] {
+                f[key] =
+                    json!(id & (1 << bit) != 0 && (key != "RunApp" || source["RunApp"] == true));
             }
             f
         }
@@ -240,7 +235,6 @@ pub(super) fn workflow(
         "capture-pin" => return recognition::pin(&frame.img, pos, prefs),
         "editor" => return editor::edit(frame.img, None, cmd, prefs).map(|_| ()),
         "capture-save" => flow = choice(8, prefs, &flow)?,
-        "ocr" if prefs["ReviewOcr"] == true => return recognition::review(&frame.img, prefs),
         "ocr" => flow = choice(12, prefs, &flow)?,
         "qr" => flow = choice(13, prefs, &flow)?,
         _ => {
@@ -379,9 +373,6 @@ pub(super) fn workflow(
     if flow["Analyze"] == true {
         appearance::analyze(img)?
     }
-    if flow["ShowText"] == true {
-        recognition::review_workflow(img, prefs, ocr.as_deref())?
-    }
     if flow["ShowQR"] == true {
         report(
             loc::tr_tools_qr(crate::ui_lang()),
@@ -505,7 +496,7 @@ mod tests {
     use super::*;
     #[test]
     fn area_recognition_uses_only_the_selected_reader() {
-        let prefs = json!({"Flows":[{"Id":0, "Save":true, "Quick":true}]});
+        let prefs = json!({"ReviewOcr":true, "Flows":[{"Id":0, "Save":true, "Quick":true}]});
         // No pixels: OCR rejects the input while the QR detector reports no code.
         // Both paths stop before clipboard publication or opening the result card.
         for (cmd, action, expected) in [
@@ -519,6 +510,21 @@ mod tests {
             assert_eq!(workflow(frame, cmd, &prefs, None).unwrap_err(), expected);
         }
         assert_ne!(missing_recognition("OCR text"), missing_recognition("QR contents"));
+    }
+
+    #[test]
+    fn retired_review_bit_cannot_enable_qr_or_launch_a_program() {
+        let prefs = json!({});
+        let source = json!({"RunApp":true});
+        let old = choice(65536 | (1 << 8), &prefs, &source).unwrap();
+        assert_eq!(old["ShowQR"], false);
+        assert_eq!(old["RunApp"], false);
+        let qr = choice(65536 | (1 << 9), &prefs, &source).unwrap();
+        assert_eq!(qr["ShowQR"], true);
+        assert_eq!(qr["RunApp"], false);
+        let run = 65536 | (1 << 10);
+        assert_eq!(choice(run, &prefs, &source).unwrap()["RunApp"], true);
+        assert_eq!(choice(run, &prefs, &json!({})).unwrap()["RunApp"], false);
     }
 
     fn synthetic(w: u32, h: u32) -> RgbaImage {

@@ -249,13 +249,6 @@ pub fn tr_capture_field_audio_source(lang: UiLang) -> str {
     "Audio source"
 }
 
-pub fn tr_capture_field_automatically_copy_text_in_the_review_window(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Копировать текст при проверке"
-    }
-    "Automatically copy text in the review window"
-}
-
 pub fn tr_capture_field_background(lang: UiLang) -> str {
     if lang == .Ru {
         return "Фон"
@@ -634,13 +627,6 @@ pub fn tr_capture_field_review_in_the_editor_first(lang: UiLang) -> str {
     "Review in the editor first"
 }
 
-pub fn tr_capture_field_review_text_after_area_ocr(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Проверять распознанный текст"
-    }
-    "Review text after area OCR"
-}
-
 pub fn tr_capture_field_run_a_program_with_the_saved_file(lang: UiLang) -> str {
     if lang == .Ru {
         return "Передать файл программе"
@@ -737,13 +723,6 @@ pub fn tr_capture_field_show_qr_contents(lang: UiLang) -> str {
         return "Показать данные QR-кода"
     }
     "Show QR contents"
-}
-
-pub fn tr_capture_field_show_recognized_text(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Показать распознанный текст"
-    }
-    "Show recognized text"
 }
 
 pub fn tr_capture_field_show_saved_file_in_explorer(lang: UiLang) -> str {
@@ -1773,13 +1752,6 @@ pub fn tr_capture_shot_show_in_explorer(lang: UiLang) -> str {
         return "В Проводнике"
     }
     "Show in Explorer"
-}
-
-pub fn tr_capture_shot_show_ocr_text(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Текст OCR"
-    }
-    "Show OCR text"
 }
 
 pub fn tr_capture_shot_show_preview(lang: UiLang) -> str {
@@ -3449,13 +3421,6 @@ pub fn tr_editor_file_print(lang: UiLang) -> str {
         return "Печать"
     }
     "Print"
-}
-
-pub fn tr_editor_file_recognize_text(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознать текст"
-    }
-    "Recognize text"
 }
 
 pub fn tr_editor_file_remove_background(lang: UiLang) -> str {
@@ -5834,60 +5799,11 @@ pub fn tr_media_video_trim_title(lang: UiLang) -> str {
     "Trim video"
 }
 
-pub fn tr_ocr_add(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Добавить строку"
-    }
-    "Add line"
-}
-
-pub fn tr_ocr_auto(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Автоматически"
-    }
-    "Automatic"
-}
-
-pub fn tr_ocr_automatic_copy(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Копировать автоматически"
-    }
-    "Auto-copy"
-}
-
-pub fn tr_ocr_clipboard(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Буфер обмена"
-    }
-    "Clipboard"
-}
-
-pub fn tr_ocr_close(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Закрыть"
-    }
-    "Close"
-}
-
 pub fn tr_ocr_copied(lang: UiLang) -> str {
     if lang == .Ru {
         return "Текст скопирован."
     }
     "Text copied."
-}
-
-pub fn tr_ocr_copy(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Копировать"
-    }
-    "Copy"
-}
-
-pub fn tr_ocr_editable(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Текст можно исправить. Изменение настроек распознавания сбросит правки."
-    }
-    "You can edit this text. Changing recognition settings replaces edits."
 }
 
 pub fn tr_ocr_empty(lang: UiLang) -> str {
@@ -5897,53 +5813,11 @@ pub fn tr_ocr_empty(lang: UiLang) -> str {
     "Image is empty."
 }
 
-pub fn tr_ocr_image(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Открыть изображение"
-    }
-    "Select image"
-}
-
 pub fn tr_ocr_init(lang: UiLang) -> str {
     if lang == .Ru {
         return "Не удалось запустить распознавание текста Windows (COM MTA)."
     }
     "Windows OCR could not initialize COM MTA."
-}
-
-pub fn tr_ocr_language(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Язык"
-    }
-    "Language"
-}
-
-pub fn tr_ocr_line(lang: UiLang, p_index: str) -> str {
-    if lang == .Ru {
-        return "Строка ${p_index}"
-    }
-    "Line ${p_index}"
-}
-
-pub fn tr_ocr_next(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Следующие строки"
-    }
-    "Next lines"
-}
-
-pub fn tr_ocr_not_found(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Текст не найден. Попробуйте другой язык или масштаб."
-    }
-    "No text found. Try another language or scale."
-}
-
-pub fn tr_ocr_nothing(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Нет распознанного текста для сохранения."
-    }
-    "There is no recognized text to save."
 }
 
 pub fn tr_ocr_pinned(lang: UiLang) -> str {
@@ -5953,67 +5827,11 @@ pub fn tr_ocr_pinned(lang: UiLang) -> str {
     "Pinned image"
 }
 
-pub fn tr_ocr_prev(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Предыдущие строки"
-    }
-    "Previous lines"
-}
-
 pub fn tr_ocr_qr_error(lang: UiLang) -> str {
     if lang == .Ru {
         return "Не удалось прочитать QR-код."
     }
     "QR decoding failed."
-}
-
-pub fn tr_ocr_region(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Выбрать область"
-    }
-    "Select region"
-}
-
-pub fn tr_ocr_remove(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Удалить последнюю строку"
-    }
-    "Remove last line"
-}
-
-pub fn tr_ocr_repeat(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознать снова"
-    }
-    "Recognize again"
-}
-
-pub fn tr_ocr_review(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Текст скопирован. Ниже можно исправить результат."
-    }
-    "Text copied. Edit below to correct the result."
-}
-
-pub fn tr_ocr_save(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Сохранить текст"
-    }
-    "Save text"
-}
-
-pub fn tr_ocr_saved(lang: UiLang, p_path: str) -> str {
-    if lang == .Ru {
-        return "Сохранено в ${p_path}"
-    }
-    "Saved ${p_path}"
-}
-
-pub fn tr_ocr_scale(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Масштаб"
-    }
-    "Scale"
 }
 
 pub fn tr_ocr_scale_error(lang: UiLang) -> str {
@@ -6023,39 +5841,11 @@ pub fn tr_ocr_scale_error(lang: UiLang) -> str {
     "Could not scale image."
 }
 
-pub fn tr_ocr_single(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Одна строка"
-    }
-    "Single line"
-}
-
-pub fn tr_ocr_title(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознанный текст"
-    }
-    "Recognized text"
-}
-
-pub fn tr_ocr_txt(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Сохраните текст в файле с расширением .txt."
-    }
-    "Save recognized text as a .txt file."
-}
-
 pub fn tr_ocr_unavailable(lang: UiLang) -> str {
     if lang == .Ru {
         return "Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим."
     }
     "Windows OCR could not read this image. Select an installed recognition language or try Automatic."
-}
-
-pub fn tr_ocr_working(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознавание на этом компьютере…"
-    }
-    "Recognizing on this computer…"
 }
 
 pub fn tr_platform_access(lang: UiLang, p_code: str) -> str {
@@ -9677,9 +9467,9 @@ pub fn tr_tray_images(lang: UiLang) -> str {
 
 pub fn tr_tray_ocr(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Распознать текст…"
+        return "Распознать текст в области…"
     }
-    "Recognize text..."
+    "Recognize text in area..."
 }
 
 pub fn tr_tray_paste(lang: UiLang) -> str {
@@ -9687,6 +9477,13 @@ pub fn tr_tray_paste(lang: UiLang) -> str {
         return "Вставить как PNG"
     }
     "Paste as PNG"
+}
+
+pub fn tr_tray_qr_codes(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "QR-коды"
+    }
+    "QR codes"
 }
 
 pub fn tr_tray_quick_access(lang: UiLang) -> str {
@@ -9782,9 +9579,9 @@ pub fn tr_tray_task_15(lang: UiLang) -> str {
 
 pub fn tr_tray_task_16(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Распознать текст"
+        return "Распознать текст в области"
     }
-    "Recognize text"
+    "Recognize text in area"
 }
 
 pub fn tr_tray_task_17(lang: UiLang) -> str {
@@ -10088,13 +9885,6 @@ pub fn tr_tray_task_58(lang: UiLang) -> str {
     "Annotate full screen"
 }
 
-pub fn tr_tray_task_59(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознать текст из файла"
-    }
-    "Recognize text in file"
-}
-
 pub fn tr_tray_task_6(lang: UiLang) -> str {
     if lang == .Ru {
         return "Последняя область"
@@ -10205,20 +9995,6 @@ pub fn tr_tray_task_73(lang: UiLang) -> str {
         return "Сохранить из буфера"
     }
     "Save clipboard image"
-}
-
-pub fn tr_tray_task_74(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознать текст с экрана"
-    }
-    "Recognize text on desktop"
-}
-
-pub fn tr_tray_task_75(lang: UiLang) -> str {
-    if lang == .Ru {
-        return "Распознать текст из буфера"
-    }
-    "Recognize text in clipboard"
 }
 
 pub fn tr_tray_task_8(lang: UiLang) -> str {

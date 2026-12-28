@@ -3,10 +3,6 @@
     "en": "Windows OCR could not read this image. Select an installed recognition language or try Automatic.",
     "ru": "Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим."
   },
-  "ocr.auto": {
-    "en": "Automatic",
-    "ru": "Автоматически"
-  },
   "ocr.init": {
     "en": "Windows OCR could not initialize COM MTA.",
     "ru": "Не удалось запустить распознавание текста Windows (COM MTA)."
@@ -23,109 +19,13 @@
     "en": "Image is empty.",
     "ru": "Изображение пустое."
   },
-  "ocr.working": {
-    "en": "Recognizing on this computer…",
-    "ru": "Распознавание на этом компьютере…"
-  },
-  "ocr.nothing": {
-    "en": "There is no recognized text to save.",
-    "ru": "Нет распознанного текста для сохранения."
-  },
-  "ocr.not_found": {
-    "en": "No text found. Try another language or scale.",
-    "ru": "Текст не найден. Попробуйте другой язык или масштаб."
-  },
-  "ocr.review": {
-    "en": "Text copied. Edit below to correct the result.",
-    "ru": "Текст скопирован. Ниже можно исправить результат."
-  },
-  "ocr.editable": {
-    "en": "You can edit this text. Changing recognition settings replaces edits.",
-    "ru": "Текст можно исправить. Изменение настроек распознавания сбросит правки."
-  },
   "ocr.copied": {
     "en": "Text copied.",
     "ru": "Текст скопирован."
   },
-  "ocr.title": {
-    "en": "Recognized text",
-    "ru": "Распознанный текст"
-  },
-  "ocr.txt": {
-    "en": "Save recognized text as a .txt file.",
-    "ru": "Сохраните текст в файле с расширением .txt."
-  },
-  "ocr.region": {
-    "en": "Select region",
-    "ru": "Выбрать область"
-  },
-  "ocr.image": {
-    "en": "Select image",
-    "ru": "Открыть изображение"
-  },
-  "ocr.clipboard": {
-    "en": "Clipboard",
-    "ru": "Буфер обмена"
-  },
-  "ocr.language": {
-    "en": "Language",
-    "ru": "Язык"
-  },
-  "ocr.scale": {
-    "en": "Scale",
-    "ru": "Масштаб"
-  },
-  "ocr.single": {
-    "en": "Single line",
-    "ru": "Одна строка"
-  },
-  "ocr.automatic_copy": {
-    "en": "Auto-copy",
-    "ru": "Копировать автоматически"
-  },
-  "ocr.copy": {
-    "en": "Copy",
-    "ru": "Копировать"
-  },
-  "ocr.save": {
-    "en": "Save text",
-    "ru": "Сохранить текст"
-  },
-  "ocr.repeat": {
-    "en": "Recognize again",
-    "ru": "Распознать снова"
-  },
-  "ocr.prev": {
-    "en": "Previous lines",
-    "ru": "Предыдущие строки"
-  },
-  "ocr.next": {
-    "en": "Next lines",
-    "ru": "Следующие строки"
-  },
-  "ocr.add": {
-    "en": "Add line",
-    "ru": "Добавить строку"
-  },
-  "ocr.remove": {
-    "en": "Remove last line",
-    "ru": "Удалить последнюю строку"
-  },
-  "ocr.close": {
-    "en": "Close",
-    "ru": "Закрыть"
-  },
   "ocr.pinned": {
     "en": "Pinned image",
     "ru": "Закреплённое изображение"
-  },
-  "ocr.saved": {
-    "en": "Saved {path}",
-    "ru": "Сохранено в {path}"
-  },
-  "ocr.line": {
-    "en": "Line {index}",
-    "ru": "Строка {index}"
   },
   "platform.busy": {
     "en": "The clipboard is busy. Try again in a moment.",

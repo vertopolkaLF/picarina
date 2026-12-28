@@ -27,7 +27,7 @@ By default, double-click opens Settings and right-click opens the menu. The othe
 
 Choose **Customize** in the tray menu. Use the plus button beside any command, workflow or submenu to move it to **Quick access**. Click a submenu's name to browse its commands. Use the up and down buttons to reorder shortcuts or the minus button to return an item to its original section. Changes are saved immediately. Choose **Done** to run commands again.
 
-If you unpin the default shortcuts, **Capture area** and **Record screen** return to **Capture**. Find **Recognize text** under **Text and QR** and **Paste as PNG** under **Extras** > **Clipboard and pins**.
+If you unpin the default shortcuts, **Capture area** and **Record screen** return to **Capture**. Find **Recognize text in area** under **Text and QR** and **Paste as PNG** under **Extras** > **Clipboard and pins**.
 
 ## Take a screenshot
 
@@ -58,9 +58,9 @@ Open **Settings** and choose **Viewer**, **Capture**, **Recording** or **Convert
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
-Right-click the tray icon and choose **Image editor** to open a file, project, clipboard image, new capture or blank canvas. In the editor, use **Image** for effects, backgrounds, background removal, color analysis, text recognition, resizing, rotation and pinning. The most common actions also appear on the toolbar when space permits.
+Right-click the tray icon and choose **Image editor** to open a file, project, clipboard image, new capture or blank canvas. In the editor, use **Image** for effects, backgrounds, background removal, color analysis, resizing, rotation and pinning. The most common actions also appear on the toolbar when space permits.
 
-**Capture** contains screenshot and recording commands. **Text and QR** groups text recognition, QR scanning and QR creation. **Workflows** lists your saved actions. **Extras** contains file, batch and system utilities and the manual update check. An available update appears directly in the tray menu.
+**Capture** contains screenshot and recording commands. Choose **Recognize text in area** and drag over text to copy it to the clipboard. **QR codes** contains the commands to scan and create codes. If you unpin text recognition, the submenu becomes **Text and QR**. **Workflows** lists your saved actions. **Extras** contains file, batch and system utilities and the manual update check. An available update appears directly in the tray menu.
 
 Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 

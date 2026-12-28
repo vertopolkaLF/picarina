@@ -127,7 +127,7 @@ pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 9] {
     ]
 }
 
-pub(super) fn image_menu_options(lang: UiLang) -> [(u32, &'static str); 9] {
+pub(super) fn image_menu_options(lang: UiLang) -> [(u32, &'static str); 8] {
     [
         (48, tr_editor_bar_resize(lang)),
         (46, tr_editor_bar_rotate_left(lang)),
@@ -136,7 +136,6 @@ pub(super) fn image_menu_options(lang: UiLang) -> [(u32, &'static str); 9] {
         (51, tr_editor_bar_backdrop(lang)),
         (64, tr_editor_file_remove_background(lang)),
         (65, tr_editor_file_analyze_colors(lang)),
-        (66, tr_editor_file_recognize_text(lang)),
         (52, tr_editor_bar_pin(lang)),
     ]
 }
@@ -810,7 +809,6 @@ impl Editor<'_> {
                 self.change().src = Arc::new(img);
             }
             65 => appearance::analyze(&self.doc().render()?)?,
-            66 => recognition::review(&self.doc().render()?, self.prefs)?,
             100..=106 => self.inspect(v, Some((code - 100) as usize))?,
             110..=113 => self.layer((code - 110) as usize)?,
             200..=999999 => {

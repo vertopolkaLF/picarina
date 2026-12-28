@@ -93,7 +93,10 @@ fn default_tray_pins() -> Vec<str> {
 fn copy_tray_pins(pins: [str]) -> Vec<str> {
     let result: Vec<str> = []
     for key in pins {
-        if key == "task:19" || key == "task:22" || key == "task:23" { continue }
+        if key.starts_with("task:") {
+            let id = try { std.num.parse_u64(slice_str(key, 5u64, key.len()))? } catch { _ => 0u64 }
+            if id <= 75u64 && retired_studio_task(id.to_u32()) { continue }
+        }
         if !key.is_empty() && !result.contains(key) { result.push(key.clone()) }
     }
     result

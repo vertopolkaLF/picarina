@@ -31,14 +31,6 @@
     "en": "Join OCR lines with spaces",
     "ru": "Соединять строки пробелами"
   },
-  "capture.field.review_text_after_area_ocr": {
-    "en": "Review text after area OCR",
-    "ru": "Проверять распознанный текст"
-  },
-  "capture.field.automatically_copy_text_in_the_review_window": {
-    "en": "Automatically copy text in the review window",
-    "ru": "Копировать текст при проверке"
-  },
   "capture.field.folder": {
     "en": "Folder",
     "ru": "Папка"
@@ -110,10 +102,6 @@
   "capture.field.show_color_analysis": {
     "en": "Show color analysis",
     "ru": "Показать анализ цветов"
-  },
-  "capture.field.show_recognized_text": {
-    "en": "Show recognized text",
-    "ru": "Показать распознанный текст"
   },
   "capture.field.show_qr_contents": {
     "en": "Show QR contents",
@@ -926,10 +914,6 @@
   "capture.shot.show_preview": {
     "en": "Show preview",
     "ru": "Превью"
-  },
-  "capture.shot.show_ocr_text": {
-    "en": "Show OCR text",
-    "ru": "Текст OCR"
   },
   "capture.shot.show_qr_contents": {
     "en": "Show QR contents",
