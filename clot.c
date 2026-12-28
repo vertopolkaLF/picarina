@@ -4,6 +4,7 @@
 #include "movie.h"
 #include "demo.h"
 #include "window.h"
+#include "gpu.h"
 #include "audio.h"
 #include "clot.h"
 
@@ -105,7 +106,25 @@ static void poll_control(const ClotOptions *o, ClotProgress *progress, UINT even
     *stopped = command == CLOT_STOP;
 }
 
-int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
+typedef struct {
+    BOOL gpu;
+    UINT idle;
+} CaptureStats;
+
+// Only an exact monitor match may use WGC instead of a desktop rectangle.
+// Partial or spanning regions must never expand to the entire monitor.
+static HMONITOR full_monitor(const ClotOptions *o) {
+    POINT pt = {o->x, o->y};
+    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL);
+    MONITORINFO info = {.cbSize = sizeof(info)};
+    if (!mon || !GetMonitorInfoW(mon, &info)) return NULL;
+    RECT r = info.rcMonitor;
+    return r.left == pt.x && r.top == pt.y && r.right - r.left == o->width &&
+           r.bottom - r.top == o->height ? mon : NULL;
+}
+
+static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, CaptureStats *stats,
+                           BOOL accelerate, BOOL *retry) {
     if (!o || !progress || !o->path || !*o->path || !o->fps || o->fps > 60 ||
         o->audio > 3 || o->source > CLOT_DEMO || (o->source == CLOT_WINDOW && !IsWindow(o->window)))
         return E_INVALIDARG;
@@ -116,7 +135,11 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
     HWND hwnd = o->source == CLOT_WINDOW ? o->window : NULL;
     POINT origin = {o->x, o->y};
     int sw = demo ? 1920 : o->width, sh = demo ? 1080 : o->height;
-    WindowSource window = {0};
+    HMONITOR monitor = accelerate && o->source == CLOT_REGION ? full_monitor(o) : NULL;
+    BOOL gpu = accelerate && (hwnd || monitor) && !(flags & (CLOT_ZOOM | CLOT_HIGHLIGHT));
+    *stats = (CaptureStats){.gpu = gpu};
+    WindowSource window = {.fps = fps};
+    GpuPipe pipe = {0};
     Movie movie = {.fps = fps, .sound = audio != 0, .hevc = (flags & CLOT_HEVC) != 0};
     Surface art = {0}, frame = {0};
     HDC desktop = NULL;
@@ -131,8 +154,15 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
     com = TRUE;
     CHECK(MFStartup(MF_VERSION, MFSTARTUP_FULL));
     mf = TRUE;
-    if (hwnd) {
+    if (gpu) {
+        *retry = TRUE;
+        CHECK(gpu_device(&pipe, NULL));
+        CHECK(start_target(&window, hwnd, monitor, pipe.device, !(flags & CLOT_NO_POINTER)));
+        if (monitor) CHECK(window.size.Width == sw && window.size.Height == sh ? S_OK : E_FAIL);
+    } else if (hwnd) {
         CHECK(start_window(&window, hwnd));
+    }
+    if (hwnd) {
         sw = window.size.Width;
         sh = window.size.Height;
     }
@@ -151,19 +181,32 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
     progress->height = h;
     movie.width = w;
     movie.height = h;
-    CHECK(create_surface(&frame, w, h) ? S_OK : E_FAIL);
-    SetStretchBltMode(frame.dc, COLORONCOLOR);
-    if (demo || hwnd) {
-        CHECK(create_surface(&art, sw, sh) ? S_OK : E_FAIL);
-        if (demo)
-            draw_landscape(art.dc);
-        else
-            CHECK(first_window_frame(&window, art.pixels));
+    if (gpu) {
+        CHECK(gpu_pool(&pipe, &movie));
+        CHECK(gpu_scale(&pipe, &window, fps));
+        ULONGLONG until = GetTickCount64() + 4000;
+        do {
+            hr = gpu_picture(&pipe, &window, 0, &pipe.last);
+            if (hr != S_FALSE) break;
+            Sleep(8);
+        } while (GetTickCount64() < until);
+        CHECK(hr == S_FALSE ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : hr);
     } else {
-        if (flags & CLOT_ZOOM) CHECK(create_surface(&art, sw, sh) ? S_OK : E_FAIL);
-        desktop = GetDC(NULL);
-        CHECK(desktop ? S_OK : E_FAIL);
+        CHECK(create_surface(&frame, w, h) ? S_OK : E_FAIL);
+        SetStretchBltMode(frame.dc, COLORONCOLOR);
+        if (demo || hwnd) {
+            CHECK(create_surface(&art, sw, sh) ? S_OK : E_FAIL);
+            if (demo)
+                draw_landscape(art.dc);
+            else
+                CHECK(first_window_frame(&window, art.pixels));
+        } else {
+            if (flags & CLOT_ZOOM) CHECK(create_surface(&art, sw, sh) ? S_OK : E_FAIL);
+            desktop = GetDC(NULL);
+            CHECK(desktop ? S_OK : E_FAIL);
+        }
     }
+    *retry = FALSE;
     if (audio) {
         m = calloc(1, sizeof(*m));
         CHECK(m ? S_OK : E_OUTOFMEMORY);
@@ -172,7 +215,10 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
             if (audio & (1u << i)) CHECK(open_endpoint(&m->source[i], i, o->microphone));
     }
     hr = begin_movie(&movie, path);
-    if (FAILED(hr)) goto done;
+    if (FAILED(hr)) {
+        *retry = gpu && movie.file != NULL;
+        goto done;
+    }
     started = TRUE;
     Camera camera = {.view = {1, 0, 0}, .clicked = -10};
     LARGE_INTEGER freq;
@@ -188,17 +234,17 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
             CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps));
             CHECK(switch_audio(m, FALSE, 0));
             if (m) memset(m->samples, 0, sizeof(m->samples));
-            if (hwnd) suspend_window(&window);
+            if (hwnd || gpu) suspend_window(&window);
             poll_control(o, progress, CLOT_PAUSED, &paused, &stopped);
             while (paused && !stopped) {
                 Sleep(15);
                 poll_control(o, progress, CLOT_POLL, &paused, &stopped);
             }
             if (stopped) break;
-            if (hwnd) {
-                if (!IsWindow(hwnd) || IsIconic(hwnd)) break;
+            if (hwnd || gpu) {
+                if (hwnd && (!IsWindow(hwnd) || IsIconic(hwnd))) break;
                 CHECK(resume_window(&window));
-                CHECK(first_window_frame(&window, art.pixels));
+                if (!gpu) CHECK(first_window_frame(&window, art.pixels));
             }
             start = counter() - (LONGLONG)tick * freq.QuadPart / fps;
             CHECK(switch_audio(m, TRUE, clock100(start, freq.QuadPart)));
@@ -211,34 +257,63 @@ int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
             if (m && counter() + freq.QuadPart / 25 < due) CHECK(drain_audio(m));
         }
         if (stopped || paused) continue;
-        if (hwnd) {
-            RECT bounds;
-            if (!IsWindow(hwnd) || IsIconic(hwnd) ||
-                FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))))
-                break;
-            origin = (POINT){bounds.left, bounds.top};
-            hr = window_pixels(&window, art.pixels);
-            if (hr == HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)) {
-                hr = S_OK;
-                break;
+        BOOL produced = TRUE;
+        if (gpu) {
+            if (hwnd && (!IsWindow(hwnd) || IsIconic(hwnd))) break;
+            // Delay each sample until the next update gives its exact duration.
+            // The first surface was prepared before the READY callback.
+            if (tick) {
+                LONGLONG at = (LONGLONG)tick * 10000000 / fps;
+                IMFSample *sample = NULL;
+                hr = gpu_picture(&pipe, &window, at, &sample);
+                if (hr == HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)) {
+                    hr = S_OK;
+                    break;
+                }
+                if (FAILED(hr)) goto done;
+                if (sample) {
+                    hr = gpu_submit(&movie, pipe.last, at - pipe.sent);
+                    if (FAILED(hr)) {
+                        RELEASE(sample);
+                        goto done;
+                    }
+                    gpu_remember(&pipe, sample, at);
+                } else {
+                    produced = FALSE;
+                    stats->idle++;
+                }
             }
-            if (FAILED(hr)) goto done;
+        } else {
+            if (hwnd) {
+                RECT bounds;
+                if (!IsWindow(hwnd) || IsIconic(hwnd) ||
+                    FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))))
+                    break;
+                origin = (POINT){bounds.left, bounds.top};
+                hr = window_pixels(&window, art.pixels);
+                if (hr == HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)) {
+                    hr = S_OK;
+                    break;
+                }
+                if (FAILED(hr)) goto done;
+            }
+            CHECK(render(&frame, &art, desktop, sw, sh, w, h, &camera, (double)tick / fps, demo, origin, hwnd,
+                         flags, columns)
+                      ? S_OK
+                      : E_FAIL);
         }
-        CHECK(render(&frame, &art, desktop, sw, sh, w, h, &camera, (double)tick / fps, demo, origin, hwnd,
-                     flags, columns)
-                  ? S_OK
-                  : E_FAIL);
         UINT32 next = (UINT32)((counter() - start) * fps / freq.QuadPart);
         if (next <= tick) next = tick + 1;
         if (next > limit) next = limit;
         CHECK(drain_audio(m));
-        CHECK(append_sample(&movie, movie.stream, frame.pixels, (DWORD)w * h * 4, tick, next, fps));
+        if (!gpu) CHECK(append_sample(&movie, movie.stream, frame.pixels, (DWORD)w * h * 4, tick, next, fps));
         tick = next;
-        progress->frames = ++frames;
+        if (produced) progress->frames = ++frames;
         progress->ticks = tick;
         // Allow 80 ms for WASAPI buffers before filling missing samples with silence.
         CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps - RATE * 80 / 1000));
     }
+    if (gpu && frames) CHECK(gpu_submit(&movie, pipe.last, (LONGLONG)tick * 10000000 / fps - pipe.sent));
     if (!paused) {
         CHECK(drain_audio(m));
         CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps));
@@ -260,7 +335,21 @@ done:
     if (desktop) ReleaseDC(NULL, desktop);
     free_surface(&art);
     free_surface(&frame);
+    gpu_close(&pipe);
     if (mf) MFShutdown();
     if (com) RoUninitialize();
     return started && !frames && stopped ? S_FALSE : FAILED(hr) ? hr : frames ? S_OK : S_FALSE;
+}
+
+static int32_t record_stats(const ClotOptions *o, ClotProgress *progress, CaptureStats *stats) {
+    BOOL retry = FALSE;
+    HRESULT hr = record_once(o, progress, stats, TRUE, &retry);
+    // Only retry during setup. After READY a second session could lose frames or replay commands.
+    if (FAILED(hr) && retry) hr = record_once(o, progress, stats, FALSE, &retry);
+    return hr;
+}
+
+int32_t clot_record(const ClotOptions *o, ClotProgress *progress) {
+    CaptureStats stats;
+    return record_stats(o, progress, &stats);
 }

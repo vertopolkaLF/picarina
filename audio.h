@@ -4,6 +4,7 @@
 #include <mmdeviceapi.h>
 #include <ks.h>
 #include <ksmedia.h>
+#include <math.h>
 #define RATE 48000
 #define CHUNK 1024
 typedef struct {
@@ -14,7 +15,16 @@ typedef struct {
 } Endpoint;
 
 typedef struct {
+    BOOL started;
+    LONGLONG next; // Next output frame on the video timeline.
+    double phase;  // Input position relative to the next packet, possibly in (-1, 0).
+    double drift;  // Smoothed clock error in output frames.
+    float previous[2];
+} MicClock;
+
+typedef struct {
     Endpoint source[2];
+    MicClock mic;
     LONGLONG origin, written;
     float samples[RATE][2];
     BOOL both;
@@ -100,6 +110,7 @@ static void close_audio(Mixer *m) {
 static HRESULT switch_audio(Mixer *m, BOOL on, LONGLONG origin) {
     if (!m) return S_OK;
     m->origin = origin;
+    m->mic = (MicClock){0};
     HRESULT hr = S_OK;
     for (int i = 0; i < 2; i++) {
         Endpoint *e = &m->source[i];
@@ -121,7 +132,48 @@ static float value(Endpoint *e, const BYTE *p, int channel) {
     return e->floating ? ((const float *)p)[channel] : ((const short *)p)[channel] / 32768.0f;
 }
 
-static void mix_packet(Mixer *m, Endpoint *e, BYTE *data, UINT n, LONGLONG timestamp) {
+// Microphone packets are contiguous even when the driver's QPC timestamps jitter.
+// Advance by sample count. Follow sustained clock drift by gently changing the
+// interpolation step, never by leaving holes or mixing the mic over itself.
+static void mix_microphone(Mixer *m, const BYTE *data, UINT n, DWORD flags, LONGLONG timestamp) {
+    Endpoint *e = &m->source[1];
+    MicClock *mic = &m->mic;
+    UINT rate = e->format->nSamplesPerSec, stride = e->format->nBlockAlign;
+    BOOL timed = timestamp > 0 && !(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR);
+    LONGLONG first = timed ? ((timestamp - m->origin) * RATE + 5000000) / 10000000 : m->written;
+    BOOL gap = flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY;
+    if (!mic->started || gap || (timed && first > mic->next + RATE / 25)) {
+        if (mic->started && first < mic->next) first = mic->next;
+        *mic = (MicClock){.started = TRUE, .next = first};
+    } else if (timed) {
+        // Half-second smoothing, with a 1 ms dead band for timestamp noise.
+        double error = (double)(first - mic->next);
+        mic->drift += (error - mic->drift) * n / (0.5 * rate + n);
+    }
+    double correction = mic->drift - fmin(RATE / 1000, fmax(-RATE / 1000, mic->drift));
+    correction = fmin(0.005, fmax(-0.005, correction / RATE));
+    double step = (double)rate / RATE / (1.0 + correction);
+    if (flags & AUDCLNT_BUFFERFLAGS_SILENT) data = NULL;
+
+    // Defer interpolation across the packet boundary until both samples exist.
+    double x = mic->phase;
+    for (; x <= n - 1.0; x += step) {
+        LONGLONG pos = mic->next++;
+        if (pos < m->written || pos >= m->written + RATE) continue;
+        int j = (int)floor(x);
+        UINT right = j + 1 < (int)n ? (UINT)(j + 1) : n - 1;
+        for (int c = 0; c < 2; c++) {
+            float a = j < 0 ? mic->previous[c] : data ? value(e, data + j * stride, c) : 0;
+            float b = data ? value(e, data + right * stride, c) : 0;
+            m->samples[pos % RATE][c] += (a + (b - a) * (float)(x - j)) * (m->both ? 0.5f : 1.0f);
+        }
+    }
+    mic->phase = x - n;
+    for (int c = 0; c < 2; c++)
+        mic->previous[c] = data ? value(e, data + (n - 1) * stride, c) : 0;
+}
+
+static void mix_loopback(Mixer *m, Endpoint *e, BYTE *data, UINT n, LONGLONG timestamp) {
     UINT rate = e->format->nSamplesPerSec, stride = e->format->nBlockAlign;
     LONGLONG first = ((timestamp - m->origin) * RATE + 5000000) / 10000000;
     UINT count = (UINT)(((UINT64)n * RATE + rate / 2) / rate);
@@ -154,7 +206,10 @@ static HRESULT drain_audio(Mixer *m) {
             if (!n) break;
             CHECK(IAudioCaptureClient_GetBuffer(e->capture, &data, &n, &flags, NULL, &time));
             if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
-            if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data) mix_packet(m, e, data, n, (LONGLONG)time);
+            if (i == 1)
+                mix_microphone(m, data, n, flags, (LONGLONG)time);
+            else if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data)
+                mix_loopback(m, e, data, n, (LONGLONG)time);
             CHECK(IAudioCaptureClient_ReleaseBuffer(e->capture, n));
         }
     }
