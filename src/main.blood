@@ -169,12 +169,12 @@ fn is_capture_tool(task: u32) -> bool {
     }
 }
 
-fn trigger_hotkey_action(mut state: AppState, action: HotkeyAction) needs { Win32Sys, std.sys.Fs } {
+fn trigger_hotkey_action(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, action: HotkeyAction) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
     if state.capturing { return }
     let now_unix = win32_unix_secs()
     match action {
         .Studio { task } => {
-            if task == 54u32 { state.pending_capture_tab = true }
+            if task == 54u32 { open_settings_tab(mut state, mut r, .Capture) }
             else if is_capture_tool(task) {
                 state.capturing = win32_capture_tool(task, state.config.ui_scale_milli)
                 if !state.capturing { show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_screen(state.lang)) }
@@ -260,14 +260,18 @@ fn handle_convert_file_cli(mut state: AppState, format_ext: str, path: str) need
     start_side_by_side_job(mut state, path, move src, target_fmt, now_unix, options)
 }
 
-fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.sys.Fs } {
+fn handle_ipc_command(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, payload: str) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
     if payload.starts_with("tool-ui\t") {
         let parts = payload.split("\t")
         if parts.len() == 2u64 { receive_studio_ui(mut state, parts[1]) }
         return
     }
+    if payload == "tool-failed" {
+        show_error_card(mut state, "Picarina", tr_feedback_tool_failed(state.lang))
+        return
+    }
     if payload == "capture-settings" {
-        state.pending_capture_tab = true
+        open_settings_tab(mut state, mut r, .Capture)
         return
     }
     if payload == "open-settings" {
@@ -276,7 +280,7 @@ fn handle_ipc_command(mut state: AppState, payload: str) needs { Win32Sys, std.s
         return
     }
     if payload == "paste-png" {
-        trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
+        trigger_hotkey_action(mut state, mut r, .PasteAsFormat { format: .Png })
         return
     }
     if payload == "quit" {
@@ -903,10 +907,10 @@ fn flush_side_effects(
                     run_tray_command(mut state, mut r, cmd)
                 }
             }
-            .TrayPastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
-            .TrayCaptureSettings => state.pending_capture_tab = true
-            .TrayCaptureArea => trigger_hotkey_action(mut state, .CaptureArea)
-            .TrayCaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
+            .TrayPastePng => trigger_hotkey_action(mut state, mut r, .PasteAsFormat { format: .Png })
+            .TrayCaptureSettings => open_settings_tab(mut state, mut r, .Capture)
+            .TrayCaptureArea => trigger_hotkey_action(mut state, mut r, .CaptureArea)
+            .TrayCaptureDesktop => trigger_hotkey_action(mut state, mut r, .CaptureDesktop)
             .Screenshot { w, h, preview } => {
                 state.capturing = false
                 let id = state.next_card_id
@@ -920,9 +924,7 @@ fn flush_side_effects(
                 show_error_card(mut state, tr_feedback_screenshot(state.lang), tr_feedback_copy_capture(state.lang))
             }
             .TrayUpdates => {
-                state.settings_visible = true
-                state.pending_focus_settings = true
-                select_settings_tab(mut state, mut r, .About)
+                open_settings_tab(mut state, mut r, .About)
                 state.updates.check = state.updates.available.is_empty()
             }
             .TrayExit => state.quit_requested = true
@@ -931,13 +933,13 @@ fn flush_side_effects(
                 while i < state.config.hotkeys.len() {
                     if state.config.hotkeys[i].id == binding_id {
                         let act = state.config.hotkeys[i].action
-                        trigger_hotkey_action(mut state, act)
+                        trigger_hotkey_action(mut state, mut r, act)
                         break
                     }
                     i += 1u64
                 }
             }
-            .IpcCommand { payload } => handle_ipc_command(mut state, payload)
+            .IpcCommand { payload } => handle_ipc_command(mut state, mut r, payload)
             .ChooserKey { handle, action, target } => {
                 if handle_chooser_key(mut state, handle, action, target) is .Some(id) {
                     let _ = r.send(mut state, .Card { id }, .CardBeginRename { card_id: id }, update_app)
@@ -969,14 +971,6 @@ fn flush_side_effects(
                 state.hk_editor.record_live = .None
             }
         }
-    }
-
-    if state.pending_capture_tab {
-        state.pending_capture_tab = false
-        state.settings_visible = true
-        state.pending_focus_settings = true
-        select_settings_tab(mut state, mut r, .Capture)
-        dirty = true
     }
 
     // 2. Apply pending cancels before queuing new jobs.
@@ -1270,6 +1264,14 @@ fn sync_window_controls(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) -
         state.pending_ui_scale = false
     }
     dirty
+}
+
+// A tray click can close the last window. Open Settings in the same turn,
+// before run_ui checks whether the session can end.
+fn open_settings_tab(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, tab: SettingsTab) needs { ui.WindowHost } {
+    state.settings_visible = true
+    state.pending_focus_settings = true
+    select_settings_tab(mut state, mut r, tab)
 }
 
 fn select_settings_tab(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, tab: SettingsTab) needs { ui.WindowHost } {

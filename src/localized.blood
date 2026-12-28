@@ -4403,6 +4403,13 @@ pub fn tr_feedback_temp_file(lang: UiLang) -> str {
     "Failed to write temp file"
 }
 
+pub fn tr_feedback_tool_failed(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Не удалось открыть инструмент."
+    }
+    "Picarina could not open the tool."
+}
+
 pub fn tr_feedback_unknown(lang: UiLang, p_format_ext: str) -> str {
     if lang == .Ru {
         return "Неизвестный формат: ${p_format_ext}"
@@ -5175,9 +5182,9 @@ pub fn tr_media_panel_resume(lang: UiLang) -> str {
 
 pub fn tr_media_player_cannot_play(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Не удалось воспроизвести этот файл кодеками Windows. Попробуйте «Конвертация видео»."
+        return "Ни Windows, ни FFmpeg не смогли воспроизвести файл. Проверьте файл и его формат."
     }
-    "Cannot play this file with Windows codecs. Try Convert video."
+    "Neither Windows nor FFmpeg could play this file. Check the file and its format."
 }
 
 pub fn tr_media_player_compact_full(lang: UiLang) -> str {
@@ -5220,6 +5227,13 @@ pub fn tr_media_player_info(lang: UiLang, p_fps: str, p_height: str, p_width: st
         return "${p_width} x ${p_height} пикс.     ${p_fps} кадр/с"
     }
     "${p_width} x ${p_height} px     ${p_fps} fps"
+}
+
+pub fn tr_media_player_missing_ffmpeg(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Windows не удалось открыть файл. Для воспроизведения через FFmpeg выберите ffmpeg.exe в настройках записи в разделе «Общие»."
+    }
+    "Windows could not play this file. Choose ffmpeg.exe in Settings > Recording > General to try FFmpeg."
 }
 
 pub fn tr_media_player_mute(lang: UiLang) -> str {
@@ -5339,6 +5353,13 @@ pub fn tr_media_record_error_mp4_failed(lang: UiLang, p_code: str) -> str {
         return "Не удалось записать MP4 (0x${p_code})."
     }
     "MP4 recording failed (0x${p_code})."
+}
+
+pub fn tr_media_record_error_no_output(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Не сохранилось ни одного кадра. Начните запись заново и перед остановкой дождитесь запуска таймера."
+    }
+    "No frames were saved. Start recording again and wait for the timer before stopping."
 }
 
 pub fn tr_media_record_error_no_room_for_controls(lang: UiLang) -> str {
@@ -5820,6 +5841,13 @@ pub fn tr_ocr_init(lang: UiLang) -> str {
     "Windows OCR could not initialize COM MTA."
 }
 
+pub fn tr_ocr_no_pins(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Нет закреплённых изображений."
+    }
+    "No images are pinned."
+}
+
 pub fn tr_ocr_pinned(lang: UiLang) -> str {
     if lang == .Ru {
         return "Закреплённое изображение"
@@ -5846,6 +5874,13 @@ pub fn tr_ocr_unavailable(lang: UiLang) -> str {
         return "Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим."
     }
     "Windows OCR could not read this image. Select an installed recognition language or try Automatic."
+}
+
+pub fn tr_ocr_unpin_failed(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Не удалось закрыть все закреплённые изображения."
+    }
+    "Could not close all pinned images."
 }
 
 pub fn tr_platform_access(lang: UiLang, p_code: str) -> str {
@@ -11017,6 +11052,13 @@ pub fn tr_util_metadata_title(lang: UiLang) -> str {
     "File metadata"
 }
 
+pub fn tr_util_metadata_unavailable(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Свойства файла недоступны."
+    }
+    "No file properties available."
+}
+
 pub fn tr_util_monitor_test_title(lang: UiLang) -> str {
     if lang == .Ru {
         return "Тест монитора"
@@ -11036,6 +11078,13 @@ pub fn tr_util_network_title(lang: UiLang) -> str {
         return "Монитор сети"
     }
     "Network monitor"
+}
+
+pub fn tr_util_network_unavailable(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Активные сетевые адаптеры не обнаружены."
+    }
+    "No active network adapters detected."
 }
 
 pub fn tr_util_palette_background(lang: UiLang) -> str {
@@ -11113,6 +11162,13 @@ pub fn tr_util_qr_error_correction(lang: UiLang) -> str {
         return "Коррекция ошибок"
     }
     "Error correction"
+}
+
+pub fn tr_util_qr_error_empty(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Введите текст для QR-кода."
+    }
+    "Enter text for the QR code."
 }
 
 pub fn tr_util_qr_error_smaller_module(lang: UiLang) -> str {

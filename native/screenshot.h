@@ -219,7 +219,7 @@ static RECT shot_monitor(const Screenshot *s) {
 }
 
 static bool shot_monitor_fallback(const Screenshot *s) {
-    return s->mode == 0 || s->mode == 5;
+    return s->mode == 0 || (s->mode >= 5 && s->mode <= 8);
 }
 
 static bool shot_target_bounds(const Screenshot *s, RECT *r) {
@@ -429,6 +429,40 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
     shot_text(paint, ui->key, r, key, ui->palette.key_text, DT_CENTER);
 }
 
+static const wchar_t *shot_hint_title(const Screenshot *s) {
+    const PpLang lang = s->ui.lang;
+    if (s->fixed) return tr_capture_overlay_adjust_area(lang);
+    // Keyboard overrides take precedence over the original tray command.
+    switch (s->action) {
+    case SHOT_EDIT: return tr_capture_overlay_capture_and_edit(lang);
+    case SHOT_PIN: return tr_capture_overlay_pin_area(lang);
+    case SHOT_OCR: return tr_capture_overlay_recognize_text(lang);
+    case SHOT_QR: return tr_capture_overlay_scan_qr_code(lang);
+    case SHOT_QUICK: return tr_tray_task_13(lang);
+    case SHOT_SAVE: return tr_tray_task_14(lang);
+    }
+    switch (s->mode) {
+    case 2: return tr_capture_overlay_scrolling_capture(lang);
+    case 3: return tr_capture_overlay_record_screen(lang);
+    case 4: return tr_capture_overlay_record_gif(lang);
+    case 5: return tr_capture_overlay_capture_and_edit(lang);
+    case 6: return tr_capture_overlay_recognize_text(lang);
+    case 7: return tr_capture_overlay_scan_qr_code(lang);
+    case 8: return tr_capture_overlay_pin_area(lang);
+    }
+    if (s->tool && s->tool->task == 13) return tr_tray_task_13(lang);
+    if (s->tool && s->tool->task == 14) return tr_tray_task_14(lang);
+    return tr_capture_overlay_capture_area(lang);
+}
+
+static unsigned shot_help_stamp(const Screenshot *s) {
+    // Quick actions and Save both use mode zero but have different titles.
+    return 1u + s->mode + (s->action << 4) + (s->fixed << 8) +
+        (s->adjust << 9) + (s->auto_detect << 10) + (s->workflow << 11) +
+        ((shot_pipe || s->tool) << 12) + ((unsigned)s->ui.lang << 13) +
+        (s->tool ? s->tool->task << 16 : 0u);
+}
+
 static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
     const PpLang lang = s->ui.lang;
     if (s->help == SHOT_QUIET || s->dragging) return (RECT){0};
@@ -466,9 +500,7 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
     RECT placed = {x, y, x+w, y+h};
     // Both help panels are static during pointer motion. Paint the opaque
     // interior into the panel once, keeping the premultiplied shadow intact.
-    unsigned stamp = 1u + s->mode + (s->action << 4) + (s->fixed << 8) +
-        (s->adjust << 9) + (s->auto_detect << 10) + (s->workflow << 11) +
-        ((shot_pipe || s->tool) << 12) + ((unsigned)lang << 13);
+    unsigned stamp = shot_help_stamp(s);
     if (panel->stamp == stamp) {
         if (dc) shot_place(dc, panel, x, y);
         return placed;
@@ -483,13 +515,7 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
     }
     if (compact) {
         shot_text(&paint, ui->title, (RECT){left, y+u, x+w-14*u, y+7*u/2},
-                  s->fixed ? tr_capture_overlay_adjust_area(lang) : s->action == SHOT_EDIT ? tr_capture_overlay_capture_and_edit(lang) :
-                  s->mode==2 ? tr_capture_overlay_scrolling_capture(lang) :
-                  s->mode==3 ? tr_capture_overlay_record_screen(lang) : s->mode==4 ? tr_capture_overlay_record_gif(lang) :
-                  s->mode==5 ? tr_capture_overlay_capture_and_edit(lang) : s->mode==6 ? tr_capture_overlay_recognize_text(lang) :
-                  s->mode==7 ? tr_capture_overlay_scan_qr_code(lang) : s->mode==8 ? tr_capture_overlay_pin_area(lang) :
-                  s->action == SHOT_PIN ? tr_capture_overlay_pin_area(lang) : s->action == SHOT_OCR ? tr_capture_overlay_recognize_text(lang) :
-                  s->action == SHOT_QR ? tr_capture_overlay_scan_qr_code(lang) : tr_capture_overlay_capture_area(lang), p->text, DT_LEFT);
+                  shot_hint_title(s), p->text, DT_LEFT);
         shot_text(&paint, ui->body, (RECT){left, y+7*u/2, x+w-14*u, y+6*u},
                   s->fixed ? tr_capture_overlay_drag_to_adjust_enter_to_finish(lang) :
                   s->adjust ? tr_capture_overlay_select_an_area_then_press_enter(lang) :

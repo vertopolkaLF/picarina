@@ -893,8 +893,16 @@ int32_t pp_win_try_become_primary(void) {
 }
 
 int32_t pp_win_tool_worker(void) {
-    return InitOnceExecuteOnce(&codec_once, load_codecs, NULL, NULL) && tool_run
-        && tool_run(pp_win_send_ipc);
+    // The parent only sees CreateProcess succeed. Report a startup failure
+    // through the tray even if the tool DLL or its dialog service is unavailable.
+    int32_t status = -1;
+    if (InitOnceExecuteOnce(&codec_once, load_codecs, NULL, NULL) && tool_run)
+        status = tool_run(pp_win_send_ipc);
+    if (status < 0) {
+        static const uint8_t failure[] = "tool-failed";
+        pp_win_send_ipc(failure, sizeof(failure) - 1);
+    }
+    return status > 0;
 }
 
 int32_t pp_win_send_ipc(const uint8_t *msg, size_t len) {

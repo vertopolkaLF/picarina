@@ -73,6 +73,9 @@ fn output(title: &str, text: &str) -> Res<()> {
 }
 fn make_qr(text: &str, level: u32, size: u32) -> Res<RgbaImage> {
     let lang = ui_lang();
+    if text.is_empty() {
+        return Err(tr_util_qr_error_empty(lang).into());
+    }
     let mut bits = vec![0; 177 * 177];
     let n = unsafe {
         crate::qr::pp_qr_make(
@@ -192,8 +195,10 @@ fn index() -> Res<()> {
     let mut size = 0u64;
     let mut s = String::new();
     while let Some(dir) = pending.pop() {
-        for f in fs::read_dir(dir).into_iter().flatten().flatten() {
-            let Ok(meta) = f.metadata() else { continue };
+        let error = |e: std::io::Error| format!("{}   {e}", dir.display());
+        for entry in fs::read_dir(&dir).map_err(error)? {
+            let f = entry.map_err(error)?;
+            let meta = f.metadata().map_err(|e| format!("{}   {e}", f.path().display()))?;
             if meta.file_attributes() & 0x400 != 0 {
                 continue;
             }
@@ -263,7 +268,7 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
         "hash" => hashes(),
         "index" => index(),
         "clipboard-view" => {
-            if let Ok(text) = platform::clipboard_text() {
+            if let Some(text) = platform::clipboard_text()? {
                 output(tr_util_clipboard_text_title(lang), &text)
             } else {
                 show_image_result(
@@ -284,6 +289,11 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn empty_qr_has_a_specific_prompt() {
+        assert_eq!(make_qr("", 1, 6).unwrap_err(), tr_util_qr_error_empty(ui_lang()));
+    }
+
     #[test]
     fn generated_qr_decodes_with_quiet_zone() {
         let code = make_qr("Picarina QR", 1, 6).unwrap();

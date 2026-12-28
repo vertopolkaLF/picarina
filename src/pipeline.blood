@@ -255,7 +255,6 @@ pub struct AppState {
     pub background_tex: ui.ImageId = ui.ImageId { raw: 0u32 }
     pub app_icon_uploaded: bool = false
     pub icons: IconAtlas
-    pub pending_capture_tab: bool = false
     pub capture_options: CaptureOptions = CaptureOptions {}
     pub active_tab: SettingsTab = .General
     pub search: SettingsSearch = SettingsSearch {}

@@ -1794,6 +1794,14 @@ mod tests {
     }
 
     #[test]
+    fn empty_unicode_text_allows_image_preview() {
+        let mut mock = MockClipboard::new();
+        mock.insert_raw(CF_UNICODETEXT, vec![0, 0, 65, 0]);
+        assert_eq!(clipboard_text_with(&mut mock).unwrap(), None);
+        assert_eq!(mock.closes, 1);
+    }
+
+    #[test]
     fn clipboard_text_and_files_encoding() {
         let mut mock = MockClipboard::new();
         copy_text_with(&mut mock, "Привет").unwrap();
@@ -1955,16 +1963,19 @@ mod tests {
     }
 }
 
-pub(super) fn clipboard_text() -> Res<String> {
-    let mut clipboard = Win32Clipboard;
-    open_with_retry(&mut clipboard, ptr::null_mut())?;
+pub(super) fn clipboard_text() -> Res<Option<String>> {
+    clipboard_text_with(&mut Win32Clipboard)
+}
+
+fn clipboard_text_with<B: ClipboardBackend>(clipboard: &mut B) -> Res<Option<String>> {
+    open_with_retry(clipboard, ptr::null_mut())?;
     let bytes = unsafe { copy_hglobal_bytes(clipboard.get(CF_UNICODETEXT)) };
     clipboard.close();
-    let bytes = bytes.ok_or("No clipboard text")?;
+    let Some(bytes) = bytes else { return Ok(None) };
     let words = bytes
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .take_while(|c| *c != 0)
         .collect::<Vec<_>>();
-    Ok(String::from_utf16_lossy(&words))
+    Ok((!words.is_empty()).then(|| String::from_utf16_lossy(&words)))
 }

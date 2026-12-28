@@ -1,0 +1,160 @@
+namespace picarina
+
+priv fn dispatch_input(mut scene: ui.Scene<Msg>, mut st: AppState, input: ui.Input) {
+    scene.input_with(mut st, input, |s, mut v| draw_tray_menu_window(s, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+}
+
+priv fn dispatch_click(mut st: AppState, index: u64) {
+    let page = st.tray_menu.current_page
+    let (_, _, w, h) = tray_menu_window_rect(st.tray_menu, 1.0)
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(4096u64, w, h)
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+    let id = tray_menu_list_body_id(page).child("item_$index")
+    let .Some(row) = scene.rect_of(id) else { assert false; return }
+    if row.y + row.h > h - TRAY_MENU_INSET_PT {
+        let .Some(first) = scene.rect_of(tray_menu_list_body_id(page).child("item_0")) else { assert false; return }
+        let x = first.x + 40.0
+        let y = first.y + 12.0
+        dispatch_input(mut scene, mut st, .Wheel { x, y, dy: 24.0 })
+        assert st.tray_menu.scroll_y > 0.0
+        dispatch_input(mut scene, mut st, .Wheel { x, y, dy: row.y + row.h, precise: true })
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+        dispatch_input(mut scene, mut st, .Tick { now_ns: 500_000_000u64 })
+        let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_tray_menu_window(s, mut v) }
+        assert st.tray_menu.scroll_y > 0.0
+    }
+    let .Some(r) = scene.rect_of(id) else { assert false; return }
+    assert r.y >= TRAY_MENU_INSET_PT && r.y + r.h <= h - TRAY_MENU_INSET_PT
+    let x = r.x + r.w * 0.5
+    let y = r.y + r.h * 0.5
+    dispatch_input(mut scene, mut st, .Down { x, y })
+    assert st.tray_menu.open && st.tray_menu.current_page == page && st.tray_menu.pending_command is .None
+    dispatch_input(mut scene, mut st, .Up { x, y })
+}
+
+// Independent row order. A group names its destination, a task its numeric ID.
+priv fn dispatch_rows(custom: bool) -> Vec<Vec<str>> {
+    let rows: Vec<Vec<str>> = [
+        ["paste", "area", "11", "16", "group1", "20", "group3", "group4", "group5", "settings", "exit"],
+        ["desktop", "group2", "6", "7", "1", "14", "58", "8", "9", "10", "65", "12", "18", "capture_settings"],
+        ["2", "4", "3", "5"],
+        ["17", "64", "63", "42"],
+        ["55", "56", "57", "13"],
+        ["group6", "group7", "group8", "group9", "group10", "updates"],
+        ["27", "28", "29", "69", "30", "31", "32", "71", "72", "35", "43"],
+        ["38", "37", "39", "40"],
+        ["73", "48", "15", "24", "25", "26"],
+        ["47", "45", "46", "53"],
+        ["49", "50", "44", "51", "52"],
+    ]
+    if custom {
+        rows[0] = ["group10", "1045", "21", "desktop", "group1", "20", "group3", "group4", "group5", "settings", "updates", "exit"]
+        rows[1] = ["area", "group2", "6", "7", "1", "14", "58", "8", "9", "10", "65", "11", "12", "18", "capture_settings"]
+        rows[3] = ["16", "17", "64", "63", "42"]
+        rows[4] = ["55", "13"]
+        rows[5] = ["group6", "group7", "group8", "group9"]
+        rows[8] = ["paste", "73", "48", "15", "24", "25", "26"]
+    }
+    move rows
+}
+
+priv fn dispatch_check(st: view AppState, expected: str, foreground: u64) {
+    if st.tray_menu.open {
+        assert st.tray_menu.pending_command is .None
+        assert expected == "group${st.tray_menu.current_page}"
+        return
+    }
+    let .Some(cmd) = st.tray_menu.pending_command else { assert false; return }
+    match cmd {
+        .PastePng => { assert expected == "paste" }
+        .CaptureArea => { assert expected == "area" }
+        .CaptureDesktop => { assert expected == "desktop" }
+        .CaptureSettings => { assert expected == "capture_settings" }
+        .OpenSettings => { assert expected == "settings" }
+        .CheckUpdates => { assert expected == "updates" }
+        .Exit => { assert expected == "exit" }
+        .RunStudioTask { task, foreground: target } => {
+            assert expected == "$task"
+            assert target == foreground
+        }
+        .PickStudioTask { .. } => { assert false }
+    }
+}
+
+test "tray pointer dispatch matrix" {
+    let langs: Vec<UiLang> = [.En, .Ru]
+    for lang in langs {
+        for variant in 0u64..2u64 {
+            let custom = variant == 1u64
+            let st = AppState.new(default_config())
+            st.lang = lang
+            st.settings_visible = false
+            if custom { st.config.tray_pins = ["group:System", "task:1045", "task:21", "capture_desktop"] }
+            let raw = if custom { "55\tReview\n1045\tФото & Art\n" } else { "" }
+            let rows = dispatch_rows(custom)
+            for p in 0u64..rows.len() {
+                for i in 0u64..rows[p].len() {
+                    let foreground = 9000u64 + p * 100u64 + i
+                    open_tray_menu(mut st, .Tray, 900.0, 800.0, WorkArea {}, foreground, custom, "", raw)
+                    assert st.tray_menu.pages.len() == rows.len()
+                    let parent = if p == 2u64 { 1u64 } else if p >= 6u64 && !(custom && p == 10u64) { 5u64 } else { 0u64 }
+                    if parent != 0u64 {
+                        dispatch_click(mut st, if parent == 1u64 { 4u64 } else { 8u64 })
+                        assert st.tray_menu.current_page == parent
+                    }
+                    if p != 0u64 {
+                        for j in 0u64..rows[parent].len() {
+                            if rows[parent][j] == "group$p" { dispatch_click(mut st, j); break }
+                        }
+                    }
+                    assert st.tray_menu.current_page == p && st.tray_menu.pages[p].items.len() == rows[p].len()
+                    dispatch_click(mut st, i)
+                    dispatch_check(st, rows[p][i], foreground)
+                }
+            }
+        }
+    }
+}
+
+test "tray pointer dispatch matrix scroll" {
+    let langs: Vec<UiLang> = [.En, .Ru]
+    for lang in langs {
+        let small = WorkArea { width: 1280.0, height: 400.0, dpi: 96u32 }
+        let st = AppState.new(default_config())
+        st.lang = lang
+        let raw = ""
+        for i in 1004u64..1028u64 { raw = "${raw}$i\tWorkflow $i\n" }
+        open_tray_menu(mut st, .Tray, 900.0, 380.0, small, 77u64, false, "", raw)
+        dispatch_click(mut st, 7u64)
+        assert st.tray_menu.current_page == 4u64 && st.tray_menu.pages[4].items.len() == 25u64
+        dispatch_click(mut st, 24u64)
+        dispatch_check(st, "13", 77u64)
+    }
+}
+
+test "tray settings, updates and quit apply before the session ends" {
+    provide { Win32Sys, std.sys.Host, ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<WinId, Msg>()
+        defer r.close()
+        let st = AppState.new(default_config())
+        st.settings_visible = false
+        st.active_tab = .Hotkeys
+        run_tray_command(mut st, mut r, .OpenSettings)
+        assert !session_idle(st) && st.settings_visible && st.pending_focus_settings
+        assert st.active_tab == .Hotkeys
+        for available in ["", "2.0.1"] {
+            st.settings_visible = false
+            st.pending_focus_settings = false
+            st.updates.available = available.clone()
+            run_tray_command(mut st, mut r, .CheckUpdates)
+            assert !session_idle(st) && st.active_tab == .About && st.pending_focus_settings
+            assert st.updates.check == available.is_empty() && !st.updates.install
+        }
+        run_tray_command(mut st, mut r, .Exit)
+        assert st.quit_requested
+    }
+}

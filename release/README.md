@@ -37,9 +37,12 @@ $env:PICARINA_TEST_WINML = '1'
 .\tools\Build.ps1
 .\tools\Codecs.ps1 -Destination dist -Test
 python tools/NativeToolsTests.py dist/picarina.exe --live
+python tools/TrayToolsTests.py dist/picarina.exe --language ru
 python tools/ViewerTests.py dist/picarina.exe
 python tools/ViewerOcrTests.py dist/picarina.exe
 ~~~
+
+The tray tests click through the English and Russian menus in a headless scene. The native prompt tests open tools on an inactive desktop, verify the first dialog, then cancel before file selection. They also exercise a failed tool launch with the codecs DLL missing.
 
 The tray and Blood UI use the same executable as the native tool workers. The capture overlay passes a read-only frame mapping to the worker. The reverse handoff uses a private stdout pipe. The optional selector test builds a separate copy with synthetic source pixels. The native tests check command routing, PNG pixels, action cards, migration of legacy capture settings, pin windows and editor startup. They reject managed runtime modules in the UI and worker.
 

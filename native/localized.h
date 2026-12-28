@@ -4559,6 +4559,13 @@ static inline const wchar_t * tr_feedback_temp_file(PpLang lang) {
     return L"Failed to write temp file";
 }
 
+static inline const wchar_t * tr_feedback_tool_failed(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Не удалось открыть инструмент.";
+    }
+    return L"Picarina could not open the tool.";
+}
+
 static inline int tr_feedback_unknown(PpLang lang, const wchar_t *p_format_ext, wchar_t *out, size_t cap) {
     if (!out || !cap) return -1;
     int written;
@@ -5381,9 +5388,9 @@ static inline const wchar_t * tr_media_panel_resume(PpLang lang) {
 
 static inline const wchar_t * tr_media_player_cannot_play(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Не удалось воспроизвести этот файл кодеками Windows. Попробуйте «Конвертация видео».";
+        return L"Ни Windows, ни FFmpeg не смогли воспроизвести файл. Проверьте файл и его формат.";
     }
-    return L"Cannot play this file with Windows codecs. Try Convert video.";
+    return L"Neither Windows nor FFmpeg could play this file. Check the file and its format.";
 }
 
 static inline const wchar_t * tr_media_player_compact_full(PpLang lang) {
@@ -5431,6 +5438,13 @@ static inline int tr_media_player_info(PpLang lang, const wchar_t *p_fps, const 
 finish:
     if (written < 0 || (size_t)written >= cap) { out[0] = 0; return -1; }
     return written;
+}
+
+static inline const wchar_t * tr_media_player_missing_ffmpeg(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Windows не удалось открыть файл. Для воспроизведения через FFmpeg выберите ffmpeg.exe в настройках записи в разделе «Общие».";
+    }
+    return L"Windows could not play this file. Choose ffmpeg.exe in Settings > Recording > General to try FFmpeg.";
 }
 
 static inline const wchar_t * tr_media_player_mute(PpLang lang) {
@@ -5555,6 +5569,13 @@ static inline int tr_media_record_error_mp4_failed(PpLang lang, const wchar_t *p
 finish:
     if (written < 0 || (size_t)written >= cap) { out[0] = 0; return -1; }
     return written;
+}
+
+static inline const wchar_t * tr_media_record_error_no_output(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Не сохранилось ни одного кадра. Начните запись заново и перед остановкой дождитесь запуска таймера.";
+    }
+    return L"No frames were saved. Start recording again and wait for the timer before stopping.";
 }
 
 static inline const wchar_t * tr_media_record_error_no_room_for_controls(PpLang lang) {
@@ -6091,6 +6112,13 @@ static inline const wchar_t * tr_ocr_init(PpLang lang) {
     return L"Windows OCR could not initialize COM MTA.";
 }
 
+static inline const wchar_t * tr_ocr_no_pins(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Нет закреплённых изображений.";
+    }
+    return L"No images are pinned.";
+}
+
 static inline const wchar_t * tr_ocr_pinned(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Закреплённое изображение";
@@ -6117,6 +6145,13 @@ static inline const wchar_t * tr_ocr_unavailable(PpLang lang) {
         return L"Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим.";
     }
     return L"Windows OCR could not read this image. Select an installed recognition language or try Automatic.";
+}
+
+static inline const wchar_t * tr_ocr_unpin_failed(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Не удалось закрыть все закреплённые изображения.";
+    }
+    return L"Could not close all pinned images.";
 }
 
 static inline int tr_platform_access(PpLang lang, const wchar_t *p_code, wchar_t *out, size_t cap) {
@@ -11578,6 +11613,13 @@ static inline const wchar_t * tr_util_metadata_title(PpLang lang) {
     return L"File metadata";
 }
 
+static inline const wchar_t * tr_util_metadata_unavailable(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Свойства файла недоступны.";
+    }
+    return L"No file properties available.";
+}
+
 static inline const wchar_t * tr_util_monitor_test_title(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Тест монитора";
@@ -11602,6 +11644,13 @@ static inline const wchar_t * tr_util_network_title(PpLang lang) {
         return L"Монитор сети";
     }
     return L"Network monitor";
+}
+
+static inline const wchar_t * tr_util_network_unavailable(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Активные сетевые адаптеры не обнаружены.";
+    }
+    return L"No active network adapters detected.";
 }
 
 static inline const wchar_t * tr_util_palette_background(PpLang lang) {
@@ -11684,6 +11733,13 @@ static inline const wchar_t * tr_util_qr_error_correction(PpLang lang) {
         return L"Коррекция ошибок";
     }
     return L"Error correction";
+}
+
+static inline const wchar_t * tr_util_qr_error_empty(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Введите текст для QR-кода.";
+    }
+    return L"Enter text for the QR code.";
 }
 
 static inline const wchar_t * tr_util_qr_error_smaller_module(PpLang lang) {

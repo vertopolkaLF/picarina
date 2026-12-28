@@ -264,6 +264,23 @@ def check_editor(bench, output=None, expected=(48, 96, 164), language="en"):
                 gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
 
 
+def check_cancelled_selectors(bench):
+    # Only the synthetic build may reach this test. Stop before an action
+    # can publish a frame, or a recording can start.
+    for command in ("area", "quick", "capture-save", "capture-pin", "ocr", "qr", "delay3"):
+        proc = bench.launch("--native-tool", "--task", command, "0")
+        try:
+            overlay = wait_for(lambda: next((h for h, _ in windows(bench)
+                               if gui.GetClassName(h) == "PicarinaScreenshot"), None), 12)
+            gui.PostMessage(overlay, wc.WM_CLOSE, 0, 0)
+            assert win32event.WaitForSingleObject(proc.process, 8000) == 0, command
+            assert win32process.GetExitCodeProcess(proc.process) == 0, command
+            assert not gui.IsWindow(overlay)
+        finally:
+            win32api.CloseHandle(proc.process)
+    print("Synthetic area, action chooser, save, pin, OCR, QR and delayed selectors passed")
+
+
 def main(exe, output, live, language="en", frames_only=False):
     ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     with TemporaryDirectory(prefix="picarina-studio-") as root:
@@ -310,6 +327,7 @@ def main(exe, output, live, language="en", frames_only=False):
         if live:
             bench.exe = fixture
             shutil.copy2(exe.with_name("picarina_codecs.dll"), folder)
+            check_cancelled_selectors(bench)
             native = bench.launch("--capture-edit")
             try:
                 assert win32event.WaitForSingleObject(native.process, 10000) == 0

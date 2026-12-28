@@ -4401,6 +4401,13 @@ pub fn tr_feedback_temp_file(lang: UiLang) -> &'static str {
     return "Failed to write temp file";
 }
 
+pub fn tr_feedback_tool_failed(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Не удалось открыть инструмент.";
+    }
+    return "Picarina could not open the tool.";
+}
+
 pub fn tr_feedback_unknown(lang: UiLang, p_format_ext: &str) -> String {
     if lang == UiLang::Ru {
         return format!("Неизвестный формат: {p_format_ext}");
@@ -5173,9 +5180,9 @@ pub fn tr_media_panel_resume(lang: UiLang) -> &'static str {
 
 pub fn tr_media_player_cannot_play(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Не удалось воспроизвести этот файл кодеками Windows. Попробуйте «Конвертация видео».";
+        return "Ни Windows, ни FFmpeg не смогли воспроизвести файл. Проверьте файл и его формат.";
     }
-    return "Cannot play this file with Windows codecs. Try Convert video.";
+    return "Neither Windows nor FFmpeg could play this file. Check the file and its format.";
 }
 
 pub fn tr_media_player_compact_full(lang: UiLang) -> &'static str {
@@ -5218,6 +5225,13 @@ pub fn tr_media_player_info(lang: UiLang, p_fps: &str, p_height: &str, p_width: 
         return format!("{p_width} x {p_height} пикс.     {p_fps} кадр/с");
     }
     return format!("{p_width} x {p_height} px     {p_fps} fps");
+}
+
+pub fn tr_media_player_missing_ffmpeg(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Windows не удалось открыть файл. Для воспроизведения через FFmpeg выберите ffmpeg.exe в настройках записи в разделе «Общие».";
+    }
+    return "Windows could not play this file. Choose ffmpeg.exe in Settings > Recording > General to try FFmpeg.";
 }
 
 pub fn tr_media_player_mute(lang: UiLang) -> &'static str {
@@ -5337,6 +5351,13 @@ pub fn tr_media_record_error_mp4_failed(lang: UiLang, p_code: &str) -> String {
         return format!("Не удалось записать MP4 (0x{p_code}).");
     }
     return format!("MP4 recording failed (0x{p_code}).");
+}
+
+pub fn tr_media_record_error_no_output(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Не сохранилось ни одного кадра. Начните запись заново и перед остановкой дождитесь запуска таймера.";
+    }
+    return "No frames were saved. Start recording again and wait for the timer before stopping.";
 }
 
 pub fn tr_media_record_error_no_room_for_controls(lang: UiLang) -> &'static str {
@@ -5818,6 +5839,13 @@ pub fn tr_ocr_init(lang: UiLang) -> &'static str {
     return "Windows OCR could not initialize COM MTA.";
 }
 
+pub fn tr_ocr_no_pins(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Нет закреплённых изображений.";
+    }
+    return "No images are pinned.";
+}
+
 pub fn tr_ocr_pinned(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Закреплённое изображение";
@@ -5844,6 +5872,13 @@ pub fn tr_ocr_unavailable(lang: UiLang) -> &'static str {
         return "Windows не удалось распознать текст. Выберите установленный язык распознавания или автоматический режим.";
     }
     return "Windows OCR could not read this image. Select an installed recognition language or try Automatic.";
+}
+
+pub fn tr_ocr_unpin_failed(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Не удалось закрыть все закреплённые изображения.";
+    }
+    return "Could not close all pinned images.";
 }
 
 pub fn tr_platform_access(lang: UiLang, p_code: &str) -> String {
@@ -11015,6 +11050,13 @@ pub fn tr_util_metadata_title(lang: UiLang) -> &'static str {
     return "File metadata";
 }
 
+pub fn tr_util_metadata_unavailable(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Свойства файла недоступны.";
+    }
+    return "No file properties available.";
+}
+
 pub fn tr_util_monitor_test_title(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Тест монитора";
@@ -11034,6 +11076,13 @@ pub fn tr_util_network_title(lang: UiLang) -> &'static str {
         return "Монитор сети";
     }
     return "Network monitor";
+}
+
+pub fn tr_util_network_unavailable(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Активные сетевые адаптеры не обнаружены.";
+    }
+    return "No active network adapters detected.";
 }
 
 pub fn tr_util_palette_background(lang: UiLang) -> &'static str {
@@ -11111,6 +11160,13 @@ pub fn tr_util_qr_error_correction(lang: UiLang) -> &'static str {
         return "Коррекция ошибок";
     }
     return "Error correction";
+}
+
+pub fn tr_util_qr_error_empty(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Введите текст для QR-кода.";
+    }
+    return "Enter text for the QR code.";
 }
 
 pub fn tr_util_qr_error_smaller_module(lang: UiLang) -> &'static str {

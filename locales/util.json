@@ -515,6 +515,10 @@
     "en": "Window information",
     "ru": "Сведения об окне"
   },
+  "util.metadata.unavailable": {
+    "en": "No file properties available.",
+    "ru": "Свойства файла недоступны."
+  },
   "util.metadata.title": {
     "en": "File metadata",
     "ru": "Метаданные файла"
@@ -522,6 +526,10 @@
   "util.monitor_test.title": {
     "en": "Monitor test",
     "ru": "Тест монитора"
+  },
+  "util.network.unavailable": {
+    "en": "No active network adapters detected.",
+    "ru": "Активные сетевые адаптеры не обнаружены."
   },
   "util.network.rates": {
     "en": "{name}\nReceived   {received} KiB/s      Sent   {sent} KiB/s",
@@ -578,6 +586,10 @@
   "util.qr.error_smaller_module": {
     "en": "Choose a smaller module size.",
     "ru": "Выберите меньший размер модуля."
+  },
+  "util.qr.error_empty": {
+    "en": "Enter text for the QR code.",
+    "ru": "Введите текст для QR-кода."
   },
   "util.qr.error_text_fits": {
     "en": "Enter text that fits in a QR code.",

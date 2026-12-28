@@ -359,7 +359,7 @@ impl GifBackend {
     fn open(path: &Path) -> Res<Self> {
         let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
         if meta.len() > 256 * 1024 * 1024 {
-            return Err("GIF too large.".into());
+            return Err(tr_media_gif_trim_error_size_limit(ui_lang()).into());
         }
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let seq = GifSequence::new(bytes)?;
@@ -529,7 +529,7 @@ fn playback_loop(
         if let Some(path) = pending_load {
             backend = ActiveBackend::None;
             playing = false;
-            let opened = open_backend(&path, ffmpeg_exe.as_deref());
+            let opened = open_backend(&path, ffmpeg_exe.as_deref(), lang);
             match opened {
                 Ok((new_backend, first_frame, nat_w, nat_h, total, fps)) => {
                     backend = new_backend;
@@ -555,12 +555,12 @@ fn playback_loop(
                     );
                     st.frame = Some(first_frame);
                 }
-                Err(_) => {
+                Err(error) => {
                     let mut st = shared.lock().unwrap();
                     st.ready = false;
                     st.playing = false;
                     st.ended = false;
-                    st.info = tr_media_player_cannot_play(lang).into();
+                    st.info = error;
                 }
             }
         }
@@ -654,6 +654,7 @@ fn playback_loop(
 fn open_backend(
     path: &Path,
     ffmpeg_exe: Option<&Path>,
+    lang: UiLang,
 ) -> Res<(ActiveBackend, RgbaImage, u32, u32, f64, f64)> {
     let is_gif = path
         .extension()
@@ -666,7 +667,7 @@ fn open_backend(
         let fps = g.avg_fps();
         let first = g
             .seek(0.0)
-            .ok_or_else(|| "Unable to decode GIF.".to_string())?;
+            .ok_or_else(|| tr_media_gif_error_invalid(lang).to_string())?;
         return Ok((ActiveBackend::Gif(g), first, w, h, total, fps));
     }
 
@@ -693,7 +694,12 @@ fn open_backend(
         }
     }
 
-    Err(tr_media_player_cannot_play(ui_lang()).into())
+    Err(if ffmpeg_exe.is_some() {
+        tr_media_player_cannot_play(lang)
+    } else {
+        tr_media_player_missing_ffmpeg(lang)
+    }
+    .into())
 }
 
 // ---------------------------------------------------------------------------

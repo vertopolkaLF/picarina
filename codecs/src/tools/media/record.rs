@@ -548,6 +548,25 @@ fn record_segment(
     Ok(())
 }
 
+fn check_recording_output(saved: bool, output: &Path, lang: UiLang) -> Res<bool> {
+    if saved && !fs::metadata(output).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        return Err(tr_media_record_error_no_output(lang).into());
+    }
+    Ok(saved)
+}
+
+#[test]
+fn recording_requires_nonempty_output_unless_cancelled() {
+    let path = std::env::temp_dir().join(format!("picarina-{}.mp4", unique_token()));
+    assert_eq!(check_recording_output(false, &path, UiLang::En), Ok(false));
+    assert!(check_recording_output(true, &path, UiLang::En).is_err());
+    fs::write(&path, b"").unwrap();
+    assert!(check_recording_output(true, &path, UiLang::Ru).is_err());
+    fs::write(&path, b"video").unwrap();
+    assert_eq!(check_recording_output(true, &path, UiLang::Ru), Ok(true));
+    fs::remove_file(path).unwrap();
+}
+
 pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let lang = ui_lang();
     let mut bar = SessionBar::new(if gif { "gif" } else { "record" });
@@ -632,6 +651,7 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
         }
         state.set_countdown(false);
         if state.is_stopped() {
+            state.cancelled.store(true, Ordering::SeqCst);
             return Ok(());
         }
         let Some(exe_worker) = exe else {
@@ -689,8 +709,9 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     let failed = bar.state.failed.load(Ordering::SeqCst);
     drop(bar);
     let mut output = output;
+    let run_result = run_result.and_then(|saved| check_recording_output(saved, &output, lang));
     let run_result = match (run_result, tracks) {
-        (Ok(true), Some(file)) if output.is_file() => {
+        (Ok(true), Some(file)) => {
             let mixed = folder.join("mixed.mp4");
             match clot::choose_mix(&output, &file, &mixed, selected, failed) {
                 Ok(Some(path)) => {
@@ -732,10 +753,6 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
             Ok(())
         }
         Ok(true) => {
-            if !output.is_file() {
-                cleanup(&folder);
-                return Ok(());
-            }
             let stem = format_name(&pref_pattern(prefs), rw, rh, 1);
             match move_new(&output, &dest_dir, &stem, ext) {
                 Ok(dest) => {

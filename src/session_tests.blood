@@ -14,10 +14,37 @@ test "a single image goes directly to the viewer without tray IPC" {
     assert parse_cli_args(empty.view_of()) is .OpenSettings
 }
 
-test "capture settings opens the main window through the tray" {
+test "capture settings IPC and hotkey target the same tab in a running session" {
     let args: Vec<str> = ["--capture-settings"]
     assert !is_studio_candidate(args.view_of())
-    assert cli_command(parse_cli_args(args.view_of())) == "capture-settings"
+    let command = cli_command(parse_cli_args(args.view_of()))
+    assert command == "capture-settings"
+    provide { Win32Sys, std.sys.Host, ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<WinId, Msg>()
+        defer r.close()
+        let st = AppState.new(default_config())
+        st.settings_visible = false
+        handle_ipc_command(mut st, mut r, command)
+        assert st.settings_visible && st.active_tab == .Capture && st.pending_focus_settings
+        assert r.next(mut st, run_shell_spec, draw_window, update_app)
+        assert r.send(mut st, .Settings, .SelectTab { tab: .Recording }, update_app)
+        st.pending_focus_settings = false
+        trigger_hotkey_action(mut st, mut r, .Studio { task: 54u32 })
+        assert st.active_tab == .Capture && st.pending_focus_settings
+    }
+}
+
+test "tool startup failure shows a card even after the tray menu closes" {
+    provide { Win32Sys, std.sys.Host, ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<WinId, Msg>()
+        defer r.close()
+        let st = AppState.new(default_config())
+        st.settings_visible = false
+        assert session_idle(st)
+        handle_ipc_command(mut st, mut r, "tool-failed")
+        assert !session_idle(st) && st.cards.len() == 1u64
+        assert st.cards[0].status is .Error { message, .. } && message == tr_feedback_tool_failed(st.lang)
+    }
 }
 
 test "background relaunch sends no command to the running tray" {

@@ -1,4 +1,8 @@
 {
+  "feedback.tool_failed": {
+    "en": "Picarina could not open the tool.",
+    "ru": "Не удалось открыть инструмент."
+  },
   "feedback.capture_tools": {
     "en": "Could not start the capture tools",
     "ru": "Не удалось запустить инструменты захвата"

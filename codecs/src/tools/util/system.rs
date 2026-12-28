@@ -132,7 +132,11 @@ fn network() -> Res<()> {
         }
         json!({
             "title": tr_util_network_title(lang),
-            "body": rows.join("\n\n"),
+            "body": if rows.is_empty() {
+                tr_util_network_unavailable(lang).to_string()
+            } else {
+                rows.join("\n\n")
+            },
             "interval": 1000,
             "width": 630,
             "height": 440,
@@ -249,9 +253,15 @@ pub(super) fn run(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             unsafe {
                 tool_metadata(wide.as_ptr(), buf.as_mut_ptr(), buf.len());
             }
+            let properties = text(&buf);
+            let body = if properties.is_empty() {
+                tr_util_metadata_unavailable(lang)
+            } else {
+                &properties
+            };
             output(
                 tr_util_metadata_title(lang),
-                &format!("{}\n\n{}", path.display(), text(&buf)),
+                &format!("{}\n\n{body}", path.display()),
             )
         }
         "inspect" | "borderless" => {

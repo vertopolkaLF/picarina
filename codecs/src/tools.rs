@@ -304,8 +304,9 @@ pub extern "C" fn pp_tool_run(send: extern "C" fn(*const u8, usize) -> i32) -> i
             Ok(()) => 1,
             Err(e) if e.is_empty() => 1,
             Err(e) => {
-                let _ = report("Picarina", &e);
-                0
+                // Zero means the worker already showed the error. Ask the
+                // tray for a fallback notification if the dialog itself failed.
+                if report("Picarina", &e).is_ok() { 0 } else { -1 }
             }
         };
         loop {
@@ -313,10 +314,10 @@ pub extern "C" fn pp_tool_run(send: extern "C" fn(*const u8, usize) -> i32) -> i
             let child = CHILD_TOOLS.lock().unwrap().pop();
             let Some(child) = child else { break };
             if child.join().is_err() {
-                status = 0;
+                status = -1;
             }
         }
         status
     })
-    .unwrap_or(0)
+    .unwrap_or(-1)
 }

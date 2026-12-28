@@ -1123,15 +1123,6 @@ pub fn draw_tray_menu_window(state: view AppState, mut v: ui.View<Msg>) {
             draw_tray_header(mut v, state.btn_fx, menu, page, state.lang)
             v.rect("hdr_sep", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(0xFFFFFFu32, 0.06)) }) })
             v.stack("list_vp", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                v.on_input { move ev =>
-                    match ev.kind {
-                        .Wheel { dy, precise, .. } => {
-                            let step = if precise { dy } else { dy * 2.2 }
-                            .Send(.TrayMenu { action: .ScrollBy { dy: step } })
-                        }
-                        _ => .Pass
-                    }
-                }
                 let body_pad = ui.Insets {
                     left: TRAY_PAD_X_PT
                     right: if scrollable { TRAY_PAD_X_PT + 5.0 } else { TRAY_PAD_X_PT }
@@ -1165,6 +1156,15 @@ pub fn draw_tray_menu_window(state: view AppState, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            v.on_input { move ev =>
+                match ev.kind {
+                    .Wheel { dy, precise, .. } => {
+                        let step = if precise { dy } else { dy * 2.2 }
+                        .Send(.TrayMenu { action: .ScrollBy { dy: step } })
+                    }
+                    _ => .Pass
+                }
+            }
         }
     }
 }
@@ -1190,26 +1190,24 @@ pub fn open_action_picker_native(mut state: AppState, mode: TrayMenuMode, foregr
 
 fn run_tray_command(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>, cmd: TrayCommand) needs { Win32Sys, std.sys.Fs, ui.WindowHost } {
     match cmd {
-        .PastePng => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Png })
-        .CaptureArea => trigger_hotkey_action(mut state, .CaptureArea)
-        .CaptureDesktop => trigger_hotkey_action(mut state, .CaptureDesktop)
-        .CaptureSettings => state.pending_capture_tab = true
+        .PastePng => trigger_hotkey_action(mut state, mut r, .PasteAsFormat { format: .Png })
+        .CaptureArea => trigger_hotkey_action(mut state, mut r, .CaptureArea)
+        .CaptureDesktop => trigger_hotkey_action(mut state, mut r, .CaptureDesktop)
+        .CaptureSettings => open_settings_tab(mut state, mut r, .Capture)
         .OpenSettings => {
             state.settings_visible = true
             state.pending_focus_settings = true
         }
         .CheckUpdates => {
-            state.settings_visible = true
-            state.pending_focus_settings = true
-            select_settings_tab(mut state, mut r, .About)
+            open_settings_tab(mut state, mut r, .About)
             state.updates.check = state.updates.available.is_empty()
         }
         .Exit => state.quit_requested = true
         .RunStudioTask { task, foreground } => {
             if task == 54u32 {
-                state.pending_capture_tab = true
+                open_settings_tab(mut state, mut r, .Capture)
             } else if is_capture_tool(task) {
-                trigger_hotkey_action(mut state, .Studio { task })
+                trigger_hotkey_action(mut state, mut r, .Studio { task })
             } else if Win32Sys.studio_for_window(task, foreground) == 0i32 {
                 show_error_card(mut state, studio_task_label_lang(state.lang, task), tr_feedback_capture_tools(state.lang))
             }
@@ -1631,6 +1629,39 @@ test "tray submenu shortcuts dispatch the original commands" {
         assert st.tray_menu.current_page != 0u64
         update_tray_menu(mut st, .ActivateItem { index: c.1 }, mut cmds)
         assert !st.tray_menu.open && st.tray_menu.pending_command == .Some(c.2)
+    }
+}
+
+test "Capture settings keeps the UI alive and opens Capture on the first tray click" {
+    provide { Win32Sys, std.sys.Host, ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<WinId, Msg>()
+        defer r.close()
+        let st = AppState.new(default_config())
+        st.settings_visible = false
+        st.active_tab = .Recording
+        select_capture_tab(mut st.capture_options, .Recording)
+        for pinned in [false, true] {
+            if pinned { st.config.tray_pins = ["capture_settings"] }
+            open_tray_menu(mut st, .Tray, 1200.0, 900.0, WorkArea {}, 0u64, false, "Picarina", "")
+            let root = tray_menu_list_body_id(0u64)
+            if pinned {
+                click_tray_control(mut st, root.child("item_0"))
+            } else {
+                click_tray_control(mut st, root.child("item_4"))
+                let body = tray_menu_list_body_id(st.tray_menu.current_page)
+                click_tray_control(mut st, body.child("item_13"))
+            }
+            assert !st.tray_menu.open && st.tray_menu.pending_command == .Some(.CaptureSettings)
+            assert sync_tray_menu(mut st, mut r)
+            // run_ui checks for idle before the next shell layout.
+            assert !session_idle(st)
+            assert st.settings_visible && st.pending_focus_settings && st.active_tab == .Capture
+            assert st.capture_options.page == st.capture_options.capture_section
+            assert r.next(mut st, run_shell_spec, draw_window, update_app)
+            assert r.is_open(.Settings)
+            assert r.send(mut st, .Settings, .HideSettings, update_app)
+            assert session_idle(st)
+        }
     }
 }
 

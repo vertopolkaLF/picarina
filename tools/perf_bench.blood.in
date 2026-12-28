@@ -3,8 +3,8 @@ namespace picarina
 // Only linked by -PerfBench. No application instance, input hooks, screen
 // reads or clipboard writes. Keep the buffers live while the parent samples.
 pub fn measure_task(mode: str) -> u8 needs { Win32Sys, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    let started = std.sys.Clock.now()
     if mode == "capture" {
+        let started = std.sys.Clock.now()
         let paint = start_native_paint()
         defer stop_native_paint(paint)
         defer Win32Sys.release_capture()
@@ -19,10 +19,13 @@ pub fn measure_task(mode: str) -> u8 needs { Win32Sys, ui.WindowHost, std.sys.Cl
         return 0u8
     }
 
+    let runner = ui.app.Runner.open_headless<WinId, Msg>()
+    defer runner.close()
+    let started = std.sys.Clock.now()
     let state = AppState.new(default_config())
     match mode {
-        "paste" => trigger_hotkey_action(mut state, .PasteAsFormat { format: .Jpeg })
-        "file" => trigger_hotkey_action(mut state, .PasteAsFile)
+        "paste" => trigger_hotkey_action(mut state, mut runner, .PasteAsFormat { format: .Jpeg })
+        "file" => trigger_hotkey_action(mut state, mut runner, .PasteAsFile)
         "convert" => handle_convert_file_cli(mut state, "jpg", "input.png")
         _ => return 3u8
     }

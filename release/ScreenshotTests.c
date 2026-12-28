@@ -674,6 +674,31 @@ static int test_tool_commands(void) {
         selector.action = SHOT_NORMAL;
         CHECK(!wcscmp(shot_command(&selector, true), expected[i].command));
     }
+    fake_monitors = true;
+    selector.pointer = (POINT){30, 50};
+    RECT monitor = shot_monitor(&selector);
+    CHECK(!IsRectEmpty(&monitor));
+    for (int mode = 6; mode <= 8; ++mode) {
+        selector.mode = mode;
+        RECT selected = shot_selection(&selector);
+        CHECK(EqualRect(&selected, &monitor));
+    }
+    fake_monitors = false;
+    selector.tool = shot_tool(16);
+    selector.mode = selector.tool->mode;
+    selector.ui.lang = PP_LANG_EN;
+    CHECK(!wcscmp(shot_hint_title(&selector), tr_capture_overlay_recognize_text(PP_LANG_EN)));
+    selector.action = SHOT_QR;
+    CHECK(!wcscmp(shot_command(&selector, true), L"qr"));
+    CHECK(!wcscmp(shot_hint_title(&selector), tr_capture_overlay_scan_qr_code(PP_LANG_EN)));
+    selector.action = SHOT_NORMAL;
+    selector.mode = 0;
+    selector.tool = shot_tool(13);
+    CHECK(!wcscmp(shot_hint_title(&selector), tr_tray_task_13(PP_LANG_EN)));
+    unsigned quick_stamp = shot_help_stamp(&selector);
+    selector.tool = shot_tool(14);
+    CHECK(shot_help_stamp(&selector) != quick_stamp);
+    CHECK(!wcscmp(shot_hint_title(&selector), tr_tray_task_14(PP_LANG_EN)));
     selector.action = SHOT_ANNOTATE + 1;
     CHECK(!shot_command(&selector, true));
     CHECK(!shot_tool(0) && !shot_tool(11) && !shot_tool(12) && !shot_tool(19) && !shot_tool(61));

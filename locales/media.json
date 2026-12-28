@@ -416,8 +416,12 @@
     "ru": "Продолжить"
   },
   "media.player.cannot_play": {
-    "en": "Cannot play this file with Windows codecs. Try Convert video.",
-    "ru": "Не удалось воспроизвести этот файл кодеками Windows. Попробуйте «Конвертация видео»."
+    "en": "Neither Windows nor FFmpeg could play this file. Check the file and its format.",
+    "ru": "Ни Windows, ни FFmpeg не смогли воспроизвести файл. Проверьте файл и его формат."
+  },
+  "media.player.missing_ffmpeg": {
+    "en": "Windows could not play this file. Choose ffmpeg.exe in Settings > Recording > General to try FFmpeg.",
+    "ru": "Windows не удалось открыть файл. Для воспроизведения через FFmpeg выберите ffmpeg.exe в настройках записи в разделе «Общие»."
   },
   "media.player.compact_full": {
     "en": "Full screen",
@@ -510,6 +514,10 @@
   "media.record.error_mp4_failed": {
     "en": "MP4 recording failed (0x{code}).",
     "ru": "Не удалось записать MP4 (0x{code})."
+  },
+  "media.record.error_no_output": {
+    "en": "No frames were saved. Start recording again and wait for the timer before stopping.",
+    "ru": "Не сохранилось ни одного кадра. Начните запись заново и перед остановкой дождитесь запуска таймера."
   },
   "media.record.error_no_room_for_controls": {
     "en": "Select a smaller area with room for the recording controls.",

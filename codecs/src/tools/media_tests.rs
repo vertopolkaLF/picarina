@@ -28,6 +28,26 @@ fn gif_alpha_delay_loop_and_trim() {
     assert_eq!(parsed.frames[1].delay, 110);
 }
 #[test]
+fn player_reports_invalid_gif_without_suggesting_video_conversion() {
+    let path = std::env::temp_dir().join(format!("picarina-{}.GIF", super::unique_token()));
+    std::fs::write(&path, b"invalid").unwrap();
+    let player = Player::new(path.clone(), None);
+    let until = Instant::now() + Duration::from_secs(5);
+    let expected = super::tr_media_gif_error_invalid(super::ui_lang());
+    let info = loop {
+        let (model, _) = player.model_and_frame();
+        let info = &model["video"]["info"];
+        if info == expected || Instant::now() >= until {
+            break info.clone();
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    drop(player);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(info, expected);
+}
+
+#[test]
 fn silent_video_playback() {
     let Ok(file) = std::env::var("PICARINA_SILENT_TEST") else {
         return;

@@ -79,5 +79,9 @@ fn receive_studio_ui(mut state: AppState, token: str) needs { Win32Sys } {
             if read == size.to_i64() && present_studio_card(mut state, token, move request, move pixels) { return }
         }
     }
-    let _ = reply_studio_ui(token, 5u32)
+    // A valid worker request that cannot be displayed must not look like
+    // the user cancelled it. Ignore stale tokens owned by another session.
+    if reply_studio_ui(token, 5u32) {
+        show_error_card(mut state, "Picarina", tr_feedback_tool_failed(state.lang))
+    }
 }

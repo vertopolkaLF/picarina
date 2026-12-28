@@ -23,6 +23,14 @@
     "en": "Text copied.",
     "ru": "Текст скопирован."
   },
+  "ocr.no_pins": {
+    "en": "No images are pinned.",
+    "ru": "Нет закреплённых изображений."
+  },
+  "ocr.unpin_failed": {
+    "en": "Could not close all pinned images.",
+    "ru": "Не удалось закрыть все закреплённые изображения."
+  },
   "ocr.pinned": {
     "en": "Pinned image",
     "ru": "Закреплённое изображение"

@@ -292,10 +292,30 @@ pub(super) fn pin(img: &RgbaImage, pos: Option<(i32, i32)>, prefs: &Value) -> Re
     Ok(())
 }
 
+struct UnpinState {
+    flag: *const u16,
+    found: bool,
+    failed: bool,
+}
+
+impl UnpinState {
+    fn result(&self, lang: loc::UiLang) -> Res<()> {
+        if self.failed {
+            Err(loc::tr_ocr_unpin_failed(lang).into())
+        } else if !self.found {
+            Err(loc::tr_ocr_no_pins(lang).into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
 unsafe extern "system" fn close_pinned_window(hwnd: isize, lparam: isize) -> i32 {
-    let flag = lparam as *const u16;
-    if GetPropW(hwnd, flag) == 1 {
-        PostMessageW(hwnd, 0x0010, 0, 0);
+    // EnumWindows invokes callbacks synchronously while the state and flag are live.
+    let state = &mut *(lparam as *mut UnpinState);
+    if GetPropW(hwnd, state.flag) == 1 {
+        state.found = true;
+        state.failed |= PostMessageW(hwnd, 0x0010, 0, 0) == 0;
     }
     1
 }
@@ -303,15 +323,37 @@ unsafe extern "system" fn close_pinned_window(hwnd: isize, lparam: isize) -> i32
 /// Close all pinned image windows owned by Picarina (Blood panels and viewer pins).
 pub(super) fn unpin() -> Res<()> {
     let flag: Vec<u16> = "Picarina.PinnedImage.v1\0".encode_utf16().collect();
-    unsafe {
-        EnumWindows(close_pinned_window, flag.as_ptr() as isize);
+    let mut state = UnpinState {
+        flag: flag.as_ptr(),
+        found: false,
+        failed: false,
+    };
+    if unsafe { EnumWindows(close_pinned_window, &mut state as *mut _ as isize) } == 0 {
+        state.failed = true;
     }
-    Ok(())
+    state.result(crate::ui_lang())
 }
 
 #[cfg(test)]
 mod localization_tests {
     use super::*;
+    #[test]
+    fn unpin_distinguishes_empty_success_and_partial_failure() {
+        let mut state = UnpinState {
+            flag: std::ptr::null(),
+            found: false,
+            failed: false,
+        };
+        assert_eq!(state.result(loc::UiLang::En).unwrap_err(), "No images are pinned.");
+        state.found = true;
+        assert!(state.result(loc::UiLang::Ru).is_ok());
+        state.failed = true;
+        assert_eq!(
+            state.result(loc::UiLang::Ru).unwrap_err(),
+            "Не удалось закрыть все закреплённые изображения."
+        );
+    }
+
     #[test]
     fn cancellation_does_not_match_arbitrary_file_names() {
         assert!(is_cancel(""));
