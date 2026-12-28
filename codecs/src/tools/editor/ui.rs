@@ -63,7 +63,7 @@ fn label_field(s: &str) -> InspectorField {
     InspectorField::plain(json!({"kind":"label","label":s}))
 }
 impl Editor<'_> {
-    fn properties(&self) -> Vec<InspectorField> {
+    pub(super) fn tool_properties(&self) -> Vec<InspectorField> {
         let lang = self.lang;
         let selected = self.tab().selected;
         let layer = selected
@@ -174,9 +174,17 @@ impl Editor<'_> {
                 ),
             ));
         }
+        fields
+    }
+    fn properties(&self) -> Vec<InspectorField> {
+        let mut fields = self.tool_properties();
+        let lang = self.lang;
+        let selected = self.tab().selected;
         fields.push(label_field(tr_editor_bar_layers(lang)));
         if selected.is_some() {
-            fields.push(InspectorField::plain(json!({"kind":"layerActions","min":10})));
+            fields.push(InspectorField::plain(
+                json!({"kind":"layerActions","min":10}),
+            ));
         }
         if self.doc().layers.is_empty() {
             fields.push(label_field(tr_editor_hint_layers_empty(lang)));
@@ -264,6 +272,9 @@ impl Editor<'_> {
         }
         if changed {
             let k = layer.kind();
+            if matches!(k, 6 | 7 | 11) && layer.m["AutoSize"] == true {
+                layer.fit_text();
+            }
             if let Some(i) = i {
                 self.change().layers[i] = layer.clone();
             }

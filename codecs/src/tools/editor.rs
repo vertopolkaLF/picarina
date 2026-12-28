@@ -5,6 +5,7 @@ pub(self) use crate::localized::*;
 pub(self) use crate::ui_lang;
 use std::sync::Arc;
 mod actions;
+mod markup;
 mod project;
 mod render;
 mod surface;
@@ -27,9 +28,9 @@ const TOOLS: [ToolSpec; 25] = [
     ToolSpec { id: "Pen", label: tr_editor_tool_freehand, icon: "pencil", key: 70 },
     ToolSpec { id: "Text", label: tr_editor_tool_text, icon: "text", key: 84 },
     ToolSpec { id: "Balloon", label: tr_editor_tool_balloon, icon: "chat_1", key: 79 },
-    ToolSpec { id: "Step", label: tr_editor_tool_step, icon: "hashtag", key: 78 },
+    ToolSpec { id: "Step", label: tr_editor_tool_step, icon: "step_badge", key: 78 },
     ToolSpec { id: "Image", label: tr_editor_tool_image, icon: "pic", key: 73 },
-    ToolSpec { id: "Clone", label: tr_editor_tool_clone, icon: "copy", key: 88 },
+    ToolSpec { id: "Clone", label: tr_editor_tool_clone, icon: "copy_2", key: 88 },
     ToolSpec { id: "Emoji", label: tr_editor_tool_emoji, icon: "emoji", key: 74 },
     ToolSpec { id: "Cursor", label: tr_editor_tool_cursor, icon: "cursor_3", key: 75 },
     ToolSpec { id: "Highlight", label: tr_editor_tool_highlight, icon: "mark_pen", key: 72 },
@@ -173,6 +174,23 @@ impl Layer {
     fn translate(&mut self, dx: f64, dy: f64) {
         self.transform(|x, y| (x + dx, y + dy))
     }
+    fn set_text(&mut self, text: &str) {
+        self.m["Text"] = json!(text);
+        self.fit_text();
+    }
+    fn fit_text(&mut self) {
+        let text = self.m["Text"].as_str().unwrap_or("");
+        let [x, y, u, v] = self.coords();
+        let size = num(&self.m, "Size", 22.);
+        let width = text.lines().map(|s| s.chars().count()).max().unwrap_or(1) as f64;
+        let height = size * (1.5 + text.lines().count().saturating_sub(1) as f64 * 1.22);
+        if (u - x).abs() < 8. || self.m["AutoSize"] == true {
+            self.m["AutoSize"] = json!(true);
+            self.set(x, y, x + size * (width * 0.72 + 1.), y + height);
+        } else if (v - y).abs() < 8. {
+            self.set(x, y, u, y + height);
+        }
+    }
 }
 #[derive(Clone)]
 struct Document {
@@ -282,6 +300,7 @@ struct Editor<'a> {
     drag: Option<surface::Drag>,
     selection: Option<[f64; 4]>,
     clone_at: Option<(f64, f64)>,
+    clipboard: Option<(u32, Layer)>,
     status: String,
     finish: bool,
     done: bool,
@@ -548,6 +567,7 @@ fn make_editor_with_lang<'a>(
         drag: None,
         selection: None,
         clone_at: None,
+        clipboard: None,
         status: tool_label(lang, initial).into(),
         finish: opening_action(mode).is_none()
             && !matches!(mode, "edit" | "editor" | "clipboard"),

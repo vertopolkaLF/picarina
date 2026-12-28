@@ -75,6 +75,11 @@ static BOOL test_monitor_info(HMONITOR monitor, MONITORINFO *info) {
 }
 #define MonitorFromPoint test_monitor_from_point
 #define GetMonitorInfoW test_monitor_info
+static bool test_ctrl, test_shift;
+static SHORT test_key_state(int vk) {
+    return (vk==VK_CONTROL && test_ctrl) || (vk==VK_SHIFT && test_shift) ? (SHORT)0x8000 : 0;
+}
+#define GetKeyState test_key_state
 #define PP_SHOT_TEST
 static PpLang test_lang = PP_LANG_EN;
 PpLang pp_ui_lang(void) { return test_lang; }
@@ -88,6 +93,12 @@ static int capture(int desktop) {
 }
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Screenshot test failed at %d: %s\n", __LINE__, #x); return 1; } } while (0)
+
+static void toggle_lens(HWND hwnd, const Screenshot *s) {
+    test_ctrl = s->mark.buttons != NULL;
+    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    test_ctrl = false;
+}
 
 static bool wait_for_probe(HWND hwnd) {
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
@@ -368,7 +379,7 @@ static int check_clean_frame(HWND hwnd) {
 static int check_readout_toggle(HWND hwnd) {
     Screenshot *s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     CHECK(!s->hide_lens && s->help == SHOT_QUIET);
-    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    toggle_lens(hwnd,s);
     UpdateWindow(hwnd);
     CHECK(s->hide_lens && !check_clean_frame(hwnd));
     RECT target = shot_selection(s);
@@ -379,7 +390,7 @@ static int check_readout_toggle(HWND hwnd) {
     CHECK(card.bottom - card.top == 7*u && card.right - card.left == layout.width);
     CHECK(GetPixel(s->frame.dc, card.left + layout.width/2, card.bottom - 2) == native_color(s->ui.palette.floating));
     CHECK(GetPixel(s->frame.dc, rim.x, rim.y) != RGB(255, 255, 255));
-    SendMessageW(hwnd, WM_KEYDOWN, 'L', 0);
+    toggle_lens(hwnd,s);
     UpdateWindow(hwnd);
     CHECK(!s->hide_lens && GetPixel(s->frame.dc, rim.x, rim.y) == RGB(255, 255, 255));
     return 0;
@@ -498,7 +509,7 @@ static int test_window_selection(bool targets_only) {
     CHECK(hwnd);
     s = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     CHECK(s->auto_detect && s->probe);
-    CHECK(s->help == SHOT_HINT);
+    CHECK(s->help == (s->mark.buttons ? SHOT_QUIET : SHOT_HINT));
     SendMessageW(hwnd, WM_TIMER, SHOT_HINT_TIMER, 0);
     CHECK(s->help == SHOT_QUIET);
     SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
@@ -593,7 +604,7 @@ static int test_precision(void) {
     Screenshot *s=(Screenshot *)GetWindowLongPtrW(hwnd,GWLP_USERDATA);
     SendMessageW(hwnd,WM_KEYDOWN,VK_F2,0);
     CHECK(s->adjust);
-    SendMessageW(hwnd,WM_KEYDOWN,'L',0);
+    toggle_lens(hwnd,s);
     CHECK(s->hide_lens);
     SendMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(80,80));
     SendMessageW(hwnd,WM_KEYDOWN,'Z',0);
@@ -880,7 +891,8 @@ static int test_resident_capture(void) {
     CHECK(!shot_active && !shot_anchor && !shot_style.unit);
     pp_win_prepare_capture(theme, ARRAYSIZE(theme), test_icon, sizeof(test_icon), font_path, font_len);
     CHECK(shot_anchor && !IsWindowVisible(shot_anchor) && !shot_active);
-    CHECK(shot_style.unit && shot_style.hint.image.dc && !shot_style.shortcuts.image.dc);
+    CHECK(shot_style.unit && (shot_style.toolbar.image.dc || shot_style.hint.image.dc)
+          && !shot_style.shortcuts.image.dc);
     CHECK(!shot_result.kind && !copied);
     HWND anchor = shot_anchor;
     uint64_t meta[5] = {0};
@@ -902,6 +914,10 @@ static int test_resident_capture(void) {
             SendMessageW(hwnd, WM_KEYDOWN, VK_F1, 0);
             UpdateWindow(hwnd);
             CHECK(s->help == SHOT_SHORTCUTS && s->ui.shortcuts.image.dc);
+            if (s->mark.buttons) {
+                SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+                CHECK(s->help == SHOT_QUIET && IsWindow(hwnd));
+            }
         }
         if (i == 2) DestroyWindow(hwnd);
         else if (i == 3) {
@@ -926,6 +942,8 @@ static int test_resident_capture(void) {
     return 0;
 }
 
+#include "MarkupTests.h"
+
 int main(int argc, char **argv) {
     CHECK(!test_tool_commands());
     CHECK(!check_backdrop());
@@ -947,6 +965,7 @@ int main(int argc, char **argv) {
         return test_window_selection(true);
     }
     CHECK(!test_style());
+    if (argc == 2 && !strcmp(argv[1], "--markup-only")) return test_markup();
     test_lang = PP_LANG_RU;
     CHECK(!test_style());
     test_lang = PP_LANG_EN;
@@ -993,8 +1012,9 @@ int main(int argc, char **argv) {
     CHECK(capture(0));
     hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
-    RECT monitor = shot_monitor((Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    SendMessageW(hwnd, WM_KEYDOWN, VK_SPACE, 0);
+    Screenshot *selector = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    RECT monitor = shot_monitor(selector);
+    SendMessageW(hwnd, WM_KEYDOWN, selector->mark.buttons ? VK_OEM_3 : VK_SPACE, 0);
     CHECK(copied && shot_poll(meta, preview, sizeof(preview)) > 0 && meta[0] == PP_EV_SCREENSHOT);
     CHECK(meta[1] == (unsigned)(monitor.right - monitor.left) && meta[2] == (unsigned)(monitor.bottom - monitor.top));
     copied = GlobalFree(copied);
@@ -1006,7 +1026,8 @@ int main(int argc, char **argv) {
     CHECK(capture(0));
     hwnd = FindWindowW(L"PicarinaScreenshot", NULL);
     CHECK(hwnd);
-    SendMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
+    selector = (Screenshot *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    SendMessageW(hwnd, WM_KEYDOWN, selector->mark.buttons ? VK_SPACE : VK_RETURN, 0);
     CHECK(copied && shot_poll(meta, preview, sizeof(preview)) > 0 && meta[0] == PP_EV_SCREENSHOT);
     CHECK(meta[1] == (unsigned)GetSystemMetrics(SM_CXVIRTUALSCREEN) && meta[2] == (unsigned)GetSystemMetrics(SM_CYVIRTUALSCREEN));
     copied = GlobalFree(copied);

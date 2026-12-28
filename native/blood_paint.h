@@ -89,10 +89,13 @@ static inline bool bp_submit(BloodPaint *ui, HDC dc) { (void)ui; (void)dc; retur
 #else
 bool bp_submit(BloodPaint *ui, HDC dc);
 #endif
-static inline bool bp_finish(BloodPaint *ui, HDC target) {
-    bool ok = !ui->failed && ui->count && target && bp_submit(ui, target);
+static inline void bp_clear(BloodPaint *ui) {
     for (size_t i = 0; i < ui->count; ++i) free(ui->items[i].data);
     free(ui->items);
     *ui = (BloodPaint){0};
+}
+static inline bool bp_finish(BloodPaint *ui, HDC target) {
+    bool ok = !ui->failed && ui->count && target && bp_submit(ui, target);
+    bp_clear(ui);
     return ok;
 }

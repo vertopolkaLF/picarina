@@ -11,6 +11,7 @@ typedef struct {
 } ShotSurface;
 
 #include "screenshot_style.h"
+#include "screenshot_markup.h"
 #include "screenshot_picker_input.h"
 
 // Only the tray opts in. Keep reusable UI assets separate from the two
@@ -64,6 +65,7 @@ typedef struct {
     unsigned dispatch_depth;
     bool style_ready, destroyed;
     ShotStyle ui;
+    ShotMarkup mark;
     ShotPicker picker;
 } Screenshot;
 
@@ -106,6 +108,7 @@ static bool shot_finish_prefill(Screenshot *s, const RECT *selection);
 static void shot_free(Screenshot *s) {
     picker_input_stop(&s->picker.input);
     shot_finish_prefill(s, NULL);
+    mark_release(&s->mark);
     if (s->probe) shot_probe_send(s->probe, NULL);
     shot_release_surface(&s->original);
     shot_release_surface(&s->frame);
@@ -119,6 +122,7 @@ static void shot_free(Screenshot *s) {
         shot_release_surface(&s->ui.shortcuts.image);
         s->ui.shortcuts.image = (ShotSurface){0};
         s->ui.shortcuts.stamp = 0;
+        s->ui.shortcuts.w = s->ui.hint.w;
         s->ui.shortcuts.h = 45*s->ui.unit;
         shot_style = s->ui;
     } else shot_release_style(&s->ui);
@@ -237,6 +241,7 @@ static bool shot_target_bounds(const Screenshot *s, RECT *r) {
 
 static RECT shot_selection(const Screenshot *s) {
     if (s->fixed) return s->region;
+    if (s->mark.active) return (RECT){0, 0, s->w, s->h};
     if (s->dragging) {
         POINT p = s->pointer;
         if (s->square) {
@@ -339,7 +344,7 @@ static void shot_hover(HWND hwnd, Screenshot *s, POINT p) {
 }
 
 static void shot_refine(HWND hwnd, Screenshot *s, LONG serial) {
-    if (!s->probe || s->pressed || s->level_locked) return;
+    if (!s->probe || s->pressed || s->level_locked || s->mark.active) return;
     AcquireSRWLockShared(&s->probe->lock);
     ShotPath result = s->probe->reply;
     bool current = s->probe->serial == serial;
@@ -390,7 +395,7 @@ static void shot_ui_begin(BloodPaint *paint, HDC dc, const ShotStyle *style, con
     bp_add(paint, 3, box, native_color(native_mix(p->card, p->accent, .034f)), 0, p->floating, 0);
 }
 
-static bool shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
+static bool shot_ui_submit(BloodPaint *paint, HDC dc, const ShotStyle *style, ShotPanel *fallback) {
     int saved = SaveDC(dc);
     RECT r = paint->bounds;
     int d = MulDiv(style->palette.radius, style->unit, 4);
@@ -399,9 +404,18 @@ static bool shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
         ExtSelectClipRgn(dc, inside, RGN_AND);
         DeleteObject(inside);
     }
-    bool ok = bp_finish(paint, dc);
+    bool ok = !paint->failed && paint->count && dc && bp_submit(paint, dc);
+    if (!ok && !paint->failed && fallback) {
+        shot_panel_fallback(paint, fallback, style);
+        ok = true;
+    }
+    bp_clear(paint);
     RestoreDC(dc, saved);
     return ok;
+}
+
+static bool shot_ui_end(BloodPaint *paint, HDC dc, const ShotStyle *style) {
+    return shot_ui_submit(paint, dc, style, NULL);
 }
 
 static void shot_ui_tile(BloodPaint *paint, const ShotStyle *style, int x, int y) {
@@ -423,10 +437,10 @@ static void shot_text(BloodPaint *paint, HFONT font, RECT r, const wchar_t *text
 
 static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *cap, int x, int y, const wchar_t *key) {
     RECT r = {x, y, x+cap->w, y+cap->h};
-    bp_rect(paint, r, native_color(ui->palette.key_rim), 3*ui->unit/4);
+    bp_rect(paint, r, native_color(ui->palette.key_rim), cap->h / 4);
     InflateRect(&r, -1, -1);
-    bp_add(paint, 3, r, native_color(ui->palette.key_top), 3*ui->unit/4, ui->palette.key_bottom, 0);
-    shot_text(paint, ui->key, r, key, ui->palette.key_text, DT_CENTER);
+    bp_add(paint, 3, r, native_color(ui->palette.key_top), cap->h / 4, ui->palette.key_bottom, 0);
+    bp_text(paint, r, key, native_color(ui->palette.key_text), MulDiv(23, cap->h, 48), true, DT_CENTER);
 }
 
 static const wchar_t *shot_hint_title(const Screenshot *s) {
@@ -457,10 +471,9 @@ static const wchar_t *shot_hint_title(const Screenshot *s) {
 
 static unsigned shot_help_stamp(const Screenshot *s) {
     // Quick actions and Save both use mode zero but have different titles.
-    return 1u + s->mode + (s->action << 4) + (s->fixed << 8) +
-        (s->adjust << 9) + (s->auto_detect << 10) + (s->workflow << 11) +
-        ((shot_pipe || s->tool) << 12) + ((unsigned)s->ui.lang << 13) +
-        (s->tool ? s->tool->task << 16 : 0u);
+    return 1u + s->mode + (s->action << 4) + (s->fixed << 8) + (s->adjust << 9) + (s->auto_detect << 10) +
+           (s->workflow << 11) + ((shot_pipe || s->tool) << 12) + ((unsigned)s->ui.lang << 13) +
+           (s->tool ? s->tool->task << 16 : 0u) + ((s->mark.buttons != NULL) << 24);
 }
 
 static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
@@ -485,18 +498,61 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
         {L"Shift+Tab", tr_capture_overlay_text_color(lang)}, {L"Esc", tr_capture_overlay_cancel(lang)},
         {tr_capture_overlay_space(lang), tr_capture_overlay_this_monitor(lang)}, {L"Enter", tr_capture_overlay_all_screens(lang)}
     };
+    const Shortcut markup_keys[] = {{L"Enter", tr_editor_bar_done(lang)},
+                                    {L"Ctrl+H", tr_capture_overlay_toggle_toolbar(lang)},
+                                    {L"Space", tr_capture_overlay_all_screens(lang)},
+                                    {L"~", tr_capture_overlay_this_monitor(lang)},
+                                    {L"F2", tr_capture_overlay_adjust_area(lang)},
+                                    {L"F3", tr_capture_overlay_capture_and_edit(lang)},
+                                    {L"Ctrl+E", tr_capture_overlay_edit(lang)},
+                                    {L"Ctrl+P", tr_capture_overlay_pin(lang)},
+                                    {L"Ctrl+O", tr_capture_overlay_copy_text(lang)},
+                                    {L"Q", tr_capture_overlay_read_qr(lang)},
+                                    {L"Ctrl+L / Z", tr_capture_overlay_lens_zoom(lang)},
+                                    {L"Ctrl+Tab", tr_capture_overlay_copy_color(lang)},
+                                    {L"Ctrl+Z", tr_editor_bar_undo(lang)},
+                                    {L"Ctrl+Y", tr_editor_bar_redo(lang)},
+                                    {L"Ctrl+D", tr_editor_layer_duplicate(lang)},
+                                    {L"Del", tr_editor_layer_delete(lang)},
+                                    {L"Ctrl+S", tr_editor_bar_save(lang)},
+                                    {L"Esc", tr_capture_overlay_cancel(lang)},
+                                    {L"Shift", tr_capture_overlay_window_square(lang)},
+                                    {L"F1", tr_capture_overlay_hide_shortcuts(lang)}};
     bool picker = s->mode == 1;
-    const Shortcut *keys = picker ? picker_keys : capture_keys;
-    int key_count = picker ? ARRAYSIZE(picker_keys) : ARRAYSIZE(capture_keys);
+    bool markup = s->mark.buttons != NULL;
+    const Shortcut *keys = picker ? picker_keys : markup ? markup_keys : capture_keys;
+    int key_count = picker ? ARRAYSIZE(picker_keys) : markup ? ARRAYSIZE(markup_keys) : ARRAYSIZE(capture_keys);
     ShotStyle *ui = &s->ui;
     const NativePalette *p = &ui->palette;
     bool compact = s->help == SHOT_HINT;
     ShotPanel *panel = compact ? &ui->hint : &ui->shortcuts;
     int w = panel->w, h = panel->h;
+    int tool_width = 0, rows = 10;
+    bool stacked = false;
+    if (markup) {
+        // Tools and commands share a single centered card. On portrait
+        // displays put the annotation shortcuts below the commands.
+        int width = m.right - m.left, height = m.bottom - m.top;
+        int base = lang == PP_LANG_RU ? 68 : 60, extra = lang == PP_LANG_RU ? 62 : 52;
+        int wide = width / (base + extra + 2), tall = width / (base + 2);
+        if (wide > height / 55) wide = height / 55;
+        if (tall > height / 95) tall = height / 95;
+        stacked = wide < u && tall > wide;
+        if (u > (stacked ? tall : wide)) u = stacked ? tall : wide;
+        if (u < 4) return (RECT){0};
+        w = (stacked ? base : base + extra) * u;
+        h = (stacked ? 89 : 49) * u;
+        tool_width = stacked ? w : extra * u;
+        if (panel->w != w || panel->h != h) {
+            shot_release_surface(&panel->image);
+            *panel = (ShotPanel){.w = w, .h = h, .pad = 2 * u};
+        }
+    }
     if (w > m.right-m.left || h + 6*u > m.bottom-m.top) return (RECT){0};
     if (!shot_prepare_card(panel, ui)) return (RECT){0};
     int x = (m.left + m.right - w)/2;
     int y = s->pointer.y < m.top + h + 5*u ? m.bottom - h - 3*u : m.top + 3*u;
+    if (markup) y = (m.top + m.bottom - h) / 2;
     RECT placed = {x, y, x+w, y+h};
     // Both help panels are static during pointer motion. Paint the opaque
     // interior into the panel once, keeping the premultiplied shadow intact.
@@ -509,7 +565,10 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
     BloodPaint paint;
     shot_ui_begin(&paint, NULL, ui, panel, x, y);
     int left = x + 2*u;
-    if (ui->tile.w) {
+    if (ui->tile.w && u != ui->unit) {
+        bp_icon(&paint, (RECT){left, y + 2 * u, left + 3 * u, y + 5 * u}, ui->glyph, 48, native_color(p->glyph));
+        left += 4 * u;
+    } else if (ui->tile.w) {
         shot_ui_tile(&paint, ui, left, y + 3*u/2);
         left += ui->tile.w + 3*u/2;
     }
@@ -526,21 +585,39 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
         shot_key(&paint, ui, &ui->micro, x+w-14*u, y+2*u, L"F1");
         shot_text(&paint, ui->body, (RECT){x+w-9*u, y, x+w-u, y+h}, tr_capture_overlay_shortcuts(lang), p->secondary, DT_LEFT);
     } else {
-        shot_text(&paint, ui->title, (RECT){left, y, x+w-2*u, y+7*u},
-                  picker ? tr_capture_overlay_pick_a_color(lang) : tr_capture_overlay_capture_shortcuts(lang), p->text, DT_LEFT);
+        bp_text(&paint, (RECT){left, y, x + w - 2 * u, y + 7 * u},
+                picker ? tr_capture_overlay_pick_a_color(lang) : tr_capture_overlay_capture_shortcuts(lang),
+                native_color(p->text), MulDiv(27, u, 16), true, DT_LEFT);
         RECT divider = {x+2*u, y+7*u, x+w-2*u, y+7*u+1};
         bp_rect(&paint, divider, native_color(p->rim), 0);
         int slot = 0;
+        int stride = (stacked ? w : w - tool_width) / 2;
         for (int i = 0; i < key_count; ++i) {
             if (!keys[i].key) continue;
-            int col = x + 2*u + (slot%2)*w/2, top = y + 8*u + (slot/2)*4*u;
+            int col = x + 2 * u + (slot % 2) * stride, top = y + 8 * u + (slot / 2) * 4 * u;
             ++slot;
-            shot_key(&paint, ui, &ui->keycap, col, top+u/2, keys[i].key);
-            shot_text(&paint, ui->body, (RECT){col+8*u, top, col+w/2-3*u, top+4*u},
-                      keys[i].action, p->secondary, DT_LEFT);
+            ShotPanel cap = {.w = (markup ? 9 : 7) * u, .h = 3 * u};
+            shot_key(&paint, ui, &cap, col, top + u / 2, keys[i].key);
+            bp_text(&paint, (RECT){col + cap.w + u, top, col + stride - 3 * u, top + 4 * u}, keys[i].action,
+                    native_color(p->secondary), MulDiv(25, u, 16), false, DT_LEFT);
+        }
+        if (tool_width) {
+            int tx = x + w - tool_width, ty = y + 8 * u + (stacked ? rows * 4 * u : 0);
+            if (!stacked) bp_rect(&paint, (RECT){tx, ty, tx + 1, y + h - u}, native_color(p->rim), 0);
+            for (int i = 0; i < MARK_UNDO; ++i) {
+                int col = tx + 2 * u + (i / rows) * tool_width / 2, top = ty + (i % rows) * 4 * u;
+                const MarkButton *b = &s->mark.buttons[i];
+                wchar_t key[] = {(wchar_t)b->key, 0};
+                ShotPanel cap = {.w = 4 * u, .h = 3 * u};
+                shot_key(&paint, ui, &cap, col, top + u / 2, i ? key : L"Tab");
+                bp_icon(&paint, (RECT){col + 5 * u, top + u, col + 7 * u, top + 3 * u}, b->mask, 48,
+                        native_color(p->tint));
+                bp_text(&paint, (RECT){col + 8 * u, top, col + tool_width / 2 - 3 * u, top + 4 * u}, b->label,
+                        native_color(p->secondary), MulDiv(25, u, 16), false, DT_LEFT);
+            }
         }
     }
-    if (shot_ui_end(&paint, panel->image.dc, ui)) {
+    if (shot_ui_submit(&paint, panel->image.dc, ui, markup ? panel : NULL)) {
         panel->stamp = stamp;
     } else if (panel->stamp) {
         // Never show instructions for the previous mode on GPU failure.
@@ -566,6 +643,7 @@ static void shot_frame(HDC dc, RECT r, const NativePalette *p) {
 #include "screenshot_adjust.h"
 
 #include "screenshot_backdrop.h"
+#include "screenshot_toolbar.h"
 
 // Restore the frozen pixels and compose all decorations offscreen.
 static void shot_compose(Screenshot *s, HRGN dirty) {
@@ -583,11 +661,18 @@ static void shot_compose(Screenshot *s, HRGN dirty) {
     SetBkMode(dc, TRANSPARENT);
     if (s->zoomed) shot_zoom_frame(dc, s, r);
     else {
-        shot_guides(dc, s);
-        if (selected) shot_frame(dc, r, &s->ui.palette);
-        if (s->fixed) shot_handles(dc, r, s);
-        RECT help = shot_help(dc, s, monitor, unit);
-        shot_readout(dc, s, monitor, help, r, unit);
+        bool over = s->mark.buttons && s->mark.hot != MARK_OUTSIDE;
+        bool shortcuts = s->mark.buttons && s->help == SHOT_SHORTCUTS;
+        if (!s->mark.active && !over && !shortcuts) shot_guides(dc, s);
+        if (selected && (!s->mark.active || s->fixed)) shot_frame(dc, r, &s->ui.palette);
+        if (s->fixed && !s->mark.active) shot_handles(dc, r, s);
+        RECT help = shortcuts ? (RECT){0} : shot_help(dc, s, monitor, unit);
+        if (!s->mark.active && !over && !shortcuts) {
+            if (IsRectEmpty(&help) && !s->mark.hidden) help = s->mark.bar;
+            shot_readout(dc, s, monitor, help, r, unit);
+        }
+        if (s->mark.buttons) mark_paint(s);
+        if (shortcuts) shot_help(dc, s, monitor, unit);
     }
     SelectObject(dc, old);
     SelectClipRgn(dc, NULL);
@@ -601,7 +686,7 @@ static void shot_paint(HWND hwnd, Screenshot *s) {
     HDC window = BeginPaint(hwnd, &ps);
     RECT r = ps.rcPaint;
     if (window && !s->destroyed && !IsRectEmpty(&r)) {
-        shot_compose(s, region > NULLREGION ? s->dirty : NULL);
+        if (!s->mark.busy) shot_compose(s, region > NULLREGION ? s->dirty : NULL);
         // The window DC retains the system clip for this single presentation.
         if (!s->destroyed)
             BitBlt(window, r.left, r.top, r.right-r.left, r.bottom-r.top,
@@ -616,6 +701,10 @@ static ULONGLONG shot_hidden_at;
 
 static void shot_finish(HWND hwnd, Screenshot *s, const RECT *area) {
     if (s->closing) return;
+    if (area && s->mark.failed) {
+        mark_tip(hwnd, s, s->mark.bar, tr_capture_overlay_annotation_failed(s->ui.lang), NULL);
+        return;
+    }
     s->closing = true;
     if (area) shot_output(hwnd, s, *area, true);
     else shot_result.kind = PP_EV_SHOT_CANCELLED;
@@ -623,6 +712,7 @@ static void shot_finish(HWND hwnd, Screenshot *s, const RECT *area) {
 }
 
 #include "screenshot_picker.h"
+#include "screenshot_markup_input.h"
 
 static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY) {
@@ -642,6 +732,14 @@ static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPAR
     if (s->closing) return DefWindowProcW(hwnd, msg, wp, lp);
     if (s->mode == 1 && picker_dispatch(hwnd, s, msg, wp, lp)) return 0;
     POINT p = shot_point(s, (POINT){(short)LOWORD(lp), (short)HIWORD(lp)});
+    if (s->mark.buttons) {
+        if (msg == WM_CTLCOLOREDIT && (HWND)lp == s->mark.input) {
+            SetTextColor((HDC)wp, native_color(s->ui.palette.text));
+            SetBkColor((HDC)wp, native_color(s->ui.palette.card));
+            return (LRESULT)s->mark.brush;
+        }
+        if (mark_dispatch(hwnd, s, msg, wp, lp, p)) return msg == WM_SETCURSOR || msg == WM_XBUTTONUP;
+    }
     switch (msg) {
     case WM_TIMER:
         if (wp == SHOT_HINT_TIMER) {
@@ -726,7 +824,7 @@ static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPAR
                 KillTimer(hwnd, SHOT_HINT_TIMER);
                 s->fixed = true;
                 s->region = r;
-                s->help = SHOT_HINT;
+                s->help = s->mark.buttons ? SHOT_QUIET : SHOT_HINT;
                 InvalidateRect(hwnd, NULL, FALSE);
             } else shot_finish(hwnd, s, &r);
         }
@@ -779,7 +877,7 @@ static LRESULT shot_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPAR
                 if (wp == VK_F2) s->adjust = !s->adjust;
                 s->fixed = false;
                 s->grip = 0;
-                s->help = SHOT_HINT;
+                s->help = s->mark.buttons ? SHOT_QUIET : SHOT_HINT;
                 InvalidateRect(hwnd, NULL, FALSE);
                 return 0;
             }
@@ -892,6 +990,7 @@ void pp_win_prepare_capture(const uint32_t *theme, size_t count, const uint8_t *
     if (!shot_anchor) shot_anchor = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"",
         WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
     int dpi = shot_anchor ? GetDpiForWindow(shot_anchor) : 0;
+    int primary_width = GetSystemMetrics(SM_CXSCREEN);
     if (old) SetThreadDpiAwarenessContext(old);
     if (!dpi) return;
     shot_release_style(&shot_style);
@@ -903,15 +1002,19 @@ void pp_win_prepare_capture(const uint32_t *theme, size_t count, const uint8_t *
         s->style_ready = true;
         shot_options(s);
         int u = s->ui.unit;
-        s->help = SHOT_HINT;
         s->hide_lens = true;
-        s->w = s->ui.hint.w + 4*u;
+        s->w = primary_width;
         s->h = 24*u;
         s->pointer = (POINT){2*u, 12*u};
         RECT bounds = {0, 0, s->w, s->h};
         if (shot_surface(&s->frame, NULL, s->w, s->h)) {
-            RECT hint = shot_help(s->frame.dc, s, bounds, u);
-            shot_readout(s->frame.dc, s, bounds, hint, bounds, u);
+            mark_start(s);
+            if (s->mark.buttons)
+                mark_paint_bar(s);
+            else
+                s->help = SHOT_HINT;
+            RECT avoid = s->mark.buttons ? s->mark.bar : shot_help(s->frame.dc, s, bounds, u);
+            shot_readout(s->frame.dc, s, bounds, avoid, bounds, u);
         }
     }
     shot_free(s);
@@ -958,8 +1061,10 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
     if (screen) ReleaseDC(NULL, screen);
     if (cloaked) EnumThreadWindows(GetCurrentThreadId(), shot_cloak_card, 0);
     if (ok && !desktop && s->mode != 1) EnumWindows(shot_window, (LPARAM)&s->windows);
-    HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (picker ? WS_EX_LAYERED : 0), name, L"Picarina Screenshot",
-        WS_POPUP, s->x, s->y, s->w, s->h, NULL, NULL, wc.hInstance, NULL) : NULL;
+    HWND hwnd = ok ? CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (picker ? WS_EX_LAYERED : 0), name,
+                                     L"Picarina Screenshot", WS_POPUP | WS_CLIPCHILDREN, s->x, s->y, s->w, s->h, NULL,
+                                     NULL, wc.hInstance, NULL)
+                   : NULL;
     if (hwnd && !desktop) {
         BOOL disable = TRUE;
         DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &disable, sizeof(disable));
@@ -1007,7 +1112,8 @@ static int32_t shot_start(const ShotTool *tool, int32_t desktop, const uint32_t 
         SendMessageW(hwnd, PICKER_START, 0, 0);
         return 1;
     }
-    if (SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
+    mark_start(s);
+    if (!s->mark.buttons && SetTimer(hwnd, SHOT_HINT_TIMER, 2200, NULL)) s->help = SHOT_HINT;
     if (s->auto_detect) s->probe = shot_probe_start(hwnd);
     shot_hover(hwnd, s, s->pointer);
     shot_start_prefill(s);

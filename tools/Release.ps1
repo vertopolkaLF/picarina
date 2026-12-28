@@ -43,9 +43,11 @@ if ($TestOnly) {
     & "$work\WaveRegionTests.exe"
     if ($LASTEXITCODE) { throw "Wave region tests failed ($LASTEXITCODE)" }
     & "$PSScriptRoot\SessionTests.ps1" -Work $work
-    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ScreenshotTests.c -o "$work\ScreenshotTests.exe" -luser32 -lgdi32 -ldwmapi -lole32 -lcomctl32
+    gcc -Wall -Wextra -D_WIN32_WINNT=0x0A00 -std=c23 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -O2 -static release/ScreenshotTests.c -o "$payload\ScreenshotTests.exe" -luser32 -lgdi32 -ldwmapi -lole32 -lcomctl32
     if ($LASTEXITCODE) { throw 'Screenshot test compilation failed' }
-    & "$work\ScreenshotTests.exe"
+    & "$payload\ScreenshotTests.exe" --markup-only
+    if ($LASTEXITCODE) { throw "Capture toolbar tests failed ($LASTEXITCODE)" }
+    & "$payload\ScreenshotTests.exe"
     if ($LASTEXITCODE) { throw "Screenshot tests failed ($LASTEXITCODE)" }
     gcc -Wall -Wextra -Wno-unused-function -D_WIN32_WINNT=0x0A00 -std=c17 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -DCOBJMACROS -O2 -static release/RecorderAudioTests.c -o "$work\RecorderAudioTests.exe" -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid
     if ($LASTEXITCODE) { throw 'Recorder audio test compilation failed' }

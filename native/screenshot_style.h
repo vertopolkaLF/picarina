@@ -16,7 +16,7 @@ typedef struct {
     PpLang lang;
     HFONT title, body, meta, key;
     NativeFonts fonts;
-    ShotPanel hint, shortcuts, readout, coords, tile, keycap, micro, lens_rim;
+    ShotPanel hint, shortcuts, readout, coords, tile, keycap, micro, lens_rim, toolbar;
 } ShotStyle;
 
 static bool shot_surface(ShotSurface *s, HDC screen, int w, int h);
@@ -27,8 +27,8 @@ static void shot_release_surface(ShotSurface *s) {
 }
 
 static void shot_release_style(ShotStyle *ui) {
-    ShotPanel *panels[] = {&ui->hint, &ui->shortcuts, &ui->readout, &ui->coords,
-                           &ui->tile, &ui->keycap, &ui->micro, &ui->lens_rim};
+    ShotPanel *panels[] = {&ui->hint,   &ui->shortcuts, &ui->readout,  &ui->coords, &ui->tile,
+                           &ui->keycap, &ui->micro,     &ui->lens_rim, &ui->toolbar};
     for (unsigned i = 0; i < ARRAYSIZE(panels); ++i) shot_release_surface(&panels[i]->image);
     HFONT faces[] = {ui->title, ui->body, ui->meta, ui->key};
     for (unsigned i = 0; i < ARRAYSIZE(faces); ++i) if (faces[i]) DeleteObject(faces[i]);
@@ -93,6 +93,54 @@ static void shot_place(HDC dc, const ShotPanel *panel, int x, int y) {
     int pad = panel->pad, w = panel->w + 2*pad, h = panel->h + 2*pad;
     GdiAlphaBlend(dc, x-pad, y-pad, w, h, panel->image.dc, 0, 0, w, h,
                   (BLENDFUNCTION){AC_SRC_OVER, 0, 255, AC_SRC_ALPHA});
+}
+
+// On a failed renderer submission replay the cached controls directly into
+// their DIB. Keep the same hit boxes and SVG masks, including on a CPU-only
+// test desktop. No capture should leave invisible buttons intercepting clicks.
+static void shot_panel_fallback(const BloodPaint *paint, ShotPanel *panel, const ShotStyle *ui) {
+    HDC dc = panel->image.dc;
+    int a = panel->pad, stride = panel->w + 2 * a;
+    SelectObject(dc, GetStockObject(DC_BRUSH));
+    SelectObject(dc, GetStockObject(NULL_PEN));
+    SetBkMode(dc, TRANSPARENT);
+    for (size_t i = 0; i < paint->count; ++i) {
+        const BloodItem *item = &paint->items[i];
+        int x = a + item->x, y = a + item->y;
+        RECT r = {x, y, x + item->w, y + item->h};
+        COLORREF color = native_color(item->color);
+        if (item->kind == 1) {
+            wchar_t label[512];
+            int n = MultiByteToWideChar(CP_UTF8, 0, (char *)item->data, item->length, label, ARRAYSIZE(label));
+            SelectObject(dc, item->b & 4 ? ui->key : ui->body);
+            SetTextColor(dc, color);
+            if (n) DrawTextW(dc, label, n, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | (item->b & 3));
+        } else if (item->mask) {
+            GdiFlush();
+            for (int j = 0; j < item->h; ++j) {
+                if (y + j < a || y + j >= a + panel->h) continue;
+                uint32_t *row = panel->image.pixels + (y + j) * stride;
+                const uint8_t *src = item->mask + (j * item->a / item->h) * item->a;
+                for (int k = 0; k < item->w; ++k) {
+                    if (x + k < a || x + k >= a + panel->w) continue;
+                    float alpha = src[k * item->a / item->w] / 255.f;
+                    row[x + k] = 0xff000000u | native_mix(row[x + k], item->color, alpha);
+                }
+            }
+        } else {
+            SetDCBrushColor(dc, color);
+            if (item->a)
+                RoundRect(dc, x, y, r.right, r.bottom, 2 * item->a, 2 * item->a);
+            else
+                FillRect(dc, &r, GetStockObject(DC_BRUSH));
+        }
+    }
+    GdiFlush();
+    for (int y = a; y < a + panel->h; ++y) {
+        uint32_t *row = panel->image.pixels + y * stride;
+        for (int x = a; x < a + panel->w; ++x)
+            if (!(row[x] >> 24)) row[x] |= 0xff000000u;
+    }
 }
 
 // Reuse the popup edge light and shadow on the circular lens. The soft

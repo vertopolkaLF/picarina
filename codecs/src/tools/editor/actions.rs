@@ -1,4 +1,5 @@
 use super::*;
+mod annotation;
 
 pub(super) const EFFECTS: [&str; 28] = [
     "Original",
@@ -591,11 +592,23 @@ impl Editor<'_> {
         self.cache = Some(render::Preview::full(Arc::new(preview)));
         Ok(())
     }
+    fn undo_redo(&mut self, redo: bool) {
+        self.tab_mut().undo(redo);
+        self.cache = None;
+        self.selection = None;
+        self.drag = None;
+    }
+    pub(super) fn annotation_shortcut(&mut self, chord: u32) -> Res<bool> {
+        annotation::shortcut(self, chord)
+    }
     fn shortcut(&mut self, chord: u32) -> Res<()> {
         let lang = self.lang;
         let key = chord & 255;
         let ctrl = chord & 256 != 0;
         let shift = chord & 512 != 0;
+        if self.annotation_shortcut(chord)? {
+            return Ok(());
+        }
         if key == 27 {
             if self.tool != 0 || self.tab().selected.is_some() {
                 self.select_tool(0);
@@ -606,40 +619,13 @@ impl Editor<'_> {
         if key == 13 {
             return self.finish_or_crop();
         }
-        if key == 46 {
+        if key == 46 && !ctrl && !shift {
             return self.layer(3);
-        }
-        if (33..=36).contains(&key) && self.tab().selected.is_some() {
-            // Page Up / Down move one step, End / Home go to the back / front.
-            return self.layer([0, 1, 10, 9][(key - 33) as usize]);
-        }
-        if (37..=40).contains(&key) {
-            let step = if shift { 10. } else { 1. };
-            let (dx, dy) = match key {
-                37 => (-step, 0.),
-                38 => (0., -step),
-                39 => (step, 0.),
-                _ => (0., step),
-            };
-            if let Some(i) = self.tab().selected {
-                if self.doc().layers[i].m["Style"]["Locked"] != true {
-                    self.change().layers[i].translate(dx, dy)
-                }
-            }
-            return Ok(());
         }
         if ctrl {
             let cmd = match key {
-                90 => {
-                    if shift {
-                        45
-                    } else {
-                        44
-                    }
-                }
-                89 => 45,
+                67 if !shift => 54, // Copy the image, including the selected layer.
                 83 => return self.save_to(shift),
-                67 => 54,
                 68 => return self.layer(2),
                 79 => return self.open_tab(pick(&image_filter(lang))?),
                 78 => {
@@ -651,12 +637,9 @@ impl Editor<'_> {
                 }
                 80 if shift => return print_image(&self.doc().render()?),
                 80 => 52,
-                86 => {
-                    self.paste(clipboard_image()?);
-                    return Ok(());
-                }
+                86 if shift => 31,
                 87 => return self.close(self.active),
-                82 | 70 if shift => return self.layer(6),
+                82 if shift => return self.layer(6),
                 82 => 47,
                 49 => 58,
                 48 => 59,
@@ -710,12 +693,7 @@ impl Editor<'_> {
                 let img = grab(5)?.img;
                 self.add(Document::new(img), tr_editor_tab_capture(lang).into());
             }
-            44 | 45 => {
-                self.tab_mut().undo(code == 45);
-                self.cache = None;
-                self.selection = None;
-                self.drag = None;
-            }
+            44 | 45 => self.undo_redo(code == 45),
             46..=48 => self.transform(code)?,
             49 | 62 => {
                 let options = layer_menu_options(lang);

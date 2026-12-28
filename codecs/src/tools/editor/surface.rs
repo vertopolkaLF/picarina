@@ -26,9 +26,75 @@ impl View {
 pub(super) enum Drag {
     Pan(f64, f64),
     Move(f64, f64, bool),
+    Resize(Box<Layer>, usize, f64, f64, bool),
     Draw,
     Region,
 }
+impl Layer {
+    // Shared eight-point box. Lines have two actual endpoints, including
+    // arrows running from the lower left to the upper right.
+    pub(super) fn handles(&self) -> impl Iterator<Item = (usize, f64, f64)> {
+        let [l, t, r, b] = self.bounds();
+        let [x, y, u, v] = self.coords();
+        let line = matches!(self.kind(), 3 | 4 | 20);
+        (0..9).filter_map(move |i| {
+            if line {
+                return match i {
+                    0 => Some((i, x, y)),
+                    8 => Some((i, u, v)),
+                    _ => None,
+                };
+            }
+            (i != 4).then_some((
+                i,
+                l + (r - l) * (i % 3) as f64 / 2.,
+                t + (b - t) * (i / 3) as f64 / 2.,
+            ))
+        })
+    }
+
+    fn handle_at(&self, x: f64, y: f64, padding: f64) -> Option<usize> {
+        if self.m["Style"]["Locked"] == true || self.m["Style"]["Hidden"] == true {
+            return None;
+        }
+        self.handles()
+            .filter(|&(_, a, b)| (x - a).abs() <= padding && (y - b).abs() <= padding)
+            .min_by(|&(_, a, b), &(_, c, d)| (x - a).hypot(y - b).total_cmp(&(x - c).hypot(y - d)))
+            .map(|(i, _, _)| i)
+    }
+
+    fn resized(&self, handle: usize, dx: f64, dy: f64) -> Self {
+        let mut out = self.clone();
+        if matches!(self.kind(), 3 | 4 | 20) {
+            let [x, y, u, v] = self.coords();
+            if handle == 0 {
+                out.set(x + dx, y + dy, u, v)
+            } else {
+                out.set(x, y, u + dx, v + dy)
+            }
+            return out;
+        }
+        let [l, t, r, b] = self.bounds();
+        let axis = |which: usize, a: f64, b: f64, delta: f64, p: f64| {
+            let (lo, hi) = match which {
+                0 => ((a + delta).min(b - 1.), b),
+                2 => (a, (b + delta).max(a + 1.)),
+                _ => (a, b),
+            };
+            if a == b {
+                a
+            } else {
+                lo + (p - a) * (hi - lo) / (b - a)
+            }
+        };
+        out.transform(|x, y| (axis(handle % 3, l, r, dx, x), axis(handle / 3, t, b, dy, y)));
+        if matches!(self.kind(), 6 | 7 | 11) {
+            out.m["AutoSize"] = json!(false);
+        }
+        out
+    }
+}
+
 impl Editor<'_> {
     fn geometry(&self) -> (f64, f64, f64) {
         let v = &self.view;
@@ -133,9 +199,21 @@ impl Editor<'_> {
                 }
             }
         }
+        if self.tool == 0 {
+            if let Some(i) = self.tab().selected {
+                for (_, x, y) in self.doc().layers[i].handles() {
+                    let (cx, cy) = ((ox + x * z).round() as i32, (oy + y * z).round() as i32);
+                    for row in (cy - 3).max(0)..=(cy + 3).min(frame.height() as i32 - 1) {
+                        for col in (cx - 3).max(0)..=(cx + 3).min(frame.width() as i32 - 1) {
+                            frame[(col as u32, row as u32)] = Rgba([181, 210, 255, 255]);
+                        }
+                    }
+                }
+            }
+        }
         Ok((frame, z))
     }
-    fn hit(&self, x: f64, y: f64) -> Option<usize> {
+    pub(super) fn hit(&self, x: f64, y: f64) -> Option<usize> {
         let pad = 5. / self.geometry().0;
         self.doc().layers.iter().rposition(|a| {
             if a.m["Style"]["Hidden"] == true || a.m["Style"]["Locked"] == true {
@@ -154,15 +232,46 @@ impl Editor<'_> {
             true
         })
     }
-    fn down(&mut self, x: f64, y: f64, flags: i32) -> Res<()> {
+    pub(super) fn down(&mut self, x: f64, y: f64, flags: i32, capture: bool) -> Res<()> {
         let tool = self.tool;
-        if tool == 0 {
-            let i = self.hit(x, y);
-            self.tab_mut().selected = i;
-            if i.is_some() {
-                self.drag = Some(Drag::Move(x, y, false))
+        // Pen strokes often cross each other (handwriting in particular).
+        // Clone must also be able to sample an existing clone. Studio only
+        // displays resize handles with Select, so keep its drawing mode pure.
+        if tool == 0 || (capture && flags & 1 == 0 && !matches!(tool, 5 | 10)) {
+            if let Some(i) = self.tab().selected {
+                let layer = &self.doc().layers[i];
+                if let Some(handle) = layer.handle_at(x, y, 6. / self.geometry().0) {
+                    self.drag = Some(Drag::Resize(Box::new(layer.clone()), handle, x, y, false));
+                    return Ok(());
+                }
             }
-            return Ok(());
+            let hit = self.hit(x, y).filter(|&i| {
+                if tool == 0 {
+                    return true;
+                }
+                let layer = &self.doc().layers[i];
+                if layer.kind() != tool {
+                    return false;
+                }
+                // Leave the inside of an outline available for nested marks.
+                if !matches!(tool, 1 | 2) || layer.m["Filled"] == true {
+                    return true;
+                }
+                let [l, t, r, b] = layer.bounds();
+                let pad = num(&layer.m, "Width", 4.) / 2. + 4.;
+                if tool == 1 {
+                    return x - l <= pad || r - x <= pad || y - t <= pad || b - y <= pad;
+                }
+                let rx = ((r - l) / 2.).max(1.);
+                let ry = ((b - t) / 2.).max(1.);
+                let d = ((x - l - rx) / rx).hypot((y - t - ry) / ry);
+                (d - 1.).abs() * rx.min(ry) <= pad
+            });
+            if hit.is_some() || tool == 0 {
+                self.tab_mut().selected = hit;
+                self.drag = hit.map(|_| Drag::Move(x, y, false));
+                return Ok(());
+            }
         }
         if matches!(tool, 21 | 22) {
             self.selection = Some([x, y, x, y]);
@@ -238,6 +347,123 @@ impl Editor<'_> {
         }
         Ok(())
     }
+    // Both the zoomable Studio canvas and the 1:1 capture surface feed the
+    // same document-space gestures. Only Studio asks for text in a dialog.
+    pub(super) fn drag_to(
+        &mut self,
+        (mut x, mut y): (f64, f64),
+        (px, py): (f64, f64),
+        flags: i32,
+        end: bool,
+        inline_text: bool,
+    ) -> Res<()> {
+        match self.drag.take() {
+            Some(Drag::Pan(i, j)) => {
+                self.view.dx += px - i;
+                self.view.dy += py - j;
+                if !end {
+                    self.drag = Some(Drag::Pan(px, py));
+                }
+            }
+            Some(Drag::Region) => {
+                if let Some([i, j, _, _]) = self.selection {
+                    self.selection = Some([i, j, x, y]);
+                    let w = format!("{:.0}", (i - x).abs());
+                    let h = format!("{:.0}", (j - y).abs());
+                    self.status = tr_editor_status_selection_apply(self.lang, &h, &w);
+                }
+                if !end {
+                    self.drag = Some(Drag::Region);
+                }
+            }
+            Some(Drag::Move(i, j, mut saved)) => {
+                if let Some(index) = self.tab().selected {
+                    if x != i || y != j {
+                        if !saved {
+                            self.tab_mut().checkpoint();
+                            saved = true;
+                        }
+                        self.tab_mut().doc.layers[index].translate(x - i, y - j);
+                        self.cache = None;
+                    }
+                    if !end {
+                        self.drag = Some(Drag::Move(x, y, saved));
+                    }
+                }
+            }
+            Some(Drag::Resize(initial, handle, ax, ay, mut saved)) => {
+                if let Some(i) = self.tab().selected {
+                    if !saved && (x != ax || y != ay) {
+                        self.tab_mut().checkpoint();
+                        saved = true;
+                    }
+                    if saved {
+                        self.tab_mut().doc.layers[i] = initial.resized(handle, x - ax, y - ay);
+                        self.cache = None;
+                    }
+                    if !end {
+                        self.drag = Some(Drag::Resize(initial, handle, ax, ay, saved));
+                    }
+                }
+            }
+            Some(Drag::Draw) => {
+                let lang = self.lang;
+                let k = self.tool;
+                let Some(i) = self.tab().selected else {
+                    return Ok(());
+                };
+                let layer = &mut self.tab_mut().doc.layers[i];
+                let [u, v, r, b] = layer.coords();
+                if flags & 2 != 0 && k != 5 {
+                    if matches!(k, 3 | 4 | 20) {
+                        let theta = ((y - v).atan2(x - u) / std::f64::consts::FRAC_PI_4).round()
+                            * std::f64::consts::FRAC_PI_4;
+                        let len = (x - u).hypot(y - v);
+                        x = u + theta.cos() * len;
+                        y = v + theta.sin() * len;
+                    } else {
+                        y = v + (x - u).abs() * (y - v).signum()
+                    }
+                }
+                if k == 5 {
+                    layer.m["Points"]
+                        .as_array_mut()
+                        .unwrap()
+                        .extend([json!(x), json!(y)]);
+                    layer.set(x.min(u), y.min(v), x.max(r), y.max(b))
+                } else {
+                    layer.set(u, v, x, y)
+                }
+                if end && !inline_text && matches!(k, 6 | 7 | 11) {
+                    let text = layer.m["Text"].as_str().unwrap_or("");
+                    let text = if text.is_empty() {
+                        let Ok(val) = action_form(
+                            lang,
+                            tr_editor_tool_text(lang),
+                            vec![input(tr_editor_field_text(lang), "")],
+                            tr_editor_action_insert(lang),
+                        ) else {
+                            self.tab_mut().undo(false);
+                            self.cache = None;
+                            return Ok(());
+                        };
+                        val[0].as_str().unwrap_or("").to_owned()
+                    } else {
+                        text.to_owned()
+                    };
+                    layer.set_text(&text);
+                }
+                if !end {
+                    self.drag = Some(Drag::Draw)
+                }
+                self.cache = None;
+            }
+            None => (),
+        }
+
+        Ok(())
+    }
+
     pub(super) fn pointer(&mut self, points: &Value) -> Res<()> {
         for ev in points.as_array().into_iter().flatten() {
             let Some(p) = ev.as_array().filter(|v| v.len() == 8) else {
@@ -250,7 +476,7 @@ impl Editor<'_> {
             self.view.h = (h * ratio).round().max(100.) as u32;
             let (px, py) = (a(1) as f64 * ratio, a(2) as f64 * ratio);
             let (z, ox, oy) = self.geometry();
-            let (mut x, mut y) = (
+            let (x, y) = (
                 ((px - ox) / z).clamp(0., self.doc().src.width() as f64 - 0.001),
                 ((py - oy) / z).clamp(0., self.doc().src.height() as f64 - 0.001),
             );
@@ -262,113 +488,8 @@ impl Editor<'_> {
                 1 if a(5) == 1 || self.tool == 24 || a(6) & 8 != 0 => {
                     self.drag = Some(Drag::Pan(px, py))
                 }
-                1 => self.down(x, y, a(6))?,
-                2 | 3 => {
-                    let end = a(0) == 3;
-                    match self.drag.take() {
-                        Some(Drag::Pan(i, j)) => {
-                            self.view.dx += px - i;
-                            self.view.dy += py - j;
-                            if !end {
-                                self.drag = Some(Drag::Pan(px, py));
-                            }
-                        }
-                        Some(Drag::Region) => {
-                            if let Some([i, j, _, _]) = self.selection {
-                                self.selection = Some([i, j, x, y]);
-                                let w = format!("{:.0}", (i - x).abs());
-                                let h = format!("{:.0}", (j - y).abs());
-                                self.status = tr_editor_status_selection_apply(self.lang, &h, &w);
-                            }
-                            if !end {
-                                self.drag = Some(Drag::Region);
-                            }
-                        }
-                        Some(Drag::Move(i, j, mut saved)) => {
-                            if let Some(index) = self.tab().selected {
-                                if x != i || y != j {
-                                    if !saved {
-                                        self.tab_mut().checkpoint();
-                                        saved = true;
-                                    }
-                                    self.tab_mut().doc.layers[index].translate(x - i, y - j);
-                                    self.cache = None;
-                                }
-                                if !end {
-                                    self.drag = Some(Drag::Move(x, y, saved));
-                                }
-                            }
-                        }
-                        Some(Drag::Draw) => {
-                            let lang = self.lang;
-                            let k = self.tool;
-                            let Some(i) = self.tab().selected else {
-                                continue;
-                            };
-                            let layer = &mut self.tab_mut().doc.layers[i];
-                            let [u, v, r, b] = layer.coords();
-                            if a(6) & 2 != 0 {
-                                if matches!(k, 3 | 4 | 20) {
-                                    let theta = ((y - v).atan2(x - u)
-                                        / std::f64::consts::FRAC_PI_4)
-                                        .round()
-                                        * std::f64::consts::FRAC_PI_4;
-                                    let len = (x - u).hypot(y - v);
-                                    x = u + theta.cos() * len;
-                                    y = v + theta.sin() * len;
-                                } else {
-                                    y = v + (x - u).abs() * (y - v).signum()
-                                }
-                            }
-                            if k == 5 {
-                                layer.m["Points"]
-                                    .as_array_mut()
-                                    .unwrap()
-                                    .extend([json!(x), json!(y)]);
-                                layer.set(x.min(u), y.min(v), x.max(r), y.max(b))
-                            } else {
-                                layer.set(u, v, x, y)
-                            }
-                            if end && matches!(k, 6 | 7 | 11) {
-                                if layer.m["Text"].as_str().unwrap_or("").is_empty() {
-                                    let Ok(val) = action_form(
-                                        lang,
-                                        tr_editor_tool_text(lang),
-                                        vec![input(tr_editor_field_text(lang), "")],
-                                        tr_editor_action_insert(lang),
-                                    ) else {
-                                        self.tab_mut().undo(false);
-                                        self.cache = None;
-                                        continue;
-                                    };
-                                    layer.m["Text"] = val[0].clone();
-                                }
-                                let size = num(&layer.m, "Size", 22.);
-                                if (x - u).abs() < 8. {
-                                    layer.set(
-                                        u,
-                                        v,
-                                        u + size
-                                            * (layer.m["Text"]
-                                                .as_str()
-                                                .unwrap_or("")
-                                                .chars()
-                                                .count()
-                                                as f64
-                                                * 0.72
-                                                + 1.),
-                                        v + size * 1.5,
-                                    )
-                                }
-                            }
-                            if !end {
-                                self.drag = Some(Drag::Draw)
-                            }
-                            self.cache = None;
-                        }
-                        None => (),
-                    }
-                }
+                1 => self.down(x, y, a(6), false)?,
+                2 | 3 => self.drag_to((x, y), (px, py), a(6), a(0) == 3, false)?,
                 4 => {
                     self.zoom(if a(7) > 0 { 1.14 } else { 1. / 1.14 });
                     let (_, nx, ny) = self.geometry();

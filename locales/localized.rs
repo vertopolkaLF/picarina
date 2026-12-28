@@ -1185,6 +1185,13 @@ pub fn tr_capture_other_workflows(lang: UiLang) -> &'static str {
     return "Workflows";
 }
 
+pub fn tr_capture_overlay_add_emoji(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Выберите эмодзи через Win+. или вставьте из буфера";
+    }
+    return "Insert an emoji with Win+. or paste one";
+}
+
 pub fn tr_capture_overlay_adjust_area(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Настройка";
@@ -1204,6 +1211,13 @@ pub fn tr_capture_overlay_annotate_first(lang: UiLang) -> &'static str {
         return "Разметка";
     }
     return "Annotate first";
+}
+
+pub fn tr_capture_overlay_annotation_failed(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Не удалось отрисовать разметку. Отмените правку или захват.";
+    }
+    return "Could not draw the annotation. Undo the change or cancel the capture.";
 }
 
 pub fn tr_capture_overlay_area(lang: UiLang) -> &'static str {
@@ -1311,6 +1325,13 @@ pub fn tr_capture_overlay_click_window_or_screen_or_drag(lang: UiLang) -> &'stat
     return "Click window or screen, or drag";
 }
 
+pub fn tr_capture_overlay_clone_source(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Укажите исходную точку";
+    }
+    return "Click to set the source";
+}
+
 pub fn tr_capture_overlay_copy_color(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Копировать цвет";
@@ -1344,6 +1365,13 @@ pub fn tr_capture_overlay_edit(lang: UiLang) -> &'static str {
         return "Правка";
     }
     return "Edit";
+}
+
+pub fn tr_capture_overlay_edit_text(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Enter сохранит текст, Shift+Enter начнёт новую строку";
+    }
+    return "Enter to apply, Shift+Enter for a new line";
 }
 
 pub fn tr_capture_overlay_element(lang: UiLang) -> &'static str {
@@ -1414,6 +1442,13 @@ pub fn tr_capture_overlay_move_by_1_px(lang: UiLang) -> &'static str {
         return "Сдвиг на 1 пиксель";
     }
     return "Move by 1 px";
+}
+
+pub fn tr_capture_overlay_move_toolbar(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Перетащите панель. Двойной щелчок вернёт её на место.";
+    }
+    return "Drag to move, double-click to reset";
 }
 
 pub fn tr_capture_overlay_panel(lang: UiLang) -> &'static str {
@@ -1582,6 +1617,13 @@ pub fn tr_capture_overlay_this_monitor(lang: UiLang) -> &'static str {
         return "Этот экран";
     }
     return "This monitor";
+}
+
+pub fn tr_capture_overlay_toggle_toolbar(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Панель инструментов";
+    }
+    return "Show or hide tools";
 }
 
 pub fn tr_capture_overlay_toolbar(lang: UiLang) -> &'static str {
@@ -3762,6 +3804,13 @@ pub fn tr_editor_status_copied_value(lang: UiLang, p_value: &str) -> String {
         return format!("Скопировано: {p_value}");
     }
     return format!("Copied {p_value}");
+}
+
+pub fn tr_editor_status_layer_clipboard(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Эффект можно вставить через Ctrl+V только в этом окне.";
+    }
+    return "Effect copied locally. Paste it here with Ctrl+V.";
 }
 
 pub fn tr_editor_status_project_saved(lang: UiLang) -> &'static str {

@@ -88,7 +88,12 @@ static void shot_output(HWND owner, const Screenshot *s, RECT area, bool remembe
         }
     }
     const uint32_t *src = s->original.pixels + (size_t)area.top*s->w + area.left;
-    if (shot_pipe) {
+    if (s->mark.copy_only) {
+        // Explicit Copy completes here. A waiting workflow sees a canceled
+        // selector and must not save, pin or publish the image a second time.
+        shot_copy(owner, s, area);
+        if (shot_pipe && shot_result.kind == PP_EV_SCREENSHOT) shot_result.kind = PP_EV_SHOT_CANCELLED;
+    } else if (shot_pipe) {
         int32_t header[] = {x,y,w,h,(int32_t)s->action};
         if (!shot_write(header, sizeof(header))) return;
         for (int row = 0; row < h; ++row)
@@ -98,5 +103,6 @@ static void shot_output(HWND owner, const Screenshot *s, RECT area, bool remembe
     } else if (s->tool || s->action || s->workflow) {
         if (studio_frame(command, src, s->w, x, y, w, h, true))
             shot_result.kind = PP_EV_SHOT_CANCELLED;
-    } else shot_copy(owner, s, area);
+    } else
+        shot_copy(owner, s, area);
 }

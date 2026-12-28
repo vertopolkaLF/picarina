@@ -30,17 +30,21 @@ static RECT shot_move(RECT r, unsigned grip, int dx, int dy, int w, int h) {
     return r;
 }
 
-static void shot_handles(HDC dc, RECT r, const Screenshot *s) {
+static void shot_handle(HDC dc, int x, int y, const Screenshot *s) {
     int d = (s->ui.unit+1)/2;
+    RECT box = {x - d, y - d, x + d + 1, y + d + 1};
+    SetDCBrushColor(dc, native_color(s->ui.palette.deep));
+    FillRect(dc, &box, GetStockObject(DC_BRUSH));
+    InflateRect(&box, -1, -1);
+    SetDCBrushColor(dc, native_color(s->ui.palette.tint));
+    FillRect(dc, &box, GetStockObject(DC_BRUSH));
+}
+
+static void shot_handles(HDC dc, RECT r, const Screenshot *s) {
     for (int j = 0; j <= 2; ++j) for (int i = 0; i <= 2; ++i) {
         if (i == 1 && j == 1) continue;
         int x = r.left+(r.right-r.left)*i/2, y = r.top+(r.bottom-r.top)*j/2;
-        RECT box = {x-d, y-d, x+d+1, y+d+1};
-        SetDCBrushColor(dc, native_color(s->ui.palette.deep));
-        FillRect(dc, &box, GetStockObject(DC_BRUSH));
-        InflateRect(&box, -1, -1);
-        SetDCBrushColor(dc, native_color(s->ui.palette.tint));
-        FillRect(dc, &box, GetStockObject(DC_BRUSH));
+        shot_handle(dc, x, y, s);
     }
 }
 

@@ -3,6 +3,104 @@ use image::{Pixel, Rgba};
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write;
 
+mod overlay;
+pub(super) use overlay::Overlay;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Rect {
+    l: u32,
+    t: u32,
+    r: u32,
+    b: u32,
+}
+
+impl Rect {
+    const EMPTY: Self = Self {
+        l: 0,
+        t: 0,
+        r: 0,
+        b: 0,
+    };
+
+    fn full(w: u32, h: u32) -> Self {
+        Self {
+            l: 0,
+            t: 0,
+            r: w,
+            b: h,
+        }
+    }
+
+    fn from_xywh(left: i64, top: i64, sw: u32, sh: u32, w: u32, h: u32) -> Self {
+        let w64 = i64::from(w);
+        let h64 = i64::from(h);
+        let l = left.clamp(0, w64) as u32;
+        let t = top.clamp(0, h64) as u32;
+        let r = left.saturating_add(i64::from(sw)).clamp(0, w64) as u32;
+        let b = top.saturating_add(i64::from(sh)).clamp(0, h64) as u32;
+        if l < r && t < b {
+            Self { l, t, r, b }
+        } else {
+            Self::EMPTY
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self.l >= self.r || self.t >= self.b
+    }
+
+    fn width(self) -> u32 {
+        self.r.saturating_sub(self.l)
+    }
+
+    fn height(self) -> u32 {
+        self.b.saturating_sub(self.t)
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        !self.is_empty()
+            && !other.is_empty()
+            && self.l < other.r
+            && other.l < self.r
+            && self.t < other.b
+            && other.t < self.b
+    }
+
+    fn contains(self, other: Self) -> bool {
+        other.is_empty()
+            || (!self.is_empty()
+                && self.l <= other.l
+                && self.t <= other.t
+                && self.r >= other.r
+                && self.b >= other.b)
+    }
+
+    fn union(self, other: Self) -> Self {
+        if self.is_empty() {
+            other
+        } else if other.is_empty() {
+            self
+        } else {
+            Self {
+                l: self.l.min(other.l),
+                t: self.t.min(other.t),
+                r: self.r.max(other.r),
+                b: self.b.max(other.b),
+            }
+        }
+    }
+
+    fn to_array(self) -> [u32; 4] {
+        [self.l, self.t, self.r, self.b]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RasterPlan {
+    write: Rect,
+    read: Rect,
+}
+
 fn paint(value: &Value, fallback: &str) -> String {
     let [r, g, b, _] =
         appearance::parse_color(value.as_str().unwrap_or(fallback)).unwrap_or([255, 83, 95, 255]);
@@ -27,19 +125,26 @@ fn text(x: f64, y: f64, size: f64, s: &str, color: &str, m: &Value) -> String {
         r#"<text x="{x}" y="{y}" font-family="{family}, Segoe UI Emoji, sans-serif" font-weight="{weight}" font-style="{style}" font-size="{size}" fill="{color}" stroke="none">{label}</text>"#
     )
 }
-// Keep the original SVG viewport even when compositing into a local patch.
-// Changing it can affect antialiasing, filters and mask coordinates.
-fn vector_rect(layer: &Layer, w: u32, h: u32) -> (i64, i64, u32, u32) {
-    let [l, t, r, b] = layer.bounds();
+pub(super) fn vector_padding(layer: &Layer) -> f64 {
     let pen = num(&layer.m, "Width", 4.).clamp(0.4, 4096.);
     let size = num(&layer.m, "Size", 22.).clamp(1., 8192.);
     let bend = num(&layer.m, "Bend", 0.);
-    let mut extra = (pen * 5. + size * 1.6 + bend.abs()).max(5.);
+    let extra = (pen * 5. + size * 1.6 + bend.abs()).max(5.);
     match layer.kind() {
-        18 => extra = w.max(h) as f64,
-        20 => extra += size * 5.,
-        _ => (),
+        7 => extra.max(24.),
+        20 => extra + size * 5.,
+        _ => extra,
     }
+}
+
+// Keep the original SVG viewport even when compositing into a local patch.
+// Changing it can affect antialiasing, filters and mask coordinates.
+fn vector_rect(layer: &Layer, w: u32, h: u32) -> (i64, i64, u32, u32) {
+    if layer.kind() == 18 {
+        return (0, 0, w, h);
+    }
+    let [l, t, r, b] = layer.bounds();
+    let extra = vector_padding(layer);
     let left = (l - extra).floor().clamp(0., w as f64) as i64;
     let top = (t - extra).floor().clamp(0., h as f64) as i64;
     let sw = ((r + extra).ceil().clamp(0., w as f64) as i64 - left).max(1) as u32;
@@ -47,7 +152,15 @@ fn vector_rect(layer: &Layer, w: u32, h: u32) -> (i64, i64, u32, u32) {
     (left, top, sw, sh)
 }
 
-fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
+fn vector_in_rect(
+    layer: &Layer,
+    w: u32,
+    h: u32,
+    left: i64,
+    top: i64,
+    sw: u32,
+    sh: u32,
+) -> Res<RgbaImage> {
     let m = &layer.m;
     let [x, y, u, v] = layer.coords();
     let [l, t, r, b] = layer.bounds();
@@ -101,6 +214,14 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
             } else if k == 20 {
                 body += &text(cx, cy - 6., size, &format!("{length:.1} px"), &c, m)
             }
+        }
+        5 if width == 0. && height == 0. => {
+            write!(
+                body,
+                r#"<circle cx="{x}" cy="{y}" r="{}" fill="{c}" stroke="none"/>"#,
+                pen / 2.
+            )
+            .unwrap();
         }
         5 => {
             let mut d = String::new();
@@ -162,7 +283,6 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
         }
         _ => return Err(tr_editor_error_unsupported_layer(ui_lang()).into()),
     }
-    let (left, top, sw, sh) = vector_rect(layer, w, h);
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sw}" height="{sh}" viewBox="{left} {top} {sw} {sh}"><g stroke="{c}" stroke-width="{pen}" stroke-linecap="round" stroke-linejoin="round" fill="none">{body}</g></svg>"#
     );
@@ -184,8 +304,14 @@ fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
             }
         }
     }
-    Ok((RgbaImage::from_raw(sw, sh, raw).unwrap(), left, top))
+    Ok(RgbaImage::from_raw(sw, sh, raw).unwrap())
 }
+
+fn vector(layer: &Layer, w: u32, h: u32) -> Res<(RgbaImage, i64, i64)> {
+    let (left, top, sw, sh) = vector_rect(layer, w, h);
+    Ok((vector_in_rect(layer, w, h, left, top, sw, sh)?, left, top))
+}
+
 fn composite(dst: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64, layer: &Layer) {
     let m = &layer.m;
     let opacity = num(m, "Opacity", 1.).clamp(0., 1.);
@@ -196,94 +322,120 @@ fn composite(dst: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64, layer: &Layer
     let invert = style["InvertMask"] == true;
     let clip = style["Clip"] == true;
     let use_overlay = style["UseOverlay"] == true;
-    for (i, j, p) in src.enumerate_pixels() {
-        if p[3] == 0 {
-            continue;
-        }
-        let (u, v) = (x + i as i64, y + j as i64);
-        if u < 0 || v < 0 || u >= dst.width() as i64 || v >= dst.height() as i64 {
-            continue;
-        }
-        let d = &mut dst[(u as u32, v as u32)];
-        let mut a = p[3] as f64 * opacity;
-        if let Some(mask) = &layer.mask {
-            let k = mask[(
-                i * mask.width() / src.width(),
-                j * mask.height() / src.height(),
-            )][3];
-            a *= if invert { 255 - k } else { k } as f64 / 255.;
-        }
-        if clip {
-            a *= d[3] as f64 / 255.;
-        }
-        let mut out = *p;
-        out[3] = a.round() as u8;
-        if blend == "Normal" {
-            if use_overlay {
-                out.0[..3].copy_from_slice(&overlay[..3]);
+    let i_start = 0i64.saturating_sub(x).clamp(0, src.width() as i64) as u32;
+    let j_start = 0i64.saturating_sub(y).clamp(0, src.height() as i64) as u32;
+    let i_end = (dst.width() as i64)
+        .saturating_sub(x)
+        .clamp(0, src.width() as i64) as u32;
+    let j_end = (dst.height() as i64)
+        .saturating_sub(y)
+        .clamp(0, src.height() as i64) as u32;
+    if i_start >= i_end || j_start >= j_end {
+        return;
+    }
+    for j in j_start..j_end {
+        let v = (y + j as i64) as u32;
+        for i in i_start..i_end {
+            let p = src[(i, j)];
+            if p[3] == 0 {
+                continue;
+            }
+            let u = (x + i as i64) as u32;
+            let d = &mut dst[(u, v)];
+            let mut a = p[3] as f64 * opacity;
+            if let Some(mask) = &layer.mask {
+                let k = mask[(
+                    i * mask.width() / src.width(),
+                    j * mask.height() / src.height(),
+                )][3];
+                a *= if invert { 255 - k } else { k } as f64 / 255.;
+            }
+            if clip {
+                a *= d[3] as f64 / 255.;
+            }
+            let mut out = p;
+            out[3] = a.round() as u8;
+            if blend == "Normal" {
+                if use_overlay {
+                    out.0[..3].copy_from_slice(&overlay[..3]);
+                }
+                d.blend(&out);
+                continue;
+            }
+            for ch in 0..3 {
+                let base = d[ch] as f32 / 255.;
+                let over = if use_overlay { overlay[ch] } else { p[ch] } as f32 / 255.;
+                let value = match blend {
+                    "Multiply" => base * over,
+                    "Screen" => 1. - (1. - base) * (1. - over),
+                    "Overlay" => {
+                        if base < 0.5 {
+                            2. * base * over
+                        } else {
+                            1. - 2. * (1. - base) * (1. - over)
+                        }
+                    }
+                    "Darken" => base.min(over),
+                    "Lighten" => base.max(over),
+                    "Difference" => (base - over).abs(),
+                    "Add" => base + over,
+                    "Subtract" => base - over,
+                    "Exclusion" => base + over - 2. * base * over,
+                    _ => over,
+                };
+                out[ch] = (value * 255.).round() as u8;
             }
             d.blend(&out);
-            continue;
         }
-        for ch in 0..3 {
-            let base = d[ch] as f32 / 255.;
-            let over = if use_overlay { overlay[ch] } else { p[ch] } as f32 / 255.;
-            let value = match blend {
-                "Multiply" => base * over,
-                "Screen" => 1. - (1. - base) * (1. - over),
-                "Overlay" => {
-                    if base < 0.5 {
-                        2. * base * over
-                    } else {
-                        1. - 2. * (1. - base) * (1. - over)
-                    }
-                }
-                "Darken" => base.min(over),
-                "Lighten" => base.max(over),
-                "Difference" => (base - over).abs(),
-                "Add" => base + over,
-                "Subtract" => base - over,
-                "Exclusion" => base + over - 2. * base * over,
-                _ => over,
-            };
-            out[ch] = (value * 255.).round() as u8;
-        }
-        d.blend(&out);
     }
 }
-pub(super) fn draw(dst: &mut RgbaImage, layer: &Layer) -> Res<()> {
-    let m = &layer.m;
-    if m["Style"]["Hidden"] == true {
-        return Ok(());
+
+fn image_piece(layer: &Layer) -> Res<Option<(RgbaImage, i64, i64)>> {
+    let Some(img) = &layer.asset else {
+        return Ok(None);
+    };
+    let [l, t, r, b] = layer.bounds();
+    let (nw, nh) = (
+        (r - l).round().max(1.) as u32,
+        (b - t).round().max(1.) as u32,
+    );
+    let scaled = crate::raster::scale(img, img.width(), img.height(), nw, nh)
+        .ok_or_else(|| tr_editor_error_layer_dimensions_too_large(ui_lang()))?;
+    Ok(Some((
+        RgbaImage::from_raw(nw, nh, scaled).unwrap(),
+        l as i64,
+        t as i64,
+    )))
+}
+
+fn raster_plan(layer: &Layer, w: u32, h: u32) -> Option<RasterPlan> {
+    if w == 0 || h == 0 {
+        return None;
     }
-    let (w, h) = dst.dimensions();
+    let m = &layer.m;
     let k = layer.kind();
     let [l, t, r, b] = layer.bounds();
     let x = l.floor().clamp(0., w as f64) as u32;
     let y = t.floor().clamp(0., h as f64) as u32;
     let sw = (r.ceil() as u32).min(w).saturating_sub(x);
     let sh = (b.ceil() as u32).min(h).saturating_sub(y);
-    let (piece, left, top) = if m["Style"]["Adjustment"] == true {
-        (dst.clone(), 0, 0)
-    } else if k == 9 {
-        let Some(img) = &layer.asset else {
-            return Ok(());
-        };
-        let (nw, nh) = (
-            (r - l).round().max(1.) as u32,
-            (b - t).round().max(1.) as u32,
-        );
-        let scaled = crate::raster::scale(img, img.width(), img.height(), nw, nh)
-            .ok_or_else(|| tr_editor_error_layer_dimensions_too_large(ui_lang()))?;
-        (
-            RgbaImage::from_raw(nw, nh, scaled).unwrap(),
-            l as i64,
-            t as i64,
-        )
-    } else if matches!(k, 10 | 14..=17) {
-        if sw == 0 || sh == 0 {
-            return Ok(());
+    if sw == 0 || sh == 0 {
+        return None;
+    }
+    let write = Rect {
+        l: x,
+        t: y,
+        r: x + sw,
+        b: y + sh,
+    };
+    let read = if k == 14 {
+        Rect {
+            l: x,
+            t: y.saturating_sub(1),
+            r: x + sw,
+            b: (y + sh + 1).min(h),
         }
+    } else {
         let zoom = if k == 17 {
             num(m, "Zoom", 2.).clamp(1., 20.)
         } else {
@@ -298,33 +450,161 @@ pub(super) fn draw(dst: &mut RgbaImage, layer: &Layer) -> Res<()> {
         } else {
             (x + (sw - rw) / 2, y + (sh - rh) / 2)
         };
-        let mut part =
-            image::imageops::crop_imm(&*dst, sx.min(w - rw), sy.min(h - rh), rw, rh).to_image();
-        match k {
-            14 => {
-                for i in 0..sw {
-                    let a = dst[(x + i, y.saturating_sub(1))];
-                    let b = dst[(x + i, (y + sh).min(h - 1))];
-                    for j in 0..sh {
-                        part[(i, j)] = Rgba(std::array::from_fn(|c| {
-                            ((a[c] as u32 * (sh - j) + b[c] as u32 * j) / sh) as u8
-                        }));
-                    }
-                }
-            }
-            15 | 16 => filter(
-                &mut part,
-                if k == 15 { "Blur" } else { "Pixelate" },
-                num(m, "Width", 12.) as i32,
-            )?,
-            17 => part = image::imageops::resize(&part, sw, sh, image::imageops::Triangle),
-            _ => (),
+        let rx = sx.min(w - rw);
+        let ry = sy.min(h - rh);
+        Rect {
+            l: rx,
+            t: ry,
+            r: rx + rw,
+            b: ry + rh,
         }
-        (part, x as i64, y as i64)
+    };
+    Some(RasterPlan { write, read })
+}
+
+fn raster_piece(
+    layer: &Layer,
+    src: &RgbaImage,
+    src_origin: (u32, u32),
+    h: u32,
+    plan: RasterPlan,
+) -> Res<RgbaImage> {
+    let m = &layer.m;
+    let k = layer.kind();
+    let (x, y, sw, sh) = (
+        plan.write.l,
+        plan.write.t,
+        plan.write.width(),
+        plan.write.height(),
+    );
+    let (ox, oy) = src_origin;
+    if k == 14 {
+        let top_y = y.saturating_sub(1) - oy;
+        let bot_y = (y + sh).min(h - 1) - oy;
+        let base_x = x - ox;
+        let mut part = RgbaImage::new(sw, sh);
+        for i in 0..sw {
+            let a = src[(base_x + i, top_y)];
+            let b = src[(base_x + i, bot_y)];
+            for j in 0..sh {
+                part[(i, j)] = Rgba(std::array::from_fn(|c| {
+                    ((a[c] as u32 * (sh - j) + b[c] as u32 * j) / sh) as u8
+                }));
+            }
+        }
+        return Ok(part);
+    }
+    let (rx, ry, rw, rh) = (
+        plan.read.l - ox,
+        plan.read.t - oy,
+        plan.read.width(),
+        plan.read.height(),
+    );
+    let mut part = image::imageops::crop_imm(src, rx, ry, rw, rh).to_image();
+    match k {
+        15 | 16 => filter(
+            &mut part,
+            if k == 15 { "Blur" } else { "Pixelate" },
+            num(m, "Width", 12.) as i32,
+        )?,
+        17 => part = image::imageops::resize(&part, sw, sh, image::imageops::Triangle),
+        _ => (),
+    }
+    Ok(part)
+}
+
+// Integer-aligned spotlights cover the entire desktop except for a hole.
+// Avoid creating a full-screen SVG, mask and RGBA layer just to darken it.
+// Build the opaque-channel lookup with the very same blend as composite().
+fn spotlight(dst: &mut RgbaImage, layer: &Layer, left: u32, top: u32) -> bool {
+    let style = &layer.m["Style"];
+    let bounds = layer.bounds();
+    if layer.mask.is_some()
+        || has_layer_effect(layer)
+        || style["UseOverlay"] == true
+        || style["Clip"] == true
+        || style["Blend"].as_str().unwrap_or("Normal") != "Normal"
+        || bounds.iter().any(|v| v.fract() != 0.)
+    {
+        return false;
+    }
+    let opacity = num(&layer.m, "Opacity", 1.).clamp(0., 1.);
+    let black = Rgba([0, 0, 0, (opacity * 255.).round() as u8]);
+    let mut table = [0u8; 256];
+    let mut alpha = 255;
+    for (i, tone) in table.iter_mut().enumerate() {
+        let mut pixel = Rgba([i as u8, 0, 0, 255]);
+        pixel.blend(&black);
+        *tone = pixel[0];
+        alpha = pixel[3];
+    }
+    let shade = |span: &mut [u8]| {
+        for p in span.chunks_exact_mut(4) {
+            if p[3] == 255 {
+                p[0] = table[p[0] as usize];
+                p[1] = table[p[1] as usize];
+                p[2] = table[p[2] as usize];
+                p[3] = alpha;
+            } else {
+                Rgba::from_slice_mut(p).blend(&black);
+            }
+        }
+    };
+    let [l, t, r, b] = bounds.map(|v| v as u32);
+    let width = dst.width();
+    let lo = l.saturating_sub(left).min(width) as usize * 4;
+    let hi = r.saturating_sub(left).min(width) as usize * 4;
+    for (i, row) in dst.chunks_exact_mut(width as usize * 4).enumerate() {
+        if (t..b).contains(&(top + i as u32)) {
+            shade(&mut row[..lo]);
+            shade(&mut row[hi..]);
+        } else {
+            shade(row);
+        }
+    }
+    true
+}
+
+pub(super) fn draw(dst: &mut RgbaImage, layer: &Layer) -> Res<()> {
+    let m = &layer.m;
+    if m["Style"]["Hidden"] == true {
+        return Ok(());
+    }
+    let (w, h) = dst.dimensions();
+    let k = layer.kind();
+    let (piece, left, top) = if m["Style"]["Adjustment"] == true {
+        (dst.clone(), 0, 0)
+    } else if k == 18 && spotlight(dst, layer, 0, 0) {
+        return Ok(());
+    } else if k == 9 {
+        let Some(piece) = image_piece(layer)? else {
+            return Ok(());
+        };
+        piece
+    } else if matches!(k, 10 | 14..=17) {
+        let Some(plan) = raster_plan(layer, w, h) else {
+            return Ok(());
+        };
+        let part = raster_piece(layer, dst, (0, 0), h, plan)?;
+        (part, i64::from(plan.write.l), i64::from(plan.write.t))
     } else {
         vector(layer, w, h)?
     };
     finish(dst, piece, left, top, layer)
+}
+
+fn has_layer_effect(layer: &Layer) -> bool {
+    layer.m["Style"]["Effect"]
+        .as_str()
+        .is_some_and(|e| !e.is_empty() && e != "Original")
+}
+
+fn apply_layer_effect(piece: &mut RgbaImage, layer: &Layer) -> Res<()> {
+    let m = &layer.m;
+    if let Some(effect) = m["Style"]["Effect"].as_str() {
+        filter(piece, effect, num(&m["Style"], "Amount", 20.) as i32)?;
+    }
+    Ok(())
 }
 
 fn finish(
@@ -334,10 +614,7 @@ fn finish(
     top: i64,
     layer: &Layer,
 ) -> Res<()> {
-    let m = &layer.m;
-    if let Some(effect) = m["Style"]["Effect"].as_str() {
-        filter(&mut piece, effect, num(&m["Style"], "Amount", 20.) as i32)?;
-    }
+    apply_layer_effect(&mut piece, layer)?;
     composite(dst, &piece, left, top, layer);
     Ok(())
 }

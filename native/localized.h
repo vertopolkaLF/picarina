@@ -1203,6 +1203,13 @@ static inline const wchar_t * tr_capture_other_workflows(PpLang lang) {
     return L"Workflows";
 }
 
+static inline const wchar_t * tr_capture_overlay_add_emoji(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Выберите эмодзи через Win+. или вставьте из буфера";
+    }
+    return L"Insert an emoji with Win+. or paste one";
+}
+
 static inline const wchar_t * tr_capture_overlay_adjust_area(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Настройка";
@@ -1222,6 +1229,13 @@ static inline const wchar_t * tr_capture_overlay_annotate_first(PpLang lang) {
         return L"Разметка";
     }
     return L"Annotate first";
+}
+
+static inline const wchar_t * tr_capture_overlay_annotation_failed(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Не удалось отрисовать разметку. Отмените правку или захват.";
+    }
+    return L"Could not draw the annotation. Undo the change or cancel the capture.";
 }
 
 static inline const wchar_t * tr_capture_overlay_area(PpLang lang) {
@@ -1329,6 +1343,13 @@ static inline const wchar_t * tr_capture_overlay_click_window_or_screen_or_drag(
     return L"Click window or screen, or drag";
 }
 
+static inline const wchar_t * tr_capture_overlay_clone_source(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Укажите исходную точку";
+    }
+    return L"Click to set the source";
+}
+
 static inline const wchar_t * tr_capture_overlay_copy_color(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Копировать цвет";
@@ -1362,6 +1383,13 @@ static inline const wchar_t * tr_capture_overlay_edit(PpLang lang) {
         return L"Правка";
     }
     return L"Edit";
+}
+
+static inline const wchar_t * tr_capture_overlay_edit_text(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Enter сохранит текст, Shift+Enter начнёт новую строку";
+    }
+    return L"Enter to apply, Shift+Enter for a new line";
 }
 
 static inline const wchar_t * tr_capture_overlay_element(PpLang lang) {
@@ -1432,6 +1460,13 @@ static inline const wchar_t * tr_capture_overlay_move_by_1_px(PpLang lang) {
         return L"Сдвиг на 1 пиксель";
     }
     return L"Move by 1 px";
+}
+
+static inline const wchar_t * tr_capture_overlay_move_toolbar(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Перетащите панель. Двойной щелчок вернёт её на место.";
+    }
+    return L"Drag to move, double-click to reset";
 }
 
 static inline const wchar_t * tr_capture_overlay_panel(PpLang lang) {
@@ -1600,6 +1635,13 @@ static inline const wchar_t * tr_capture_overlay_this_monitor(PpLang lang) {
         return L"Этот экран";
     }
     return L"This monitor";
+}
+
+static inline const wchar_t * tr_capture_overlay_toggle_toolbar(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Панель инструментов";
+    }
+    return L"Show or hide tools";
 }
 
 static inline const wchar_t * tr_capture_overlay_toolbar(PpLang lang) {
@@ -3865,6 +3907,13 @@ static inline int tr_editor_status_copied_value(PpLang lang, const wchar_t *p_va
 finish:
     if (written < 0 || (size_t)written >= cap) { out[0] = 0; return -1; }
     return written;
+}
+
+static inline const wchar_t * tr_editor_status_layer_clipboard(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Эффект можно вставить через Ctrl+V только в этом окне.";
+    }
+    return L"Effect copied locally. Paste it here with Ctrl+V.";
 }
 
 static inline const wchar_t * tr_editor_status_project_saved(PpLang lang) {

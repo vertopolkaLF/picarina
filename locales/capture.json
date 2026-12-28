@@ -1075,6 +1075,30 @@
     "en": "Select area",
     "ru": "Область"
   },
+  "capture.overlay.move_toolbar": {
+    "en": "Drag to move, double-click to reset",
+    "ru": "Перетащите панель. Двойной щелчок вернёт её на место."
+  },
+  "capture.overlay.toggle_toolbar": {
+    "en": "Show or hide tools",
+    "ru": "Панель инструментов"
+  },
+  "capture.overlay.edit_text": {
+    "en": "Enter to apply, Shift+Enter for a new line",
+    "ru": "Enter сохранит текст, Shift+Enter начнёт новую строку"
+  },
+  "capture.overlay.add_emoji": {
+    "en": "Insert an emoji with Win+. or paste one",
+    "ru": "Выберите эмодзи через Win+. или вставьте из буфера"
+  },
+  "capture.overlay.clone_source": {
+    "en": "Click to set the source",
+    "ru": "Укажите исходную точку"
+  },
+  "capture.overlay.annotation_failed": {
+    "en": "Could not draw the annotation. Undo the change or cancel the capture.",
+    "ru": "Не удалось отрисовать разметку. Отмените правку или захват."
+  },
   "capture.overlay.all_screens": {
     "en": "All screens",
     "ru": "Все экраны"

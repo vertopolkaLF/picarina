@@ -281,6 +281,21 @@ def check_cancelled_selectors(bench):
     print("Synthetic area, action chooser, save, pin, OCR, QR and delayed selectors passed")
 
 
+def mark_and_select(overlay):
+    # Exercise the exact same in-process editor in the tray/CLI selector.
+    # The synthetic desktop is white and neither task publishes to Clipboard.
+    def drag(x, y, right, bottom):
+        gui.SendMessage(overlay, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(x, y))
+        gui.SendMessage(overlay, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(right, bottom))
+        gui.SendMessage(overlay, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(right, bottom))
+
+    gui.SendMessage(overlay, wc.WM_KEYDOWN, ord("R"), 1)
+    drag(76, 106, 316, 216)
+    assert gui.IsWindow(overlay), "An annotation must not finish the region"
+    gui.SendMessage(overlay, wc.WM_KEYDOWN, wc.VK_TAB, 1)
+    drag(36, 46, 356, 246)
+
+
 def main(exe, output, live, language="en", frames_only=False):
     ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     with TemporaryDirectory(prefix="picarina-studio-") as root:
@@ -337,9 +352,7 @@ def main(exe, output, live, language="en", frames_only=False):
                 pid = win32process.GetWindowThreadProcessId(overlay)[1]
                 child = win32api.OpenProcess(wc.SYNCHRONIZE, False, pid)
                 try:
-                    gui.SendMessage(overlay, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(36, 46))
-                    gui.SendMessage(overlay, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(356, 246))
-                    gui.SendMessage(overlay, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(356, 246))
+                    mark_and_select(overlay)
                     caption = localized_title("editor", "editor.title", language) + "   ["
                     editor = wait_for(lambda: next((h for h, t in windows(bench) if caption in t), None), 12)
                     gui.PostMessage(editor, wc.WM_CLOSE, 0, 0)
@@ -369,14 +382,15 @@ def main(exe, output, live, language="en", frames_only=False):
                 overlay = wait_for(lambda: next((h for h, _ in windows(bench)
                                    if gui.GetClassName(h) == "PicarinaScreenshot"), None), 12)
                 try:
-                    gui.SendMessage(overlay, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, win32api.MAKELONG(36, 46))
-                    gui.SendMessage(overlay, wc.WM_MOUSEMOVE, wc.MK_LBUTTON, win32api.MAKELONG(356, 246))
-                    gui.SendMessage(overlay, wc.WM_LBUTTONUP, 0, win32api.MAKELONG(356, 246))
+                    mark_and_select(overlay)
                     saved = destination / "Тест 320x200.png"
                     wait_for(lambda: saved.exists() and saved.stat().st_size, 10)
                     with Image.open(saved) as picture:
                         assert picture.size == (320, 200)
-                        picture.verify()
+                        image = picture.convert("RGB")
+                        assert image.getpixel((120, 60)) == (255, 83, 95)
+                        assert image.getpixel((120, 100)) == (255, 255, 255)
+                        assert image.getpixel((0, 0)) == (255, 255, 255)
                     print("Named workflow CLI and isolated saved capture passed")
                 finally:
                     if gui.IsWindow(overlay):

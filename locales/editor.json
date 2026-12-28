@@ -587,6 +587,10 @@
     "en": "Editor shortcuts",
     "ru": "Горячие клавиши редактора"
   },
+  "editor.status.layer_clipboard": {
+    "en": "Effect copied locally. Paste it here with Ctrl+V.",
+    "ru": "Эффект можно вставить через Ctrl+V только в этом окне."
+  },
   "editor.hint.clone": {
     "en": "Click a source, then drag the destination. Ctrl-click to change source.",
     "ru": "Укажите исходную точку, затем выделите область назначения. Ctrl+клик меняет источник."

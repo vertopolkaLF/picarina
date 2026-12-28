@@ -34,9 +34,9 @@ If you unpin the default shortcuts, **Capture area** and **Record screen** retur
 Right-click the Picarina tray icon and choose **Capture area**. Hover to highlight a whole window and click to capture it. Click the desktop to capture the monitor under the pointer, including its taskbar. Drag to select a free rectangle. Press **F1** to show or hide the shortcuts. Picarina captures the visible pixels from the moment you started the capture, including anything covering the target.
 
 - For nested controls, enable **Capture** > **General** > **Snap to controls inside windows**. Hover over a control and click to copy it. Scroll up to select a larger enclosing panel or window, or down for a smaller element.
-- The round magnifier follows the pointer. Its white square marks the exact pixel at the intersection of the blue guides. Press **L** to hide or show the magnifier. The size and coordinates stay visible near the pointer either way. Coordinates are relative to the primary monitor and can be negative on other monitors.
+- The round magnifier follows the pointer. Its white square marks the exact pixel at the intersection of the blue guides. Press **Ctrl+L** to hide or show the magnifier. The size and coordinates stay visible near the pointer either way. Coordinates are relative to the primary monitor and can be negative on other monitors.
 - Drag in any direction to select an exact area, even across monitors. Release to copy it. The guides and magnifier stay out of the screenshot.
-- Press **Space** to copy the monitor under the pointer or **Enter** to copy all monitors. Press **Esc** or right-click to cancel.
+- Press **Space** to capture all monitors or the **backtick** key to capture the monitor under the pointer. **Enter** confirms the current selection. Press **Esc** or right-click empty space to cancel.
 
 Automatic selection uses native window bounds and Windows UI Automation. Apps that don't expose individual controls may only highlight a panel or the entire window.
 
@@ -45,6 +45,26 @@ Choose **Capture** > **Capture full desktop** in the tray to copy all monitors i
 When you assign a shortcut that opens the area selector, Picarina prepares the fonts and controls in the tray. It draws them into a small bitmap so the selector can open quickly without keeping a graphics device ready. Picarina reads the screen only when you request a capture. Opening a file in the standalone viewer still leaves the tray app closed if it was not running.
 
 Paste the screenshot into another app with **Ctrl + V**. To save a file, open a folder in File Explorer and use **Ctrl + Alt + V** (or your custom paste shortcut). By default a capture stays on the clipboard. The preview card lets you edit, pin or save that particular frame, even if the clipboard has since changed. Open **More actions** to run a workflow on that frame or use **Choose actions** for a one-time combination. The card stays open while you choose. **Esc** goes back.
+
+### Annotate before capturing
+
+Choose a tool on the top bar or press its shortcut. For example, press **A** and drag an arrow, press **T** and type a label, then press **Enter** to apply the text. Press **Tab** and drag the area to capture. The finished image includes the marks and excludes the controls. To frame the area first, press **F2**, select the area, add annotations, and press **Enter**.
+
+| Tools | Shortcuts |
+| --- | --- |
+| Region and object selection | **Tab** region, **V** select, move or resize a mark |
+| Drawing | **R** rectangle, **E** ellipse, **L** line, **A** arrow, **F** freehand |
+| Labels | **T** text, **O** speech balloon, **N** numbered step |
+| Content | **I** image, **D** or **X** clone, **J** emoji, **K** cursor |
+| Effects | **H** highlight, **W** smart eraser, **B** blur, **P** pixelate, **M** magnify, **S** spotlight |
+
+Hover for shortcuts. Drag the grip to reposition the toolbar, double-click it to reset, or use **Ctrl+wheel** over the toolbar to resize the buttons. **Ctrl+H** hides or shows the controls. Middle-click toggles between the last annotation tool and region selection.
+
+The bottom bar edits the active tool or selected mark. Use **Ctrl+Z** to undo, **Ctrl+Y** or **Ctrl+Shift+Z** to redo, **Ctrl+D** to duplicate and **Delete** to remove the selected mark. **Ctrl+Shift+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste marks. Effects that depend on the underlying pixels stay local to the capture.
+
+**Ctrl+C** finishes the capture and copies the result with all marks. A fixed region takes priority. Without one, this copies the highlighted target in region mode or the entire desktop while annotating. The standalone editor uses **Ctrl+C** for the complete image, too.
+
+Before selecting a region, choose **Ctrl+E** to open the result in Studio, **Ctrl+S** to save, **Ctrl+P** to pin, **Ctrl+O** for OCR or **Q** to read a QR code. **Ctrl+Tab** samples a pixel and **Ctrl+Shift+Tab** samples text color.
 
 ## Pick a screen color
 
@@ -67,9 +87,9 @@ Picarina runs editing and advanced capture tasks in short-lived native workers. 
 | To do this | Use |
 | --- | --- |
 | Fine-tune a region | Press **F2** before selecting. Drag the handles, then press **Enter**. |
-| Annotate the frozen desktop before cropping | Press **F3** during ordinary area capture. Use **C** in the editor to crop. |
+| Open the full desktop in Studio | Press **F3** during ordinary area capture. Use **C** in the editor to crop. |
 | Capture a long page | Choose **Capture** > **Scrolling capture down**, then select just the scrolling area. |
-| Grab text or a QR code | Press **O** or **Q** during area capture and select the content. |
+| Grab text or a QR code | Press **Ctrl+O** or **Q** during area capture and select the content. |
 | Assign an action or named workflow | Open **Settings** > **Hotkeys** > **Add hotkey** > **More capture tools**. |
 
 In the main window, choose **Capture** (Ctrl+4). The tray command **Capture** > **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.

@@ -604,7 +604,7 @@ mod tests {
         let (bw, bh, bdec) = decode(AUTO, &bmp).unwrap();
         assert_eq!((bw, bh), (w, h));
         // Transparent right half flattened onto white
-        let right = ((0 * w + w - 1) * 4) as usize;
+        let right = ((w - 1) * 4) as usize;
         assert_eq!(&bdec[right..right + 4], &[255, 255, 255, 255]);
         // Semi-transparent left half blended onto white: (200*128 + 255*127 + 127)/255 = 227
         assert_eq!(&bdec[0..4], &[227, 147, 137, 255]);

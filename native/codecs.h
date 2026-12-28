@@ -1,4 +1,6 @@
-// Load only on first use in a worker, never from the current image's directory.
+#pragma once
+#include "markup.h"
+// Load only on first use, never from the current image's directory.
 typedef size_t (*CodecConvert)(uint32_t, uint32_t, const uint8_t *, size_t, uint32_t *);
 typedef int32_t (*CodecTake)(uint8_t *, size_t);
 typedef int32_t (*CodecOcr)(const uint8_t *, uint32_t, uint32_t, void *, OcrEmit);
@@ -46,6 +48,8 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     codec_convert = (CodecConvert)(void *)GetProcAddress(module, "pp_convert");
     codec_take = (CodecTake)(void *)GetProcAddress(module, "pp_take");
     if (codec_convert && codec_take) {
+        markup_tools = (MarkupTools)(void *)GetProcAddress(module, "pp_markup_tools");
+        markup_event = (MarkupEvent)(void *)GetProcAddress(module, "pp_markup_event");
         codec_capture_config = (CodecCaptureConfig)(void *)GetProcAddress(module, "pp_capture_config");
         tool_run = (ToolRun)(void *)GetProcAddress(module, "pp_tool_run");
         codec_qr = (CodecQr)(void *)GetProcAddress(module, "pp_qr");
