@@ -1,6 +1,8 @@
 param([Parameter(Mandatory)][string]$Destination, [switch]$Test)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+python -B "$root\codecs\vendor\clot\sync.py"
+if ($LASTEXITCODE) { throw 'Clot differs from its imported version. Update the shared engine upstream.' }
 $oldCl = $env:_CL_
 $oldPath = $env:Path
 $oldGenerator = $env:CMAKE_GENERATOR

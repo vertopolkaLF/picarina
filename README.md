@@ -171,3 +171,17 @@ Picarina builds with [blood-ui-d3d11](https://github.com/vertopolkaLF/blood-ui-d
 [Build, test, and release Picarina](release/README.md) · [Report an issue](https://github.com/vertopolkaLF/picarina/issues/new)
 
 When reporting a bug, include your Picarina and Windows versions, the input and output formats, and the steps to reproduce it.
+
+## Shared recording engine
+
+Clot owns the Windows recorder, live audio switching and lossless video remux.
+Picarina owns the controls, recording session and review dialog. Window and
+full-monitor recording can use D3D11 when zoom and click effects are disabled.
+The codec build checks the vendored tree against its Git subtree import.
+
+Make engine changes in clot-win. From a clean Picarina checkout, import a
+committed revision and run the host checks.
+
+    python codecs/vendor/clot/sync.py --update ../clot-win --ref v0.5.0
+    python tools/Check.py
+    powershell -File tools/Codecs.ps1 -Destination dist/check -Test

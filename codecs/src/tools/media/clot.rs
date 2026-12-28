@@ -204,7 +204,8 @@ fn write_mix(video: &Path, file: &fs::File, output: &Path, selected: u32, lang: 
     let dst: Vec<_> = output.as_os_str().encode_wide().chain([0]).collect();
     let hr = unsafe { clot_mix(src.as_ptr(), file.as_raw_handle(), dst.as_ptr(), selected) };
     if hr < 0 {
-        let _ = fs::remove_file(output);
+        // Clot removes its own partial export. The destination may already
+        // have existed before this attempt and must be left untouched.
         return Err(format_export_failure(lang, hr));
     }
     Ok(())
@@ -446,6 +447,8 @@ fn review_remuxes_compressed_video_and_removes_scratch_audio() {
         let out = dir.join(format!("selected{source}.mp4"));
         write_mix(&video, &tracks, &out, source, UiLang::Ru).unwrap();
         let data = fs::read(&out).unwrap();
+        assert!(write_mix(&video, &tracks, &out, source, UiLang::Ru).is_err());
+        assert_eq!(fs::read(&out).unwrap(), data);
         assert!(data.windows(4).any(|w| w == b"soun"));
         assert!(data.windows(4).any(|w| w == b"vide"));
         if let Ok(exe) = encoder(&json!({})) {
