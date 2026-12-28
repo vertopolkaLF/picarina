@@ -21,12 +21,13 @@ static HRESULT mix_until(Movie *movie, HANDLE tracks, UINT sources, LONGLONG *wr
 }
 
 int32_t clot_mix(const WCHAR *video, void *tracks, const WCHAR *output, uint32_t sources) {
-    if (!video || !output || !tracks || !sources || sources > 3) return E_INVALIDARG;
+    if (!video || !*video || !output || !*output || !tracks || !sources || sources > 3) return E_INVALIDARG;
     LARGE_INTEGER size, zero = {0};
     if (!GetFileSizeEx(tracks, &size) || !size.QuadPart || size.QuadPart % 8 ||
         !SetFilePointerEx(tracks, zero, NULL, FILE_BEGIN)) return E_FAIL;
     LONGLONG frames = size.QuadPart / 8, written = 0;
     IMFSourceReader *reader = NULL;
+    IMFAttributes *attrs = NULL;
     IMFMediaType *video_type_in = NULL;
     IMFSample *sample = NULL;
     Movie movie = {0};
@@ -37,7 +38,8 @@ int32_t clot_mix(const WCHAR *video, void *tracks, const WCHAR *output, uint32_t
     mf = TRUE;
     CHECK(MFCreateSourceReaderFromURL(video, NULL, &reader));
     CHECK(IMFSourceReader_GetCurrentMediaType(reader, MF_SOURCE_READER_FIRST_VIDEO_STREAM, &video_type_in));
-    CHECK(MFCreateSinkWriterFromURL(output, NULL, NULL, &movie.writer));
+    CHECK(MFCreateAttributes(&attrs, 1));
+    CHECK(create_mp4(&movie, output, attrs));
     CHECK(IMFSinkWriter_AddStream(movie.writer, video_type_in, &movie.stream));
     CHECK(IMFSinkWriter_SetInputMediaType(movie.writer, movie.stream, video_type_in, NULL));
     CHECK(audio_track(&movie));
@@ -64,6 +66,12 @@ done:
     RELEASE(video_type_in);
     RELEASE(reader);
     RELEASE(movie.writer);
+    RELEASE(attrs);
+    if (movie.file) {
+        IMFByteStream_Close(movie.file);
+        RELEASE(movie.file);
+        if (FAILED(hr)) DeleteFileW(output);
+    }
     if (mf) MFShutdown();
     RoUninitialize();
     return hr;

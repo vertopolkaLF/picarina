@@ -28,8 +28,9 @@ typedef struct {
     void *tracks; // Optional borrowed file handle, interleaved system L/R and mic L/R, s16/48k.
 } ClotOptions;
 
-// Blocking, one session per call. Returns a Windows HRESULT. Use an MTA worker.
+// Export a new MP4 using an existing video and the separate PCM tracks. The handle stays borrowed.
 int32_t clot_mix(const wchar_t *video, void *tracks, const wchar_t *output, uint32_t sources);
+// Blocking, one session per call. Returns a Windows HRESULT. Use an MTA worker.
 int32_t clot_record(const ClotOptions *options, ClotProgress *result);
 #ifdef __cplusplus
 }

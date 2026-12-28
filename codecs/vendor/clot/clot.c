@@ -133,7 +133,7 @@ static HMONITOR full_monitor(const ClotOptions *o) {
 static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, CaptureStats *stats,
                            BOOL accelerate, BOOL *retry) {
     if (!o || !progress || !o->path || !*o->path || !o->fps || o->fps > 60 ||
-        o->audio > 3 || o->source > CLOT_DEMO || (o->source == CLOT_WINDOW && !IsWindow(o->window)))
+        ((o->flags & CLOT_LIVE_AUDIO) && !o->control) || o->audio > 3 || o->source > CLOT_DEMO || (o->source == CLOT_WINDOW && !IsWindow(o->window)))
         return E_INVALIDARG;
     *progress = (ClotProgress){0};
     const WCHAR *path = o->path;
