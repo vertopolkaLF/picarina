@@ -419,16 +419,13 @@ impl SessionBar {
             return Ok(false);
         }
 
-        let done = Arc::new(AtomicBool::new(false));
-        let worker_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let mut work_opt = Some(work);
-        let mut handle: Option<thread::JoinHandle<()>> = None;
-        let mut started = false;
+        let mut handle = None;
         let mut bar_err: Option<String> = None;
 
         let lang = self.state.lang;
         let initial = session_bar_model(&self.state, target, recording, false);
-        let _ = live(initial, None, |code, _val| {
+        let panel = live(initial, None, |code, _val| {
             self.state.toggle_audio(code);
             if code == 21 && !self.state.is_stopped() {
                 let was = self.state.is_paused();
@@ -444,25 +441,14 @@ impl SessionBar {
                     bar_err = Some(tr_media_record_error_no_room_for_controls(lang).into());
                 }
             }
-            if !started {
-                if !self.state.is_stopped() {
-                    started = true;
-                    if let Some(w_fn) = work_opt.take() {
-                        let st = Arc::clone(&self.state);
-                        let d = Arc::clone(&done);
-                        let err_slot = Arc::clone(&worker_err);
-                        handle = Some(thread::spawn(move || {
-                            if let Err(e) = w_fn(st) {
-                                *err_slot.lock().unwrap() = Some(e);
-                            }
-                            d.store(true, Ordering::SeqCst);
-                        }));
-                    }
-                } else {
-                    done.store(true, Ordering::SeqCst);
+            if let Some(work) = work_opt.take() {
+                if self.state.is_stopped() {
+                    return Ok(None);
                 }
+                let state = Arc::clone(&self.state);
+                handle = Some(thread::spawn(move || work(state)));
             }
-            if done.load(Ordering::SeqCst) {
+            if handle.as_ref().is_some_and(thread::JoinHandle::is_finished) {
                 return Ok(None);
             }
             Ok(Some((
@@ -471,18 +457,18 @@ impl SessionBar {
             )))
         });
 
-        if !done.load(Ordering::SeqCst) {
-            self.state.cancelled.store(true, Ordering::SeqCst);
-            self.state.finish();
-        }
         if let Some(h) = handle {
-            let _ = h.join();
+            if !h.is_finished() {
+                self.state.cancelled.store(true, Ordering::SeqCst);
+                self.state.finish();
+            }
+            h.join().map_err(|_| tr_media_error_worker(lang))??;
+        } else {
+            self.state.cancelled.store(true, Ordering::SeqCst);
         }
 
+        panel?;
         if let Some(err) = bar_err {
-            return Err(err);
-        }
-        if let Some(err) = worker_err.lock().unwrap().take() {
             return Err(err);
         }
         Ok(!self.state.is_cancelled())

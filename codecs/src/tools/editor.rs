@@ -339,16 +339,20 @@ impl Editor<'_> {
             self.closed = true;
         } else {
             self.tabs.remove(i);
-            self.active = self.active.min(self.tabs.len() - 1);
-            self.reset()
+            if i < self.active {
+                self.active -= 1;
+            } else if i == self.active {
+                self.active = self.active.min(self.tabs.len() - 1);
+                self.reset();
+            }
         }
         Ok(())
     }
 }
 fn open_dialog_model(lang: UiLang) -> Value {
     let fields = [
-        tr_editor_open_project(lang),
         tr_editor_open_image(lang),
+        tr_editor_open_project(lang),
         tr_editor_open_paste_clipboard(lang),
         tr_editor_open_capture_area(lang),
         tr_editor_open_new_canvas(lang),
@@ -382,12 +386,17 @@ pub(super) fn open(cmd: &str, prefs: &Value) -> Res<()> {
     let lang = ui_lang();
     match cmd {
         "project" => open_path(pick(&project_filter(lang))?, prefs),
+        "clipboard" => edit(clipboard_image()?, None, cmd, prefs).map(|_| ()),
+        "effects" | "beautify" | "remove-background" => {
+            let path = pick(&image_filter(lang))?;
+            edit(load(&path)?, Some(path), cmd, prefs).map(|_| ())
+        }
         _ => {
             let (c, v) = dialog(open_dialog_model(lang), None)?;
             let doc = match c {
                 30 => return open_path(PathBuf::from(v.as_str().unwrap_or("")), prefs),
-                100 => return open("project", prefs),
-                101 => return open_path(pick(&image_filter(lang))?, prefs),
+                100 => return open_path(pick(&image_filter(lang))?, prefs),
+                101 => return open("project", prefs),
                 102 | 31 => clipboard_image()?,
                 103 => grab(5)?.img,
                 104 => actions::blank(lang)?,
@@ -432,14 +441,31 @@ pub(super) fn edit_capture(
     )
 }
 
+fn opening_action(mode: &str) -> Option<u32> {
+    match mode {
+        "effects" => Some(50),
+        "beautify" => Some(51),
+        "remove-background" => Some(64),
+        _ => None,
+    }
+}
+
 fn run_document(doc: Document, name: String, mode: &str, prefs: &Value) -> Res<Option<Document>> {
     let mut ed = make_editor(doc, name, mode, prefs);
-    if mode == "effects" || mode == "beautify" {
-        ed.action(if mode == "effects" { 50 } else { 51 }, &Value::Null)?
-    }
+    let mut pending = opening_action(mode);
     let (model, img) = ed.snapshot()?;
     live(model, Some(&img), |code, val| {
-        if let Err(e) = ed.action(code, &val) {
+        // A saved shortcut may request an operation on startup. Wait for the
+        // mounted canvas to report its viewport so Cancel leaves the file open.
+        let result = ed.action(code, &val).and_then(|()| {
+            if code == 40 {
+                if let Some(action) = pending.take() {
+                    return ed.action(action, &Value::Null);
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
             if !e.is_empty() {
                 ed.status = e;
             }
@@ -524,10 +550,8 @@ fn make_editor_with_lang<'a>(
         selection: None,
         clone_at: None,
         status: tool_label(lang, initial).into(),
-        finish: !matches!(
-            mode,
-            "edit" | "editor" | "ruler" | "clipboard" | "effects" | "beautify"
-        ),
+        finish: opening_action(mode).is_none()
+            && !matches!(mode, "edit" | "editor" | "ruler" | "clipboard"),
         done: false,
         closed: false,
         view: surface::View::new(prefs["OpenActual"] == true),

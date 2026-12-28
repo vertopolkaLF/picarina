@@ -151,6 +151,10 @@
     "en": "Unknown media command: {command}",
     "ru": "Неизвестная команда медиа: {command}"
   },
+  "media.error.worker": {
+    "en": "Media processing stopped unexpectedly.",
+    "ru": "Обработка медиафайла неожиданно прервалась."
+  },
   "media.ffmpeg.choose_new_file": {
     "en": "Choose a new file for the result.",
     "ru": "Выберите новый файл для сохранения результата."
@@ -196,8 +200,8 @@
     "ru": "Обработка видео"
   },
   "media.ffmpeg.required": {
-    "en": "GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings.",
-    "ru": "Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках."
+    "en": "FFmpeg was not found. Choose ffmpeg.exe in Settings > Recording > General. MP4 recording, GIF creation from images and GIF trimming work without FFmpeg.",
+    "ru": "FFmpeg не найден. В настройках откройте «Запись», затем «Общие» и выберите ffmpeg.exe. Запись MP4, создание GIF из изображений и обрезка GIF работают без FFmpeg."
   },
   "media.ffmpeg.save_with_extension": {
     "en": "Save this output with a .{ext} extension.",
@@ -208,8 +212,8 @@
     "ru": "Выберите кодировщик для этого контейнера."
   },
   "media.ffmpeg.unable_probe_length": {
-    "en": "Unable to determine the video length. Enter a clip length.",
-    "ru": "Не удалось определить длительность видео. Укажите длину клипа вручную."
+    "en": "Could not determine the video duration. Check that the file opens and contains video.",
+    "ru": "Не удалось определить длительность видео. Проверьте, что файл открывается и содержит видеодорожку."
   },
   "media.ffmpeg.unsupported_encoder": {
     "en": "Unsupported video encoder.",
@@ -348,8 +352,8 @@
     "ru": "Выберите другой файл, чтобы сохранить исходный GIF."
   },
   "media.gif_trim.error_choose_gif_file": {
-    "en": "Choose a GIF file.",
-    "ru": "Выберите файл GIF."
+    "en": "Save the animation with the .gif extension.",
+    "ru": "Сохраните анимацию с расширением .gif."
   },
   "media.gif_trim.error_size_limit": {
     "en": "Choose a GIF up to 256 MB.",

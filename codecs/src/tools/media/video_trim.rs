@@ -158,7 +158,7 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
     let bg_closed = Arc::clone(&closed);
     let bg_exe = exe.to_path_buf();
     let bg_src = source.to_path_buf();
-    let worker = thread::spawn(move || {
+    let worker = thread::spawn(move || -> Res<()> {
         match probe_length(&bg_exe, &bg_src) {
             Ok(length) if length > 0.0 => {
                 {
@@ -169,11 +169,11 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
                     st.dirty = true;
                 }
                 if !bg_closed.load(Ordering::SeqCst) {
-                    if let Ok(Some(first)) = frame_at(&bg_exe, &bg_src, 0.0, 768, 480) {
-                        let mut st = bg_shared.lock().unwrap();
-                        st.main_frame = Some(first);
-                        st.dirty = true;
-                    }
+                    let first = frame_at(&bg_exe, &bg_src, 0.0, 768, 480)?
+                        .ok_or_else(|| tr_media_ffmpeg_no_frames_in_range(lang).to_owned())?;
+                    let mut st = bg_shared.lock().unwrap();
+                    st.main_frame = Some(first);
+                    st.dirty = true;
                 }
                 {
                     let mut st = bg_shared.lock().unwrap();
@@ -204,16 +204,8 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
                     st.loading = false;
                 }
             }
-            Ok(_) => {
-                let mut st = bg_shared.lock().unwrap();
-                st.preview_status = tr_media_video_trim_no_duration(lang).into();
-                st.loading = false;
-            }
-            Err(e) => {
-                let mut st = bg_shared.lock().unwrap();
-                st.preview_status = e;
-                st.loading = false;
-            }
+            Ok(_) => return Err(tr_media_video_trim_no_duration(lang).into()),
+            Err(e) => return Err(e),
         }
 
         // Service debounced accurate-preview seeks until closed.
@@ -259,6 +251,7 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
                 thread::sleep(Duration::from_millis(40));
             }
         }
+        Ok(())
     });
 
     let mut start_text = String::from("00:00:00.000");
@@ -381,7 +374,12 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
     });
     let mut last_preview = init_img.clone();
 
-    let _ = live(init_model, Some(&init_img), |code, val| {
+    let dialog_result = live(init_model, Some(&init_img), |code, val| {
+        // A failed probe leaves no usable timeline. Close it and report the
+        // cause instead of polling or showing permanently disabled controls.
+        if worker.is_finished() {
+            return Ok(None);
+        }
         if (100_000..=130_002).contains(&code) {
             let total = shared.lock().unwrap().total;
             if total > 0.0 {
@@ -467,7 +465,12 @@ pub(super) fn trim_video(exe: &Path, source: &Path) -> Res<()> {
     });
 
     closed.store(true, Ordering::SeqCst);
-    let _ = worker.join();
+    let result = worker.join().map_err(|_| tr_media_error_worker(lang))?;
+    let (code, _) = dialog_result?;
+    if code < 20 {
+        return Ok(());
+    }
+    result?;
 
     let Some((from, to, copy)) = accepted else {
         return Ok(());

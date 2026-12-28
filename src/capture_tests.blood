@@ -213,6 +213,75 @@ test "Native capture workflows have independent overrides and never reuse remove
     assert copy.flows.len() == 5u64 && copy.next_id == 6u64
 }
 
+test "Save and Save As exclude each other only in the edited workflow" {
+    let c = capture_fixture()
+    capture_put(mut c.data.flows[0].values, "Save", "true")
+    capture_put(mut c.data.flows[0].values, "SaveAs", "true")
+    capture_put(mut c.data.flows[1].values, "Save", "true")
+    normalize_capture_save_modes(mut c.data)
+    assert !c.pending_write
+    assert capture_lookup(c.data.flows[0].values, "Save") == "false"
+    assert capture_lookup(c.data.flows[0].values, "SaveAs") == "true"
+    assert capture_lookup(c.data.flows[1].values, "Save") == "true"
+    for page in 1u64..3u64 {
+        capture_page(mut c, page)
+        let save = 0u64
+        let ask = 0u64
+        for i in 0u64..c.fields.len() {
+            if c.fields[i].key == "Save" { save = i }
+            if c.fields[i].key == "SaveAs" { ask = i }
+        }
+        capture_set(mut c, save, "true")
+        assert capture_value(c, "Save") == "true" && capture_value(c, "SaveAs") == "false"
+        let _ = capture_action(mut c, .Edit { index: ask })
+        assert capture_value(c, "Save") == "false" && capture_value(c, "SaveAs") == "true"
+        let _ = capture_action(mut c, .Edit { index: ask })
+        assert capture_value(c, "Save") == "false" && capture_value(c, "SaveAs") == "false"
+        if page == 1u64 { assert capture_lookup(c.data.flows[1].values, "Save") == "true" }
+    }
+}
+
+test "Only committed workflow removal releases its own shortcuts, tray clicks and pins" {
+    let st = AppState.new(default_config())
+    st.capture_options = capture_fixture()
+    capture_page(mut st.capture_options, 2u64)
+    st.capture_options.data.next_id = 45u64
+    assert capture_action(mut st.capture_options, .New { duplicate: false })
+    assert capture_action(mut st.capture_options, .New { duplicate: false })
+    st.capture_options.profile = 4u64
+    st.config.tray_pins = ["group:Workflows", "task:1045", "task:1046"]
+    st.config.tray_actions.middle = .StudioTask { task: 1045u32 }
+    st.config.tray_actions.right = .StudioTask { task: 1045u32 }
+    st.config.tray_actions.left = .StudioTask { task: 1046u32 }
+    for i in 2u64..5u64 {
+        let binding = st.config.hotkeys[0]
+        binding.id = i
+        binding.vk = 0x40u16 + i.to_u16()
+        binding.action = .Studio { task: if i == 3u64 { 1046u32 } else { 1045u32 } }
+        st.config.hotkeys.push(binding)
+    }
+    let before = clone_config(st.config)
+    assert capture_action(mut st.capture_options, .Remove)
+    assert st.capture_options.data.flows[4].id == 46u64
+    finish_capture_removals(mut st, false)
+    assert st.config == before && st.capture_options.removed_tasks.is_empty()
+    assert !st.pending_config_save && !st.pending_hotkey_sync
+    st.capture_options = capture_fixture()
+    capture_page(mut st.capture_options, 2u64)
+    st.capture_options.data.next_id = 45u64
+    assert capture_action(mut st.capture_options, .New { duplicate: false })
+    assert capture_action(mut st.capture_options, .Remove)
+    assert st.config == before
+    finish_capture_removals(mut st, true)
+    assert st.pending_config_save && st.pending_hotkey_sync
+    assert st.config.hotkeys.len() == 2u64
+    assert st.config.hotkeys[0] == before.hotkeys[0] && st.config.hotkeys[1] == before.hotkeys[2]
+    assert st.config.tray_actions.middle == .Disabled && st.config.tray_actions.right == .ShowMenu
+    assert st.config.tray_actions.left == before.tray_actions.left
+    assert st.config.tray_pins.len() == 2u64
+    assert st.config.tray_pins[0] == "group:Workflows" && st.config.tray_pins[1] == "task:1046"
+}
+
 test "MP4 choices use flat storage keys and keep the microphone when muted" {
     let c = capture_fixture()
     capture_page(mut c, 6u64)

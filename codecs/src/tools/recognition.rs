@@ -413,7 +413,7 @@ struct ReviewState {
 }
 
 impl ReviewState {
-    fn new(img: &RgbaImage, prefs: &Value) -> Res<Self> {
+    fn new(img: &RgbaImage, prefs: &Value, auto_copy: bool, text: Option<&str>) -> Res<Self> {
         let languages = available_languages();
         let wanted = pref_str(prefs, "OcrLanguage", "");
         let lang_idx = if wanted.is_empty() {
@@ -435,7 +435,6 @@ impl ReviewState {
             .map(|v| v.clamp(0, 4) as usize)
             .unwrap_or(0);
         let join = pref_bool(prefs, "JoinLines", false);
-        let auto_copy = pref_bool(prefs, "CopyReviewedText", false);
         let preview = fit_image(img, 960)?;
         let worker = OcrWorker::new()?;
         let mut state = Self {
@@ -466,7 +465,11 @@ impl ReviewState {
             bindings: Vec::new(),
             actions: Vec::new(),
         };
-        state.start_recognize();
+        if let Some(text) = text {
+            state.set_result(text);
+        } else {
+            state.start_recognize();
+        }
         Ok(state)
     }
 
@@ -521,7 +524,7 @@ impl ReviewState {
         });
     }
 
-    fn set_text(&mut self, text: &str) {
+    fn set_result(&mut self, text: &str) {
         self.lines = text
             .replace("\r\n", "\n")
             .split('\n')
@@ -531,6 +534,16 @@ impl ReviewState {
             self.lines.push(String::new());
         }
         self.page_offset = 0;
+        self.status = if text.trim().is_empty() {
+            loc::tr_ocr_not_found(crate::ui_lang()).into()
+        } else if self.auto_copy {
+            match copy_text(text) {
+                Ok(()) => loc::tr_ocr_review(crate::ui_lang()).into(),
+                Err(e) => e,
+            }
+        } else {
+            loc::tr_ocr_editable(crate::ui_lang()).into()
+        };
     }
 
     fn full_text(&self) -> String {
@@ -554,21 +567,7 @@ impl ReviewState {
         };
         self.working = false;
         match res {
-            Ok(text) => {
-                self.set_text(&text);
-                if text.trim().is_empty() {
-                    self.status = loc::tr_ocr_not_found(crate::ui_lang()).into();
-                } else if self.auto_copy && !text.is_empty() {
-                    match copy_text(&text) {
-                        Ok(()) => {
-                            self.status = loc::tr_ocr_review(crate::ui_lang()).into();
-                        }
-                        Err(e) => self.status = e,
-                    }
-                } else {
-                    self.status = loc::tr_ocr_editable(crate::ui_lang()).into();
-                }
-            }
+            Ok(text) => self.set_result(&text),
             Err(e) => self.status = e,
         }
     }
@@ -972,10 +971,20 @@ impl ReviewState {
 
 /// Show the live OCR review dialog for `img`.
 pub(super) fn review(img: &RgbaImage, prefs: &Value) -> Res<()> {
+    review_dialog(img, prefs, pref_bool(prefs, "CopyReviewedText", false), None)
+}
+
+/// Inspection must not replace the clipboard output chosen by the workflow.
+/// If the workflow also copied OCR text, display the same result without rescanning.
+pub(super) fn review_workflow(img: &RgbaImage, prefs: &Value, text: Option<&str>) -> Res<()> {
+    review_dialog(img, prefs, false, text)
+}
+
+fn review_dialog(img: &RgbaImage, prefs: &Value, auto_copy: bool, text: Option<&str>) -> Res<()> {
     if img.width() == 0 || img.height() == 0 {
         return Err(loc::tr_ocr_empty(crate::ui_lang()).into());
     }
-    let mut state = ReviewState::new(img, prefs)?;
+    let mut state = ReviewState::new(img, prefs, auto_copy, text)?;
     let initial = state.build_model();
     let initial_preview = state.preview.clone();
     live(initial, Some(&initial_preview), |code, reply| {
@@ -1077,13 +1086,9 @@ pub(super) fn pin(img: &RgbaImage, pos: Option<(i32, i32)>, prefs: &Value) -> Re
             22 => {
                 let edit_img = img.clone();
                 let edit_prefs = settings.clone();
-                std::thread::spawn(move || {
-                    if let Err(e) = editor::edit(edit_img, None, "edit", &edit_prefs) {
-                        if !is_cancel(&e) {
-                            show_error(&e);
-                        }
-                    }
-                });
+                open_child_tool(move || {
+                    editor::edit(edit_img, None, "edit", &edit_prefs).map(|_| ())
+                })?;
             }
             23 => {
                 if let Err(e) = save_as(img, &settings) {
@@ -1124,6 +1129,17 @@ pub(super) fn unpin() -> Res<()> {
 #[cfg(test)]
 mod localization_tests {
     use super::*;
+    #[test]
+    fn workflow_review_reuses_text_without_a_second_ocr_pass() {
+        let prefs = json!({"CopyReviewedText": true});
+        let text = "Receipt\r\nЧек 42";
+        let state = ReviewState::new(&RgbaImage::new(12, 12), &prefs, false, Some(text)).unwrap();
+        assert!(!state.auto_copy);
+        assert!(!state.working);
+        assert_eq!(state.revision, 0);
+        assert_eq!(state.result_text().unwrap(), text);
+    }
+
     #[test]
     fn cancellation_does_not_match_arbitrary_file_names() {
         assert!(is_cancel(""));

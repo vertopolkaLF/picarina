@@ -4,6 +4,9 @@ No screen reads, user input, system hotkeys or writes to the clipboard.
 import argparse
 import ctypes
 import json
+import mmap
+import struct
+import uuid
 import os
 import re
 import shutil
@@ -33,12 +36,12 @@ def check_commands():
     labels = (root / "src/studio.blood").read_text(encoding="utf-8")
     tray = json.loads((root / "locales/tray.json").read_text(encoding="utf-8"))
     dispatcher = (root / "codecs/src/tools.rs").read_text(encoding="utf-8")
-    commands = re.findall(r'\{L"([^"]+)", L"([^"]+)", L"[^"]+"\}, // (\d+)', header)
-    ids = [int(number) for _, _, number in commands]
+    commands = re.findall(r'^\s*L"([^"]+)", // (\d+)', header, re.MULTILINE)
+    ids = [int(number) for _, number in commands]
     assert ids == [i for i in range(1, 76) if i not in (22, 23)]
-    for key, caption, number in commands:
+    for key, number in commands:
         entry = tray[f"tray.task_{number}"]
-        assert entry["en"].rstrip(".") == caption.rstrip(".") and entry["ru"].strip(), key
+        assert entry["en"].strip() and entry["ru"].strip(), key
         assert f"{number}u32 => tr_tray_task_{number}(lang)" in labels, key
         verb = "workflow-" if key.startswith("workflow-") else key
         assert f'"{verb}"' in dispatcher, key
@@ -109,6 +112,60 @@ def synthetic_frame(bench, image, mode, inherited=None):
 def localized_title(catalog, key, language):
     directory = Path(__file__).resolve().parents[1] / "locales"
     return json.loads((directory / f"{catalog}.json").read_text(encoding="utf8"))[key][language]
+
+
+def check_first_dialog(bench):
+    """The first tool of a hidden tray launch must be visible on the first attempt."""
+    token = uuid.uuid4().hex
+    name = f"Local\\Picarina.UI.{token}"
+    data = json.dumps(dict(kind="dialog", title="First tool", width=580, height=360,
+                           body="", fields=[], buttons=["Close"]), separators=(",", ":")).encode()
+    with mmap.mmap(-1, 4096, tagname=name) as request:
+        request.write(struct.pack("<10I", 0x32554950, len(data), *([0] * 8)) + data)
+        si = win32process.STARTUPINFO()
+        si.lpDesktop = bench.desktop_name
+        si.dwFlags = wc.STARTF_USESHOWWINDOW
+        si.wShowWindow = wc.SW_HIDE
+        args = [str(bench.exe), "--tool-ui", token]
+        hp, thread, pid, _ = win32process.CreateProcess(
+            str(bench.exe), subprocess.list2cmdline(args), None, None, False,
+            subprocess.CREATE_NO_WINDOW, None, str(bench.exe.parent), si)
+        hwnd = None
+        try:
+            hwnd = wait_for(lambda: bench.window("Picarina   ·   First tool"), 8)
+            assert win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+            wait_for(lambda: gui.IsWindowVisible(hwnd), 3)
+        finally:
+            if hwnd and gui.IsWindow(hwnd):
+                gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
+            closed = win32event.WaitForSingleObject(hp, 6000)
+            hp.Close()
+            thread.Close()
+            assert closed == 0
+        assert struct.unpack_from("<I", request, 16)[0] == 5
+    print("First tool of hidden launch appeared and closed normally")
+
+
+def check_pinned_editor(bench, image, language):
+    def find(catalog, key):
+        title = localized_title(catalog, key, language) + "   ["
+        return wait_for(lambda: next((h for h, t in windows(bench) if title in t), None), 8)
+
+    with synthetic_frame(bench, image, "capture-pin", language) as worker:
+        pin = find("recognition", "ocr.pinned")
+        gui.PostMessage(pin, wc.WM_KEYDOWN, ord("E"), 1)
+        gui.PostMessage(pin, wc.WM_KEYUP, ord("E"), 0xc0000001)
+        editor = find("editor", "editor.title")
+        gui.PostMessage(pin, wc.WM_CLOSE, 0, 0)
+        wait_for(lambda: not gui.IsWindow(pin))
+        # A surviving editor window alone is not proof that the worker lives.
+        gui.PostMessage(editor, wc.WM_KEYDOWN, wc.VK_F1, 1)
+        help_window = find("editor", "editor.help.title")
+        assert worker.is_running()
+        for hwnd in (help_window, editor):
+            gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
+            wait_for(lambda: not gui.IsWindow(hwnd))
+    print("Editor opened from a pin remains responsive after the pin closes")
 
 
 def check_frames(bench, image, folder, language="en"):
@@ -235,6 +292,8 @@ def main(exe, output, live, language="en", frames_only=False):
         check_frames(bench, img, folder, language)
         if frames_only:
             return
+        check_first_dialog(bench)
+        check_pinned_editor(bench, img, language)
         native = bench.launch("--edit", str(sample))
         try:
             assert win32event.WaitForSingleObject(native.process, 10000) == 0

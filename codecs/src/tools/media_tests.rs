@@ -69,6 +69,27 @@ fn silent_video_playback() {
 }
 
 #[test]
+fn gif_restore_previous_needs_pixels_from_before_the_cut() {
+    use gif::{DisposalMethod, Encoder, Frame};
+    let mut encoder = Encoder::new(Vec::new(), 2, 1, &[]).unwrap();
+    let mut frame = Frame::from_rgba(2, 1, &mut [255, 0, 0, 255, 255, 0, 0, 255]);
+    frame.dispose = DisposalMethod::Keep;
+    encoder.write_frame(&frame).unwrap();
+    let mut full = Frame::from_rgba(2, 1, &mut [0, 255, 0, 255, 0, 255, 0, 255]);
+    full.dispose = DisposalMethod::Previous;
+    encoder.write_frame(&full).unwrap();
+    let patch = Frame::from_rgba(1, 1, &mut [0, 0, 255, 255]);
+    encoder.write_frame(&patch).unwrap();
+    let mut seq = GifSequence::new(encoder.into_inner().unwrap()).unwrap();
+    assert!(!seq.independent(1));
+    assert!(seq.trim(1, 2).is_err());
+    let mut cropped = GifSequence::new(seq.reencode(1, 2).unwrap()).unwrap();
+    let last = cropped.at(1).unwrap();
+    assert_eq!(last[(0, 0)].0, [0, 0, 255, 255]);
+    assert_eq!(last[(1, 0)].0, [255, 0, 0, 255]);
+}
+
+#[test]
 fn frame_disposal_preserves_previous_and_clears_only_patch() {
     use gif::{DisposalMethod, Encoder, Frame};
     for disposal in [

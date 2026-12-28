@@ -15,6 +15,7 @@ fn load_capture_options(mut c: CaptureOptions) needs { Win32Sys } {
     if rc <= 0i64 { c.error = move raw; return }
     let data = try { std.json.decode<CaptureData>(raw)? } catch { _ => { c.error = "Invalid capture preferences."; return } }
     if data.flows.len() < 4u64 { c.error = "Incomplete capture workflows."; return }
+    normalize_capture_save_modes(mut data)
     c.data = move data
     c.profile = std.num.min(c.profile, c.data.flows.len() - 1u64)
     c.ready = true
@@ -28,6 +29,7 @@ fn flush_capture_changes(mut state: AppState) -> bool needs { Win32Sys } {
         state.capture_options.pending_write = false
         let bytes = std.bytes.of_str(std.json.encode(state.capture_options.data))
         let rc = Win32Sys.capture_config(1i32, bytes.view_of())
+        finish_capture_removals(mut state, rc >= 0i64)
         if rc < 0i64 {
             let error = capture_result(rc)
             // Restore the persisted model so one invalid path or workflow

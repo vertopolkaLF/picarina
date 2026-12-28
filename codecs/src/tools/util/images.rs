@@ -55,7 +55,10 @@ fn batch(cmd: &str, prefs: &Value) -> Res<()> {
             fields.clear();
             tr_util_batch_title_icons(lang)
         }
-        "remove-meta" => tr_util_batch_title_remove_meta(lang),
+        "remove-meta" => {
+            fields.push(f_label(tr_util_batch_copy_notice(lang)));
+            tr_util_batch_title_remove_meta(lang)
+        }
         "thumbnails" => {
             fields.push(number_field(
                 tr_util_batch_longest_side(lang),

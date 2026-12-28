@@ -36,20 +36,20 @@
     "ru": "Автозахват"
   },
   "tray.task_10": {
-    "en": "Scrolling capture",
-    "ru": "Снимок с прокруткой"
+    "en": "Scrolling capture down",
+    "ru": "Снимок с прокруткой вниз"
   },
   "tray.task_11": {
     "en": "Record screen",
     "ru": "Запись экрана"
   },
   "tray.task_12": {
-    "en": "Record GIF",
-    "ru": "Запись GIF"
+    "en": "Record screen as GIF",
+    "ru": "Записать экран в GIF"
   },
   "tray.task_13": {
-    "en": "Quick task menu",
-    "ru": "Быстрое меню"
+    "en": "Capture and choose actions",
+    "ru": "Снять и выбрать действия"
   },
   "tray.task_14": {
     "en": "Save area to file",
@@ -80,16 +80,16 @@
     "ru": "Редактор изображений"
   },
   "tray.task_21": {
-    "en": "Edit clipboard",
-    "ru": "Изменить из буфера"
+    "en": "Edit clipboard image",
+    "ru": "Редактировать из буфера"
   },
   "tray.task_24": {
     "en": "Pin clipboard",
     "ru": "Закрепить из буфера"
   },
   "tray.task_25": {
-    "en": "Pin image file",
-    "ru": "Закрепить изображение"
+    "en": "Pin image from file",
+    "ru": "Закрепить из файла"
   },
   "tray.task_26": {
     "en": "Close all pins",
@@ -108,8 +108,8 @@
     "ru": "Разделить изображение"
   },
   "tray.task_30": {
-    "en": "Resize and convert",
-    "ru": "Размер и формат"
+    "en": "Resize and convert images",
+    "ru": "Изменить размер и формат"
   },
   "tray.task_31": {
     "en": "Make thumbnails",
@@ -124,8 +124,8 @@
     "ru": "Удалить фон"
   },
   "tray.task_34": {
-    "en": "Beautify image",
-    "ru": "Оформить изображение"
+    "en": "Image background",
+    "ru": "Фон изображения"
   },
   "tray.task_35": {
     "en": "Create icon",
@@ -144,8 +144,8 @@
     "ru": "Обрезать видео или GIF"
   },
   "tray.task_39": {
-    "en": "Make animated GIF",
-    "ru": "Создать GIF"
+    "en": "Create GIF from images",
+    "ru": "Создать GIF из изображений"
   },
   "tray.task_40": {
     "en": "Video thumbnails",
@@ -160,8 +160,8 @@
     "ru": "Создать QR-код"
   },
   "tray.task_43": {
-    "en": "Color picker",
-    "ru": "Выбрать цвет"
+    "en": "Color contrast",
+    "ru": "Контраст цветов"
   },
   "tray.task_44": {
     "en": "Mouse highlighter",
@@ -172,8 +172,8 @@
     "ru": "Проверить хеши файлов"
   },
   "tray.task_46": {
-    "en": "Index folder",
-    "ru": "Индексировать папку"
+    "en": "List files in folder",
+    "ru": "Список файлов в папке"
   },
   "tray.task_47": {
     "en": "Read metadata",
@@ -224,7 +224,7 @@
     "ru": "Разметка всего экрана"
   },
   "tray.task_59": {
-    "en": "Read text from file",
+    "en": "Recognize text in file",
     "ru": "Распознать текст из файла"
   },
   "tray.task_60": {
@@ -248,7 +248,7 @@
     "ru": "Сканировать QR с экрана"
   },
   "tray.task_65": {
-    "en": "Scrolling capture upwards",
+    "en": "Scrolling capture up",
     "ru": "Снимок с прокруткой вверх"
   },
   "tray.task_66": {
@@ -272,23 +272,23 @@
     "ru": "Обрезать GIF"
   },
   "tray.task_71": {
-    "en": "Image effects preset",
-    "ru": "Пресет эффектов"
+    "en": "Batch effects",
+    "ru": "Пакетные эффекты"
   },
   "tray.task_72": {
-    "en": "Remove image metadata",
-    "ru": "Удалить метаданные"
+    "en": "Copy without metadata",
+    "ru": "Копии без метаданных"
   },
   "tray.task_73": {
     "en": "Save clipboard image",
     "ru": "Сохранить из буфера"
   },
   "tray.task_74": {
-    "en": "Recognize desktop text",
+    "en": "Recognize text on desktop",
     "ru": "Распознать текст с экрана"
   },
   "tray.task_75": {
-    "en": "Recognize clipboard text",
+    "en": "Recognize text in clipboard",
     "ru": "Распознать текст из буфера"
   },
   "tray.workflow": {
@@ -320,8 +320,8 @@
     "ru": "Текст и QR"
   },
   "tray.images": {
-    "en": "Images",
-    "ru": "Изображения"
+    "en": "Clipboard and pins",
+    "ru": "Буфер обмена и закрепления"
   },
   "tray.workflows": {
     "en": "Workflows",
@@ -388,11 +388,15 @@
     "ru": "Обработка изображений"
   },
   "tray.data": {
-    "en": "Text and data",
-    "ru": "Текст и данные"
+    "en": "Files and folders",
+    "ru": "Файлы и папки"
   },
   "tray.system": {
     "en": "System",
     "ru": "Система"
+  },
+  "tray.targets": {
+    "en": "Windows and monitors",
+    "ru": "Окна и мониторы"
   }
 }

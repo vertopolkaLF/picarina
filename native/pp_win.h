@@ -88,7 +88,7 @@ int64_t pp_win_poll_event(uint64_t *meta, size_t meta_cap, uint8_t *buf, size_t 
 
 int64_t pp_win_clipboard_read(int32_t *out_kind, size_t kind_cap, uint8_t *buf, size_t buf_cap);
 int32_t pp_win_clipboard_write_file(const uint8_t *path_utf8, size_t path_len);
-int64_t pp_win_studio_menu_data(int32_t tray, uint8_t *buf, size_t cap);
+int64_t pp_win_studio_menu_data(uint8_t *buf, size_t cap);
 int32_t pp_win_studio_for_window(uint32_t task, uint64_t foreground);
 int32_t pp_win_tray_monitor_area(int32_t px, int32_t py, int32_t use_cursor, int32_t *out, size_t cap);
 uint64_t pp_win_setup_tray_menu(const uint8_t *title, size_t len, uint32_t width, uint32_t radius, uint32_t inset);

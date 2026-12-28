@@ -13,7 +13,6 @@ pub(super) struct FrameInfo {
     pub w: u16,
     pub h: u16,
     pub delay: u32,
-    #[allow(dead_code)]
     pub disposal: u8,
     pub transparent: bool,
 }
@@ -262,7 +261,10 @@ impl GifSequence {
         let Some(f) = self.parsed.frames.get(start) else {
             return false;
         };
-        !f.transparent
+        // Restore-to-previous may expose pixels from before the cut even
+        // when the first selected frame itself covers the entire canvas.
+        f.disposal != DisposalMethod::Previous as u8
+            && !f.transparent
             && f.left == 0
             && f.top == 0
             && f.w == self.parsed.width
@@ -319,10 +321,6 @@ impl GifSequence {
         let lang = ui_lang();
         if first > last || last >= self.parsed.frames.len() {
             return Err(tr_media_gif_error_frame_range_out_of_bounds(lang).into());
-        }
-        if first == last {
-            let img = self.at(first)?;
-            return encode_gif(&[&img], 100, false, None, 0, false);
         }
         let count = last - first + 1;
         if u64::from(self.width()) * u64::from(self.height()) * count as u64 > 128 * 1024 * 1024 {

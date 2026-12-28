@@ -2341,6 +2341,10 @@ uint64_t pp_win_tool_window(const uint8_t *title, size_t len, uint32_t scale, in
             SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)parent);
             EnableWindow(parent, FALSE);
         }
+        // STARTF_USESHOWWINDOW / SW_HIDE can swallow Blood's first ShowWindow
+        // after a background launch. Retry only on initial tool attachment,
+        // never on subsequent frames, minimization or a DPI change.
+        if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOW);
     }
     return (uint64_t)(uintptr_t)hwnd;
 }

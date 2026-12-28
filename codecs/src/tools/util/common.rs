@@ -191,10 +191,13 @@ pub(super) fn show_image_result(
             },
             101 => match save_as(img, prefs) {
                 Ok(path) => status = tr_util_status_saved_path(lang, &path.display().to_string()),
+                Err(e) if !e.is_empty() => status = e,
                 Err(_) => {}
             },
             102 => {
-                editor::edit(img.clone(), None, "edit", prefs)?;
+                let image = img.clone();
+                let options = prefs.clone();
+                open_child_tool(move || editor::edit(image, None, "edit", &options).map(|_| ()))?;
             }
             _ => {}
         }

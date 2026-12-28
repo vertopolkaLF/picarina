@@ -21,6 +21,46 @@ fn drag(ed: &mut Editor<'_>, a: [i32; 2], b: [i32; 2]) {
 }
 
 #[test]
+fn closing_another_tab_preserves_the_active_document_and_tool() {
+    let prefs = json!({});
+    let mut ed = make_editor(canvas(), "first".into(), "edit", &prefs);
+    ed.add(canvas(), "second".into());
+    ed.add(canvas(), "third".into());
+    ed.action(2_000_002, &Value::Null).unwrap();
+    ed.select_tool(4);
+    ed.action(2_000_001, &Value::Null).unwrap();
+    assert_eq!((ed.tab().name.as_str(), ed.tool), ("second", 4));
+    ed.action(2_000_003, &Value::Null).unwrap();
+    assert_eq!((ed.tab().name.as_str(), ed.tool), ("second", 4));
+}
+
+#[test]
+fn layer_shortcuts_preserve_order_and_undo_only_real_moves() {
+    let mut doc = canvas();
+    for kind in 1..=4 {
+        doc.layers.push(Layer::new(kind, "#ff0000"));
+    }
+    let prefs = json!({});
+    let mut ed = make_editor(doc, "layers".into(), "edit", &prefs);
+    ed.tab_mut().selected = Some(1);
+    let order = |ed: &Editor<'_>| ed.doc().layers.iter().map(Layer::kind).collect::<Vec<_>>();
+    for (key, expected) in [
+        (33, [1, 3, 2, 4]),
+        (34, [1, 2, 3, 4]),
+        (35, [2, 1, 3, 4]),
+        (36, [1, 3, 4, 2]),
+        (36, [1, 3, 4, 2]),
+    ] {
+        ed.action(3_000_000 + key, &Value::Null).unwrap();
+        assert_eq!(order(&ed), expected);
+        assert_eq!(ed.doc().layers[ed.tab().selected.unwrap()].kind(), 2);
+    }
+    assert_eq!(ed.tab().undo.len(), 4);
+    ed.action(44, &Value::Null).unwrap();
+    assert_eq!(order(&ed), [2, 1, 3, 4]);
+}
+
+#[test]
 fn stroke_and_move_have_separate_undo_steps() {
     let prefs = json!({});
     let mut ed = make_editor(canvas(), "test".into(), "edit", &prefs);
@@ -341,10 +381,11 @@ fn dialogs_menus_filters_and_crop_actions_in_en_and_ru() {
     assert_eq!(open_ru["title"], "Редактор изображений");
     assert_eq!(open_en["buttons"][0], "Close");
     assert_eq!(open_ru["buttons"][0], "Закрыть");
-    assert_eq!(open_ru["fields"][0]["label"], "Открыть проект со слоями");
+    assert_eq!(open_ru["fields"][0]["label"], "Открыть изображение");
+    assert_eq!(open_ru["fields"][1]["label"], "Открыть проект со слоями");
 
     assert_eq!(open_ru["fields"].as_array().unwrap().len(), 5);
-    assert_eq!(actions::file_menu_options(UiLang::En)[10], "Close tab");
+    assert_eq!(actions::file_menu_options(UiLang::En)[8], "Close tab");
     assert_eq!(actions::file_menu_options(UiLang::Ru)[0], "Открыть изображение");
     assert_eq!(actions::layer_menu_options(UiLang::Ru)[8], "Свойства слоя");
     assert_eq!(actions::backdrop_fields(UiLang::Ru, &json!({}))[0]["label"], "Стиль");
@@ -377,6 +418,59 @@ fn dialogs_menus_filters_and_crop_actions_in_en_and_ru() {
     assert_eq!(ed.doc().src.dimensions(), (40, 40));
     ed.action(3000346, &Value::Null).unwrap(); // Ctrl+Z -> Undo
     assert_eq!(ed.doc().src.dimensions(), (128, 128));
+}
+
+#[test]
+fn image_commands_are_distinct_from_file_and_match_saved_shortcuts() {
+    let prefs = json!({});
+    for lang in [UiLang::En, UiLang::Ru] {
+        let file = actions::file_menu_options(lang);
+        let image = actions::image_menu_options(lang);
+        assert!(image.iter().all(|(_, label)| !file.contains(label)));
+        assert!(file.contains(&tr_editor_bar_save(lang)));
+        assert!(image.contains(&(48, tr_editor_bar_resize(lang))));
+        assert!(image.contains(&(46, tr_editor_bar_rotate_left(lang))));
+        assert!(image.contains(&(47, tr_editor_bar_rotate_right(lang))));
+        assert!(image.contains(&(52, tr_editor_bar_pin(lang))));
+        assert!(image.contains(&(65, tr_editor_file_analyze_colors(lang))));
+        for (mode, title) in [
+            ("beautify", tr_editor_bar_backdrop(lang)),
+            ("effects", tr_editor_bar_effects(lang)),
+            ("remove-background", tr_editor_file_remove_background(lang)),
+        ] {
+            assert!(image.contains(&(opening_action(mode).unwrap(), title)));
+            let mut ed = make_editor_with_lang(canvas(), "image.png".into(), mode, &prefs, lang);
+            let (model, _) = ed.snapshot().unwrap();
+            assert_eq!(model["canvas"]["done"], false);
+            assert_eq!(model["canvas"]["tabs"][0], "image.png");
+            assert!(!ed.closed && !ed.tab().dirty);
+        }
+    }
+    assert_eq!(opening_action("edit"), None);
+    assert_eq!(opening_action("capture-edit"), None);
+}
+
+#[test]
+fn default_background_survives_preview_project_and_undo() {
+    let prefs = json!({});
+    let mut ed = make_editor(canvas(), "test".into(), "beautify", &prefs);
+    let original = ed.doc().render().unwrap();
+    let fields = actions::backdrop_fields(ed.lang, &ed.doc().background);
+    let mut values = Value::Array(fields.iter().map(|f| f["value"].clone()).collect());
+    assert_eq!(values[0], "3");
+    ed.apply_backdrop(&values).unwrap();
+    assert!(ed.tab().dirty);
+    let framed = ed.doc().render().unwrap();
+    assert_eq!(framed.dimensions(), (248, 248));
+    assert_eq!(ed.cache.as_ref().unwrap().base.as_ref(), &framed);
+    assert_eq!(project::unpack(&project::pack(ed.doc()).unwrap()).unwrap().render().unwrap(), framed);
+    ed.action(44, &Value::Null).unwrap();
+    assert_eq!(ed.doc().render().unwrap(), original);
+    ed.action(45, &Value::Null).unwrap();
+    assert_eq!(ed.doc().render().unwrap(), framed);
+    values[0] = json!("0");
+    ed.apply_backdrop(&values).unwrap();
+    assert_eq!(ed.doc().render().unwrap(), original);
 }
 
 #[test]

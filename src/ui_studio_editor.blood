@@ -161,19 +161,26 @@ fn draw_editor_rail(mut v: ui.View<Msg>, d: view StudioDialog, cols: u64, w: f32
 fn editor_bar_labels(lang: UiLang) -> Vec<str> {
     [
         tr_editor_bar_file(lang),
+        tr_editor_bar_image(lang),
+        tr_editor_bar_layers(lang),
         tr_editor_bar_capture(lang),
         tr_editor_bar_undo(lang),
         tr_editor_bar_redo(lang),
         tr_editor_bar_rotate_left(lang),
         tr_editor_bar_rotate_right(lang),
         tr_editor_bar_resize(lang),
-        tr_editor_bar_layers(lang),
         tr_editor_bar_effects(lang),
         tr_editor_bar_backdrop(lang),
         tr_editor_bar_pin(lang),
         tr_editor_bar_save(lang),
         tr_editor_bar_copy(lang)
     ]
+}
+
+priv fn editor_button_width(mut v: ui.View<Msg>, label: str, primary: bool) -> f32 {
+    // Same hit box as a compact draw_shortcut_button without a keycap.
+    let font = ui.Font.sized(12.0, if primary { FACE_SANS_SEMIBOLD } else { FACE_SANS_MEDIUM })
+    std.num.max<f32>(54.0, std.f32.ceil(v.measure_text(label, font)) + 26.0)
 }
 
 fn editor_footer_labels(lang: UiLang) -> Vec<str> {
@@ -204,18 +211,32 @@ fn draw_blood_editor_lang(mut v: ui.View<Msg>, state: view AppState, d: view Stu
     let caption = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
     v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 6.0, align: .Center }) { mut v =>
         let names = editor_bar_labels(lang)
-        let hide_rotate = if lang == .Ru { 1220.0 } else { 1140.0 }
-        let hide_capture = if lang == .Ru { 1040.0 } else { 940.0 }
-        let hide_resize = if lang == .Ru { 880.0 } else { 790.0 }
+        let codes: [u32; 14] = [42u32, 63u32, 49u32, 43u32, 44u32, 45u32, 46u32,
+            47u32, 48u32, 50u32, 51u32, 52u32, 53u32, 54u32]
+        let widths: [f32; 14] = [0.0; 14]
+        let available = v.width() - 48.0
+        let used = if c.done { editor_button_width(mut v, tr_editor_bar_done(lang), true) + 6.0 } else { 0.0 }
         for j in 0u64..names.len() {
-            if j == 10u64 { v.spacer("gap", .Fill, .Fill) }
-            if v.width() < hide_rotate && (j == 4u64 || j == 5u64) { continue }
-            if v.width() < hide_capture && (j == 1u64 || j == 9u64) { continue }
-            if v.width() < hide_resize && (j == 6u64 || j == 10u64) { continue }
-            if (j == 2u64 && !c.can_undo) || (j == 3u64 && !c.can_redo) {
-                v.text("disabled_$j", names[j], v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT_MUTED)) }))
+            widths[j] = editor_button_width(mut v, names[j], codes[j] == 54u32 && !c.done)
+            used += widths[j] + 6.0
+        }
+        // Only remove shortcuts that have a home in Image or File. Keep
+        // rotation together and reserve the same space as undo states change.
+        for j in [6u64, 7u64, 11u64, 8u64, 10u64, 9u64, 12u64] {
+            if used <= available && j != 7u64 { break }
+            used -= widths[j] + 6.0
+            widths[j] = 0.0
+        }
+        for j in 0u64..names.len() {
+            let code = codes[j]
+            if code == 52u32 { v.spacer("gap", .Fill, .Fill) }
+            if widths[j] == 0.0 { continue }
+            if (code == 44u32 && !c.can_undo) || (code == 45u32 && !c.can_redo) {
+                v.row("disabled_$j", ui.Box { w: .Fixed { pt: widths[j] }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.text("label", names[j], v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT_MUTED)) }))
+                }
             } else {
-                draw_shortcut_button(mut v, state.btn_fx, "cmd_$j", names[j], "", j == 12u64 && !c.done, true, editor_command(id, 42u32 + j.to_u32()))
+                draw_shortcut_button(mut v, state.btn_fx, "cmd_$j", names[j], "", code == 54u32 && !c.done, true, editor_command(id, code))
             }
         }
         if c.done { draw_shortcut_button(mut v, state.btn_fx, "finish", tr_editor_bar_done(lang), "", true, true, editor_command(id, 55u32)) }
@@ -260,11 +281,12 @@ fn draw_blood_editor_lang(mut v: ui.View<Msg>, state: view AppState, d: view Stu
 test "blood editor renders in EN and RU with localized labels" {
     let en_bar = editor_bar_labels(.En)
     let ru_bar = editor_bar_labels(.Ru)
-    assert en_bar.len() == 13u64 && ru_bar.len() == 13u64
+    assert en_bar.len() == 14u64 && ru_bar.len() == 14u64
     assert en_bar[0] == "File" && ru_bar[0] == "Файл"
-    assert en_bar[2] == "Undo" && ru_bar[2] == "Отменить"
-    assert en_bar[3] == "Redo" && ru_bar[3] == "Повторить"
-    assert en_bar[12] == "Copy" && ru_bar[12] == "Копировать"
+    assert en_bar[1] == "Image" && ru_bar[1] == "Изображение"
+    assert en_bar[4] == "Undo" && ru_bar[4] == "Отменить"
+    assert en_bar[5] == "Redo" && ru_bar[5] == "Повторить"
+    assert en_bar[13] == "Copy" && ru_bar[13] == "Копировать"
     assert tr_editor_bar_done(.En) == "Done" && tr_editor_bar_done(.Ru) == "Готово"
 
     let en_footer = editor_footer_labels(.En)
@@ -320,7 +342,25 @@ test "blood editor renders in EN and RU with localized labels" {
         draw_studio_dialog(s, 1u64, mut v)
     }
     assert scene.rect_of(root.child("bar").child("cmd_0")) is .Some(_)
+    assert scene.rect_of(root.child("bar").child("cmd_9")) is .Some(_)
+    assert scene.rect_of(root.child("bar").child("cmd_10")) is .Some(_)
     scene.close()
+
+    for lang in [UiLang.Ru, UiLang.En] {
+        st.lang = lang
+        let narrow = ui.Scene.open<Msg>(8192u64, 760.0, 540.0)
+        let _ = narrow.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
+            draw_studio_dialog(s, 1u64, mut v)
+        }
+        let bar = root.child("bar")
+        for key in ["cmd_0", "cmd_1", "cmd_2", "cmd_3", "cmd_13", "finish"] {
+            let .Some(bounds) = narrow.rect_of(bar.child(key)) else { assert false; return }
+            assert bounds.x >= 24.0 && bounds.x + bounds.w <= 736.0
+        }
+        assert narrow.rect_of(bar.child("cmd_6")) is .None
+        assert narrow.rect_of(bar.child("cmd_7")) is .None
+        narrow.close()
+    }
 }
 
 priv fn editor_key_reply(mut scene: ui.Scene<Msg>, mut st: AppState, key: ui.KeyIn, mods: ui.Mods) -> u32 {

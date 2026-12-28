@@ -73,14 +73,17 @@ pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
             .unwrap_or(count - 1)
     };
 
-    let build_state = |gif: &mut GifSequence,
-                       index: usize,
-                       first_text: &str,
-                       last_text: &str,
-                       start_time_text: &mut String,
-                       end_time_text: &mut String,
-                       mode_idx: &mut usize,
-                       playing: bool|
+    // Re-requesting the same decoded frame would rewind the compositor to
+    // frame zero on every timer tick or settings change.
+    let mut cached_preview: Option<(usize, RgbaImage)> = None;
+    let mut build_state = |gif: &mut GifSequence,
+                           index: usize,
+                           first_text: &str,
+                           last_text: &str,
+                           start_time_text: &mut String,
+                           end_time_text: &mut String,
+                           mode_idx: &mut usize,
+                           playing: bool|
      -> Res<(Value, RgbaImage)> {
         let s = parse_start(first_text);
         let e = parse_end(last_text, s);
@@ -91,8 +94,14 @@ pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
             *mode_idx = 1;
         }
 
-        let raw_frame = gif.at(index)?;
-        let preview = fit_image(&raw_frame, 960);
+        let preview = match &cached_preview {
+            Some((cached_index, preview)) if *cached_index == index => preview.clone(),
+            _ => {
+                let preview = fit_image(&gif.at(index)?, 960);
+                cached_preview = Some((index, preview.clone()));
+                preview
+            }
+        };
         let (pw, ph) = preview.dimensions();
 
         let pos_10k = ((times[index] as f64 / total_ms).clamp(0.0, 1.0) * 10000.0).round() as i32;
@@ -159,7 +168,7 @@ pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
                         tr_media_gif_trim_mode_lossless(lang),
                         tr_media_gif_trim_mode_reencode(lang),
                     ],
-                    true,
+                    indep,
                 ),
                 field_label(&hint),
             ],
@@ -300,23 +309,15 @@ pub(super) fn open(_prefs: &Value, path: Option<PathBuf>) -> Res<()> {
                         let a = parse_number(&first_text, 1, count as i32)? as usize - 1;
                         let b =
                             parse_number(&last_text, (a + 1) as i32, count as i32)? as usize - 1;
-                        let output = match choose_save("GIF|*.gif", &format!("{stem}-trimmed.gif"))
-                        {
+                        let output = match choose_gif(
+                            &format!("{stem}-trimmed.gif"),
+                            std::slice::from_ref(&path),
+                        ) {
                             Ok(p) => p,
                             Err(e) if e.is_empty() => return Ok(false),
                             Err(e) => return Err(e),
                         };
-                        if paths_equal(&output, &path) {
-                            return Err(tr_media_gif_trim_error_choose_different_file(lang).into());
-                        }
-                        let is_gif = output
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
-                        if !is_gif {
-                            return Err(tr_media_gif_trim_error_choose_gif_file(lang).into());
-                        }
-                        let out_bytes = if mode_idx == 0 {
+                        let out_bytes = if mode_idx == 0 && gif.independent(a) {
                             gif.trim(a, b)?
                         } else {
                             gif.reencode(a, b)?

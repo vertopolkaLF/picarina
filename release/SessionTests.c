@@ -133,44 +133,17 @@ static HDROP make_drop(const wchar_t *paths, size_t bytes) {
 }
 
 static int test_capture_menu(void) {
-    CHECK(!wcscmp(studio_tasks[11].key, L"record"));
-    CHECK(!wcscmp(studio_tasks[11].title, L"Record screen"));
-    CHECK(!wcscmp(studio_tasks[11].group, L"Video and GIF"));
-    CHECK(!wcscmp(studio_tasks[12].key, L"gif"));
-    CHECK(!wcscmp(studio_tasks[12].group, L"Video and GIF"));
-    CHECK(!wcscmp(studio_tasks[41].key, L"play"));
-    for (unsigned tray = 0; tray <= 1; ++tray) {
-        // Exercise the exact UTF-8 menu payload the Blood renderer consumes.
-        uint8_t data[32768];
-        int64_t n = studio_menu_data(tray, L"", data, sizeof(data)-1);
-        CHECK(n > 0 && n < (int64_t)sizeof(data));
-        CHECK(studio_menu_data(tray, L"", NULL, 0) == -n);
-        data[n] = 0;
-        CHECK(!strncmp((char *)data, "E\tExtras\n", 9));
-        unsigned counts[ARRAYSIZE(studio_tasks)] = {0};
-        bool seen_record_in_video = false, seen_gif_in_video = false;
-        char *line = strchr((char *)data, '\n')+1;
-        while (*line) {
-            char group[64] = {0};
-            unsigned id = 0;
-            CHECK(sscanf(line, "T\t%63[^\t]\t%u\t", group, &id) == 2 && id && id < ARRAYSIZE(counts));
-            ++counts[id];
-            if (!strcmp(group, "Video and GIF")) {
-                if (id == 11) seen_record_in_video = true;
-                if (id == 12) seen_gif_in_video = true;
-            }
-            char *end = strchr(line, '\n');
-            CHECK(end);
-            line = end+1;
-        }
-        CHECK(seen_record_in_video == (tray == 0));
-        CHECK(seen_gif_in_video);
-        for (unsigned task = 1; task < ARRAYSIZE(studio_tasks); ++task) {
-            bool hidden = task == 22 || task == 23 || task == 41 || task == 60 || task == 61;
-            bool on_root = task == 1 || task == 11 || task == 16 || task == 20 || task == 54;
-            CHECK(counts[task] == (unsigned)(!hidden && !(tray && on_root)));
-        }
-    }
+    CHECK(!wcscmp(studio_tasks[11], L"record"));
+    CHECK(!wcscmp(studio_tasks[12], L"gif"));
+    CHECK(!wcscmp(studio_tasks[34], L"beautify"));
+    CHECK(!wcscmp(studio_tasks[38], L"trim"));
+    CHECK(!wcscmp(studio_tasks[70], L"gif-trim"));
+    // Force an exact UTF-8 fill. The trailing NUL needs its own byte.
+    studio_buf_t out = {.data = malloc(2), .cap = 2};
+    CHECK(out.data);
+    studio_buf_append_wide(&out, L"ab");
+    CHECK(!out.oom && out.len == 2 && out.cap > out.len && !strcmp(out.data, "ab"));
+    free(out.data);
     return 0;
 }
 
@@ -191,8 +164,12 @@ static int test_profile_menu(void) {
     CloseHandle(stream);
     studio_buf_t data = {0};
     CHECK(studio_profile_entries_from_path(&data, file));
+    uint8_t payload[256];
+    CHECK(studio_menu_data(file, NULL, 0) == -(int64_t)data.len);
+    CHECK(studio_menu_data(file, payload, sizeof(payload)) == (int64_t)data.len);
+    CHECK(!memcmp(data.data, payload, data.len));
     CHECK(DeleteFileW(file));
-    const char expected[] = "T\tWorkflows\t55\t1. Review\nT\tWorkflows\t1045\t45. Фото & Art\n";
+    const char expected[] = "55\t1. Review\n1045\t45. Фото & Art\n";
     CHECK(!data.oom && data.len == sizeof(expected)-1 && !memcmp(data.data, expected, data.len));
     free(data.data);
     return 0;
@@ -733,12 +710,12 @@ int main(int argc, char **argv) {
     CHECK(test_hidden_settings() == 0);
     const wchar_t *reserved[] = {L"background",L"quit",L"exit",L"paste-png",L"view",L"convert-file",
                                  L"update-failed",L"ui-session",L"grab",L"settings"};
-    CHECK(!studio_tasks[22].key && !studio_tasks[23].key);
+    CHECK(!studio_tasks[22] && !studio_tasks[23]);
     CHECK(!studio_run(22, NULL) && !studio_run(23, NULL));
     for (size_t i=1;i<ARRAYSIZE(studio_tasks);++i) {
-        if (!studio_tasks[i].key) continue;
-        for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i].key,reserved[k]));
-        for (size_t j=1;j<i;++j) CHECK(!studio_tasks[j].key || wcscmp(studio_tasks[i].key,studio_tasks[j].key));
+        if (!studio_tasks[i]) continue;
+        for (size_t k=0;k<ARRAYSIZE(reserved);++k) CHECK(wcscmp(studio_tasks[i],reserved[k]));
+        for (size_t j=1;j<i;++j) CHECK(!studio_tasks[j] || wcscmp(studio_tasks[i],studio_tasks[j]));
     }
     CHECK(test_record_frame() == 0);
     CHECK(test_profile_menu() == 0);

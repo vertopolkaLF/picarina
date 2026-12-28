@@ -128,7 +128,7 @@ pub(super) fn encoder_label(enc: &EncoderChoice, lang: UiLang) -> &'static str {
 pub(super) fn encoder(prefs: &Value) -> Res<PathBuf> {
     let configured = pref_str(prefs, "FFmpeg", "");
     if !configured.trim().is_empty() {
-        let p = PathBuf::from(&configured);
+        let p = PathBuf::from(configured.trim().trim_matches('"'));
         let is_ffmpeg = p
             .file_name()
             .and_then(|n| n.to_str())
@@ -193,6 +193,9 @@ pub(super) fn check_exit(status: std::process::ExitStatus, errors: &str) -> Res<
     }
     let lang = ui_lang();
     let trimmed = errors.trim();
+    if trimmed.contains("Output file is empty") {
+        return Err(tr_media_ffmpeg_no_frames_in_range(lang).into());
+    }
     let detail: String = if trimmed.is_empty() {
         tr_media_ffmpeg_default_error_detail(lang).to_owned()
     } else {
@@ -774,7 +777,10 @@ where
         if cancelled() {
             return Ok(());
         }
-        let args = make_args(&temp_str)?;
+        // A header-only MP4 is nonempty on disk, even when the requested range
+        // has no frames. FFmpeg otherwise exits successfully in that case.
+        let mut args = vec!["-abort_on".to_owned(), "empty_output".to_owned()];
+        args.extend(make_args(&temp_str)?);
         run_ffmpeg(exe, &args, cancelled)?;
         if cancelled() {
             return Ok(());
@@ -804,20 +810,11 @@ where
     W: FnOnce(Arc<AtomicBool>, Arc<Mutex<(String, i32)>>) -> Res<()> + Send + 'static,
 {
     let cancel = Arc::new(AtomicBool::new(false));
-    let done = Arc::new(AtomicBool::new(false));
     let status = Arc::new(Mutex::new((initial_label.to_owned(), 0i32)));
-    let error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
     let w_cancel = Arc::clone(&cancel);
-    let w_done = Arc::clone(&done);
     let w_status = Arc::clone(&status);
-    let w_error = Arc::clone(&error);
-    let handle = thread::spawn(move || {
-        if let Err(e) = work(w_cancel, w_status) {
-            *w_error.lock().unwrap() = Some(e);
-        }
-        w_done.store(true, Ordering::SeqCst);
-    });
+    let handle = thread::spawn(move || work(w_cancel, w_status));
 
     let lang = ui_lang();
     let make_model = |label: &str, value: i32, finished: bool| {
@@ -832,25 +829,24 @@ where
     };
 
     let init = make_model(initial_label, 0, false);
-    let _ = live(init, None, |_code, _val| {
-        if done.load(Ordering::SeqCst) {
+    let progress = live(init, None, |_code, _val| {
+        if handle.is_finished() {
             return Ok(None);
         }
         let (lbl, val) = status.lock().unwrap().clone();
         Ok(Some((make_model(&lbl, val, false), None)))
     });
 
-    if !done.load(Ordering::SeqCst) {
+    if !handle.is_finished() {
         cancel.store(true, Ordering::SeqCst);
     }
-    let _ = handle.join();
+    let result = handle.join().map_err(|_| tr_media_error_worker(lang))?;
+    progress?;
 
     if cancel.load(Ordering::SeqCst) {
         return Ok(false);
     }
-    if let Some(err) = error.lock().unwrap().take() {
-        return Err(err);
-    }
+    result?;
     Ok(true)
 }
 

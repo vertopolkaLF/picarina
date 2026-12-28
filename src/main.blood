@@ -1012,6 +1012,8 @@ fn flush_side_effects(
     }
 
     // 4. Process pending config/registry/recorder/URL/dialog intents.
+    // Commit deleted workflows before saving their bindings and updating hooks.
+    if !state.capture_options.removed_tasks.is_empty() && flush_capture_changes(mut state) { dirty = true }
     if state.pending_config_save {
         state.pending_config_save = false
         let (saved, refreshed) = persist_ui_config(mut state)

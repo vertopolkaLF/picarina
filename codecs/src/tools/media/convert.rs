@@ -100,22 +100,22 @@ pub(super) fn convert_model(
     )
 }
 
-pub(super) fn convert_video(command: &str, prefs: &Value) -> Res<()> {
-    let lang = ui_lang();
-    let source = pick(&videos_filter(lang))?;
-    if command == "trim"
-        && source
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("gif"))
+pub(super) fn trim(prefs: &Value) -> Res<()> {
+    let source = pick(&videos_filter(ui_lang()))?;
+    if source
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("gif"))
     {
         return gif_trim::open(prefs, Some(source));
     }
-    let exe = encoder(prefs)?;
-    if command == "trim" {
-        return video_trim::trim_video(&exe, &source);
-    }
+    video_trim::trim_video(&encoder(prefs)?, &source)
+}
 
+pub(super) fn convert_video(prefs: &Value) -> Res<()> {
+    let lang = ui_lang();
+    let exe = encoder(prefs)?;
+    let source = pick(&videos_filter(lang))?;
     let fname = source
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())

@@ -145,18 +145,8 @@ const IMAGES:&str="Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.s
 fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
     let lang = crate::ui_lang();
     match cmd {
-        "editor" | "project" => editor::open(cmd, prefs),
-        "clipboard" | "remove-background" | "beautify" | "effects" => {
-            let mut img = if cmd == "clipboard" {
-                clipboard_image()?
-            } else {
-                load(&pick(IMAGES)?)?
-            };
-            if cmd == "remove-background" {
-                segmentation::choose(&mut img, prefs)?;
-                return editor::edit(img, None, "edit", prefs).map(|_| ());
-            }
-            editor::edit(img, None, cmd, prefs).map(|_| ())
+        "editor" | "project" | "clipboard" | "remove-background" | "beautify" | "effects" => {
+            editor::open(cmd, prefs)
         }
         "pin" | "pin-file" | "pin-clipboard" => {
             let source = match cmd {
@@ -284,6 +274,27 @@ fn run(args: &[String]) -> Res<()> {
     }
 }
 
+// Each --native-tool process owns one root request. Pins and editors opened
+// from one another remain interactive and may outlive the originating window.
+static CHILD_TOOLS: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn open_child_tool(work: impl FnOnce() -> Res<()> + Send + 'static) -> Res<()> {
+    let child = std::thread::Builder::new()
+        .spawn(move || {
+            if let Err(e) = work() {
+                if !e.is_empty() {
+                    let _ = report("Picarina", &e);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let mut tools = CHILD_TOOLS.lock().unwrap();
+    tools.retain(|t| !t.is_finished());
+    tools.push(child);
+    Ok(())
+}
+
 #[no_mangle]
 pub extern "C" fn pp_tool_run(send: extern "C" fn(*const u8, usize) -> i32) -> i32 {
     std::panic::catch_unwind(|| {
@@ -293,14 +304,23 @@ pub extern "C" fn pp_tool_run(send: extern "C" fn(*const u8, usize) -> i32) -> i
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
         let result = run(&args);
-        match result {
+        let mut status = match result {
             Ok(()) => 1,
             Err(e) if e.is_empty() => 1,
             Err(e) => {
                 let _ = report("Picarina", &e);
                 0
             }
+        };
+        loop {
+            // Drop the lock before join: a child can open another window.
+            let child = CHILD_TOOLS.lock().unwrap().pop();
+            let Some(child) = child else { break };
+            if child.join().is_err() {
+                status = 0;
+            }
         }
+        status
     })
     .unwrap_or(0)
 }

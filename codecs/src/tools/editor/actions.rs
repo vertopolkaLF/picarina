@@ -113,19 +113,31 @@ pub(super) fn backdrop_ratio_labels(lang: UiLang) -> [&'static str; 6] {
     ]
 }
 
-pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 11] {
+pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 9] {
     [
         tr_editor_open_image(lang),
-        tr_editor_open_new_canvas(lang),
-        tr_editor_open_paste_clipboard(lang),
         tr_editor_file_open_project(lang),
-        tr_editor_file_save_project(lang),
+        tr_editor_open_paste_clipboard(lang),
+        tr_editor_open_new_canvas(lang),
+        tr_editor_bar_save(lang),
         tr_editor_file_save_as(lang),
+        tr_editor_file_save_project(lang),
         tr_editor_file_print(lang),
-        tr_editor_file_recognize_text(lang),
-        tr_editor_file_remove_background(lang),
-        tr_editor_file_analyze_colors(lang),
         tr_editor_file_close_tab(lang),
+    ]
+}
+
+pub(super) fn image_menu_options(lang: UiLang) -> [(u32, &'static str); 9] {
+    [
+        (48, tr_editor_bar_resize(lang)),
+        (46, tr_editor_bar_rotate_left(lang)),
+        (47, tr_editor_bar_rotate_right(lang)),
+        (50, tr_editor_bar_effects(lang)),
+        (51, tr_editor_bar_backdrop(lang)),
+        (64, tr_editor_file_remove_background(lang)),
+        (65, tr_editor_file_analyze_colors(lang)),
+        (66, tr_editor_file_recognize_text(lang)),
+        (52, tr_editor_bar_pin(lang)),
     ]
 }
 
@@ -191,7 +203,10 @@ pub(super) fn backdrop_fields(lang: UiLang, s: &Value) -> Vec<Value> {
         choice(
             tr_editor_field_style(lang),
             &styles,
-            num(s, "Mode", 3.) as usize,
+            match num(s, "Mode", 0.) as usize {
+                0 => 3, // Suggest a visible frame when the image has no background.
+                mode => mode,
+            },
         ),
         number_field(
             tr_editor_field_padding(lang),
@@ -310,30 +325,24 @@ impl Editor<'_> {
         let options = file_menu_options(lang);
         match menu(lang, tr_editor_bar_file(lang), &options)? {
             0 => self.open_tab(pick(&image_filter(lang))?)?,
-            1 => self.add(
-                Document::new(blank(lang)?),
-                tr_editor_tab_untitled(lang).into(),
-            ),
+            1 => self.open_tab(pick(&project_filter(lang))?)?,
             2 => self.add(
                 Document::new(clipboard_image()?),
                 tr_editor_tab_clipboard(lang).into(),
             ),
-            3 => self.open_tab(pick(&project_filter(lang))?)?,
-            4 => {
+            3 => self.add(
+                Document::new(blank(lang)?),
+                tr_editor_tab_untitled(lang).into(),
+            ),
+            4 => self.save_to(false)?,
+            5 => self.save_to(true)?,
+            6 => {
                 project::write(self.doc(), lang)?;
                 self.tab_mut().dirty = false;
                 self.status = tr_editor_status_project_saved(lang).into()
             }
-            5 => self.save_to(true)?,
-            6 => print_image(&self.doc().render()?)?,
-            7 => recognition::review(&self.doc().render()?, self.prefs)?,
-            8 => {
-                let mut img = (*self.doc().src).clone();
-                segmentation::choose(&mut img, self.prefs)?;
-                self.change().src = Arc::new(img);
-            }
-            9 => appearance::analyze(&self.doc().render()?)?,
-            10 => self.close(self.active)?,
+            7 => print_image(&self.doc().render()?)?,
+            8 => self.close(self.active)?,
             _ => (),
         }
         Ok(())
@@ -371,14 +380,20 @@ impl Editor<'_> {
             return Err(tr_editor_error_layer_locked(lang).into());
         }
         match op {
-            0 | 1 => {
-                let j = if op == 0 {
-                    (i + 1).min(self.doc().layers.len() - 1)
-                } else {
-                    i.saturating_sub(1)
+            0 | 1 | 9 | 10 => {
+                let last = self.doc().layers.len() - 1;
+                let j = match op {
+                    0 => (i + 1).min(last),
+                    1 => i.saturating_sub(1),
+                    9 => last,
+                    _ => 0,
                 };
-                self.change().layers.swap(i, j);
-                self.tab_mut().selected = Some(j)
+                if i != j {
+                    let layers = &mut self.change().layers;
+                    let layer = layers.remove(i);
+                    layers.insert(j, layer);
+                    self.tab_mut().selected = Some(j);
+                }
             }
             2 => {
                 let mut l = self.doc().layers[i].clone();
@@ -556,9 +571,15 @@ impl Editor<'_> {
             backdrop_fields(lang, s),
             tr_editor_action_apply(lang),
         )?;
+        self.apply_backdrop(&v)
+    }
+    pub(super) fn apply_backdrop(&mut self, v: &Value) -> Res<()> {
         let mode = index_of(&v[0]);
+        if mode == 0 && self.doc().background["Mode"] == 0 {
+            return Ok(());
+        }
         let bg = if mode == 4 {
-            Some(Arc::new(load(&pick(&image_filter(lang))?)?))
+            Some(Arc::new(load(&pick(&image_filter(self.lang))?)?))
         } else {
             None
         };
@@ -588,6 +609,10 @@ impl Editor<'_> {
         }
         if key == 46 {
             return self.layer(3);
+        }
+        if (33..=36).contains(&key) && self.tab().selected.is_some() {
+            // Page Up / Down move one step, End / Home go to the back / front.
+            return self.layer([0, 1, 10, 9][(key - 33) as usize]);
         }
         if (37..=40).contains(&key) {
             let step = if shift { 10. } else { 1. };
@@ -710,6 +735,9 @@ impl Editor<'_> {
                     tr_editor_action_apply(lang),
                 )?;
                 let effect = EFFECTS[index_of(&v[0]).min(EFFECTS.len() - 1)];
+                if effect == "Original" {
+                    return Ok(());
+                }
                 let mut img = (*self.doc().src).clone();
                 filter(
                     &mut img,
@@ -719,7 +747,11 @@ impl Editor<'_> {
                 self.change().src = Arc::new(img);
             }
             51 => self.backdrop()?,
-            52 => recognition::pin(&self.doc().render()?, None, self.prefs)?,
+            52 => {
+                let img = self.doc().render()?;
+                let prefs = self.prefs.clone();
+                open_child_tool(move || recognition::pin(&img, None, &prefs))?;
+            }
             53 => self.save_to(false)?,
             54 => {
                 let img = self.doc().render()?;
@@ -764,6 +796,21 @@ impl Editor<'_> {
                 }
             }
             61 => editor_report(lang, tr_editor_help_title(lang), tr_editor_help_body(lang))?,
+            63 => {
+                let options = image_menu_options(lang);
+                let labels = options.map(|(_, label)| label);
+                let index = menu(lang, tr_editor_bar_image(lang), &labels)?;
+                if let Some(&(cmd, _)) = options.get(index) {
+                    self.action(cmd, &Value::Null)?;
+                }
+            }
+            64 => {
+                let mut img = (*self.doc().src).clone();
+                segmentation::choose(&mut img, self.prefs)?;
+                self.change().src = Arc::new(img);
+            }
+            65 => appearance::analyze(&self.doc().render()?)?,
+            66 => recognition::review(&self.doc().render()?, self.prefs)?,
             100..=106 => self.inspect(v, Some((code - 100) as usize))?,
             110..=113 => self.layer((code - 110) as usize)?,
             200..=999999 => {

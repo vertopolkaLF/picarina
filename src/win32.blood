@@ -46,7 +46,7 @@ pub shareable extern service Win32Sys {
     fn poll_event(mut meta: [u64], mut buf: [u8]) -> i64 = "pp_win_poll_event"
     fn clipboard_read(mut out_kind: [i32], mut buf: [u8]) -> i64 = "pp_win_clipboard_read"
     fn clipboard_write_file(path_utf8: [u8]) -> i32 = "pp_win_clipboard_write_file"
-    fn studio_menu_data(tray: i32, mut buf: [u8]) -> i64 = "pp_win_studio_menu_data"
+    fn studio_menu_data(mut buf: [u8]) -> i64 = "pp_win_studio_menu_data"
     fn studio_for_window(task: u32, foreground: u64) -> i32 = "pp_win_studio_for_window"
     fn tray_monitor_area(px: i32, py: i32, use_cursor: i32, mut out: [i32]) -> i32 = "pp_win_tray_monitor_area"
     fn setup_tray_menu(title: [u8], width: u32, radius: u32, inset: u32) -> u64 = "pp_win_setup_tray_menu"
@@ -594,14 +594,13 @@ priv fn u32_bits_to_i32(v: u32) -> i32 {
     else { v.to_i32() }
 }
 
-pub fn win32_studio_menu_data(tray: bool) -> str needs { Win32Sys } {
+pub fn win32_studio_menu_data() -> str needs { Win32Sys } {
     let buf = alloc_zero_bytes(4096u64)
-    let flag = if tray { 1i32 } else { 0i32 }
-    let rc = Win32Sys.studio_menu_data(flag, mut buf.items.slice_mut(0u64, buf.len()))
+    let rc = Win32Sys.studio_menu_data(mut buf.items.slice_mut(0u64, buf.len()))
     if rc < 0i64 {
         let needed = (-rc).to_u64()
         buf = alloc_zero_bytes(needed)
-        rc = Win32Sys.studio_menu_data(flag, mut buf.items.slice_mut(0u64, buf.len()))
+        rc = Win32Sys.studio_menu_data(mut buf.items.slice_mut(0u64, buf.len()))
     }
     if rc <= 0i64 { return "" }
     bytes_to_str_lossy(buf.view_of()[0u64..rc.to_u64()])

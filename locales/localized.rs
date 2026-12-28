@@ -2611,9 +2611,9 @@ pub fn tr_editor_backdrop_style_transparent(lang: UiLang) -> &'static str {
 
 pub fn tr_editor_bar_backdrop(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Подложка";
+        return "Фон";
     }
-    return "Backdrop";
+    return "Background";
 }
 
 pub fn tr_editor_bar_capture(lang: UiLang) -> &'static str {
@@ -2649,6 +2649,13 @@ pub fn tr_editor_bar_file(lang: UiLang) -> &'static str {
         return "Файл";
     }
     return "File";
+}
+
+pub fn tr_editor_bar_image(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Изображение";
+    }
+    return "Image";
 }
 
 pub fn tr_editor_bar_layers(lang: UiLang) -> &'static str {
@@ -4723,6 +4730,13 @@ pub fn tr_media_error_unknown_command(lang: UiLang, p_command: &str) -> String {
     return format!("Unknown media command: {p_command}");
 }
 
+pub fn tr_media_error_worker(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Обработка медиафайла неожиданно прервалась.";
+    }
+    return "Media processing stopped unexpectedly.";
+}
+
 pub fn tr_media_ffmpeg_choose_new_file(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Выберите новый файл для сохранения результата.";
@@ -4802,9 +4816,9 @@ pub fn tr_media_ffmpeg_processing_title(lang: UiLang) -> &'static str {
 
 pub fn tr_media_ffmpeg_required(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках.";
+        return "FFmpeg не найден. В настройках откройте «Запись», затем «Общие» и выберите ffmpeg.exe. Запись MP4, создание GIF из изображений и обрезка GIF работают без FFmpeg.";
     }
-    return "GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings.";
+    return "FFmpeg was not found. Choose ffmpeg.exe in Settings > Recording > General. MP4 recording, GIF creation from images and GIF trimming work without FFmpeg.";
 }
 
 pub fn tr_media_ffmpeg_save_with_extension(lang: UiLang, p_ext: &str) -> String {
@@ -4823,9 +4837,9 @@ pub fn tr_media_ffmpeg_select_encoder(lang: UiLang) -> &'static str {
 
 pub fn tr_media_ffmpeg_unable_probe_length(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Не удалось определить длительность видео. Укажите длину клипа вручную.";
+        return "Не удалось определить длительность видео. Проверьте, что файл открывается и содержит видеодорожку.";
     }
-    return "Unable to determine the video length. Enter a clip length.";
+    return "Could not determine the video duration. Check that the file opens and contains video.";
 }
 
 pub fn tr_media_ffmpeg_unsupported_encoder(lang: UiLang) -> &'static str {
@@ -5068,9 +5082,9 @@ pub fn tr_media_gif_trim_error_choose_different_file(lang: UiLang) -> &'static s
 
 pub fn tr_media_gif_trim_error_choose_gif_file(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Выберите файл GIF.";
+        return "Сохраните анимацию с расширением .gif.";
     }
-    return "Choose a GIF file.";
+    return "Save the animation with the .gif extension.";
 }
 
 pub fn tr_media_gif_trim_error_size_limit(lang: UiLang) -> &'static str {
@@ -9234,9 +9248,9 @@ pub fn tr_tools_no_target(lang: UiLang) -> &'static str {
 
 pub fn tr_tools_no_text(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Текст и QR-коды не найдены.";
+        return "Текст не найден.";
     }
-    return "No text or QR code found.";
+    return "No text found.";
 }
 
 pub fn tr_tools_number(lang: UiLang) -> &'static str {
@@ -9342,6 +9356,13 @@ pub fn tr_tools_qr(lang: UiLang) -> &'static str {
         return "Содержимое QR-кода";
     }
     return "QR contents";
+}
+
+pub fn tr_tools_qr_copied(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Содержимое QR-кода скопировано.";
+    }
+    return "QR contents copied.";
 }
 
 pub fn tr_tools_region(lang: UiLang) -> &'static str {
@@ -9563,9 +9584,9 @@ pub fn tr_tray_customize(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_data(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Текст и данные";
+        return "Файлы и папки";
     }
-    return "Text and data";
+    return "Files and folders";
 }
 
 pub fn tr_tray_desktop(lang: UiLang) -> &'static str {
@@ -9612,9 +9633,9 @@ pub fn tr_tray_image_tools(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_images(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Изображения";
+        return "Буфер обмена и закрепления";
     }
-    return "Images";
+    return "Clipboard and pins";
 }
 
 pub fn tr_tray_ocr(lang: UiLang) -> &'static str {
@@ -9666,6 +9687,13 @@ pub fn tr_tray_system(lang: UiLang) -> &'static str {
     return "System";
 }
 
+pub fn tr_tray_targets(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Окна и мониторы";
+    }
+    return "Windows and monitors";
+}
+
 pub fn tr_tray_task_1(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Снять и редактировать";
@@ -9675,9 +9703,9 @@ pub fn tr_tray_task_1(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_10(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Снимок с прокруткой";
+        return "Снимок с прокруткой вниз";
     }
-    return "Scrolling capture";
+    return "Scrolling capture down";
 }
 
 pub fn tr_tray_task_11(lang: UiLang) -> &'static str {
@@ -9689,16 +9717,16 @@ pub fn tr_tray_task_11(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_12(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Запись GIF";
+        return "Записать экран в GIF";
     }
-    return "Record GIF";
+    return "Record screen as GIF";
 }
 
 pub fn tr_tray_task_13(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Быстрое меню";
+        return "Снять и выбрать действия";
     }
-    return "Quick task menu";
+    return "Capture and choose actions";
 }
 
 pub fn tr_tray_task_14(lang: UiLang) -> &'static str {
@@ -9759,9 +9787,9 @@ pub fn tr_tray_task_20(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_21(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Изменить из буфера";
+        return "Редактировать из буфера";
     }
-    return "Edit clipboard";
+    return "Edit clipboard image";
 }
 
 pub fn tr_tray_task_24(lang: UiLang) -> &'static str {
@@ -9773,9 +9801,9 @@ pub fn tr_tray_task_24(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_25(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Закрепить изображение";
+        return "Закрепить из файла";
     }
-    return "Pin image file";
+    return "Pin image from file";
 }
 
 pub fn tr_tray_task_26(lang: UiLang) -> &'static str {
@@ -9815,9 +9843,9 @@ pub fn tr_tray_task_3(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_30(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Размер и формат";
+        return "Изменить размер и формат";
     }
-    return "Resize and convert";
+    return "Resize and convert images";
 }
 
 pub fn tr_tray_task_31(lang: UiLang) -> &'static str {
@@ -9843,9 +9871,9 @@ pub fn tr_tray_task_33(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_34(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Оформить изображение";
+        return "Фон изображения";
     }
-    return "Beautify image";
+    return "Image background";
 }
 
 pub fn tr_tray_task_35(lang: UiLang) -> &'static str {
@@ -9878,9 +9906,9 @@ pub fn tr_tray_task_38(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_39(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Создать GIF";
+        return "Создать GIF из изображений";
     }
-    return "Make animated GIF";
+    return "Create GIF from images";
 }
 
 pub fn tr_tray_task_4(lang: UiLang) -> &'static str {
@@ -9913,9 +9941,9 @@ pub fn tr_tray_task_42(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_43(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Выбрать цвет";
+        return "Контраст цветов";
     }
-    return "Color picker";
+    return "Color contrast";
 }
 
 pub fn tr_tray_task_44(lang: UiLang) -> &'static str {
@@ -9934,9 +9962,9 @@ pub fn tr_tray_task_45(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_46(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Индексировать папку";
+        return "Список файлов в папке";
     }
-    return "Index folder";
+    return "List files in folder";
 }
 
 pub fn tr_tray_task_47(lang: UiLang) -> &'static str {
@@ -10034,7 +10062,7 @@ pub fn tr_tray_task_59(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Распознать текст из файла";
     }
-    return "Read text from file";
+    return "Recognize text in file";
 }
 
 pub fn tr_tray_task_6(lang: UiLang) -> &'static str {
@@ -10083,7 +10111,7 @@ pub fn tr_tray_task_65(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Снимок с прокруткой вверх";
     }
-    return "Scrolling capture upwards";
+    return "Scrolling capture up";
 }
 
 pub fn tr_tray_task_66(lang: UiLang) -> &'static str {
@@ -10130,16 +10158,16 @@ pub fn tr_tray_task_70(lang: UiLang) -> &'static str {
 
 pub fn tr_tray_task_71(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Пресет эффектов";
+        return "Пакетные эффекты";
     }
-    return "Image effects preset";
+    return "Batch effects";
 }
 
 pub fn tr_tray_task_72(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Удалить метаданные";
+        return "Копии без метаданных";
     }
-    return "Remove image metadata";
+    return "Copy without metadata";
 }
 
 pub fn tr_tray_task_73(lang: UiLang) -> &'static str {
@@ -10153,14 +10181,14 @@ pub fn tr_tray_task_74(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Распознать текст с экрана";
     }
-    return "Recognize desktop text";
+    return "Recognize text on desktop";
 }
 
 pub fn tr_tray_task_75(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Распознать текст из буфера";
     }
-    return "Recognize clipboard text";
+    return "Recognize text in clipboard";
 }
 
 pub fn tr_tray_task_8(lang: UiLang) -> &'static str {
@@ -10569,6 +10597,13 @@ pub fn tr_util_appearance_error_watermark_render(lang: UiLang, p_error: &str) ->
     return format!("Watermark rendering failed: {p_error}");
 }
 
+pub fn tr_util_batch_copy_notice(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Picarina заново кодирует изображения в выбранном формате. У анимации сохраняется только первый кадр. Оригиналы остаются без изменений.";
+    }
+    return "Picarina re-encodes each image in the selected format. Only the first frame of an animation is saved. Originals stay unchanged.";
+}
+
 pub fn tr_util_batch_effect(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Эффект";
@@ -10686,9 +10721,9 @@ pub fn tr_util_batch_title_icons(lang: UiLang) -> &'static str {
 
 pub fn tr_util_batch_title_remove_meta(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Удаление метаданных";
+        return "Копии без метаданных";
     }
-    return "Remove metadata";
+    return "Copy without metadata";
 }
 
 pub fn tr_util_batch_title_resize(lang: UiLang) -> &'static str {
@@ -11227,9 +11262,9 @@ pub fn tr_util_palette_foreground(lang: UiLang) -> &'static str {
 
 pub fn tr_util_palette_title(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
-        return "Выбор цвета";
+        return "Контраст цветов";
     }
-    return "Color picker";
+    return "Color contrast";
 }
 
 pub fn tr_util_qr_create_title(lang: UiLang) -> &'static str {

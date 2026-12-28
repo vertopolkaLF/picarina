@@ -2,84 +2,84 @@
 #include "studio_launch.h"
 
 // IDs are stored in hotkey JSON. Append new entries, never renumber existing ones.
-typedef struct { const wchar_t *key, *title, *group; } StudioTask;
-static const StudioTask studio_tasks[] = {
-    {NULL, NULL, NULL},
-    {L"capture-edit", L"Capture and edit", L"Capture"}, // 1
-    {L"window", L"Active window", L"Capture"}, // 2
-    {L"monitor", L"Active monitor", L"Capture"}, // 3
-    {L"windows", L"Choose window...", L"Capture"}, // 4
-    {L"monitors", L"Choose monitor...", L"Capture"}, // 5
-    {L"last", L"Last region", L"Capture"}, // 6
-    {L"custom", L"Custom region...", L"Capture"}, // 7
-    {L"delay", L"Delayed capture...", L"Capture"}, // 8
-    {L"auto", L"Auto capture...", L"Capture"}, // 9
-    {L"scroll", L"Scrolling capture", L"Capture"}, // 10
-    {L"record", L"Record screen", L"Video and GIF"}, // 11
-    {L"gif", L"Record GIF", L"Video and GIF"}, // 12
-    {L"quick", L"Quick task menu", L"Capture"}, // 13
-    {L"capture-save", L"Save area to file", L"Capture"}, // 14
-    {L"capture-pin", L"Pin area", L"Capture"}, // 15
-    {L"ocr", L"Recognize text", L"Text and QR"}, // 16
-    {L"qr", L"Scan QR code", L"Text and QR"}, // 17
-    {L"color", L"Screen color picker", L"Capture"}, // 18
-    {L"ruler", L"Screen ruler", L"Capture"}, // 19
-    {L"editor", L"Image editor...", L"Images"}, // 20
-    {L"clipboard", L"Edit clipboard", L"Images"}, // 21
-    {NULL, NULL, NULL}, // 22 reserved
-    {NULL, NULL, NULL}, // 23 reserved
-    {L"pin-clipboard", L"Pin clipboard", L"Images"}, // 24
-    {L"pin-file", L"Pin image file...", L"Images"}, // 25
-    {L"unpin", L"Close all pins", L"Images"}, // 26
-    {L"combine", L"Combine images...", L"Images"}, // 27
-    {L"compare", L"Compare images...", L"Images"}, // 28
-    {L"split", L"Split image...", L"Image utilities"}, // 29
-    {L"batch", L"Resize and convert...", L"Image utilities"}, // 30
-    {L"thumbnails", L"Make thumbnails...", L"Image utilities"}, // 31
-    {L"watermark", L"Watermark images...", L"Image utilities"}, // 32
-    {L"remove-background", L"Remove background...", L"Image utilities"}, // 33
-    {L"beautify", L"Beautify image...", L"Images"}, // 34
-    {L"icon", L"Create icon...", L"Image utilities"}, // 35
-    {L"effects", L"Image effects...", L"Images"}, // 36
-    {L"video", L"Convert video...", L"Video and GIF"}, // 37
-    {L"trim", L"Trim video or GIF...", L"Video and GIF"}, // 38
-    {L"gif-maker", L"Make animated GIF...", L"Video and GIF"}, // 39
-    {L"video-thumbs", L"Video thumbnails...", L"Video and GIF"}, // 40
-    {L"play", L"Play video...", L"Video and GIF"}, // 41
-    {L"qr-make", L"Generate QR code...", L"Text and data"}, // 42
-    {L"palette", L"Color picker...", L"Images"}, // 43
-    {L"highlighter", L"Mouse highlighter", L"System"}, // 44
-    {L"hash", L"Check file hashes...", L"Text and data"}, // 45
-    {L"index", L"Index folder...", L"Text and data"}, // 46
-    {L"metadata", L"Read metadata...", L"Text and data"}, // 47
-    {L"clipboard-view", L"Clipboard viewer", L"Text and data"}, // 48
-    {L"inspect", L"Inspect window...", L"System"}, // 49
-    {L"borderless", L"Borderless window...", L"System"}, // 50
-    {L"monitor-test", L"Monitor test", L"System"}, // 51
-    {L"network", L"Network monitor", L"System"}, // 52
-    {L"watch", L"Watch folder...", L"System"}, // 53
-    {L"capture-settings", L"Capture settings...", L"Capture"}, // 54
-    {L"workflow-1", L"Capture workflow 1", L"Workflows"}, // 55
-    {L"workflow-2", L"Capture workflow 2", L"Workflows"}, // 56
-    {L"workflow-3", L"Capture workflow 3", L"Workflows"}, // 57
-    {L"annotate", L"Annotate full screen", L"Capture"}, // 58
-    {L"local-ocr", L"Read text from file...", L"Text and QR"}, // 59
-    {L"area", L"Capture area", L"Capture"}, // 60
-    {L"desktop", L"Capture full desktop", L"Capture"}, // 61
-    {L"project", L"Open editable project...", L"Images"}, // 62
-    {L"qr-file", L"Scan QR from file...", L"Text and QR"}, // 63
-    {L"qr-screen", L"Scan QR on desktop", L"Text and QR"}, // 64
-    {L"scroll-up", L"Scrolling capture upwards", L"Capture"}, // 65
-    {L"delay3", L"Capture area in 3 seconds", L"Capture"}, // 66
-    {L"pin", L"Pin to screen...", L"Images"}, // 67
-    {L"analyze", L"Analyze colors...", L"Images"}, // 68
-    {L"contact-sheet", L"Image contact sheet...", L"Image utilities"}, // 69
-    {L"gif-trim", L"Trim animated GIF...", L"Video and GIF"}, // 70
-    {L"batch-effects", L"Image effects preset...", L"Image utilities"}, // 71
-    {L"remove-meta", L"Remove image metadata...", L"Text and data"}, // 72
-    {L"save-clipboard", L"Save clipboard image", L"Images"}, // 73
-    {L"screen-text", L"Recognize desktop text", L"Text and QR"}, // 74
-    {L"clipboard-ocr", L"Recognize clipboard text", L"Text and QR"}, // 75
+// The presentation order and localized captions live in ui_tray.blood.
+static const wchar_t *const studio_tasks[] = {
+    NULL,
+    L"capture-edit", // 1
+    L"window", // 2
+    L"monitor", // 3
+    L"windows", // 4
+    L"monitors", // 5
+    L"last", // 6
+    L"custom", // 7
+    L"delay", // 8
+    L"auto", // 9
+    L"scroll", // 10
+    L"record", // 11
+    L"gif", // 12
+    L"quick", // 13
+    L"capture-save", // 14
+    L"capture-pin", // 15
+    L"ocr", // 16
+    L"qr", // 17
+    L"color", // 18
+    L"ruler", // 19
+    L"editor", // 20
+    L"clipboard", // 21
+    NULL, // 22 reserved
+    NULL, // 23 reserved
+    L"pin-clipboard", // 24
+    L"pin-file", // 25
+    L"unpin", // 26
+    L"combine", // 27
+    L"compare", // 28
+    L"split", // 29
+    L"batch", // 30
+    L"thumbnails", // 31
+    L"watermark", // 32
+    L"remove-background", // 33
+    L"beautify", // 34
+    L"icon", // 35
+    L"effects", // 36
+    L"video", // 37
+    L"trim", // 38
+    L"gif-maker", // 39
+    L"video-thumbs", // 40
+    L"play", // 41
+    L"qr-make", // 42
+    L"palette", // 43
+    L"highlighter", // 44
+    L"hash", // 45
+    L"index", // 46
+    L"metadata", // 47
+    L"clipboard-view", // 48
+    L"inspect", // 49
+    L"borderless", // 50
+    L"monitor-test", // 51
+    L"network", // 52
+    L"watch", // 53
+    L"capture-settings", // 54
+    L"workflow-1", // 55
+    L"workflow-2", // 56
+    L"workflow-3", // 57
+    L"annotate", // 58
+    L"local-ocr", // 59
+    L"area", // 60
+    L"desktop", // 61
+    L"project", // 62
+    L"qr-file", // 63
+    L"qr-screen", // 64
+    L"scroll-up", // 65
+    L"delay3", // 66
+    L"pin", // 67
+    L"analyze", // 68
+    L"contact-sheet", // 69
+    L"gif-trim", // 70
+    L"batch-effects", // 71
+    L"remove-meta", // 72
+    L"save-clipboard", // 73
+    L"screen-text", // 74
+    L"clipboard-ocr", // 75
 };
 
 enum { STUDIO_PROFILE_BASE = 1000, STUDIO_PROFILE_MAX = 60000 };
@@ -103,9 +103,7 @@ static unsigned studio_profile_id(const wchar_t *value, const wchar_t **end) {
     return id;
 }
 
-// Both the tray menu and the hotkey chooser use this same tree. Task IDs
-// remain unchanged when a utility moves into or out of a submenu.
-
+// Only user-defined workflow names need to cross the native UI boundary.
 typedef struct {
     char *data;
     size_t len;
@@ -135,7 +133,8 @@ static void studio_buf_append_wide(studio_buf_t *b, const wchar_t *w) {
     if (b->oom || !w || !*w) return;
     int need = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
     if (need <= 1) return;
-    size_t n = (size_t)(need - 1);
+    // WideCharToMultiByte writes the terminator even though the next field replaces it.
+    size_t n = (size_t)need;
     if (b->len + n > b->cap) {
         size_t next = b->cap ? b->cap * 2u : 2048u;
         while (next < b->len + n) next *= 2u;
@@ -148,13 +147,10 @@ static void studio_buf_append_wide(studio_buf_t *b, const wchar_t *w) {
     if (written > 1) b->len += (size_t)(written - 1);
 }
 
-static void studio_buf_append_task(studio_buf_t *b, const wchar_t *group, unsigned task, const wchar_t *title) {
+static void studio_buf_append_profile(studio_buf_t *b, unsigned task, const wchar_t *title) {
     char id_buf[32];
     int n = snprintf(id_buf, sizeof(id_buf), "%u", task);
     if (n <= 0) return;
-    studio_buf_append_cstr(b, "T\t");
-    studio_buf_append_wide(b, group);
-    studio_buf_append_cstr(b, "\t");
     studio_buf_append(b, id_buf, (size_t)n);
     studio_buf_append_cstr(b, "\t");
     studio_buf_append_wide(b, title);
@@ -179,7 +175,7 @@ static bool studio_profile_entries_from_path(studio_buf_t *b, const wchar_t *pat
                 caption[n++] = name[i];
             }
             caption[n] = 0;
-            studio_buf_append_task(b, L"Workflows", studio_profile_task(id), caption);
+            studio_buf_append_profile(b, studio_profile_task(id), caption);
             found = true;
         }
     }
@@ -196,30 +192,9 @@ static bool studio_named_profile_entries(studio_buf_t *b, const wchar_t *overrid
     return studio_profile_entries_from_path(b, path);
 }
 
-static void studio_emit_group(studio_buf_t *b, const wchar_t *name, bool tray, const wchar_t *workflows_path) {
-    if (!wcscmp(name, L"Workflows") && studio_named_profile_entries(b, workflows_path)) return;
-    for (unsigned i = 1; i < ARRAYSIZE(studio_tasks); ++i) {
-        const StudioTask *t = &studio_tasks[i];
-        if (!t->key || wcscmp(t->group, name)) continue;
-        // Keep --play and saved bindings, but don't offer playback as a Studio action.
-        if (i == 41) continue;
-        // The two native capture actions have dedicated controls in both UIs.
-        if (i == 60 || i == 61) continue;
-        if (tray && (i == 1 || i == 11 || i == 16 || i == 20 || i == 54)) continue;
-        studio_buf_append_task(b, name, i, t->title);
-    }
-}
-
-static int64_t studio_menu_data(int32_t tray, const wchar_t *workflows_path,
-                                            uint8_t *buf, size_t cap) {
+static int64_t studio_menu_data(const wchar_t *workflows_path, uint8_t *buf, size_t cap) {
     studio_buf_t out = {0};
-    studio_buf_append_cstr(&out, "E\tExtras\n");
-    const wchar_t *groups[] = {
-        L"Capture", L"Text and QR", L"Images", L"Workflows",
-        L"Video and GIF", L"Image utilities", L"Text and data", L"System"
-    };
-    for (unsigned i = 0; i < ARRAYSIZE(groups); ++i)
-        studio_emit_group(&out, groups[i], tray != 0, workflows_path);
+    studio_named_profile_entries(&out, workflows_path);
     if (out.oom) {
         free(out.data);
         return 0;
@@ -235,8 +210,8 @@ static int64_t studio_menu_data(int32_t tray, const wchar_t *workflows_path,
     return res;
 }
 
-int64_t pp_win_studio_menu_data(int32_t tray, uint8_t *buf, size_t cap) {
-    return studio_menu_data(tray, NULL, buf, cap);
+int64_t pp_win_studio_menu_data(uint8_t *buf, size_t cap) {
+    return studio_menu_data(NULL, buf, cap);
 }
 
 static bool studio_run(unsigned task, HWND foreground) {
@@ -245,7 +220,7 @@ static bool studio_run(unsigned task, HWND foreground) {
     if (task > STUDIO_PROFILE_BASE + 3 && task <= STUDIO_PROFILE_BASE + STUDIO_PROFILE_MAX) {
         swprintf(profile, ARRAYSIZE(profile), L"workflow-%u", task - STUDIO_PROFILE_BASE);
         key = profile;
-    } else if (task && task < ARRAYSIZE(studio_tasks) && studio_tasks[task].key) key = studio_tasks[task].key;
+    } else if (task && task < ARRAYSIZE(studio_tasks) && studio_tasks[task]) key = studio_tasks[task];
     else return false;
     swprintf(args, ARRAYSIZE(args), L"--task %ls %llu", key,
              (unsigned long long)(uintptr_t)foreground);
@@ -287,7 +262,7 @@ int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, s
         return task ? pp_win_studio(task) : 0;
     }
     for (unsigned i = 1; i < ARRAYSIZE(studio_tasks); ++i) {
-        if (studio_tasks[i].key && !wcscmp(studio_tasks[i].key, command)) return pp_win_studio(i);
+        if (studio_tasks[i] && !wcscmp(studio_tasks[i], command)) return pp_win_studio(i);
     }
     return -1;
 }

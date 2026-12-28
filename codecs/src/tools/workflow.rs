@@ -235,26 +235,14 @@ pub(super) fn workflow(
         return copy_text(&value);
     }
     let mut flow = selected.unwrap_or_else(|| prefs["Flows"][0].clone());
-    let mut direct = None;
     let pos = Some((frame.x, frame.y));
     match cmd {
         "capture-pin" => return recognition::pin(&frame.img, pos, prefs),
         "ruler" | "editor" => return editor::edit(frame.img, None, cmd, prefs).map(|_| ()),
         "capture-save" => flow = choice(8, prefs, &flow)?,
-        "qr" | "ocr" => {
-            let mut s = recognition::qr(&frame.img)?;
-            if cmd == "ocr" && s.is_empty() {
-                if prefs["ReviewOcr"] == true {
-                    return recognition::review(&frame.img, prefs);
-                }
-                s = recognition::ocr(&frame.img, prefs)?;
-            }
-            if s.trim().is_empty() {
-                return Err(loc::tr_tools_no_text(crate::ui_lang()).into());
-            }
-            direct = Some(s);
-            flow = json!({"Notify":true,"Clipboard":"Text"});
-        }
+        "ocr" if prefs["ReviewOcr"] == true => return recognition::review(&frame.img, prefs),
+        "ocr" => flow = choice(12, prefs, &flow)?,
+        "qr" => flow = choice(13, prefs, &flow)?,
         _ => {
             if cmd == "quick" || flow["Quick"] == true {
                 let id = card(
@@ -318,18 +306,21 @@ pub(super) fn workflow(
     } else {
         None
     };
-    let mut text = direct;
-    let mut qr = None;
-    if copy == "QR contents" || flow["ShowQR"] == true {
-        qr = Some(recognition::qr(img)?)
+    let qr = (copy == "QR contents" || flow["ShowQR"] == true)
+        .then(|| recognition::qr(img))
+        .transpose()?;
+    let ocr = (copy == "OCR text")
+        .then(|| recognition::ocr(img, prefs))
+        .transpose()?;
+    let text = if copy == "QR contents" {
+        qr.as_deref()
+    } else {
+        ocr.as_deref()
+    };
+    let missing = text.is_some_and(|v| v.trim().is_empty());
+    if missing && matches!(cmd, "qr" | "ocr") {
+        return Err(missing_recognition(copy).into());
     }
-    if copy == "QR contents" {
-        text = qr.clone()
-    }
-    if copy == "OCR text" {
-        text = Some(recognition::ocr(img, prefs)?)
-    }
-    let missing = text.as_ref().is_some_and(|v| v.trim().is_empty());
     let publish = |data: Option<&[u8]>| -> Res<()> {
         match copy {
             "Image" => copy_png(img, data.ok_or(loc::tr_tools_png(crate::ui_lang()))?),
@@ -344,7 +335,7 @@ pub(super) fn workflow(
                     .to_string_lossy(),
             ),
             _ => {
-                if let Some(v) = text.as_deref().filter(|_| !missing) {
+                if let Some(v) = text.filter(|_| !missing) {
                     copy_text(v)
                 } else {
                     Ok(())
@@ -389,7 +380,7 @@ pub(super) fn workflow(
         appearance::analyze(img)?
     }
     if flow["ShowText"] == true {
-        recognition::review(img, prefs)?
+        recognition::review_workflow(img, prefs, ocr.as_deref())?
     }
     if flow["ShowQR"] == true {
         report(
@@ -407,11 +398,15 @@ pub(super) fn workflow(
             let title = if error.is_some() {
                 "Could not copy"
             } else if missing {
-                "Nothing recognized. Clipboard unchanged."
+                missing_recognition(copy)
             } else if let Some(path) = &file {
                 path.file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or("Screenshot")
+            } else if copy == "OCR text" {
+                loc::tr_ocr_copied(crate::ui_lang())
+            } else if copy == "QR contents" {
+                loc::tr_tools_qr_copied(crate::ui_lang())
             } else if copy != "None" {
                 "Screenshot copied"
             } else {
@@ -453,14 +448,22 @@ pub(super) fn workflow(
                     y: frame.y,
                     action: 0,
                 };
-                handle_result(id, other, prefs, file.as_deref(), text.as_deref())?;
+                handle_result(id, other, prefs, file.as_deref(), text)?;
             }
             pin.join()
                 .map_err(|_| loc::tr_tools_pin_failed(crate::ui_lang()))?
         });
     }
     let id = result()?;
-    handle_result(id, frame, prefs, file.as_deref(), text.as_deref())
+    handle_result(id, frame, prefs, file.as_deref(), text)
+}
+
+fn missing_recognition(copy: &str) -> &'static str {
+    if copy == "QR contents" {
+        loc::tr_tools_no_qr(crate::ui_lang())
+    } else {
+        loc::tr_tools_no_text(crate::ui_lang())
+    }
 }
 
 fn handle_result(
@@ -500,6 +503,24 @@ fn handle_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn area_recognition_uses_only_the_selected_reader() {
+        let prefs = json!({"Flows":[{"Id":0, "Save":true, "Quick":true}]});
+        // No pixels: OCR rejects the input while the QR detector reports no code.
+        // Both paths stop before clipboard publication or opening the result card.
+        for (cmd, action, expected) in [
+            ("ocr", 0, loc::tr_ocr_unavailable(crate::ui_lang())),
+            ("qr", 0, loc::tr_tools_no_qr(crate::ui_lang())),
+            ("area", 3, loc::tr_ocr_unavailable(crate::ui_lang())),
+            ("area", 4, loc::tr_tools_no_qr(crate::ui_lang())),
+        ] {
+            let mut frame = Frame::from(RgbaImage::new(0, 0));
+            frame.action = action;
+            assert_eq!(workflow(frame, cmd, &prefs, None).unwrap_err(), expected);
+        }
+        assert_ne!(missing_recognition("OCR text"), missing_recognition("QR contents"));
+    }
+
     fn synthetic(w: u32, h: u32) -> RgbaImage {
         let mut state = 1u32;
         RgbaImage::from_fn(w, h, |_, _| {

@@ -27,7 +27,7 @@ By default, double-click opens Settings and right-click opens the menu. The othe
 
 Choose **Customize** in the tray menu. Use the plus button beside any command, workflow or submenu to move it to **Quick access**. Click a submenu's name to browse its commands. Use the up and down buttons to reorder shortcuts or the minus button to return an item to its original section. Changes are saved immediately. Choose **Done** to run commands again.
 
-If you remove the four default shortcuts, find **Paste as PNG** under **Images**, **Capture area** under **Capture**, **Record screen** under **Video and GIF**, and **Recognize text** under **Capture** > **Text and QR**.
+If you unpin the default shortcuts, **Capture area** and **Record screen** return to **Capture**. Find **Recognize text** under **Text and QR** and **Paste as PNG** under **Extras** > **Clipboard and pins**.
 
 ## Take a screenshot
 
@@ -58,7 +58,9 @@ Open **Settings** and choose **Viewer**, **Capture**, **Recording** or **Convert
 
 Open **More actions** on a capture preview to choose a workflow or customize just that screenshot. **Edit** opens the finished image without repeating effects or file actions.
 
-Right-click the tray icon for **Record screen** or **Recognize text**. Open **Capture** for **Capture and edit** and **Capture settings**, or **Images** for **Image editor**. Use **Video and GIF** for video tools. **Extras** contains batch and system utilities and the manual update check. Available updates appear directly in the tray menu.
+Right-click the tray icon and choose **Image editor** to open a file, project, clipboard image, new capture or blank canvas. In the editor, use **Image** for effects, backgrounds, background removal, color analysis, text recognition, resizing, rotation and pinning. The most common actions also appear on the toolbar when space permits.
+
+**Capture** contains screenshot and recording commands. **Text and QR** groups text recognition, QR scanning and QR creation. **Workflows** lists your saved actions. **Extras** contains file, batch and system utilities and the manual update check. An available update appears directly in the tray menu.
 
 Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
 
@@ -66,19 +68,21 @@ Picarina runs editing and advanced capture tasks in short-lived native workers. 
 | --- | --- |
 | Fine-tune a region | Press **F2** before selecting. Drag the handles, then press **Enter**. |
 | Annotate the frozen desktop before cropping | Press **F3** during ordinary area capture. Use **C** in the editor to crop. |
-| Capture a long page | Choose **Capture** > **Scrolling capture**, then select just the scrolling area. |
+| Capture a long page | Choose **Capture** > **Scrolling capture down**, then select just the scrolling area. |
 | Grab text or a QR code | Press **O** or **Q** during area capture and select the content. |
 | Assign an action or named workflow | Open **Settings** > **Hotkeys** > **Add hotkey** > **More capture tools**. |
 
 In the main window, choose **Capture** (Ctrl+4). The tray command **Capture** > **Capture settings** opens this same tab. Changes apply immediately. For text and number fields, press **Enter** or leave the field to save the value.
 
-Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Editable projects, exported layers and before/after GIFs can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
+Set your default outputs in **Capture** > **After capture**. Use **Workflows** for separate sources, destinations and processing. Editable projects can contain the original pixels under annotations. For sensitive material, use **Solid redaction**, check the rendered image and export a flattened PNG.
 
 **Record screen** sits at the top level of the tray menu next to capture. It records a selected area or window to MP4 using the built-in `clot-win` recorder compiled into `picarina_codecs.dll`, with no FFmpeg or standalone `clot.exe` required. Region selection and the countdown stay the same, pause works without stitching segments, running the command again finishes the recording, and closing the bar cancels it. Window mode uses Windows Graphics Capture and never falls back to desktop capture. Open **Recording** (Ctrl+5) in Settings. The **General** section includes the audio source (`none`, `system`, `mic`, `both`), microphone selection, native resolution (default) or a 1080p or 4K limit, H.264 or HEVC, click zoom and click highlights. System audio captures the entire audio device, and HEVC depends on an available encoder.
 
 Under **Recording** > **Mouse highlight**, choose which clicks to highlight and adjust the halo, colors and duration. The tray command and global shortcut also work outside a recording.
 
-Choose **Extras** > **Image utilities** for image contact sheets. Choose **Video and GIF** directly from the tray menu for **Record GIF**, video conversion, trimming and video thumbnails. GIF recording, video conversion, trimming and video thumbnails still require a local FFmpeg installation.
+Choose **Capture** > **Record screen as GIF** to record an area without sound. Use **Extras** > **Video and GIF** to trim a video or GIF, convert a video, make a GIF from images or create video thumbnails. GIF recording and video processing require a local FFmpeg installation. Recording MP4, trimming GIFs and making GIFs from images work without FFmpeg.
+
+**Extras** > **Image utilities** includes comparison, contact sheets and batch processing. **Copy without metadata** re-encodes each image and exports only the first frame of an animation. Your existing keyboard shortcuts, pinned commands and CLI commands still work.
 
 See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy, optional dependencies and workflow examples.
 

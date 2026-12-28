@@ -2613,9 +2613,9 @@ pub fn tr_editor_backdrop_style_transparent(lang: UiLang) -> str {
 
 pub fn tr_editor_bar_backdrop(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Подложка"
+        return "Фон"
     }
-    "Backdrop"
+    "Background"
 }
 
 pub fn tr_editor_bar_capture(lang: UiLang) -> str {
@@ -2651,6 +2651,13 @@ pub fn tr_editor_bar_file(lang: UiLang) -> str {
         return "Файл"
     }
     "File"
+}
+
+pub fn tr_editor_bar_image(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Изображение"
+    }
+    "Image"
 }
 
 pub fn tr_editor_bar_layers(lang: UiLang) -> str {
@@ -4725,6 +4732,13 @@ pub fn tr_media_error_unknown_command(lang: UiLang, p_command: str) -> str {
     "Unknown media command: ${p_command}"
 }
 
+pub fn tr_media_error_worker(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Обработка медиафайла неожиданно прервалась."
+    }
+    "Media processing stopped unexpectedly."
+}
+
 pub fn tr_media_ffmpeg_choose_new_file(lang: UiLang) -> str {
     if lang == .Ru {
         return "Выберите новый файл для сохранения результата."
@@ -4804,9 +4818,9 @@ pub fn tr_media_ffmpeg_processing_title(lang: UiLang) -> str {
 
 pub fn tr_media_ffmpeg_required(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках."
+        return "FFmpeg не найден. В настройках откройте «Запись», затем «Общие» и выберите ffmpeg.exe. Запись MP4, создание GIF из изображений и обрезка GIF работают без FFmpeg."
     }
-    "GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings."
+    "FFmpeg was not found. Choose ffmpeg.exe in Settings > Recording > General. MP4 recording, GIF creation from images and GIF trimming work without FFmpeg."
 }
 
 pub fn tr_media_ffmpeg_save_with_extension(lang: UiLang, p_ext: str) -> str {
@@ -4825,9 +4839,9 @@ pub fn tr_media_ffmpeg_select_encoder(lang: UiLang) -> str {
 
 pub fn tr_media_ffmpeg_unable_probe_length(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Не удалось определить длительность видео. Укажите длину клипа вручную."
+        return "Не удалось определить длительность видео. Проверьте, что файл открывается и содержит видеодорожку."
     }
-    "Unable to determine the video length. Enter a clip length."
+    "Could not determine the video duration. Check that the file opens and contains video."
 }
 
 pub fn tr_media_ffmpeg_unsupported_encoder(lang: UiLang) -> str {
@@ -5070,9 +5084,9 @@ pub fn tr_media_gif_trim_error_choose_different_file(lang: UiLang) -> str {
 
 pub fn tr_media_gif_trim_error_choose_gif_file(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Выберите файл GIF."
+        return "Сохраните анимацию с расширением .gif."
     }
-    "Choose a GIF file."
+    "Save the animation with the .gif extension."
 }
 
 pub fn tr_media_gif_trim_error_size_limit(lang: UiLang) -> str {
@@ -9236,9 +9250,9 @@ pub fn tr_tools_no_target(lang: UiLang) -> str {
 
 pub fn tr_tools_no_text(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Текст и QR-коды не найдены."
+        return "Текст не найден."
     }
-    "No text or QR code found."
+    "No text found."
 }
 
 pub fn tr_tools_number(lang: UiLang) -> str {
@@ -9344,6 +9358,13 @@ pub fn tr_tools_qr(lang: UiLang) -> str {
         return "Содержимое QR-кода"
     }
     "QR contents"
+}
+
+pub fn tr_tools_qr_copied(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Содержимое QR-кода скопировано."
+    }
+    "QR contents copied."
 }
 
 pub fn tr_tools_region(lang: UiLang) -> str {
@@ -9565,9 +9586,9 @@ pub fn tr_tray_customize(lang: UiLang) -> str {
 
 pub fn tr_tray_data(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Текст и данные"
+        return "Файлы и папки"
     }
-    "Text and data"
+    "Files and folders"
 }
 
 pub fn tr_tray_desktop(lang: UiLang) -> str {
@@ -9614,9 +9635,9 @@ pub fn tr_tray_image_tools(lang: UiLang) -> str {
 
 pub fn tr_tray_images(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Изображения"
+        return "Буфер обмена и закрепления"
     }
-    "Images"
+    "Clipboard and pins"
 }
 
 pub fn tr_tray_ocr(lang: UiLang) -> str {
@@ -9668,6 +9689,13 @@ pub fn tr_tray_system(lang: UiLang) -> str {
     "System"
 }
 
+pub fn tr_tray_targets(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Окна и мониторы"
+    }
+    "Windows and monitors"
+}
+
 pub fn tr_tray_task_1(lang: UiLang) -> str {
     if lang == .Ru {
         return "Снять и редактировать"
@@ -9677,9 +9705,9 @@ pub fn tr_tray_task_1(lang: UiLang) -> str {
 
 pub fn tr_tray_task_10(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Снимок с прокруткой"
+        return "Снимок с прокруткой вниз"
     }
-    "Scrolling capture"
+    "Scrolling capture down"
 }
 
 pub fn tr_tray_task_11(lang: UiLang) -> str {
@@ -9691,16 +9719,16 @@ pub fn tr_tray_task_11(lang: UiLang) -> str {
 
 pub fn tr_tray_task_12(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Запись GIF"
+        return "Записать экран в GIF"
     }
-    "Record GIF"
+    "Record screen as GIF"
 }
 
 pub fn tr_tray_task_13(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Быстрое меню"
+        return "Снять и выбрать действия"
     }
-    "Quick task menu"
+    "Capture and choose actions"
 }
 
 pub fn tr_tray_task_14(lang: UiLang) -> str {
@@ -9761,9 +9789,9 @@ pub fn tr_tray_task_20(lang: UiLang) -> str {
 
 pub fn tr_tray_task_21(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Изменить из буфера"
+        return "Редактировать из буфера"
     }
-    "Edit clipboard"
+    "Edit clipboard image"
 }
 
 pub fn tr_tray_task_24(lang: UiLang) -> str {
@@ -9775,9 +9803,9 @@ pub fn tr_tray_task_24(lang: UiLang) -> str {
 
 pub fn tr_tray_task_25(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Закрепить изображение"
+        return "Закрепить из файла"
     }
-    "Pin image file"
+    "Pin image from file"
 }
 
 pub fn tr_tray_task_26(lang: UiLang) -> str {
@@ -9817,9 +9845,9 @@ pub fn tr_tray_task_3(lang: UiLang) -> str {
 
 pub fn tr_tray_task_30(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Размер и формат"
+        return "Изменить размер и формат"
     }
-    "Resize and convert"
+    "Resize and convert images"
 }
 
 pub fn tr_tray_task_31(lang: UiLang) -> str {
@@ -9845,9 +9873,9 @@ pub fn tr_tray_task_33(lang: UiLang) -> str {
 
 pub fn tr_tray_task_34(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Оформить изображение"
+        return "Фон изображения"
     }
-    "Beautify image"
+    "Image background"
 }
 
 pub fn tr_tray_task_35(lang: UiLang) -> str {
@@ -9880,9 +9908,9 @@ pub fn tr_tray_task_38(lang: UiLang) -> str {
 
 pub fn tr_tray_task_39(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Создать GIF"
+        return "Создать GIF из изображений"
     }
-    "Make animated GIF"
+    "Create GIF from images"
 }
 
 pub fn tr_tray_task_4(lang: UiLang) -> str {
@@ -9915,9 +9943,9 @@ pub fn tr_tray_task_42(lang: UiLang) -> str {
 
 pub fn tr_tray_task_43(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Выбрать цвет"
+        return "Контраст цветов"
     }
-    "Color picker"
+    "Color contrast"
 }
 
 pub fn tr_tray_task_44(lang: UiLang) -> str {
@@ -9936,9 +9964,9 @@ pub fn tr_tray_task_45(lang: UiLang) -> str {
 
 pub fn tr_tray_task_46(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Индексировать папку"
+        return "Список файлов в папке"
     }
-    "Index folder"
+    "List files in folder"
 }
 
 pub fn tr_tray_task_47(lang: UiLang) -> str {
@@ -10036,7 +10064,7 @@ pub fn tr_tray_task_59(lang: UiLang) -> str {
     if lang == .Ru {
         return "Распознать текст из файла"
     }
-    "Read text from file"
+    "Recognize text in file"
 }
 
 pub fn tr_tray_task_6(lang: UiLang) -> str {
@@ -10085,7 +10113,7 @@ pub fn tr_tray_task_65(lang: UiLang) -> str {
     if lang == .Ru {
         return "Снимок с прокруткой вверх"
     }
-    "Scrolling capture upwards"
+    "Scrolling capture up"
 }
 
 pub fn tr_tray_task_66(lang: UiLang) -> str {
@@ -10132,16 +10160,16 @@ pub fn tr_tray_task_70(lang: UiLang) -> str {
 
 pub fn tr_tray_task_71(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Пресет эффектов"
+        return "Пакетные эффекты"
     }
-    "Image effects preset"
+    "Batch effects"
 }
 
 pub fn tr_tray_task_72(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Удалить метаданные"
+        return "Копии без метаданных"
     }
-    "Remove image metadata"
+    "Copy without metadata"
 }
 
 pub fn tr_tray_task_73(lang: UiLang) -> str {
@@ -10155,14 +10183,14 @@ pub fn tr_tray_task_74(lang: UiLang) -> str {
     if lang == .Ru {
         return "Распознать текст с экрана"
     }
-    "Recognize desktop text"
+    "Recognize text on desktop"
 }
 
 pub fn tr_tray_task_75(lang: UiLang) -> str {
     if lang == .Ru {
         return "Распознать текст из буфера"
     }
-    "Recognize clipboard text"
+    "Recognize text in clipboard"
 }
 
 pub fn tr_tray_task_8(lang: UiLang) -> str {
@@ -10571,6 +10599,13 @@ pub fn tr_util_appearance_error_watermark_render(lang: UiLang, p_error: str) -> 
     "Watermark rendering failed: ${p_error}"
 }
 
+pub fn tr_util_batch_copy_notice(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Picarina заново кодирует изображения в выбранном формате. У анимации сохраняется только первый кадр. Оригиналы остаются без изменений."
+    }
+    "Picarina re-encodes each image in the selected format. Only the first frame of an animation is saved. Originals stay unchanged."
+}
+
 pub fn tr_util_batch_effect(lang: UiLang) -> str {
     if lang == .Ru {
         return "Эффект"
@@ -10688,9 +10723,9 @@ pub fn tr_util_batch_title_icons(lang: UiLang) -> str {
 
 pub fn tr_util_batch_title_remove_meta(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Удаление метаданных"
+        return "Копии без метаданных"
     }
-    "Remove metadata"
+    "Copy without metadata"
 }
 
 pub fn tr_util_batch_title_resize(lang: UiLang) -> str {
@@ -11229,9 +11264,9 @@ pub fn tr_util_palette_foreground(lang: UiLang) -> str {
 
 pub fn tr_util_palette_title(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Выбор цвета"
+        return "Контраст цветов"
     }
-    "Color picker"
+    "Color contrast"
 }
 
 pub fn tr_util_qr_create_title(lang: UiLang) -> str {

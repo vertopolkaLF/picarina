@@ -55,6 +55,10 @@
     "en": "No QR code detected.",
     "ru": "QR-код не найден."
   },
+  "tools.qr_copied": {
+    "en": "QR contents copied.",
+    "ru": "Содержимое QR-кода скопировано."
+  },
   "tools.profile": {
     "en": "Invalid profile",
     "ru": "Некорректный профиль"
@@ -260,8 +264,8 @@
     "ru": "Неверный режим захвата"
   },
   "tools.no_text": {
-    "en": "No text or QR code found.",
-    "ru": "Текст и QR-коды не найдены."
+    "en": "No text found.",
+    "ru": "Текст не найден."
   },
   "tools.encode": {
     "en": "Cannot encode capture",

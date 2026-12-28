@@ -47,8 +47,8 @@ pub(super) fn run(cmd: &str, prefs: &Value) -> Res<()> {
     match cmd {
         "record" => record::record(prefs, false),
         "gif" => record::record(prefs, true),
-        "video" => convert::convert_video("video", prefs),
-        "trim" => convert::convert_video("trim", prefs),
+        "video" => convert::convert_video(prefs),
+        "trim" => convert::trim(prefs),
         "gif-maker" => make_gif(prefs),
         "video-thumbs" => sheet::video_sheet(prefs),
         "play" => player::play(prefs),
@@ -117,9 +117,33 @@ pub(super) fn before_after(before: &RgbaImage, after: &RgbaImage, prefs: &Value)
         }
     };
     let _ = prefs;
-    let path = choose_save("GIF|*.gif", "Comparison.gif")?;
+    let path = choose_gif("Comparison.gif", &[])?;
     let bytes = gif_codec::animation(&[before, after], ms, loop_anim, None, 0)?;
     atomic_write(&path, &bytes)
+}
+
+fn validate_gif_output(path: &Path, sources: &[PathBuf]) -> Res<()> {
+    if !path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+    {
+        return Err(tr_media_gif_trim_error_choose_gif_file(ui_lang()).into());
+    }
+    if path.exists() && sources.iter().any(|source| paths_equal(path, source)) {
+        return Err(tr_media_gif_trim_error_choose_different_file(ui_lang()).into());
+    }
+    Ok(())
+}
+
+fn choose_gif(name: &str, sources: &[PathBuf]) -> Res<PathBuf> {
+    loop {
+        let path = choose_save("GIF|*.gif", name)?;
+        match validate_gif_output(&path, sources) {
+            Ok(()) => return Ok(path),
+            Err(error) => report("Picarina", &error)?,
+        }
+    }
 }
 
 fn make_gif_model(
@@ -207,7 +231,7 @@ fn make_gif(prefs: &Value) -> Res<()> {
     };
 
     let _ = prefs;
-    let path = choose_save("GIF|*.gif", "Animation.gif")?;
+    let path = choose_gif("Animation.gif", &images)?;
     let mut frames = Vec::with_capacity(images.len());
     let mut total: u64 = 0;
     for file in &images {
@@ -924,6 +948,17 @@ mod tests {
     }
 
     #[test]
+    fn gif_output_keeps_source_files_and_checks_extension() {
+        let source = std::env::temp_dir().join(format!("picarina-{}.gif", unique_token()));
+        fs::write(&source, b"original").unwrap();
+        let inputs = std::slice::from_ref(&source);
+        assert!(validate_gif_output(&source, inputs).is_err());
+        assert!(validate_gif_output(&source.with_extension("png"), inputs).is_err());
+        assert!(validate_gif_output(&source.with_extension("output.GIF"), inputs).is_ok());
+        fs::remove_file(&source).unwrap();
+    }
+
+    #[test]
     fn ffmpeg_argument_builders() {
         let prefs = json!({
             "Fps": 60,
@@ -1019,10 +1054,9 @@ mod tests {
 
         // Re-encode single frame and range
         let single = seq.reencode(1, 1).unwrap();
-        assert_eq!(
-            gif_codec::GifSequence::new(single).unwrap().frames().len(),
-            1
-        );
+        let single = gif_codec::GifSequence::new(single).unwrap();
+        assert_eq!(single.frames().len(), 1);
+        assert_eq!(single.frames()[0].delay, 150);
         let range = seq.reencode(0, 1).unwrap();
         assert_eq!(
             gif_codec::GifSequence::new(range).unwrap().frames().len(),
@@ -1183,6 +1217,39 @@ mod tests {
         let gif_seq = gif_codec::GifSequence::new(gif_bytes).unwrap();
         assert_eq!(gif_seq.width(), 160);
         assert!(gif_seq.frames().len() >= 5);
+
+        // A failed or cancelled export must leave the destination untouched,
+        // even if FFmpeg writes a valid container header with no video frames.
+        let existing = dir.join("existing.mp4");
+        fs::write(&existing, b"previous output").unwrap();
+        let convert_past_end = |temp: &str| {
+            ffmpeg::convert_args(
+                &mp4_str,
+                temp,
+                "mp4",
+                90.0,
+                1.0,
+                0,
+                12,
+                20,
+                Some("libx264"),
+                0,
+                true,
+            )
+        };
+        let result = ffmpeg::export_video(&exe, &mp4, &existing, "mp4", convert_past_end, &|| false);
+        assert!(result.is_err());
+        assert_eq!(fs::read(&existing).unwrap(), b"previous output");
+        ffmpeg::export_video(
+            &exe,
+            &mp4,
+            &existing,
+            "mp4",
+            |_| panic!("cancelled export ran"),
+            &|| true,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&existing).unwrap(), b"previous output");
 
         // 5. Trim MP4 (lossless + re-encode)
         let trim_out = dir.join("trimmed.mp4");

@@ -2694,9 +2694,9 @@ static inline const wchar_t * tr_editor_backdrop_style_transparent(PpLang lang) 
 
 static inline const wchar_t * tr_editor_bar_backdrop(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Подложка";
+        return L"Фон";
     }
-    return L"Backdrop";
+    return L"Background";
 }
 
 static inline const wchar_t * tr_editor_bar_capture(PpLang lang) {
@@ -2732,6 +2732,13 @@ static inline const wchar_t * tr_editor_bar_file(PpLang lang) {
         return L"Файл";
     }
     return L"File";
+}
+
+static inline const wchar_t * tr_editor_bar_image(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Изображение";
+    }
+    return L"Image";
 }
 
 static inline const wchar_t * tr_editor_bar_layers(PpLang lang) {
@@ -4901,6 +4908,13 @@ finish:
     return written;
 }
 
+static inline const wchar_t * tr_media_error_worker(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Обработка медиафайла неожиданно прервалась.";
+    }
+    return L"Media processing stopped unexpectedly.";
+}
+
 static inline const wchar_t * tr_media_ffmpeg_choose_new_file(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Выберите новый файл для сохранения результата.";
@@ -4990,9 +5004,9 @@ static inline const wchar_t * tr_media_ffmpeg_processing_title(PpLang lang) {
 
 static inline const wchar_t * tr_media_ffmpeg_required(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Для записи GIF и работы с видео нужен FFmpeg. Выберите ffmpeg.exe на вкладке «Запись» в настройках.";
+        return L"FFmpeg не найден. В настройках откройте «Запись», затем «Общие» и выберите ffmpeg.exe. Запись MP4, создание GIF из изображений и обрезка GIF работают без FFmpeg.";
     }
-    return L"GIF recording and video tools require FFmpeg. Select ffmpeg.exe on the Recording tab in Settings.";
+    return L"FFmpeg was not found. Choose ffmpeg.exe in Settings > Recording > General. MP4 recording, GIF creation from images and GIF trimming work without FFmpeg.";
 }
 
 static inline int tr_media_ffmpeg_save_with_extension(PpLang lang, const wchar_t *p_ext, wchar_t *out, size_t cap) {
@@ -5016,9 +5030,9 @@ static inline const wchar_t * tr_media_ffmpeg_select_encoder(PpLang lang) {
 
 static inline const wchar_t * tr_media_ffmpeg_unable_probe_length(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Не удалось определить длительность видео. Укажите длину клипа вручную.";
+        return L"Не удалось определить длительность видео. Проверьте, что файл открывается и содержит видеодорожку.";
     }
-    return L"Unable to determine the video length. Enter a clip length.";
+    return L"Could not determine the video duration. Check that the file opens and contains video.";
 }
 
 static inline const wchar_t * tr_media_ffmpeg_unsupported_encoder(PpLang lang) {
@@ -5261,9 +5275,9 @@ static inline const wchar_t * tr_media_gif_trim_error_choose_different_file(PpLa
 
 static inline const wchar_t * tr_media_gif_trim_error_choose_gif_file(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Выберите файл GIF.";
+        return L"Сохраните анимацию с расширением .gif.";
     }
-    return L"Choose a GIF file.";
+    return L"Save the animation with the .gif extension.";
 }
 
 static inline const wchar_t * tr_media_gif_trim_error_size_limit(PpLang lang) {
@@ -9722,9 +9736,9 @@ static inline const wchar_t * tr_tools_no_target(PpLang lang) {
 
 static inline const wchar_t * tr_tools_no_text(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Текст и QR-коды не найдены.";
+        return L"Текст не найден.";
     }
-    return L"No text or QR code found.";
+    return L"No text found.";
 }
 
 static inline const wchar_t * tr_tools_number(PpLang lang) {
@@ -9835,6 +9849,13 @@ static inline const wchar_t * tr_tools_qr(PpLang lang) {
         return L"Содержимое QR-кода";
     }
     return L"QR contents";
+}
+
+static inline const wchar_t * tr_tools_qr_copied(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Содержимое QR-кода скопировано.";
+    }
+    return L"QR contents copied.";
 }
 
 static inline const wchar_t * tr_tools_region(PpLang lang) {
@@ -10061,9 +10082,9 @@ static inline const wchar_t * tr_tray_customize(PpLang lang) {
 
 static inline const wchar_t * tr_tray_data(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Текст и данные";
+        return L"Файлы и папки";
     }
-    return L"Text and data";
+    return L"Files and folders";
 }
 
 static inline const wchar_t * tr_tray_desktop(PpLang lang) {
@@ -10110,9 +10131,9 @@ static inline const wchar_t * tr_tray_image_tools(PpLang lang) {
 
 static inline const wchar_t * tr_tray_images(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Изображения";
+        return L"Буфер обмена и закрепления";
     }
-    return L"Images";
+    return L"Clipboard and pins";
 }
 
 static inline const wchar_t * tr_tray_ocr(PpLang lang) {
@@ -10164,6 +10185,13 @@ static inline const wchar_t * tr_tray_system(PpLang lang) {
     return L"System";
 }
 
+static inline const wchar_t * tr_tray_targets(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Окна и мониторы";
+    }
+    return L"Windows and monitors";
+}
+
 static inline const wchar_t * tr_tray_task_1(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Снять и редактировать";
@@ -10173,9 +10201,9 @@ static inline const wchar_t * tr_tray_task_1(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_10(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Снимок с прокруткой";
+        return L"Снимок с прокруткой вниз";
     }
-    return L"Scrolling capture";
+    return L"Scrolling capture down";
 }
 
 static inline const wchar_t * tr_tray_task_11(PpLang lang) {
@@ -10187,16 +10215,16 @@ static inline const wchar_t * tr_tray_task_11(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_12(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Запись GIF";
+        return L"Записать экран в GIF";
     }
-    return L"Record GIF";
+    return L"Record screen as GIF";
 }
 
 static inline const wchar_t * tr_tray_task_13(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Быстрое меню";
+        return L"Снять и выбрать действия";
     }
-    return L"Quick task menu";
+    return L"Capture and choose actions";
 }
 
 static inline const wchar_t * tr_tray_task_14(PpLang lang) {
@@ -10257,9 +10285,9 @@ static inline const wchar_t * tr_tray_task_20(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_21(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Изменить из буфера";
+        return L"Редактировать из буфера";
     }
-    return L"Edit clipboard";
+    return L"Edit clipboard image";
 }
 
 static inline const wchar_t * tr_tray_task_24(PpLang lang) {
@@ -10271,9 +10299,9 @@ static inline const wchar_t * tr_tray_task_24(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_25(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Закрепить изображение";
+        return L"Закрепить из файла";
     }
-    return L"Pin image file";
+    return L"Pin image from file";
 }
 
 static inline const wchar_t * tr_tray_task_26(PpLang lang) {
@@ -10313,9 +10341,9 @@ static inline const wchar_t * tr_tray_task_3(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_30(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Размер и формат";
+        return L"Изменить размер и формат";
     }
-    return L"Resize and convert";
+    return L"Resize and convert images";
 }
 
 static inline const wchar_t * tr_tray_task_31(PpLang lang) {
@@ -10341,9 +10369,9 @@ static inline const wchar_t * tr_tray_task_33(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_34(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Оформить изображение";
+        return L"Фон изображения";
     }
-    return L"Beautify image";
+    return L"Image background";
 }
 
 static inline const wchar_t * tr_tray_task_35(PpLang lang) {
@@ -10376,9 +10404,9 @@ static inline const wchar_t * tr_tray_task_38(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_39(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Создать GIF";
+        return L"Создать GIF из изображений";
     }
-    return L"Make animated GIF";
+    return L"Create GIF from images";
 }
 
 static inline const wchar_t * tr_tray_task_4(PpLang lang) {
@@ -10411,9 +10439,9 @@ static inline const wchar_t * tr_tray_task_42(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_43(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Выбрать цвет";
+        return L"Контраст цветов";
     }
-    return L"Color picker";
+    return L"Color contrast";
 }
 
 static inline const wchar_t * tr_tray_task_44(PpLang lang) {
@@ -10432,9 +10460,9 @@ static inline const wchar_t * tr_tray_task_45(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_46(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Индексировать папку";
+        return L"Список файлов в папке";
     }
-    return L"Index folder";
+    return L"List files in folder";
 }
 
 static inline const wchar_t * tr_tray_task_47(PpLang lang) {
@@ -10532,7 +10560,7 @@ static inline const wchar_t * tr_tray_task_59(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Распознать текст из файла";
     }
-    return L"Read text from file";
+    return L"Recognize text in file";
 }
 
 static inline const wchar_t * tr_tray_task_6(PpLang lang) {
@@ -10581,7 +10609,7 @@ static inline const wchar_t * tr_tray_task_65(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Снимок с прокруткой вверх";
     }
-    return L"Scrolling capture upwards";
+    return L"Scrolling capture up";
 }
 
 static inline const wchar_t * tr_tray_task_66(PpLang lang) {
@@ -10628,16 +10656,16 @@ static inline const wchar_t * tr_tray_task_70(PpLang lang) {
 
 static inline const wchar_t * tr_tray_task_71(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Пресет эффектов";
+        return L"Пакетные эффекты";
     }
-    return L"Image effects preset";
+    return L"Batch effects";
 }
 
 static inline const wchar_t * tr_tray_task_72(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Удалить метаданные";
+        return L"Копии без метаданных";
     }
-    return L"Remove image metadata";
+    return L"Copy without metadata";
 }
 
 static inline const wchar_t * tr_tray_task_73(PpLang lang) {
@@ -10651,14 +10679,14 @@ static inline const wchar_t * tr_tray_task_74(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Распознать текст с экрана";
     }
-    return L"Recognize desktop text";
+    return L"Recognize text on desktop";
 }
 
 static inline const wchar_t * tr_tray_task_75(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Распознать текст из буфера";
     }
-    return L"Recognize clipboard text";
+    return L"Recognize text in clipboard";
 }
 
 static inline const wchar_t * tr_tray_task_8(PpLang lang) {
@@ -11102,6 +11130,13 @@ finish:
     return written;
 }
 
+static inline const wchar_t * tr_util_batch_copy_notice(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Picarina заново кодирует изображения в выбранном формате. У анимации сохраняется только первый кадр. Оригиналы остаются без изменений.";
+    }
+    return L"Picarina re-encodes each image in the selected format. Only the first frame of an animation is saved. Originals stay unchanged.";
+}
+
 static inline const wchar_t * tr_util_batch_effect(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Эффект";
@@ -11224,9 +11259,9 @@ static inline const wchar_t * tr_util_batch_title_icons(PpLang lang) {
 
 static inline const wchar_t * tr_util_batch_title_remove_meta(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Удаление метаданных";
+        return L"Копии без метаданных";
     }
-    return L"Remove metadata";
+    return L"Copy without metadata";
 }
 
 static inline const wchar_t * tr_util_batch_title_resize(PpLang lang) {
@@ -11810,9 +11845,9 @@ static inline const wchar_t * tr_util_palette_foreground(PpLang lang) {
 
 static inline const wchar_t * tr_util_palette_title(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Выбор цвета";
+        return L"Контраст цветов";
     }
-    return L"Color picker";
+    return L"Color contrast";
 }
 
 static inline const wchar_t * tr_util_qr_create_title(PpLang lang) {

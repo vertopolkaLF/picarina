@@ -121,6 +121,7 @@ pub struct CaptureOptions {
     // persisted at any time without including a partially typed value.
     editing: Option<u64> = .None
     pending_write: bool = false
+    removed_tasks: Vec<u32> = []
     browse: Option<u64> = .None
     example: str = ""
     refresh_example: bool = false
@@ -159,12 +160,26 @@ fn capture_value(c: view CaptureOptions, key: str) -> str {
     capture_lookup(c.data.values, key)
 }
 
+// Older profiles could enable both switches. Match the worker, which always
+// preferred Save As, without writing anything just because settings opened.
+fn normalize_capture_save_modes(mut data: CaptureData) {
+    for i in 0u64..data.flows.len() {
+        if capture_lookup(data.flows[i].values, "SaveAs") == "true" {
+            capture_put(mut data.flows[i].values, "Save", "false")
+        }
+    }
+}
+
 fn capture_set(mut c: CaptureOptions, index: u64, value: str) {
     let key = c.fields[index].key.clone()
     if value == capture_value(c, key) { return }
     c.pending_write = true
     if c.page == 1u64 || c.page == 2u64 {
         let i = if c.page == 1u64 { 0u64 } else { c.profile }
+        if value == "true" {
+            if key == "Save" { capture_put(mut c.data.flows[i].values, "SaveAs", "false") }
+            if key == "SaveAs" { capture_put(mut c.data.flows[i].values, "Save", "false") }
+        }
         capture_put(mut c.data.flows[i].values, key, value)
     } else {
         capture_put(mut c.data.values, key, value)
@@ -429,10 +444,12 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction, lang: UiLang = .
             capture_page(mut c, 2u64)
         }
         .Remove => {
-            if c.profile < 4u64 { return false }
+            if c.profile < 4u64 || c.profile >= c.data.flows.len() { return false }
+            let task = 1000u32 + c.data.flows[c.profile].id.to_u32()
             let last = c.data.flows.len() - 1u64
             for i in c.profile..last { c.data.flows.swap(i, i + 1u64) }
             try { let _ = c.data.flows.pop()? } catch { NotFound => return false }
+            c.removed_tasks.push(task)
             c.pending_write = true
             c.profile = std.num.min(c.profile, last - 1u64)
             capture_page(mut c, 2u64)
@@ -455,6 +472,36 @@ fn capture_action(mut c: CaptureOptions, action: CaptureAction, lang: UiLang = .
         }
     }
     true
+}
+
+// Capture.json and the main config are saved separately. Keep the bindings
+// intact if the capture preferences could not be committed.
+fn finish_capture_removals(mut state: AppState, committed: bool) {
+    if state.capture_options.removed_tasks.is_empty() { return }
+    let removed = std.mem.replace(mut state.capture_options.removed_tasks, [])
+    if !committed { return }
+    let bindings = std.mem.replace(mut state.config.hotkeys, [])
+    for binding in move bindings {
+        if binding.action is .Studio { task } && removed.contains(task) {
+            state.pending_hotkey_sync = true
+            state.pending_config_save = true
+        } else { state.config.hotkeys.push(binding) }
+    }
+    for click in tray_clicks() {
+        if tray_action(state.config.tray_actions, click) is .StudioTask { task } && removed.contains(task) {
+            set_tray_action(mut state.config.tray_actions, click, tray_action(TrayActions {}, click))
+            state.pending_config_save = true
+        }
+    }
+    for task in removed {
+        let key = "task:$task"
+        if !state.config.tray_pins.contains(key) { continue }
+        let pins = std.mem.replace(mut state.config.tray_pins, [])
+        for pin in move pins {
+            if pin != key { state.config.tray_pins.push(move pin) }
+        }
+        state.pending_config_save = true
+    }
 }
 
 fn update_capture_options(mut state: AppState, action: CaptureAction, mut cmds: ui.Cmds<Msg>) {

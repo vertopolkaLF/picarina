@@ -218,9 +218,13 @@
     "en": "Create Windows icons",
     "ru": "Создание значков Windows"
   },
+  "util.batch.copy_notice": {
+    "en": "Picarina re-encodes each image in the selected format. Only the first frame of an animation is saved. Originals stay unchanged.",
+    "ru": "Picarina заново кодирует изображения в выбранном формате. У анимации сохраняется только первый кадр. Оригиналы остаются без изменений."
+  },
   "util.batch.title_remove_meta": {
-    "en": "Remove metadata",
-    "ru": "Удаление метаданных"
+    "en": "Copy without metadata",
+    "ru": "Копии без метаданных"
   },
   "util.batch.title_resize": {
     "en": "Resize and convert",
@@ -544,8 +548,8 @@
     "ru": "Передний план"
   },
   "util.palette.title": {
-    "en": "Color picker",
-    "ru": "Выбор цвета"
+    "en": "Color contrast",
+    "ru": "Контраст цветов"
   },
   "util.qr.create_title": {
     "en": "Create QR code",

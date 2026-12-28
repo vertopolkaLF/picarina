@@ -360,7 +360,8 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                 state.dialogs[i].reply = 30u32
             }
         }
-        if state.dialogs[i].form.editor && state.dialogs[i].reply == 0u32 && r.is_open(wid) {
+        // Upload the initial canvas before a viewport reply can open a tool dialog.
+        if state.dialogs[i].form.editor && !state.dialogs[i].refresh_preview && state.dialogs[i].reply == 0u32 && r.is_open(wid) {
             if r.find_slot(wid) is .Some(ix) {
                 if r.take_slot(ix) is .Some(slot) {
                     sync_input_cursor(mut slot)
@@ -392,7 +393,7 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
         }
         if state.dialogs[i].reply == 0u32 {
             if r.is_open(wid) {
-                if state.dialogs[i].form.panel == 0u32 && (state.dialogs[i].handle == 0u64 || state.dialogs[i].scale != state.config.ui_scale_milli) {
+                if state.dialogs[i].form.panel == 0u32 && !state.dialogs[i].hidden && (state.dialogs[i].handle == 0u64 || state.dialogs[i].scale != state.config.ui_scale_milli) {
                     let title = std.bytes.of_str(studio_window_title(state.dialogs[i]))
                     state.dialogs[i].handle = Win32Sys.tool_window(title.view_of(), state.config.ui_scale_milli, if state.dialogs[i].form.allow_drop { 1i32 } else { 0i32 }, state.dialogs[i].form.owner)
                     state.dialogs[i].scale = state.config.ui_scale_milli
@@ -599,6 +600,10 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
     }
     if !f.enabled {
         let disabled = if f.kind == "input" { "${f.label}  ${f.value}" } else { f.label.clone() }
+        if f.kind == "choice" {
+            let selected = try { std.num.parse_u64(f.value)? } catch { _ => f.choices.len() }
+            if selected < f.choices.len() { disabled = "${f.label}  ${f.choices[selected]}" }
+        }
         v.text_box("disabled_$index", disabled, .Fill, .Hug, v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_MUTED)), font: font_body() }))
         return
     }
