@@ -363,6 +363,15 @@ fn capture_pick(mut c: CaptureOptions, item: u64) -> bool {
     false
 }
 
+fn capture_audio_mode(mask: u32) -> str {
+    match mask {
+        1u32 => "system"
+        2u32 => "mic"
+        3u32 => "both"
+        _ => "none"
+    }
+}
+
 fn capture_pick_field(mut c: CaptureOptions, index: u64, item: u64, raw: str) {
     let key = c.fields[index].key.clone()
     if key == "Pattern" {
@@ -378,8 +387,7 @@ fn capture_pick_field(mut c: CaptureOptions, index: u64, item: u64, raw: str) {
         let values: Vec<str> = ["native", "1080p", "4k"]
         capture_set(mut c, index, values[item].clone())
     } else if key == "AudioMode" {
-        let values: Vec<str> = ["none", "system", "mic", "both"]
-        capture_set(mut c, index, values[item].clone())
+        capture_set(mut c, index, capture_audio_mode(item.to_u32()))
     } else if key == "OcrScale" {
         capture_set(mut c, index, "$item")
     } else if item == 0u64 && (key == "Recipe" || key == "OcrLanguage" || key == "Audio" || (key == "Format" && c.page == 2u64)) {

@@ -28,16 +28,48 @@ fn render_gap(lang: UiLang, path: str) -> u8 needs { std.sys.Fs, ui.WindowHost, 
     let shell = ui.app.Shell.new<WinId, Msg>()
     floating_tool_spec(mut shell, st.dialogs[0])
     let scene = ui.Scene.open<Msg>(shell.items[0].spec.capacity, p.w, p.h)
-    scene.prefer(.Instant)
+    upload_studio_icons(mut win, mut st.dialogs[0])
+    scene.input_with(mut st, .Tick { now_ns: 1000000u64 }, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
     let frame = scene.step_host_with(st, mut win) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
     let _ = win.present_offscreen(mut scene, frame, false)
     let n = 448u64 * 60u64 * 4u64
     let pixels = alloc_zero_bytes(n)
     let got = win.read_pixels(mut pixels.items.slice_mut(0u64, n))
-    scene.close()
-    win.close()
     if got != n { return 5u8 }
     try { std.sys.Fs.write(path, pixels)? } catch { _ => return 6u8 }
+    // Sample one switch with the same icon atlas and renderer as the live bar.
+    st.dialogs[0].form.overlay.audio = 2u32
+    st.dialogs[0].form.overlay.paused = true
+    scene.invalidate()
+    for ms in [0u64, 105u64] {
+        scene.input_with(mut st, .Tick { now_ns: (2u64 + ms) * 1000000u64 }, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move c =>
+            update_app(mut s, move m, mut c)
+            c
+        }
+        let next_frame = scene.step_host_with(st, mut win) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+        if win.present_offscreen(mut scene, next_frame, false) == 0u64 { return 9u8 }
+    }
+    if win.read_pixels(mut pixels.items.slice_mut(0u64, n)) != n { return 5u8 }
+    // At the crossover both changing icons have a white core with a cyan
+    // halo. The untouched speaker must stay dark.
+    for key in ["mic", "system", "pause"] {
+        let .Some(btn) = scene.rect_of(ui.key("bar").child(key)) else { return 10u8 }
+        let x = ((btn.x + btn.w * 0.5) * 1.25).to_u64()
+        let y = ((btn.y + btn.h * 0.5) * 1.25).to_u64()
+        let i = (y * 448u64 + x) * 4u64
+        if key == "system" {
+            if pixels[i + 1u64] > 190u8 { return 11u8 }
+        } else {
+            if pixels[i] < 240u8 || pixels[i + 1u64] < 240u8 || pixels[i + 2u64] < 240u8 { return 12u8 }
+            let halo = i + 6u64 * 4u64
+            if pixels[halo] <= pixels[halo + 2u64] || pixels[halo + 1u64] < 120u8 { return 13u8 }
+        }
+    }
+    scene.close()
+    win.close()
     0u8
 }
 

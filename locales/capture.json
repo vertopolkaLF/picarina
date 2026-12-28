@@ -319,6 +319,14 @@
     "en": "Countdown",
     "ru": "Обратный отсчёт"
   },
+  "capture.field.confirm_recording": {
+    "en": "Confirm before recording",
+    "ru": "Подтверждать начало записи"
+  },
+  "capture.note.confirm_recording": {
+    "en": "Click Start or press the same shortcut again.",
+    "ru": "Нажмите «Старт» или те же клавиши ещё раз."
+  },
   "capture.field.record_the_pointer": {
     "en": "Record the pointer",
     "ru": "Записывать курсор"

@@ -49,14 +49,14 @@ static bool shot_write(const void *data, DWORD size) {
 enum { SHOT_NORMAL, SHOT_EDIT, SHOT_PIN, SHOT_OCR, SHOT_QR, SHOT_COLOR, SHOT_QUICK, SHOT_SAVE, SHOT_TEXT_COLOR, SHOT_ANNOTATE };
 
 // Keep the task separate from the temporary keyboard override. Mode zero
-// still enables the selector's full set of shortcuts for Quick, Save and Ruler.
+// still enables the selector's full set of shortcuts for Quick and Save.
 struct ShotTool { unsigned task; int mode; const wchar_t *command; };
 
 static const ShotTool *shot_tool(unsigned task) {
     static const ShotTool tools[] = {
         {1, 5, L"capture-edit"}, {13, 0, L"quick"}, {14, 0, L"capture-save"},
         {15, 8, L"capture-pin"}, {16, 6, L"ocr"}, {17, 7, L"qr"},
-        {18, 1, L"color"}, {19, 0, L"ruler"}, {60, 0, L"area"}
+        {18, 1, L"color"}, {60, 0, L"area"}
     };
     for (size_t i = 0; i < ARRAYSIZE(tools); ++i)
         if (tools[i].task == task) return &tools[i];

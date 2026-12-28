@@ -57,13 +57,16 @@ test "additional capture tasks round-trip through settings and use screenshot ho
 }
 
 test "retired tool shortcuts are removed without reassigning other commands" {
-    let cfg = default_config()
-    cfg.hotkeys[0].action = .Studio { task: 22u32 }
-    cfg.tray_actions.middle = .StudioTask { task: 23u32 }
-    cfg.tray_pins = ["task:22", "task:23", "task:24"]
-    let saved = import_config_json(export_config_json(cfg))?
-    assert saved.hotkeys.is_empty() && saved.tray_actions.middle == .Disabled
-    assert saved.tray_pins.len() == 1u64 && saved.tray_pins[0] == "task:24"
+    for task in [19u32, 22u32, 23u32] {
+        let cfg = default_config()
+        cfg.hotkeys[0].action = .Studio { task }
+        cfg.tray_actions.middle = .StudioTask { task }
+        cfg.tray_pins = ["task:18", "task:$task", "task:20", "task:24"]
+        let saved = import_config_json(export_config_json(cfg))?
+        assert saved.hotkeys.is_empty() && saved.tray_actions.middle == .Disabled
+        assert saved.tray_pins.len() == 3u64 && saved.tray_pins[0] == "task:18"
+        assert saved.tray_pins[1] == "task:20" && saved.tray_pins[2] == "task:24"
+    }
 }
 
 test "custom workflow shortcuts keep their stable number" {

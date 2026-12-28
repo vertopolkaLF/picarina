@@ -14,6 +14,7 @@
   "Fps": 30,
   "GifFps": 12,
   "PreRoll": 3,
+  "ConfirmRecording": false,
   "ScrollDelay": 450,
   "ScrollStep": 3,
   "ScrollLimit": 30000,

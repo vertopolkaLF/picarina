@@ -23,6 +23,21 @@ fn load_capture_options(mut c: CaptureOptions) needs { Win32Sys } {
     capture_page(mut c, page)
 }
 
+fn remember_recording_audio(mut state: AppState, choice: i32) needs { Win32Sys } {
+    if choice < 0i32 || choice > 3i32 { return }
+    let mode = capture_audio_mode(choice.to_u32())
+    let bytes = std.bytes.of_str(mode)
+    let rc = Win32Sys.capture_config(2i32, bytes.view_of())
+    if rc < 0i64 {
+        push_toast(mut state, capture_label(state.lang, capture_result(rc)), true)
+        return
+    }
+    // An already open settings form must not restore the old mode on its next save.
+    if state.capture_options.ready {
+        capture_put(mut state.capture_options.data.values, "AudioMode", mode)
+    }
+}
+
 fn flush_capture_changes(mut state: AppState) -> bool needs { Win32Sys } {
     let changed = false
     if state.capture_options.pending_write {

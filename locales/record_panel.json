@@ -1,4 +1,16 @@
 {
+  "record_panel.ready": {
+    "en": "Ready",
+    "ru": "Готово к записи"
+  },
+  "record_panel.start": {
+    "en": "Start",
+    "ru": "Старт"
+  },
+  "record_panel.cancel": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
   "record_panel.both_are_recorded_choose_audio_before_saving": {
     "en": "Both are recorded. Choose audio before saving.",
     "ru": "Пишутся оба источника. Выбор при сохранении."

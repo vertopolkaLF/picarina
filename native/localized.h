@@ -311,6 +311,13 @@ static inline const wchar_t * tr_capture_field_confirm_before_discarding_changes
     return L"Confirm before discarding changes";
 }
 
+static inline const wchar_t * tr_capture_field_confirm_recording(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Подтверждать начало записи";
+    }
+    return L"Confirm before recording";
+}
+
 static inline const wchar_t * tr_capture_field_copy_colors_as(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Формат цвета";
@@ -998,6 +1005,13 @@ static inline const wchar_t * tr_capture_note_audio(PpLang lang) {
         return L"Системный звук включает все приложения на основном устройстве. Для HEVC нужен совместимый кодировщик.";
     }
     return L"System audio includes all apps on the default playback device. HEVC requires a compatible encoder.";
+}
+
+static inline const wchar_t * tr_capture_note_confirm_recording(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Нажмите «Старт» или те же клавиши ещё раз.";
+    }
+    return L"Click Start or press the same shortcut again.";
 }
 
 static inline const wchar_t * tr_capture_note_ffmpeg(PpLang lang) {
@@ -6847,6 +6861,13 @@ static inline const wchar_t * tr_record_panel_both_recording(PpLang lang) {
     return L"Both recording";
 }
 
+static inline const wchar_t * tr_record_panel_cancel(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Отмена";
+    }
+    return L"Cancel";
+}
+
 static inline const wchar_t * tr_record_panel_default_mix_for_export(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Звук при экспорте по умолчанию";
@@ -6952,6 +6973,13 @@ static inline const wchar_t * tr_record_panel_paused(PpLang lang) {
     return L"Paused";
 }
 
+static inline const wchar_t * tr_record_panel_ready(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Готово к записи";
+    }
+    return L"Ready";
+}
+
 static inline const wchar_t * tr_record_panel_record_mic_and_system_separately(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Раздельные дорожки звука";
@@ -6971,6 +6999,13 @@ static inline const wchar_t * tr_record_panel_saving(PpLang lang) {
         return L"Сохранение";
     }
     return L"Saving";
+}
+
+static inline const wchar_t * tr_record_panel_start(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Старт";
+    }
+    return L"Start";
 }
 
 static inline const wchar_t * tr_record_panel_system_lost(PpLang lang) {
@@ -10260,13 +10295,6 @@ static inline const wchar_t * tr_tray_task_18(PpLang lang) {
         return L"Пипетка экрана";
     }
     return L"Screen color picker";
-}
-
-static inline const wchar_t * tr_tray_task_19(PpLang lang) {
-    if (lang == PP_LANG_RU) {
-        return L"Экранная линейка";
-    }
-    return L"Screen ruler";
 }
 
 static inline const wchar_t * tr_tray_task_2(PpLang lang) {

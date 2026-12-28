@@ -113,6 +113,58 @@ pub fn mix_rgba(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     ui.Color.mix_srgb(a, b, t)
 }
 
+// The spring follows the actual control state. Its midpoint is about 105 ms
+// into a switch; a reversal retraces the same light and glyph sizes.
+fn icon_phase(mut v: ui.View<Msg>, key: str, active: bool) -> f32 {
+    let curve = ui.motion.Spring { duration: 0.40, bounce: 0.0 }
+    ui.clamp01(v.spring(key, if active { 1.0 } else { 0.0 }, ui.motion.Token { enter: curve, exit: curve }))
+}
+
+@derive(Copy)
+struct IconSwap {
+    next: ui.ImageId
+    phase: f32
+    tint: u32 = 0x60DFFFu32
+    light_button: bool = false
+}
+
+// Hold just the light at the crossover, so even a low frame rate can't
+// expose a texture change at full size.
+fn icon_swap_scale(phase: f32) -> f32 {
+    let x = ui.clamp01((std.f32.abs(2.0 * phase - 1.0) - 0.10) / 0.78)
+    x * x * (3.0 - 2.0 * x)
+}
+
+fn draw_icon_swap(mut v: ui.View<Msg>, first: ui.ImageId, swap: IconSwap, size: f32) {
+    let glyph = if swap.phase < 0.5 { first } else { swap.next }
+    let scale = icon_swap_scale(swap.phase)
+    let light = 1.0 - scale
+    let center = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }
+    v.stack("icon", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 } }) { mut v =>
+        if scale > 0.002 && glyph.raw != 0u32 {
+            let side = size * scale
+            v.row("glyph", center) { mut v =>
+                v.image_styled("mark", ui.Size { w: side, h: side }, glyph,
+                    v.style(ui.Style { opacity: ui.clamp01(scale * 2.6) }))
+            }
+        }
+        if light > 0.002 {
+            let peak = light * light
+            v.canvas_static("flare", ui.Size { w: 16.0, h: 16.0 }) { mut c =>
+                paint_double_radial_glow(mut c, 8.0, 8.0, 13.0, 13.0, swap.tint, 0.40 * light, 0.76 * light)
+                paint_radial_fan(mut c, 8.0, 8.0, 11.0 * peak, 1.1, 0xFFFFFFu32, 0.85 * peak, 2u64)
+                paint_radial_fan(mut c, 8.0, 8.0, 4.6, 4.6, 0xFFFFFFu32, 0.94 * peak, 1u64)
+            }
+            v.row("core", center) { mut v =>
+                let dot = 3.6 * light
+                v.rect("point", ui.Box { w: .Fixed { pt: dot }, h: .Fixed { pt: dot },
+                    style: v.style(ui.Style { bg: .Some(c_rgb(0xFFFFFFu32, light)), corners: .Capsule }) })
+            }
+        }
+    }
+    v.decorative()
+}
+
 /// Smoothly crossfades between two pre-tinted icon textures (`tex_a` at `t=0`, `tex_b` at `t=1`).
 /// Emits an empty fixed box in headless tests where GPU textures have `raw == 0`.
 pub fn draw_icon_crossfade(

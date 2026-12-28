@@ -5,6 +5,58 @@ test "recording toolbar fits the selected monitor, keeps buttons aligned and rou
     check_record_toolbar(.Ru)
 }
 
+priv fn record_tick(mut scene: ui.Scene<Msg>, mut st: AppState, ms: u64) {
+    scene.input_with(mut st, .Tick { now_ns: ms * 1000000u64 }, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move c =>
+        update_app(mut s, move m, mut c)
+        c
+    }
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+}
+
+test "record icons turn into light without moving their hit targets" {
+    let st = AppState.new(default_config())
+    open_studio_dialog(mut st, "record", StudioForm {
+        kind: "dialog", title: "Record", body: "", width: 480u32, height: 280u32, fields: [], buttons: []
+        panel: 2u32, rw: 1280i32, rh: 720i32
+        overlay: PanelOptions { recording: true, has_audio: true, can_pause: true, label: "00:00:07" }
+    })
+    let scene = ui.Scene.open<Msg>(2048u64, 358.0, 48.0)
+    let bar = ui.key("bar")
+    let mic = bar.child("mic")
+    let icon = mic.child("lbl_row").child("icon")
+    let core = icon.child("core").child("point")
+    record_tick(mut scene, mut st, 1u64)
+    let .Some(hit) = scene.rect_of(mic) else { assert false; return }
+    assert scene.rect_of(core) is .None
+    st.dialogs[0].form.overlay.audio = 2u32
+    st.dialogs[0].form.overlay.paused = true
+    scene.invalidate()
+    record_tick(mut scene, mut st, 2u64)
+    record_tick(mut scene, mut st, 108u64)
+    let .Some(dot) = scene.rect_of(core) else { assert false; return }
+    assert dot.w >= 3.4 && dot.w <= 3.7
+    assert std.f32.abs(dot.x + dot.w * 0.5 - hit.x - hit.w * 0.5) < 0.1
+    assert std.f32.abs(dot.y + dot.h * 0.5 - hit.y - hit.h * 0.5) < 0.1
+    assert scene.rect_of(bar.child("system").child("lbl_row").child("icon").child("flare")) is .None
+    assert scene.rect_of(bar.child("pause").child("lbl_row").child("icon").child("flare")) is .Some(_)
+    st.dialogs[0].form.overlay.audio = 0u32
+    scene.invalidate()
+    record_tick(mut scene, mut st, 109u64)
+    assert scene.rect_of(core) is .Some(_)
+    record_tick(mut scene, mut st, 780u64)
+    assert scene.rect_of(core) is .None
+    let .Some(rest) = scene.rect_of(mic) else { assert false; return }
+    assert rest.x == hit.x && rest.y == hit.y && rest.w == hit.w && rest.h == hit.h
+    scene.prefer(.Reduced)
+    st.dialogs[0].form.overlay.audio = 2u32
+    scene.invalidate()
+    record_tick(mut scene, mut st, 800u64)
+    record_tick(mut scene, mut st, 906u64)
+    assert scene.rect_of(core) is .None
+    scene.close()
+}
+
 fn check_record_toolbar(lang: UiLang) {
     let st = AppState.new(default_config())
     st.lang = lang
@@ -77,4 +129,48 @@ fn check_record_toolbar(lang: UiLang) {
     st.dialogs[0].form.rw = 1800i32
     init_floating_tool(mut st.dialogs[0], work)
     assert st.dialogs[0].panel.x + st.dialogs[0].panel.w <= 0.0 && st.dialogs[0].panel.y >= work.top
+}
+
+test "confirmation panel offers Start and Cancel before MP4 or GIF recording" {
+    for lang in [UiLang.En, UiLang.Ru] {
+        for audio in [true, false] {
+            let st = AppState.new(default_config())
+            st.lang = lang
+            open_studio_dialog(mut st, "confirm", StudioForm {
+                kind: "dialog", title: "Record", body: "", width: 480u32, height: 280u32, fields: [], buttons: []
+                panel: 2u32, rw: 1920i32, rh: 1080i32
+                overlay: PanelOptions { recording: true, has_audio: audio, awaiting_start: true, label: tr_record_panel_ready(lang) }
+            })
+            let p = st.dialogs[0].panel.clone()
+            let scene = ui.Scene.open<Msg>(2048u64, p.w, p.h)
+            let sh = ui.FakeShell {}
+            let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+            let bar = ui.key("bar")
+            assert scene.rect_of(bar.child("pause")) is .None && scene.rect_of(bar.child("finish")) is .None
+            assert scene.rect_of(bar.child("start").child("lbl_row").child("lbl")) is .Some(_)
+            let info = bar.child("handle").child("info")
+            let .Some(time) = scene.rect_of(info.child("time")) else { assert false; return }
+            let .Some(detail) = scene.rect_of(info.child("detail")) else { assert false; return }
+            assert detail.y == time.y + time.h
+            let edge = time.x + time.w
+            let controls: Vec<(str, u32)> = [("mic", 25u32), ("system", 26u32), ("start", 27u32), ("discard", 23u32)]
+            for c in controls {
+                let id = bar.child(c.0)
+                if !audio && c.1 != 27u32 && c.1 != 23u32 {
+                    assert scene.rect_of(id) is .None
+                    continue
+                }
+                let .Some(btn) = scene.rect_of(id) else { assert false; return }
+                assert btn.x >= edge && btn.x + btn.w <= p.w
+                edge = btn.x + btn.w
+                st.dialogs[0].reply = 0u32
+                scene.input_with(mut st, .Activate { id }, |s, mut v| draw_studio_dialog(s, 1u64, mut v)) { mut s, move m, move cmds =>
+                    update_app(mut s, move m, mut cmds)
+                    cmds
+                }
+                assert st.dialogs[0].reply == c.1
+            }
+            scene.close()
+        }
+    }
 }

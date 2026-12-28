@@ -330,6 +330,10 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
                 i += 1u64
                 continue
             }
+            if state.dialogs[i].form.panel == 2u32 && state.dialogs[i].form.overlay.has_audio {
+                let choice = state.dialogs[i].form.overlay.audio_choice
+                if choice >= 0i32 { remember_recording_audio(mut state, choice) }
+            }
             dirty = true
         }
         if state.dialogs[i].reply == 0u32 && !state.dialogs[i].deferred.is_empty() {

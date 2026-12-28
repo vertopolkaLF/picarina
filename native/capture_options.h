@@ -5,7 +5,7 @@
 // Use the in-process codec library's JSON support. No Studio window or IPC.
 int64_t pp_win_capture_config(int32_t save, const uint8_t *data, size_t len) {
     if (!InitOnceExecuteOnce(&codec_once, load_codecs, NULL, NULL) || !codec_capture_config) return -1;
-    if (save) return codec_capture_config(1, data, len);
+    if (save) return codec_capture_config(save, data, len);
     wchar_t folder[MAX_PATH + 16];
     if (FAILED(SHGetFolderPathW(NULL, CSIDL_MYPICTURES, NULL, SHGFP_TYPE_CURRENT, folder))) return -1;
     wcscat_s(folder, ARRAYSIZE(folder), L"\\Picarina");

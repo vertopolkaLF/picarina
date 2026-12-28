@@ -23,7 +23,7 @@ static const wchar_t *const studio_tasks[] = {
     L"ocr", // 16
     L"qr", // 17
     L"color", // 18
-    L"ruler", // 19
+    NULL, // 19 reserved
     L"editor", // 20
     L"clipboard", // 21
     NULL, // 22 reserved
@@ -257,6 +257,8 @@ int32_t pp_win_studio_cli(const uint8_t *key, size_t len, const uint8_t *path, s
         return ok;
     }
     if (path_len) return -1;
+    // An obsolete shortcut must not fall through to opening Settings.
+    if (!wcscmp(command, L"ruler")) return 0;
     if (!wcsncmp(command, L"workflow-", 9)) {
         unsigned task = studio_profile_task(studio_profile_id(command + 9, NULL));
         return task ? pp_win_studio(task) : 0;

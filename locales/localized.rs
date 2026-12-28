@@ -303,6 +303,13 @@ pub fn tr_capture_field_confirm_before_discarding_changes(lang: UiLang) -> &'sta
     return "Confirm before discarding changes";
 }
 
+pub fn tr_capture_field_confirm_recording(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Подтверждать начало записи";
+    }
+    return "Confirm before recording";
+}
+
 pub fn tr_capture_field_copy_colors_as(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Формат цвета";
@@ -980,6 +987,13 @@ pub fn tr_capture_note_audio(lang: UiLang) -> &'static str {
         return "Системный звук включает все приложения на основном устройстве. Для HEVC нужен совместимый кодировщик.";
     }
     return "System audio includes all apps on the default playback device. HEVC requires a compatible encoder.";
+}
+
+pub fn tr_capture_note_confirm_recording(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Нажмите «Старт» или те же клавиши ещё раз.";
+    }
+    return "Click Start or press the same shortcut again.";
 }
 
 pub fn tr_capture_note_ffmpeg(lang: UiLang) -> &'static str {
@@ -6469,6 +6483,13 @@ pub fn tr_record_panel_both_recording(lang: UiLang) -> &'static str {
     return "Both recording";
 }
 
+pub fn tr_record_panel_cancel(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Отмена";
+    }
+    return "Cancel";
+}
+
 pub fn tr_record_panel_default_mix_for_export(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Звук при экспорте по умолчанию";
@@ -6574,6 +6595,13 @@ pub fn tr_record_panel_paused(lang: UiLang) -> &'static str {
     return "Paused";
 }
 
+pub fn tr_record_panel_ready(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Готово к записи";
+    }
+    return "Ready";
+}
+
 pub fn tr_record_panel_record_mic_and_system_separately(lang: UiLang) -> &'static str {
     if lang == UiLang::Ru {
         return "Раздельные дорожки звука";
@@ -6593,6 +6621,13 @@ pub fn tr_record_panel_saving(lang: UiLang) -> &'static str {
         return "Сохранение";
     }
     return "Saving";
+}
+
+pub fn tr_record_panel_start(lang: UiLang) -> &'static str {
+    if lang == UiLang::Ru {
+        return "Старт";
+    }
+    return "Start";
 }
 
 pub fn tr_record_panel_system_lost(lang: UiLang) -> &'static str {
@@ -9762,13 +9797,6 @@ pub fn tr_tray_task_18(lang: UiLang) -> &'static str {
         return "Пипетка экрана";
     }
     return "Screen color picker";
-}
-
-pub fn tr_tray_task_19(lang: UiLang) -> &'static str {
-    if lang == UiLang::Ru {
-        return "Экранная линейка";
-    }
-    return "Screen ruler";
 }
 
 pub fn tr_tray_task_2(lang: UiLang) -> &'static str {

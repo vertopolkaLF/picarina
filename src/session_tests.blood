@@ -34,11 +34,11 @@ test "only shortcuts that open the interactive selector keep capture ready" {
     assert !has_capture_shortcut(cfg)
     cfg.hotkeys[0].action = .CaptureArea
     assert has_capture_shortcut(cfg)
-    for task in [1u32, 13u32, 14u32, 15u32, 16u32, 17u32, 18u32, 19u32, 60u32] {
+    for task in [1u32, 13u32, 14u32, 15u32, 16u32, 17u32, 18u32, 60u32] {
         cfg.hotkeys[0].action = .Studio { task }
         assert has_capture_shortcut(cfg)
     }
-    for task in [2u32, 11u32, 12u32, 20u32, 54u32, 61u32, 1045u32] {
+    for task in [2u32, 11u32, 12u32, 19u32, 20u32, 54u32, 61u32, 1045u32] {
         cfg.hotkeys[0].action = .Studio { task }
         assert !has_capture_shortcut(cfg)
     }

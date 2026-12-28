@@ -101,6 +101,7 @@ fn draw_capture_pages(state: view AppState, mut v: ui.View<Msg>) {
 
 fn capture_icon(f: view CaptureField) -> UiIcon {
     if f.key == "Adjust" { return .Edit }
+    if f.key == "ConfirmRecording" { return .Play }
     if f.key == "HideLens" { return .Search }
     if f.key == "Editor" { return .Edit }
     if f.key == "Audio" || f.key == "SeparateAudio" { return .Microphone }
@@ -177,6 +178,7 @@ fn draw_capture_field(state: view AppState, mut v: ui.View<Msg>, index: u64) {
     let width = std.num.min<f32>(400.0, settings_group_width(v.width()) * 0.55)
     let action = CaptureAction.Edit { index }
     let hint = if f.key == "SeparateAudio" { tr_record_panel_both_are_recorded_choose_audio_before_saving(state.lang) }
+        else if f.key == "ConfirmRecording" { tr_capture_note_confirm_recording(state.lang) }
         else if f.key == "AudioMode" && capture_value(c, "SeparateAudio") == "true" { tr_record_panel_default_mix_for_export(state.lang) }
         else if f.kind == .Number { capture_hint(state.lang, f, c.page) } else { "" }
     let button = if f.kind == .Pattern { tr_capture_other_tokens(state.lang) } else if f.kind == .Audio { tr_capture_other_find_inputs(state.lang) } else { tr_capture_other_browse(state.lang) }

@@ -205,7 +205,7 @@ fn dispatch(cmd: &str, prefs: &Value, fg: isize) -> Res<()> {
             .map_err(|e| e.to_string()),
         "capture-edit" | "quick" | "capture-save" | "capture-pin" | "window" | "windows"
         | "monitor" | "monitors" | "last" | "custom" | "delay" | "delay3" | "area" | "desktop"
-        | "annotate" | "ocr" | "qr" | "color" | "ruler" | "scroll" | "scroll-up" => {
+        | "annotate" | "ocr" | "qr" | "color" | "scroll" | "scroll-up" => {
             workflow(capture::get(cmd, fg, prefs)?, cmd, prefs, None)
         }
         _ if cmd.starts_with("workflow-") => {

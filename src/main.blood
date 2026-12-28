@@ -164,7 +164,7 @@ fn decode_dims_and_preview(src: view ImageSource, max_side: u32) -> ((u32, u32),
 
 fn is_capture_tool(task: u32) -> bool {
     match task {
-        1u32 | 13u32 | 14u32 | 15u32 | 16u32 | 17u32 | 18u32 | 19u32 | 60u32 => true
+        1u32 | 13u32 | 14u32 | 15u32 | 16u32 | 17u32 | 18u32 | 60u32 => true
         _ => false
     }
 }

@@ -86,6 +86,7 @@ fn capture_label(lang: UiLang, value: str) -> str {
         "Secondary" => tr_capture_field_secondary(lang)
         "Middle button" => tr_capture_field_middle_button(lang)
         "Countdown" => tr_capture_field_countdown(lang)
+        "Confirm before recording" => tr_capture_field_confirm_recording(lang)
         "Record the pointer" => tr_capture_field_record_the_pointer(lang)
         "Highlight clicks during recording" => tr_capture_field_highlight_clicks_during_recording(lang)
         "Capture source" => tr_capture_field_capture_source(lang)

@@ -38,7 +38,7 @@ def check_commands():
     dispatcher = (root / "codecs/src/tools.rs").read_text(encoding="utf-8")
     commands = re.findall(r'^\s*L"([^"]+)", // (\d+)', header, re.MULTILINE)
     ids = [int(number) for _, number in commands]
-    assert ids == [i for i in range(1, 76) if i not in (22, 23)]
+    assert ids == [i for i in range(1, 76) if i not in (19, 22, 23)]
     for key, number in commands:
         entry = tray[f"tray.task_{number}"]
         assert entry["en"].strip() and entry["ru"].strip(), key

@@ -703,6 +703,7 @@ priv fn draw_neon_pill_core(
     shortcut: str = "",
     icon: Option<ui.ImageId> = .None,
     hot_icon: ui.ImageId = ui.ImageId.none(),
+    swap: Option<IconSwap> = .None,
 ) {
     let gap = if !shortcut.is_empty() { 7.0 } else { 5.0 }
     let icon_w = if icon is .Some(_) { 16.0 + (if label.is_empty() { 0.0 } else { gap }) } else { 0.0 }
@@ -713,7 +714,18 @@ priv fn draw_neon_pill_core(
     let outer_h = metrics.h + 2.0
     v.stack(key, ui.Box { w: .Fixed { pt: outer_w }, h: .Fixed { pt: outer_h } }) { mut v =>
         let (h, p, fill) = neon_interaction(mut v, fx, move msg)
-        draw_pill_surface(mut v, base_pal, pill_w, metrics.h, h, p, fill, true)
+        let accent = if swap is .Some(change) && change.light_button { change.phase } else { 0.0 }
+        if accent >= 0.998 {
+            draw_pill_surface(mut v, pal_btn_primary(), pill_w, metrics.h, h, p, fill, true)
+        } else {
+            draw_pill_surface(mut v, base_pal, pill_w, metrics.h, h, p, fill, true)
+            if accent > 0.002 {
+                v.stack("accent", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: accent }) }) { mut v =>
+                    draw_pill_surface(mut v, pal_btn_primary(), pill_w, metrics.h, h, p, fill, true)
+                }
+                v.decorative()
+            }
+        }
         let txt_col = eval_palette_color(base_pal.txt_idle, base_pal.txt_hov, base_pal.txt_prs, h, p)
         let lbl_st = v.style(ui.Style {
             color: .Some(txt_col)
@@ -724,7 +736,9 @@ priv fn draw_neon_pill_core(
         v.row("lbl_row", ui.Box { w: .Fill, h: .Fill, gap, align: .Center, justify: .Center }) { mut v =>
             if icon is .Some(tex) {
                 let size = if label.is_empty() { lerpf(16.0, 14.4, p) } else { 16.0 }
-                if hot_icon.raw != 0u32 {
+                if swap is .Some(change) {
+                    draw_icon_swap(mut v, tex, change, size)
+                } else if hot_icon.raw != 0u32 {
                     draw_icon_crossfade(mut v, "icon", tex, hot_icon, std.num.max<f32>(h, fill), size, size)
                 } else {
                     draw_icon_tex(mut v, "icon", tex, size, size)
@@ -851,7 +865,8 @@ pub enum IconButtonTone {
 
 /// The diameter is the visible surface. Keep the same one-point inset as text buttons.
 pub fn draw_icon_btn(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: ui.ImageId,
-    tone: IconButtonTone, move action: Msg, diameter: f32 = 26.0, label: str = "", hot_icon: ui.ImageId = ui.ImageId.none()) {
+    tone: IconButtonTone, move action: Msg, diameter: f32 = 26.0, label: str = "", hot_icon: ui.ImageId = ui.ImageId.none(),
+    swap: Option<IconSwap> = .None) {
     let palette = match tone {
         .Neutral => pal_btn_secondary()
         .Primary => pal_btn_primary()
@@ -861,7 +876,7 @@ pub fn draw_icon_btn(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, icon: u
         h: diameter, pad_x: if label.is_empty() { 0.0 } else { 11.0 }, min_w: diameter
         font: font_button()
     }
-    draw_neon_pill_core(mut v, fx, key, label, metrics, palette, move action, "", .Some(icon), hot_icon)
+    draw_neon_pill_core(mut v, fx, key, label, metrics, palette, move action, "", .Some(icon), hot_icon, swap)
 }
 
 fn draw_settings_icon_btn(mut v: ui.View<Msg>, state: view AppState, key: str, glyph: UiIcon, tone: IconButtonTone, move action: Msg) {

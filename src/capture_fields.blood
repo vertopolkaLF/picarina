@@ -165,6 +165,7 @@ fn capture_fields(page: u64) -> Vec<CaptureField> {
         }
         _ => {
             fields.push(capture_field("Recording", "PreRoll", "Countdown", .Number, 0i32, 30i32))
+            fields.push(capture_field("Recording", "ConfirmRecording", "Confirm before recording", .Switch))
             fields.push(capture_field("Recording", "CaptureMouse", "Record the pointer", .Switch))
             fields.push(capture_field("Recording", "HighlightWhileRecording", "Highlight clicks during recording", .Switch))
             fields.push(capture_field("MP4", "RecordingSource", "Capture source", .Choice))

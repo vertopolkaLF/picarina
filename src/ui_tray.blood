@@ -350,7 +350,7 @@ fn localized_tray_pages(mode: TrayMenuMode, raw_studio: str, update_available: b
     tray_section(mut pages[cap].items, cfg, lang, "Capture", [1u32, 14u32, 58u32])
     tray_section(mut pages[cap].items, cfg, lang, "Capture", [8u32, 9u32, 10u32, 65u32])
     tray_section(mut pages[cap].items, cfg, lang, "Capture", [11u32, 12u32])
-    tray_section(mut pages[cap].items, cfg, lang, "Capture", [18u32, 19u32])
+    tray_section(mut pages[cap].items, cfg, lang, "Capture", [18u32])
     let settings = if mode == .StudioPicker { TrayItemAction.StudioTask { task: 54u32 } } else { TrayItemAction.CaptureSettings }
     let capture_settings = tray_shortcut(cfg, tr_tray_capture_settings(lang), .Sliders, settings)
     capture_settings.separator_before = true
@@ -1618,7 +1618,8 @@ test "tray submenu shortcuts dispatch the original commands" {
         (4u64, 0u64, .CaptureDesktop),
         (4u64, 4u64, .RunStudioTask { task: 1u32, foreground: 42u64 }),
         (4u64, 11u64, .RunStudioTask { task: 12u32, foreground: 42u64 }),
-        (4u64, 14u64, .CaptureSettings),
+        (4u64, 12u64, .RunStudioTask { task: 18u32, foreground: 42u64 }),
+        (4u64, 13u64, .CaptureSettings),
         (6u64, 0u64, .RunStudioTask { task: 74u32, foreground: 42u64 }),
         (8u64, 5u64, .CheckUpdates),
     ]
@@ -1676,7 +1677,7 @@ test "tray, click and shortcut pickers expose each public task exactly once" {
         }
         for task in 1u32..76u32 {
             let visible = match task {
-                21u32 | 22u32 | 23u32 | 33u32 | 34u32 | 36u32 | 41u32 | 60u32 | 61u32 |
+                19u32 | 21u32 | 22u32 | 23u32 | 33u32 | 34u32 | 36u32 | 41u32 | 60u32 | 61u32 |
                 62u32 | 66u32 | 67u32 | 68u32 | 70u32 => false
                 _ => true
             }

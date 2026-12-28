@@ -131,7 +131,8 @@ pub(super) fn record(
     tracks: Option<&fs::File>,
 ) -> Res<()> {
     let lang = state.lang;
-    let (audio, mut flags) = modes(prefs, lang)?;
+    let (_, mut flags) = modes(prefs, lang)?;
+    let audio = state.sources();
     // A manually enabled desktop overlay is already visible to GDI, but not WGC.
     if target.window == 0
         && flags & 64 != 0

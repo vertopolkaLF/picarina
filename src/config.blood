@@ -93,7 +93,7 @@ fn default_tray_pins() -> Vec<str> {
 fn copy_tray_pins(pins: [str]) -> Vec<str> {
     let result: Vec<str> = []
     for key in pins {
-        if key == "task:22" || key == "task:23" { continue }
+        if key == "task:19" || key == "task:22" || key == "task:23" { continue }
         if !key.is_empty() && !result.contains(key) { result.push(key.clone()) }
     }
     result

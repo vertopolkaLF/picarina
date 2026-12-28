@@ -230,6 +230,7 @@ pub(in crate::tools) struct SessionState {
     audio: AtomicU32,
     failed: AtomicU32,
     started: AtomicBool,
+    awaiting_start: AtomicBool,
     countdown: AtomicBool,
     separate: bool,
     has_audio: bool,
@@ -250,6 +251,7 @@ impl SessionState {
             audio: AtomicU32::new(0),
             failed: AtomicU32::new(0),
             started: AtomicBool::new(false),
+            awaiting_start: AtomicBool::new(false),
             countdown: AtomicBool::new(false),
             separate: false,
             has_audio: false,
@@ -278,19 +280,40 @@ impl SessionState {
         self.countdown.load(Ordering::SeqCst)
     }
 
-    fn toggle_audio(&self, code: u32) {
+    fn toggle_audio(&self, code: u32) -> Option<u32> {
         if !self.has_audio || self.is_stopped() {
-            return;
+            return None;
         }
         let bit = match code {
             25 => 2, // microphone
             26 => 1, // system
-            _ => return,
+            _ => return None,
         };
         if !self.separate {
             self.failed.fetch_and(!bit, Ordering::SeqCst);
         }
-        self.audio.fetch_xor(bit, Ordering::SeqCst);
+        Some(self.audio.fetch_xor(bit, Ordering::SeqCst) ^ bit)
+    }
+
+    // Keep the worker unstarted until confirmation. A distinct button code
+    // makes a queued second Start harmless once the countdown has begun.
+    fn panel_action(&self, code: u32, shortcut: bool) -> Option<u32> {
+        if matches!(code, 23 | 24) {
+            self.cancelled.store(true, Ordering::SeqCst);
+            self.finish();
+            return None;
+        }
+        let choice = self.toggle_audio(code);
+        if self.awaiting_start.load(Ordering::SeqCst) {
+            if code == 27 || shortcut {
+                self.awaiting_start.store(false, Ordering::SeqCst);
+            }
+        } else if code == 22 || shortcut {
+            self.finish();
+        } else if code == 21 && !self.is_stopped() {
+            self.paused.fetch_xor(true, Ordering::SeqCst);
+        }
+        choice
     }
 
     fn sources(&self) -> u32 {
@@ -302,6 +325,7 @@ impl SessionState {
     }
 
     fn finish(&self) {
+        self.awaiting_start.store(false, Ordering::SeqCst);
         self.countdown.store(false, Ordering::SeqCst);
         self.stopped.store(true, Ordering::SeqCst);
         self.paused.store(false, Ordering::SeqCst);
@@ -349,11 +373,16 @@ pub(super) fn session_bar_model(
     recording: bool,
     finished: bool,
 ) -> Value {
-    let label = state.label.lock().unwrap().clone();
+    let awaiting = state.awaiting_start.load(Ordering::SeqCst);
+    let label = if awaiting {
+        tr_record_panel_ready(state.lang).to_owned()
+    } else {
+        state.label.lock().unwrap().clone()
+    };
     json!({
         "kind": "dialog",
         "owner": 0,
-        "title": tr_media_record_session_title(state.lang),
+        "title": if awaiting { tr_record_panel_ready(state.lang) } else { tr_media_record_session_title(state.lang) },
         "body": "",
         "fields": [],
         "buttons": [],
@@ -370,7 +399,8 @@ pub(super) fn session_bar_model(
         "ph": 0,
         "overlay": {
             "label": label,
-            "can_pause": true,
+            "awaiting_start": awaiting,
+            "can_pause": !awaiting,
             "recording": recording,
             "has_audio": state.has_audio,
             "audio": state.audio.load(Ordering::SeqCst),
@@ -424,24 +454,19 @@ impl SessionBar {
         let mut bar_err: Option<String> = None;
 
         let lang = self.state.lang;
+        // A repeat while choosing the capture area must not authorize recording.
+        if self.state.awaiting_start.load(Ordering::SeqCst) {
+            self.stop_event.try_wait();
+        }
         let initial = session_bar_model(&self.state, target, recording, false);
         let panel = live(initial, None, |code, _val| {
-            self.state.toggle_audio(code);
-            if code == 21 && !self.state.is_stopped() {
-                let was = self.state.is_paused();
-                self.state.paused.store(!was, Ordering::SeqCst);
+            let audio_choice = self.state.panel_action(code, self.stop_event.try_wait());
+            if code == 24 {
+                bar_err = Some(tr_media_record_error_no_room_for_controls(lang).into());
             }
-            if code == 22 || self.stop_event.try_wait() {
-                self.state.finish();
-            }
-            if code == 23 || code == 24 {
-                self.state.cancelled.store(true, Ordering::SeqCst);
-                self.state.finish();
-                if code == 24 {
-                    bar_err = Some(tr_media_record_error_no_room_for_controls(lang).into());
-                }
-            }
-            if let Some(work) = work_opt.take() {
+            if let Some(work) =
+                work_opt.take_if(|_| !self.state.awaiting_start.load(Ordering::SeqCst))
+            {
                 if self.state.is_stopped() {
                     return Ok(None);
                 }
@@ -451,10 +476,13 @@ impl SessionBar {
             if handle.as_ref().is_some_and(thread::JoinHandle::is_finished) {
                 return Ok(None);
             }
-            Ok(Some((
-                session_bar_model(&self.state, target, recording, false),
-                None,
-            )))
+            let mut model = session_bar_model(&self.state, target, recording, false);
+            if let Some(mask) = audio_choice {
+                // Only a deliberate click changes defaults. A disconnected
+                // endpoint also changes the live mask, but isn't a preference.
+                model["overlay"]["audio_choice"] = json!(mask);
+            }
+            Ok(Some((model, None)))
         });
 
         if let Some(h) = handle {
@@ -557,6 +585,10 @@ pub(super) fn record(prefs: &Value, gif: bool) -> Res<()> {
     }
 
     let separate = !gif && pref_bool(prefs, "SeparateAudio", false);
+    bar.state.awaiting_start.store(
+        pref_bool(prefs, "ConfirmRecording", false),
+        Ordering::SeqCst,
+    );
     if !gif {
         let state = Arc::get_mut(&mut bar.state).unwrap();
         state.has_audio = true;
@@ -793,6 +825,44 @@ fn recording_success_uses_result_card_only() {
         assert_eq!(model["recording"], if gif { "GIF" } else { "MP4" });
         assert!(model.get("buttons").is_none());
         assert!(recording_card(&json!({"Flows":[{"Notify":false}]}), path, gif).is_none());
+    }
+}
+
+#[test]
+fn confirmation_waits_for_start_or_repeat_and_remembers_only_user_toggles() {
+    let target = capture::Rect { x: 0, y: 0, w: 640, h: 480, window: 0 };
+    for shortcut in [false, true] {
+        let mut state = SessionState::new_with_lang(UiLang::En);
+        state.has_audio = true;
+        state.awaiting_start.store(true, Ordering::SeqCst);
+        for code in [20, 21, 22, 20] {
+            assert_eq!(state.panel_action(code, false), None);
+            let model = session_bar_model(&state, target, true, false);
+            assert_eq!(model["overlay"]["awaiting_start"], true);
+            assert_eq!(model["overlay"]["can_pause"], false);
+            assert_eq!(model["overlay"]["label"], "Ready");
+            assert!(!state.is_stopped() && !state.is_countdown() && !state.is_paused());
+        }
+        assert_eq!(state.panel_action(25, false), Some(2));
+        assert_eq!(state.panel_action(26, false), Some(3));
+        assert_eq!(state.panel_action(25, false), Some(1));
+        assert!(state.awaiting_start.load(Ordering::SeqCst));
+        state.panel_action(if shortcut { 20 } else { 27 }, shortcut);
+        assert!(!state.awaiting_start.load(Ordering::SeqCst));
+        assert_eq!(state.sources(), 1);
+        state.panel_action(27, false);
+        assert!(!state.is_stopped());
+        assert_eq!(state.panel_action(26, false), Some(0));
+        state.panel_action(20, true);
+        assert!(state.is_stopped() && !state.is_cancelled());
+        assert_eq!(state.panel_action(25, false), None);
+    }
+    for code in [23, 24] {
+        let state = SessionState::new();
+        state.awaiting_start.store(true, Ordering::SeqCst);
+        assert_eq!(state.panel_action(25, false), None); // GIF has no audio.
+        state.panel_action(code, true);
+        assert!(state.is_stopped() && state.is_cancelled());
     }
 }
 

@@ -334,8 +334,28 @@ fn save(root: &Path, mut data: Value, model: &Value) -> Result<()> {
     Ok(())
 }
 
+// Panel clicks patch the latest profile, even if the settings form is closed.
+// No workflow validation, INI rewrites or defaults for unrelated fields.
+fn save_audio_mode(root: &Path, mut data: Value, mode: &str) -> Result<()> {
+    if !matches!(mode, "none" | "system" | "mic" | "both") {
+        return Err(
+            crate::localized::tr_media_record_error_unknown_audio_mode(crate::ui_lang()).into(),
+        );
+    }
+    if data["AudioMode"] == mode {
+        return Ok(());
+    }
+    data["AudioMode"] = json!(mode);
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    write(
+        root,
+        "Capture.json",
+        &serde_json::to_vec(&data).map_err(|e| e.to_string())?,
+    )
+}
+
 /// # Safety
-/// Input is a UTF-8 folder on load or the edited model on save. The caller
+/// Input is a UTF-8 folder (0), edited model (1) or audio mode (2). The caller
 /// consumes the result with pp_take on this same thread, including errors.
 #[no_mangle]
 pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: usize) -> i64 {
@@ -350,6 +370,10 @@ pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: u
         let data = read(&root)?;
         if commit == 0 {
             return serde_json::to_vec(&model(&data, input)).map_err(|e| e.to_string());
+        }
+        if commit == 2 {
+            save_audio_mode(&root, data, input)?;
+            return Ok(vec![]);
         }
         save(
             &root,
@@ -379,6 +403,25 @@ pub unsafe extern "C" fn pp_capture_config(commit: i32, input: *const u8, len: u
 mod tests {
     use super::*;
     #[test]
+    fn recorder_only_patches_audio_and_retains_confirmation() {
+        let root = std::env::temp_dir().join(format!("picarina-panel-{}", std::process::id()));
+        let mut data = read(&root).unwrap();
+        assert_eq!(defaults("")["ConfirmRecording"], false);
+        data["ConfirmRecording"] = json!(true);
+        data["Audio"] = json!("USB");
+        data["Extension"] = json!(42);
+        for mode in ["system", "both", "mic", "none"] {
+            save_audio_mode(&root, data.clone(), mode).unwrap();
+            data["AudioMode"] = json!(mode);
+            assert_eq!(read(&root).unwrap(), data);
+        }
+        assert!(save_audio_mode(&root, data.clone(), "invalid").is_err());
+        assert_eq!(read(&root).unwrap(), data);
+        assert!(!root.join("Workflows.ini").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn legacy_microphone_and_explicit_silence() {
         let root = std::env::temp_dir().join(format!("picarina-audio-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
@@ -387,6 +430,9 @@ mod tests {
         assert_eq!(data["AudioMode"], "mic");
         let mut draft = model(&data, &root.to_string_lossy());
         let pairs = draft["values"].as_array_mut().unwrap();
+        let confirm = pairs.iter_mut().find(|p| p["key"] == "ConfirmRecording").unwrap();
+        assert_eq!(confirm["value"], "false");
+        confirm["value"] = json!("true");
         let mode = pairs.iter_mut().find(|p| p["key"] == "AudioMode").unwrap();
         mode["value"] = json!("none");
         let separate = pairs
@@ -399,6 +445,7 @@ mod tests {
         let saved = read(&root).unwrap();
         assert_eq!(saved["AudioMode"], "none");
         assert_eq!(saved["SeparateAudio"], true);
+        assert_eq!(saved["ConfirmRecording"], true);
         assert_eq!(saved["Audio"], "USB");
         assert_eq!(saved["Resolution"], "native");
         assert_eq!(saved["VideoCodec"], "h264");

@@ -238,7 +238,7 @@ pub(super) fn workflow(
     let pos = Some((frame.x, frame.y));
     match cmd {
         "capture-pin" => return recognition::pin(&frame.img, pos, prefs),
-        "ruler" | "editor" => return editor::edit(frame.img, None, cmd, prefs).map(|_| ()),
+        "editor" => return editor::edit(frame.img, None, cmd, prefs).map(|_| ()),
         "capture-save" => flow = choice(8, prefs, &flow)?,
         "ocr" if prefs["ReviewOcr"] == true => return recognition::review(&frame.img, prefs),
         "ocr" => flow = choice(12, prefs, &flow)?,

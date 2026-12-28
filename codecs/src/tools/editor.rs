@@ -531,7 +531,6 @@ fn make_editor_with_lang<'a>(
     let color = prefs["Color"].as_str().unwrap_or("#FF535F");
     let initial = match mode {
         "annotate" => 4,
-        "ruler" => 20,
         _ => TOOLS
             .iter()
             .position(|t| prefs["DefaultAction"] == t.id)
@@ -551,7 +550,7 @@ fn make_editor_with_lang<'a>(
         clone_at: None,
         status: tool_label(lang, initial).into(),
         finish: opening_action(mode).is_none()
-            && !matches!(mode, "edit" | "editor" | "ruler" | "clipboard"),
+            && !matches!(mode, "edit" | "editor" | "clipboard"),
         done: false,
         closed: false,
         view: surface::View::new(prefs["OpenActual"] == true),

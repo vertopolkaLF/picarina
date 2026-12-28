@@ -660,7 +660,7 @@ static int test_tool_commands(void) {
     static const ShotTool expected[] = {
         {1, 5, L"capture-edit"}, {13, 0, L"quick"}, {14, 0, L"capture-save"},
         {15, 8, L"capture-pin"}, {16, 6, L"ocr"}, {17, 7, L"qr"},
-        {18, 1, L"color"}, {19, 0, L"ruler"}, {60, 0, L"area"}
+        {18, 1, L"color"}, {60, 0, L"area"}
     };
     Screenshot selector = {0};
     CHECK(!wcscmp(shot_command(&selector, true), L"area"));
@@ -676,7 +676,7 @@ static int test_tool_commands(void) {
     }
     selector.action = SHOT_ANNOTATE + 1;
     CHECK(!shot_command(&selector, true));
-    CHECK(!shot_tool(0) && !shot_tool(11) && !shot_tool(12) && !shot_tool(61));
+    CHECK(!shot_tool(0) && !shot_tool(11) && !shot_tool(12) && !shot_tool(19) && !shot_tool(61));
     CHECK(!shot_tool(1045) && !shot_tool(UINT32_MAX));
     CHECK(!shot_pipe);
     shot_pipe = INVALID_HANDLE_VALUE;
@@ -859,7 +859,7 @@ static int test_resident_capture(void) {
     CHECK(!shot_result.kind && !copied);
     HWND anchor = shot_anchor;
     uint64_t meta[5] = {0};
-    const unsigned tasks[] = {0, 0, 1, 13, 14, 15, 16, 17, 18, 19, 60};
+    const unsigned tasks[] = {0, 0, 1, 13, 14, 15, 16, 17, 18, 60};
     HFONT first_title = NULL;
     for (size_t i = 0; i < ARRAYSIZE(tasks); ++i) {
         unsigned task = tasks[i];

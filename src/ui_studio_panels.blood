@@ -15,8 +15,10 @@ struct PanelOptions {
     bg: u32 = 0u32
     label: str = ""
     recording: bool = false
+    awaiting_start: bool = false
     has_audio: bool = false
     audio: u32 = 0u32
+    audio_choice: i32 = -1i32
     audio_failed: u32 = 0u32
     separate: bool = false
     started: bool = false
@@ -269,7 +271,7 @@ fn sync_floating_tool(mut d: StudioDialog, now: u64) -> bool needs { Win32Sys } 
     if mode == 2u32 && d.form.overlay.recording {
         let cfg = d.form.overlay
         Win32Sys.record_frame(d.handle, cfg.target_window, d.form.px, d.form.py, d.form.rw, d.form.rh,
-            if cfg.stopped { 0i32 } else if cfg.paused { 2i32 } else { 1i32 })
+            if cfg.stopped { 0i32 } else if cfg.paused || cfg.awaiting_start { 2i32 } else { 1i32 })
     }
     if mode == 2u32 && !d.panel.ready {
         d.panel.ready = true
@@ -401,7 +403,7 @@ fn draw_floating_tool_lang(mut v: ui.View<Msg>, fx: view BtnFxState, d: view Stu
         })
         v.row("bar", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, pad: ui.Insets.xy(8.0, 6.0), style: bar }) { mut v =>
             v.key(.Escape, ui.Mods {}, editor_command(id, 23u32))
-            let color = if cfg.stopped { COL_TEXT_MUTED } else if cfg.paused { COL_WARN_TEXT } else { COL_ERR_TEXT }
+            let color = if cfg.stopped { COL_TEXT_MUTED } else if cfg.paused || cfg.awaiting_start { COL_WARN_TEXT } else { COL_ERR_TEXT }
             let mic_on = (cfg.audio & 2u32) != 0u32
             let system_on = (cfg.audio & 1u32) != 0u32
             let mic_hover = cfg.has_audio && v.hover_within(v.scope_id().child("mic"))
@@ -412,7 +414,10 @@ fn draw_floating_tool_lang(mut v: ui.View<Msg>, fx: view BtnFxState, d: view Stu
                 draw_status_dot(mut v, "light", c_rgb(color))
                 if cfg.recording {
                     let warning = cfg.countdown && cfg.has_audio && !cfg.separate && !mic_on
-                    let detail = if cfg.stopped { tr_record_panel_saving(lang) } else if discard { tr_record_panel_discard(lang) } else if pause { if cfg.paused { tr_record_panel_resume(lang) } else { tr_record_panel_pause(lang) } }
+                    let detail = if cfg.stopped { tr_record_panel_saving(lang) }
+                        else if discard && cfg.awaiting_start { tr_record_panel_cancel(lang) }
+                        else if discard { tr_record_panel_discard(lang) }
+                        else if pause { if cfg.paused { tr_record_panel_resume(lang) } else { tr_record_panel_pause(lang) } }
                         else if mic_hover {
                             if cfg.separate { if mic_on { tr_record_panel_omit_mic(lang) } else { tr_record_panel_include_mic(lang) } }
                             else if mic_on { tr_record_panel_mute_mic(lang) } else { tr_record_panel_enable_mic(lang) }
@@ -449,16 +454,30 @@ fn draw_floating_tool_lang(mut v: ui.View<Msg>, fx: view BtnFxState, d: view Stu
             }
             if !cfg.stopped {
                 if cfg.has_audio {
-                    draw_icon_btn(mut v, fx, "mic", if mic_on { p.mic } else { p.mic_off },
-                        if mic_on { .Primary } else { .Neutral }, editor_command(id, 25u32), 30.0)
-                    draw_icon_btn(mut v, fx, "system", if system_on { p.speaker } else { p.speaker_off },
-                        if system_on { .Primary } else { .Neutral }, editor_command(id, 26u32), 30.0)
+                    let mic = icon_phase(mut v, "mic_light", mic_on)
+                    let system = icon_phase(mut v, "system_light", system_on)
+                    draw_icon_btn(mut v, fx, "mic", p.mic_off, .Neutral, editor_command(id, 25u32), 30.0, "", ui.ImageId.none(),
+                        .Some(IconSwap { next: p.mic, phase: mic, light_button: true }))
+                    draw_icon_btn(mut v, fx, "system", p.speaker_off, .Neutral, editor_command(id, 26u32), 30.0, "", ui.ImageId.none(),
+                        .Some(IconSwap { next: p.speaker, phase: system, light_button: true }))
                 }
-                if cfg.can_pause {
-                    draw_icon_btn(mut v, fx, "pause", if cfg.paused { p.play } else { p.pause }, .Neutral, editor_command(id, 21u32), 30.0)
+                // Keep these springs on the bar: Start and Pause have different
+                // click targets, but the play glyph should move continuously.
+                let run = icon_phase(mut v, "run_light", !cfg.awaiting_start)
+                let pause_phase = icon_phase(mut v, "pause_light", !cfg.awaiting_start && !cfg.paused)
+                if cfg.awaiting_start {
+                    draw_icon_btn(mut v, fx, "start", p.play, .Primary, editor_command(id, 27u32), 30.0, tr_record_panel_start(lang))
+                } else {
+                    if cfg.can_pause {
+                        draw_icon_btn(mut v, fx, "pause", p.play, .Neutral, editor_command(id, 21u32), 30.0, "", ui.ImageId.none(),
+                            .Some(IconSwap { next: p.pause, phase: pause_phase }))
+                    }
+                    draw_icon_btn(mut v, fx, "finish", p.stop, .Primary, editor_command(id, 22u32), 30.0,
+                        if cfg.countdown { "" } else { tr_record_panel_finish(lang) }, ui.ImageId.none(),
+                        .Some(IconSwap { next: p.stop, phase: 0.5 + 0.5 * run }))
                 }
-                draw_icon_btn(mut v, fx, "finish", p.stop, .Primary, editor_command(id, 22u32), 30.0, if cfg.countdown { "" } else { tr_record_panel_finish(lang) })
-                draw_icon_btn(mut v, fx, "discard", if cfg.recording { p.discard } else { d.close_icon }, .Danger, editor_command(id, 23u32), 30.0)
+                draw_icon_btn(mut v, fx, "discard", d.close_icon, .Danger, editor_command(id, 23u32), 30.0, "", ui.ImageId.none(),
+                    .Some(IconSwap { next: if cfg.recording { p.discard } else { d.close_icon }, phase: run, tint: 0xFF826Fu32 }))
             }
         }
         return
