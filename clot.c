@@ -7,6 +7,7 @@
 #include "gpu.h"
 #include "audio.h"
 #include "clot.h"
+#include "mix.h"
 
 typedef struct {
     HDC dc;
@@ -99,11 +100,17 @@ static LONGLONG clock100(LONGLONG value, LONGLONG frequency) {
     return value / frequency * 10000000 + (value % frequency) * 10000000 / frequency;
 }
 
-static void poll_control(const ClotOptions *o, ClotProgress *progress, UINT event, BOOL *paused, BOOL *stopped) {
+static void poll_control(const ClotOptions *o, ClotProgress *progress, UINT event, BOOL *paused, BOOL *stopped, Mixer *m) {
     if (!o->control) return;
+    if (m && m->failed) {
+        event |= m->failed << CLOT_FAILED_SHIFT;
+        m->failed = 0;
+    }
     int command = o->control(o->context, event, progress);
-    *paused = command == CLOT_PAUSE;
-    *stopped = command == CLOT_STOP;
+    *paused = (command & 3) == CLOT_PAUSE;
+    *stopped = (command & 3) == CLOT_STOP;
+    if (m && m->live && !*paused && !*stopped)
+        set_sources(m, ((UINT)command >> CLOT_AUDIO_SHIFT) & 3, o->microphone);
 }
 
 typedef struct {
@@ -126,7 +133,7 @@ static HMONITOR full_monitor(const ClotOptions *o) {
 static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, CaptureStats *stats,
                            BOOL accelerate, BOOL *retry) {
     if (!o || !progress || !o->path || !*o->path || !o->fps || o->fps > 60 ||
-        o->audio > 3 || o->source > CLOT_DEMO || (o->source == CLOT_WINDOW && !IsWindow(o->window)))
+        ((o->flags & CLOT_LIVE_AUDIO) && !o->control) || o->audio > 3 || o->source > CLOT_DEMO || (o->source == CLOT_WINDOW && !IsWindow(o->window)))
         return E_INVALIDARG;
     *progress = (ClotProgress){0};
     const WCHAR *path = o->path;
@@ -140,7 +147,8 @@ static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, Capture
     *stats = (CaptureStats){.gpu = gpu};
     WindowSource window = {.fps = fps};
     GpuPipe pipe = {0};
-    Movie movie = {.fps = fps, .sound = audio != 0, .hevc = (flags & CLOT_HEVC) != 0};
+    BOOL live = (flags & CLOT_LIVE_AUDIO) && o->control;
+    Movie movie = {.fps = fps, .sound = live ? !o->tracks : audio != 0, .hevc = (flags & CLOT_HEVC) != 0};
     Surface art = {0}, frame = {0};
     HDC desktop = NULL;
     Mixer *m = NULL;
@@ -207,12 +215,20 @@ static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, Capture
         }
     }
     *retry = FALSE;
-    if (audio) {
+    if (audio || live) {
         m = calloc(1, sizeof(*m));
         CHECK(m ? S_OK : E_OUTOFMEMORY);
-        m->both = audio == 3;
-        for (int i = 0; i < 2; i++)
-            if (audio & (1u << i)) CHECK(open_endpoint(&m->source[i], i, o->microphone));
+        m->live = live;
+        if (live && o->tracks) {
+            m->tracks = o->tracks;
+            m->system = calloc(RATE * 2, sizeof(float));
+            CHECK(m->system ? S_OK : E_OUTOFMEMORY);
+        }
+        if (!live) {
+            m->both = audio == 3;
+            for (int i = 0; i < 2; i++)
+                if (audio & (1u << i)) CHECK(open_endpoint(&m->source[i], i, o->microphone));
+        }
     }
     hr = begin_movie(&movie, path);
     if (FAILED(hr)) {
@@ -225,20 +241,21 @@ static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, Capture
     QueryPerformanceFrequency(&freq);
     LONGLONG start = counter();
     CHECK(switch_audio(m, TRUE, clock100(start, freq.QuadPart)));
-    poll_control(o, progress, CLOT_READY, &paused, &stopped);
+    poll_control(o, progress, CLOT_READY, &paused, &stopped, m);
     while (tick < limit && !stopped) {
-        poll_control(o, progress, CLOT_POLL, &paused, &stopped);
+        poll_control(o, progress, CLOT_POLL, &paused, &stopped, m);
         if (stopped) break;
         if (paused) {
             CHECK(drain_audio(m));
             CHECK(write_audio(m, &movie, (LONGLONG)tick * RATE / fps));
             CHECK(switch_audio(m, FALSE, 0));
             if (m) memset(m->samples, 0, sizeof(m->samples));
+            if (m && m->system) memset(m->system, 0, RATE * 2 * sizeof(float));
             if (hwnd || gpu) suspend_window(&window);
-            poll_control(o, progress, CLOT_PAUSED, &paused, &stopped);
+            poll_control(o, progress, CLOT_PAUSED, &paused, &stopped, NULL);
             while (paused && !stopped) {
                 Sleep(15);
-                poll_control(o, progress, CLOT_POLL, &paused, &stopped);
+                poll_control(o, progress, CLOT_POLL, &paused, &stopped, NULL);
             }
             if (stopped) break;
             if (hwnd || gpu) {
@@ -248,12 +265,12 @@ static HRESULT record_once(const ClotOptions *o, ClotProgress *progress, Capture
             }
             start = counter() - (LONGLONG)tick * freq.QuadPart / fps;
             CHECK(switch_audio(m, TRUE, clock100(start, freq.QuadPart)));
-            poll_control(o, progress, CLOT_RESUMED, &paused, &stopped);
+            poll_control(o, progress, CLOT_RESUMED, &paused, &stopped, m);
         }
         LONGLONG due = start + (LONGLONG)tick * freq.QuadPart / fps;
         while (!stopped && !paused && counter() < due) {
             Sleep(1);
-            poll_control(o, progress, CLOT_POLL, &paused, &stopped);
+            poll_control(o, progress, CLOT_POLL, &paused, &stopped, m);
             if (m && counter() + freq.QuadPart / 25 < due) CHECK(drain_audio(m));
         }
         if (stopped || paused) continue;

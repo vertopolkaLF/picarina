@@ -27,7 +27,10 @@ typedef struct {
     MicClock mic;
     LONGLONG origin, written;
     float samples[RATE][2];
-    BOOL both;
+    BOOL both, live;
+    UINT failed;
+    HANDLE tracks;
+    float *system; // Only allocated for separate recording, stereo at RATE.
 } Mixer;
 
 static const GUID device_class = {
@@ -95,21 +98,48 @@ done:
     return hr;
 }
 
+static void close_endpoint(Endpoint *e) {
+    if (e->running) IAudioClient_Stop(e->client);
+    RELEASE(e->capture);
+    RELEASE(e->client);
+    CoTaskMemFree(e->format);
+    *e = (Endpoint){0};
+}
+
 static void close_audio(Mixer *m) {
     if (!m) return;
-    for (int i = 0; i < 2; i++) {
-        Endpoint *e = &m->source[i];
-        if (e->running) IAudioClient_Stop(e->client);
-        RELEASE(e->capture);
-        RELEASE(e->client);
-        CoTaskMemFree(e->format);
-    }
+    for (int i = 0; i < 2; ++i) close_endpoint(&m->source[i]);
+    free(m->system);
     free(m);
+}
+
+// Run only on the recorder MTA. Releasing the client also discards queued
+// WASAPI packets. The other clock and all already mixed samples stay intact.
+static void set_sources(Mixer *m, UINT wanted, const WCHAR *name) {
+    for (int i = 0; i < 2; ++i) {
+        Endpoint *e = &m->source[i];
+        BOOL on = (wanted >> i) & 1;
+        if (on == e->running) continue;
+        if (i) m->mic = (MicClock){0};
+        if (!on) {
+            close_endpoint(e);
+        } else if (FAILED(open_endpoint(e, i, name)) || FAILED(IAudioClient_Start(e->client))) {
+            close_endpoint(e);
+            m->failed |= 1u << i;
+        } else {
+            e->running = TRUE;
+        }
+    }
+    m->both = !m->tracks && m->source[0].running && m->source[1].running;
 }
 
 static HRESULT switch_audio(Mixer *m, BOOL on, LONGLONG origin) {
     if (!m) return S_OK;
     m->origin = origin;
+    if (m->live) {
+        if (!on) set_sources(m, 0, NULL);
+        return S_OK;
+    }
     m->mic = (MicClock){0};
     HRESULT hr = S_OK;
     for (int i = 0; i < 2; i++) {
@@ -186,52 +216,79 @@ static void mix_loopback(Mixer *m, Endpoint *e, BYTE *data, UINT n, LONGLONG tim
         const BYTE *left = data + j * stride, *right = j + 1 < n ? left + stride : left;
         for (int c = 0; c < 2; c++) {
             float a = value(e, left, c), b = value(e, right, c);
-            m->samples[pos % RATE][c] += (a + (b - a) * (float)(sample - j)) * (m->both ? 0.5f : 1.0f);
+            float *frame = m->system ? m->system + (pos % RATE) * 2 : m->samples[pos % RATE];
+            frame[c] += (a + (b - a) * (float)(sample - j)) * (m->both ? 0.5f : 1.0f);
         }
     }
 }
 
-static HRESULT drain_audio(Mixer *m) {
+static HRESULT drain_endpoint(Mixer *m, int i) {
     HRESULT hr = S_OK;
-    if (!m) return hr;
-    for (int i = 0; i < 2; i++) {
-        Endpoint *e = &m->source[i];
-        if (!e->running) continue;
-        for (;;) {
-            UINT n;
-            BYTE *data;
-            DWORD flags;
-            UINT64 time;
-            CHECK(IAudioCaptureClient_GetNextPacketSize(e->capture, &n));
-            if (!n) break;
-            CHECK(IAudioCaptureClient_GetBuffer(e->capture, &data, &n, &flags, NULL, &time));
-            if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
-            if (i == 1)
-                mix_microphone(m, data, n, flags, (LONGLONG)time);
-            else if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data)
-                mix_loopback(m, e, data, n, (LONGLONG)time);
-            CHECK(IAudioCaptureClient_ReleaseBuffer(e->capture, n));
-        }
+    Endpoint *e = &m->source[i];
+    for (;;) {
+        UINT n;
+        BYTE *data;
+        DWORD flags;
+        UINT64 time;
+        CHECK(IAudioCaptureClient_GetNextPacketSize(e->capture, &n));
+        if (!n) break;
+        CHECK(IAudioCaptureClient_GetBuffer(e->capture, &data, &n, &flags, NULL, &time));
+        if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
+        if (i == 1)
+            mix_microphone(m, data, n, flags, (LONGLONG)time);
+        else if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data)
+            mix_loopback(m, e, data, n, (LONGLONG)time);
+        CHECK(IAudioCaptureClient_ReleaseBuffer(e->capture, n));
     }
 done:
     return hr;
 }
 
+static HRESULT drain_audio(Mixer *m) {
+    if (!m) return S_OK;
+    for (int i = 0; i < 2; ++i) {
+        if (!m->source[i].running) continue;
+        HRESULT hr = drain_endpoint(m, i);
+        if (FAILED(hr)) {
+            if (!m->live) return hr;
+            close_endpoint(&m->source[i]);
+            m->failed |= 1u << i;
+            m->both = FALSE;
+        }
+    }
+    return S_OK;
+}
+
+static short pcm16(float v) {
+    return (short)(v >= 1 ? 32767 : v <= -1 ? -32768 : v * 32767);
+}
+
 static HRESULT write_audio(Mixer *m, Movie *movie, LONGLONG until) {
     if (!m) return S_OK;
-    short pcm[CHUNK][2];
+    short pcm[CHUNK * 4];
+    UINT channels = m->tracks ? 4 : 2;
     while (m->written < until) {
         UINT n = (UINT)(until - m->written > CHUNK ? CHUNK : until - m->written);
         for (UINT i = 0; i < n; i++) {
             float *sample = m->samples[(m->written + i) % RATE];
             for (int c = 0; c < 2; c++) {
-                float v = sample[c];
-                pcm[i][c] = (short)(v >= 1 ? 32767 : v <= -1 ? -32768 : v * 32767);
+                if (m->tracks) {
+                    float *system = m->system + (m->written + i) % RATE * 2;
+                    pcm[i * 4 + c] = pcm16(system[c]);
+                    system[c] = 0;
+                }
+                pcm[i * channels + channels - 2 + c] = pcm16(sample[c]);
                 sample[c] = 0;
             }
         }
-        HRESULT hr = append_sample(movie, movie->audio, pcm, n * 4, m->written, m->written + n, RATE);
-        if (FAILED(hr)) return hr;
+        if (m->tracks) {
+            DWORD bytes;
+            if (!WriteFile(m->tracks, pcm, n * 8, &bytes, NULL) || bytes != n * 8)
+                return HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+        } else {
+            HRESULT hr = append_sample(movie, movie->audio, pcm, n * 4, m->written, m->written + n, RATE);
+            if (FAILED(hr)) return hr;
+        }
         m->written += n;
     }
     return S_OK;

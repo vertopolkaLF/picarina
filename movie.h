@@ -75,20 +75,28 @@ done:
     return hr;
 }
 
+// Create exclusively for both recording and remuxing. A failed open must never
+// truncate an existing output (including the source video).
+static HRESULT create_mp4(Movie *m, const WCHAR *path, IMFAttributes *attrs) {
+    HRESULT hr;
+    CHECK(IMFAttributes_SetGUID(attrs, &MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4));
+    CHECK(MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, path, &m->file));
+    CHECK(MFCreateSinkWriterFromURL(NULL, m->file, attrs, &m->writer));
+done:
+    return hr;
+}
+
 static HRESULT begin_movie(Movie *m, const WCHAR *path) {
     HRESULT hr;
     IMFAttributes *attrs = NULL;
     IMFMediaType *input = NULL, *output = NULL;
     CHECK(MFCreateAttributes(&attrs, 2));
-    CHECK(IMFAttributes_SetGUID(attrs, &MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4));
     CHECK(IMFAttributes_SetUINT32(attrs, &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE));
     if (m->manager) {
         CHECK(IMFAttributes_SetUnknown(attrs, &MF_SINK_WRITER_D3D_MANAGER, (IUnknown *)m->manager));
         CHECK(IMFAttributes_SetUINT32(attrs, &MF_LOW_LATENCY, TRUE));
     }
-    hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, path, &m->file);
-    if (FAILED(hr)) goto done;
-    CHECK(MFCreateSinkWriterFromURL(NULL, m->file, attrs, &m->writer));
+    CHECK(create_mp4(m, path, attrs));
     CHECK(video_type(m, &output, TRUE));
     CHECK(IMFSinkWriter_AddStream(m->writer, output, &m->stream));
     if (m->sound) CHECK(audio_track(m));
