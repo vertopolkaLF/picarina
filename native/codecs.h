@@ -49,6 +49,7 @@ static BOOL CALLBACK load_codecs(PINIT_ONCE once, void *param, void **context) {
     codec_take = (CodecTake)(void *)GetProcAddress(module, "pp_take");
     if (codec_convert && codec_take) {
         markup_tools = (MarkupTools)(void *)GetProcAddress(module, "pp_markup_tools");
+        markup_large_icon = (MarkupLargeIcon)(void *)GetProcAddress(module, "pp_markup_large_icon");
         markup_event = (MarkupEvent)(void *)GetProcAddress(module, "pp_markup_event");
         codec_capture_config = (CodecCaptureConfig)(void *)GetProcAddress(module, "pp_capture_config");
         tool_run = (ToolRun)(void *)GetProcAddress(module, "pp_tool_run");

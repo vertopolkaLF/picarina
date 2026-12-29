@@ -299,43 +299,48 @@ pub fn draw_pill_switch(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, chec
     v.stack(key, ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
         let (h, p, fill) = neon_interaction(mut v, fx, move msg)
         let u = ui.clamp01(v.spring("on", if checked { 1.0 } else { 0.0 }, TOKEN_UI))
-        let top = mix_rgba(mix_rgb(COL_SWITCH_OFF, 0x393B46u32, h), mix_rgb(0x17954Cu32, 0x1FA95Bu32, h), u)
-        let bottom = mix_rgb(0x191A20u32, 0x095D38u32, u)
-        let track_st = v.style(ui.Style {
-            gradient: .Some(ui.Gradient { from: top, to: bottom, vertical: true })
-            border: .Some(mix_rgba(mix_rgb(COL_BORDER_STRONG, 0x615B59u32, h), mix_rgb(COL_OK, 0x72F4ACu32, h), u))
-            border_w: 1.0
-            corners: .Capsule
-            clip_children: true
-        })
-        let slide_st = v.style(ui.Style {
-            pad: ui.Insets { left: lerpf(3.0, 19.0, u), specified: true }
-        })
-        let thumb_st = v.style(ui.Style {
-            gradient: .Some(ui.Gradient { from: c_rgb(0xFFFFFFu32), to: mix_rgb(0xD4D7E0u32, 0xDCFFECu32, u), vertical: true })
-            corners: .Capsule
-            shadow_blur: 2.0
-            shadow_dy: 0.5
-            shadow_alpha: 0.30
-        })
-        v.stack("track", ui.Box { w: .Fill, h: .Fill, style: track_st }) { mut v =>
-            v.canvas_static("glow", ui.Size { w: 36.0, h: 20.0 }) { mut c =>
-                let rx = lerpf(20.0, 30.0, fill)
-                let ry = lerpf(17.6, 31.0, fill)
-                let light = 0.13 * h + 0.06 * p + 0.24 * fill
-                if u < 0.999 && light > 0.002 {
-                    let warm = light * (1.0 - u)
-                    paint_double_radial_glow(mut c, 18.0, 21.0, rx, ry, 0xFFD8B4u32, warm * 0.42, warm)
-                }
-                if u > 0.001 {
-                    let mint = (0.40 + light) * u
-                    paint_double_radial_glow(mut c, 18.0, 21.0, rx, ry, 0x66FFAAu32, mint * 0.48, mint)
-                }
-                paint_feathered_lip(mut c, 18.0, 18.5, 12.0, 1.1, 0xF2FFF4u32, ui.clamp01(0.50 * u + 0.46 * h + 0.38 * fill), 1.45)
+        draw_switch_surface(mut v, h, p, fill, u, 1.0)
+    }
+}
+
+// Native overlays pass physical pixels. Settings already work in logical units.
+fn draw_switch_surface(mut v: ui.View<Msg>, h: f32, p: f32, fill: f32, u: f32, scale: f32) {
+    let top = mix_rgba(mix_rgb(COL_SWITCH_OFF, 0x393B46u32, h), mix_rgb(0x17954Cu32, 0x1FA95Bu32, h), u)
+    let bottom = mix_rgb(0x191A20u32, 0x095D38u32, u)
+    let track_st = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: top, to: bottom, vertical: true })
+        border: .Some(mix_rgba(mix_rgb(COL_BORDER_STRONG, 0x615B59u32, h), mix_rgb(COL_OK, 0x72F4ACu32, h), u))
+        border_w: 1.0
+        corners: .Capsule
+        clip_children: true
+    })
+    let slide_st = v.style(ui.Style {
+        pad: ui.Insets { left: lerpf(3.0, 19.0, u) * scale, specified: true }
+    })
+    let thumb_st = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: c_rgb(0xFFFFFFu32), to: mix_rgb(0xD4D7E0u32, 0xDCFFECu32, u), vertical: true })
+        corners: .Capsule
+        shadow_blur: 2.0 * scale
+        shadow_dy: 0.5 * scale
+        shadow_alpha: 0.30
+    })
+    v.stack("track", ui.Box { w: .Fill, h: .Fill, style: track_st }) { mut v =>
+        v.canvas_static("glow", ui.Size { w: 36.0 * scale, h: 20.0 * scale }) { mut c =>
+            let rx = lerpf(20.0, 30.0, fill) * scale
+            let ry = lerpf(17.6, 31.0, fill) * scale
+            let light = 0.13 * h + 0.06 * p + 0.24 * fill
+            if u < 0.999 && light > 0.002 {
+                let warm = light * (1.0 - u)
+                paint_double_radial_glow(mut c, 18.0 * scale, 21.0 * scale, rx, ry, 0xFFD8B4u32, warm * 0.42, warm)
             }
-            v.row("slide", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Start, style: slide_st }) { mut v =>
-                v.rect("thumb", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: thumb_st })
+            if u > 0.001 {
+                let mint = (0.40 + light) * u
+                paint_double_radial_glow(mut c, 18.0 * scale, 21.0 * scale, rx, ry, 0x66FFAAu32, mint * 0.48, mint)
             }
+            paint_feathered_lip(mut c, 18.0 * scale, 18.5 * scale, 12.0 * scale, 1.1 * scale, 0xF2FFF4u32, ui.clamp01(0.50 * u + 0.46 * h + 0.38 * fill), 1.45)
+        }
+        v.row("slide", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Start, style: slide_st }) { mut v =>
+            v.rect("thumb", ui.Box { w: .Fixed { pt: 14.0 * scale }, h: .Fixed { pt: 14.0 * scale }, style: thumb_st })
         }
     }
 }

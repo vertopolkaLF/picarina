@@ -7,6 +7,8 @@ enum {
     MARK_HANDLE = -3,
     MARK_OPTIONS = 32,
     MARK_TIP_TIMER = 4,
+    MARK_LIGHT_TIMER = 5,
+    MARK_LIGHT_MS = 112,
     MARK_COMMIT = WM_APP + 95,
     MARK_TEXT_LIMIT = 4096
 };
@@ -26,7 +28,9 @@ typedef struct {
     RECT monitor, bar, grip, tools[MARK_UNDO], options;
     MarkControl controls[48];
     int count;
-    ShotPanel props, tip, input_frame;
+    ShotPanel props, tip, input_frame, previous;
+    bool motion, bar_shown;
+    ULONGLONG light_start;
     RECT tip_box, input_box;
     HWND input;
     HBRUSH brush;
@@ -43,6 +47,7 @@ static void mark_release(ShotMarkup *m) {
     shot_release_surface(&m->props.image);
     shot_release_surface(&m->tip.image);
     shot_release_surface(&m->input_frame.image);
+    shot_release_surface(&m->previous.image);
 }
 
 static const MarkButton *mark_catalog(PpLang lang, uint32_t *swatches) {

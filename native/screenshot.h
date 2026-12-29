@@ -443,6 +443,25 @@ static void shot_key(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *ca
     bp_text(paint, r, key, native_color(ui->palette.key_text), MulDiv(23, cap->h, 48), true, DT_CENTER);
 }
 
+// Match Studio's SVGs with a consistent light colour for each group. The
+// selected key is cobalt in every group, distinct even without the tint.
+static uint32_t mark_hue(const NativePalette *p, int icon) {
+    if (icon == MARK_DELETE) return 0xff8e87;
+    if (icon == MARK_HIGHLIGHT) return 0xffd36b;
+    if (icon >= MARK_UNDO) return p->secondary;
+    if (icon >= MARK_HIGHLIGHT) return 0x6cdecb;
+    if (icon >= MARK_TEXT) return 0xb69aff;
+    return p->accent;
+}
+
+static void mark_keycap(BloodPaint *paint, const ShotStyle *ui, RECT r, const wchar_t *key, int icon, bool active) {
+    uint32_t hue = mark_hue(&ui->palette, icon);
+    shot_face(paint, r, SHOT_KEY, hue, active ? SHOT_ON : 0);
+    int h = r.bottom - r.top;
+    r.bottom -= MulDiv(h, 1, 16);
+    bp_text(paint, r, key, native_color(active ? 0xffffff : ui->palette.key_text), MulDiv(23, h, 48), true, DT_CENTER);
+}
+
 static const wchar_t *shot_hint_title(const Screenshot *s) {
     const PpLang lang = s->ui.lang;
     if (s->fixed) return tr_capture_overlay_adjust_area(lang);
@@ -473,7 +492,8 @@ static unsigned shot_help_stamp(const Screenshot *s) {
     // Quick actions and Save both use mode zero but have different titles.
     return 1u + s->mode + (s->action << 4) + (s->fixed << 8) + (s->adjust << 9) + (s->auto_detect << 10) +
            (s->workflow << 11) + ((shot_pipe || s->tool) << 12) + ((unsigned)s->ui.lang << 13) +
-           (s->tool ? s->tool->task << 16 : 0u) + ((s->mark.buttons != NULL) << 24);
+           (s->tool ? s->tool->task << 16 : 0u) + ((s->mark.buttons != NULL) << 24) +
+           ((unsigned)s->mark.active << 25);
 }
 
 static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
@@ -608,12 +628,13 @@ static RECT shot_help(HDC dc, Screenshot *s, RECT m, int u) {
                 int col = tx + 2 * u + (i / rows) * tool_width / 2, top = ty + (i % rows) * 4 * u;
                 const MarkButton *b = &s->mark.buttons[i];
                 wchar_t key[] = {(wchar_t)b->key, 0};
-                ShotPanel cap = {.w = 4 * u, .h = 3 * u};
-                shot_key(&paint, ui, &cap, col, top + u / 2, i ? key : L"Tab");
+                bool active = i == s->mark.active;
+                RECT cap = {col, top + u / 2, col + 4 * u, top + u / 2 + 3 * u};
+                mark_keycap(&paint, ui, cap, i ? key : L"Tab", i, active);
                 bp_icon(&paint, (RECT){col + 5 * u, top + u, col + 7 * u, top + 3 * u}, b->mask, 48,
-                        native_color(p->tint));
+                        native_color(native_mix(mark_hue(p, i), p->text, .38f)));
                 bp_text(&paint, (RECT){col + 8 * u, top, col + tool_width / 2 - 3 * u, top + 4 * u}, b->label,
-                        native_color(p->secondary), MulDiv(25, u, 16), false, DT_LEFT);
+                        native_color(active ? p->text : p->secondary), MulDiv(25, u, 16), active, DT_LEFT);
             }
         }
     }

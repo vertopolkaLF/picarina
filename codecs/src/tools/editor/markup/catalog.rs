@@ -11,14 +11,55 @@ pub struct Button {
     pub(super) mask: [u8; 48 * 48],
 }
 
-fn button(name: &str, title: &str, key: u32, numpad: u32) -> Button {
+fn render_icon(name: &str, side: u32) -> tiny_skia::Pixmap {
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><path d="{}"/></svg>"#,
         icon(name)
     );
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("Studio icon");
-    let mut image = tiny_skia::Pixmap::new(48, 48).unwrap();
-    resvg::render(&tree, tiny_skia::Transform::identity(), &mut image.as_mut());
+    let mut image = tiny_skia::Pixmap::new(side, side).unwrap();
+    let scale = side as f32 / 48.;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut image.as_mut(),
+    );
+    image
+}
+
+// The normal toolbar fits the native 48px atlas. Allocate larger masks
+// lazily, shared across languages and independent of the button tint.
+#[no_mangle]
+pub extern "C" fn pp_markup_large_icon(index: u32, side: u32) -> *const u8 {
+    static LARGE: [[OnceLock<Vec<u8>>; 20]; 2] = [const { [const { OnceLock::new() }; 20] }; 2];
+    let level = match side {
+        96 => 0,
+        192 => 1,
+        _ => return ptr::null(),
+    };
+    let Some(slot) = LARGE[level].get(index as usize) else {
+        return ptr::null();
+    };
+    catch_unwind(|| {
+        slot.get_or_init(|| {
+            let name = if index == 0 {
+                "fullscreen"
+            } else {
+                TOOLS[index as usize - 1].icon
+            };
+            render_icon(name, side)
+                .data()
+                .chunks_exact(4)
+                .map(|p| p[3])
+                .collect()
+        })
+        .as_ptr()
+    })
+    .unwrap_or(ptr::null())
+}
+
+fn button(name: &str, title: &str, key: u32, numpad: u32) -> Button {
+    let image = render_icon(name, 48);
     Button {
         key,
         numpad,

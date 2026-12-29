@@ -252,8 +252,19 @@ fn vector_in_rect(
                 )
                 .unwrap();
             }
+            // In a balloon the stroke and rounded corners occupy part of the
+            // text box. Inset by half an em and share spare height equally.
+            // Plain labels and emoji keep their original placement.
+            let (left, baseline) = if k == 7 {
+                let rows = label.lines().take(512).count().saturating_sub(1) as f64;
+                let block = size * (1.4 + 1.22 * rows);
+                let pad = ((size + pen) * 0.5).min(width * 0.2).max(4.);
+                (l + pad, t + size + (height - block).max(0.) * 0.5)
+            } else {
+                (l + 4., t + size)
+            };
             for (i, line) in label.lines().take(512).enumerate() {
-                body += &text(l + 4., t + size + size * 1.22 * i as f64, size, line, &c, m)
+                body += &text(left, baseline + size * 1.22 * i as f64, size, line, &c, m)
             }
         }
         8 => {

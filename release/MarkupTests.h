@@ -34,19 +34,35 @@ static int test_markup(void) {
     CHECK(s && s->mark.buttons && !s->mark.session && s->help == SHOT_QUIET);
     ShotMarkup *m = &s->mark;
     CHECK(m->active == MARK_REGION && !m->hidden && m->size == 36);
+    // The largest setting should wrap evenly and retain every hit target.
+    CHECK(markup_large_icon && markup_large_icon(MARK_ERASE, 96));
+    RECT monitor = m->monitor;
+    m->size = 96;
+    int unit = s->ui.unit;
+    mark_layout(s, (RECT){0, 0, 164 * unit, 96 * unit}, (POINT){0}, true);
+    CHECK(m->tools[0].top == m->tools[9].top && m->tools[9].top < m->tools[10].top);
+    CHECK(m->tools[0].left == m->tools[10].left && m->tools[9].right == m->tools[19].right);
+    for (int i = 0; i < MARK_UNDO; ++i)
+        CHECK(mark_hit(m, (POINT){m->tools[i].left + 2, m->tools[i].top + 2}) == i);
+    m->size = 36;
+    mark_layout(s, monitor, (POINT){0}, true);
     UpdateWindow(hwnd);
     CHECK(s->ui.toolbar.stamp && s->ui.toolbar.image.pixels);
-    // PP_SHOT_TEST has no Blood host. Its fallback must still paint both
-    // the accent background and the dark glyph for the selected tool.
+    // PP_SHOT_TEST has no Blood host. The fallback still needs a blue
+    // face, a bright SVG and a visible transition from top to bottom.
     RECT selected = mark_local(m->tools[0], m->bar, s->ui.toolbar.pad);
     int accent = 0, ink = 0, stride = s->ui.toolbar.w + 2 * s->ui.toolbar.pad;
     for (int j = selected.top; j < selected.bottom; ++j)
         for (int i = selected.left; i < selected.right; ++i) {
             uint32_t color = s->ui.toolbar.image.pixels[j * stride + i];
-            accent += color == (0xff000000u | s->ui.palette.accent);
-            ink += color == (0xff000000u | s->ui.palette.deep);
+            accent += (color & 255) > (color >> 16 & 255) + 90;
+            ink += color == 0xffffffffu;
         }
     CHECK(accent > 16 && ink > 1);
+    int middle = (selected.left + selected.right) / 2;
+    int edge = (selected.bottom - selected.top) / 5;
+    CHECK(s->ui.toolbar.image.pixels[(selected.top + edge) * stride + middle] !=
+          s->ui.toolbar.image.pixels[(selected.bottom - edge) * stride + middle]);
     RECT original = m->bar;
     const char *keys = "\tVRELAFTONIDJKHWBPMS";
     CHECK(strlen(keys) == MARK_UNDO);

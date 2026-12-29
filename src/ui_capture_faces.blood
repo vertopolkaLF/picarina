@@ -1,0 +1,124 @@
+namespace picarina
+
+// Screenshot controls are painted in device pixels. The native selector owns
+// hit testing and submits just the material and state alongside each SVG.
+// Keep these tags in sync with ShotFace in native/screenshot_style.h.
+priv const CAPTURE_FACE: i32 = 7i32
+priv const CAPTURE_COMMAND: i32 = 1i32
+priv const CAPTURE_DELETE: i32 = 2i32
+priv const CAPTURE_SWATCH: i32 = 3i32
+priv const CAPTURE_SWITCH: i32 = 4i32
+priv const CAPTURE_KEY: i32 = 5i32
+priv const CAPTURE_WELL: i32 = 6i32
+
+priv fn draw_capture_face(mut v: ui.View<Msg>, a: view ChromeItem) {
+    let kind = a.font_size.to_i32()
+    let active = (a.flags & 1i32) != 0i32
+    let hot = if (a.flags & 2i32) != 0i32 { 1.0 } else { 0.0 }
+    let down = if (a.flags & 4i32) != 0i32 { 1.0 } else { 0.0 }
+    let disabled = (a.flags & 8i32) != 0i32
+    let w = a.w
+    let h = a.h
+    v.stack("control", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        if kind == CAPTURE_SWITCH {
+            draw_switch_surface(mut v, hot, down, 0.0, if active { 1.0 } else { 0.0 }, h / 20.0)
+        } else if kind == CAPTURE_SWATCH {
+            draw_capture_swatch(mut v, w, a.color, active, hot, down)
+        } else if kind == CAPTURE_WELL {
+            let well = v.style(ui.Style {
+                gradient: .Some(ui.Gradient { from: c_rgb(0x080A10u32), to: c_rgb(0x141720u32), vertical: true })
+                border: .Some(c_rgb(COL_DIVIDER))
+                border_w: 1.0, corners: .Capsule
+            })
+            v.rect("well", ui.Box { w: .Fill, h: .Fill, style: well })
+        } else if kind == CAPTURE_COMMAND || kind == CAPTURE_DELETE {
+            if disabled {
+                v.rect("off", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style {
+                    bg: .Some(c_rgb(COL_CARD)), corners: .Capsule
+                }) })
+            } else {
+                let pal = if kind == CAPTURE_DELETE { pal_btn_danger() } else { pal_btn_secondary() }
+                draw_pill_surface(mut v, pal, w - 2.0, h - 2.0, hot, down, 0.0, true)
+            }
+        } else {
+            draw_capture_tile(mut v, w, h, a.color, active, hot, down, kind == CAPTURE_KEY)
+        }
+    }
+}
+
+// The stem stays in place when the face depresses. Keep the lower filament
+// separate from the broad reflection so it remains sharp at fractional DPI.
+priv fn draw_capture_tile(mut v: ui.View<Msg>, w: f32, h: f32, hue: u32,
+    active: bool, hot: f32, down: f32, keycap: bool) {
+    let pal = pal_btn_primary()
+    let light = if active { pal.core_rgb } else { hue }
+    let rise = std.num.max<f32>(1.0, std.f32.round(h * 0.055))
+    let height = h - rise
+    let mid = 0.5 * w
+    let radius = height * 0.27
+    let span = mid - radius * 0.80
+    let top = if active { eval_palette_color(pal.bg_top_idle, pal.bg_top_hov, pal.bg_top_prs, hot, down) }
+        else { mix_rgb(if down > 0.0 { COL_CARD } else { COL_KEY_TOP }, hue, 0.067 + hot * 0.095) }
+    let bottom = if active { eval_palette_color(pal.bg_bot_idle, pal.bg_bot_hov, pal.bg_bot_prs, hot, down) }
+        else { mix_rgb(COL_KEY_BOTTOM, hue, 0.015 + hot * 0.048) }
+    let rim = if active { eval_palette_color(pal.rim_idle, pal.rim_hov, pal.rim_prs, hot, down) }
+        else { mix_rgb(COL_KEY_RIM, hue, 0.095 + hot * 0.38) }
+    let power = if active { 0.82 + hot * 0.14 } else if keycap { 0.075 } else { 0.17 + hot * 0.43 }
+    let shell = v.style(ui.Style {
+        bg: .Some(if active { c_rgb(0x142E6Au32) } else { c_rgb(0x080A10u32) })
+        radius
+        shadow_blur: 2.0 * rise
+        shadow_dy: rise
+        shadow_alpha: 0.58
+    })
+    v.rect("stem", ui.Box { w: .Fill, h: .Fill, style: shell })
+    if active || hot > 0.0 {
+        v.canvas_static("pool", ui.Size { w, h }) { mut c =>
+            paint_double_radial_glow(mut c, mid, height, 0.66 * w, h * 0.25, light, 0.12 * power, 0.26 * power)
+        }
+    }
+    let padding = ui.Insets { top: rise * down, specified: true }
+    v.stack("travel", ui.Box { w: .Fill, h: .Fill, pad: padding }) { mut v =>
+        let face = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: top, to: bottom, vertical: true })
+            border: .Some(rim), border_w: 1.0, radius, clip_children: true
+        })
+        v.stack("lens", ui.Box { w: .Fill, h: .Fixed { pt: height }, style: face }) { mut v =>
+            v.canvas_static("glass", ui.Size { w, h: height }) { mut c =>
+                paint_radial_fan(mut c, mid, 0.0, w * 0.80, height * 0.45, 0xF0F7FFu32, 0.062 * (1.0 - down), 1u64)
+                paint_double_radial_glow(mut c, mid, height - 0.75, w * 0.66, height * 0.69,
+                    light, power * 0.40, power * 0.42)
+            }
+        }
+        v.canvas_static("bevel", ui.Size { w, h: height }) { mut c =>
+            paint_feathered_lip(mut c, mid, 0.65, span, 1.0, 0xF4F8FFu32, (0.26 + 0.26 * power) * (1.0 - down), 1.16)
+            paint_radial_fan(mut c, mid, height - 0.5, span * 1.35, rise * 1.65, light, power * 0.48, 1u64)
+            paint_radial_fan(mut c, mid, height - 0.75, span, 1.28, if active { pal.lip_rgb } else { hue },
+                ui.clamp01(power * 1.62), 1u64)
+        }
+    }
+}
+
+// Leave a band of unmodified pigment around the middle for colour matching.
+priv fn draw_capture_swatch(mut v: ui.View<Msg>, d: f32, rgb: u32, selected: bool, hot: f32, down: f32) {
+    let center = d * 0.5
+    let pad = if selected { d * 0.125 } else { d * (0.17 - 0.045 * hot + 0.04 * down) }
+    if selected || hot > 0.0 {
+        let edge = if selected { c_rgb(0xE9F3FFu32) } else { mix_rgb(COL_BORDER_STRONG, rgb, 0.62) }
+        let ring = v.style(ui.Style { border: .Some(edge), border_w: d * 0.058, corners: .Capsule })
+        v.rect("ring", ui.Box { w: .Fill, h: .Fill, style: ring })
+    }
+    let size = d - 2.0 * pad
+    let dot = v.style(ui.Style {
+        bg: .Some(c_rgb(rgb)), border: .Some(c_rgb(0xFFFFFFu32, 0.29)), border_w: 1.0
+        corners: .Capsule, clip_children: true
+    })
+    v.stack("gutter", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(pad) }) { mut v =>
+        v.stack("dot", ui.Box { w: .Fill, h: .Fill, style: dot }) { mut v =>
+            v.canvas_static("shine", ui.Size { w: size, h: size }) { mut c =>
+                paint_radial_fan(mut c, center - pad, size * 0.12, size * 0.45, size * 0.27, 0xFFFFFFu32, 0.56, 1u64)
+                paint_radial_fan(mut c, center - pad, size, size * 0.75, size * 0.43, 0u32, 0.31, 1u64)
+            }
+        }
+    }
+}

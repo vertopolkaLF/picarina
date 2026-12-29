@@ -42,7 +42,10 @@ static void mark_layout(Screenshot *s, RECT monitor, POINT at, bool centered) {
         cols = shot_clamp((width - grip - 2 * pad - 3 * u + gap) / (side + gap), 1, MARK_UNDO);
         rows = (MARK_UNDO + cols - 1) / cols;
     }
-    int groups = cols == MARK_UNDO ? 3 : 0;
+    // Redistribute the last few tools instead of leaving an almost empty
+    // bottom row. A 12-column fit becomes two equal rows of ten.
+    cols = (MARK_UNDO + rows - 1) / rows;
+    int groups = rows == 1 ? 3 : 0;
     int w = 2 * pad + grip + cols * (side + gap) - gap + groups * u, h = 2 * pad + rows * (side + gap) - gap;
     if (centered) at = (POINT){(monitor.left + monitor.right - w) / 2, monitor.top + u};
     int x = shot_clamp(at.x, monitor.left, monitor.right - w);
@@ -50,11 +53,16 @@ static void mark_layout(Screenshot *s, RECT monitor, POINT at, bool centered) {
     m->monitor = monitor;
     m->bar = (RECT){x, y, x + w, y + h};
     m->grip = (RECT){x, y, x + pad + grip, y + h};
-    for (int i = 0; i < MARK_UNDO; ++i) {
-        int space = groups ? u * ((i >= 1) + (i >= 7) + (i >= 14)) : 0;
-        int l = x + pad + grip + (i % cols) * (side + gap) + space;
-        int t = y + pad + (i / cols) * (side + gap);
-        m->tools[i] = (RECT){l, t, l + side, t + side};
+    int i = 0;
+    for (int row = 0; row < rows; ++row) {
+        int count = MARK_UNDO / rows + (row < MARK_UNDO % rows);
+        int left = x + pad + grip + (cols - count) * (side + gap) / 2;
+        int t = y + pad + row * (side + gap);
+        for (int col = 0; col < count; ++col, ++i) {
+            int space = groups ? u * ((i >= 1) + (i >= 7) + (i >= 14)) : 0;
+            int l = left + col * (side + gap) + space;
+            m->tools[i] = (RECT){l, t, l + side, t + side};
+        }
     }
 }
 
@@ -95,7 +103,7 @@ static void mark_options(Screenshot *s) {
         widths[i] = commands                 ? 3 * h + 2 * gap
                     : p->kind == MARK_NUMBER ? label + 2 * h + 6 * u
                     : p->kind == MARK_SWITCH
-                        ? label + 5 * u
+                        ? label + 6 * u
                         : (int)ARRAYSIZE(m->swatches) * 3 * u + (p->kind == MARK_FILL ? label + u : 0);
     }
     SelectObject(s->frame.dc, old);
@@ -179,22 +187,90 @@ static bool mark_enabled(const MarkFeedback *f, int icon) {
                                  : true;
 }
 
+static void mark_begin(BloodPaint *paint, const ShotStyle *ui, const ShotPanel *panel) {
+    int a = panel->pad;
+    RECT r = {a, a, a + panel->w, a + panel->h};
+    const NativePalette *p = &ui->palette;
+    // A recessed graphite rail picks up a narrow reflection at its top.
+    bp_begin(paint, r, native_color(p->deep));
+    bp_add(paint, 3, r, native_color(native_mix(p->card, p->rim, .11f)), 0, p->deep, 0);
+    ++r.top;
+    r.bottom = r.top + 1;
+    bp_rect(paint, r, native_color(native_mix(p->rim, p->tint, .06f)), 0);
+}
+
+static int mark_state(bool active, bool hot, bool down) {
+    return (active ? SHOT_ON : 0) | (hot ? SHOT_HOT : 0) | (down && hot ? SHOT_DOWN : 0);
+}
+
 static void mark_button(BloodPaint *paint, const Screenshot *s, RECT r, int icon, bool active, bool hot, bool down) {
-    int side = r.bottom - r.top, u = s->ui.unit;
+    int side = r.bottom - r.top;
     const NativePalette *p = &s->ui.palette;
     bool enabled = mark_enabled(&s->mark.info, icon);
-    uint32_t fill = active ? p->accent : native_mix(p->card, p->rim, hot && enabled ? .79f : .32f);
-    uint32_t ink = active ? p->deep : !enabled ? native_mix(p->muted, p->card, .53f) : hot ? p->text : p->key_text;
-    if (down && hot && enabled) fill = native_mix(fill, p->text, .14f);
-    bp_rect(paint, r, native_color(fill), side / 4);
-    int glyph = MulDiv(side, icon >= MARK_UNDO ? 18 : 21, 36);
-    bp_icon(paint, mark_square(r, glyph), s->mark.buttons[icon].mask, 48, native_color(ink));
-    if (!active && icon == MARK_HIGHLIGHT) {
-        RECT line = mark_square(r, glyph * 2 / 3);
-        line.top = r.bottom - u;
-        line.bottom = line.top + (u + 3) / 4;
-        bp_rect(paint, line, RGB(255, 224, 82), u / 8);
+    bool tile = icon < MARK_UNDO;
+    ShotFace face = tile ? SHOT_TILE : icon == MARK_DELETE ? SHOT_DELETE : SHOT_COMMAND;
+    uint32_t hue = mark_hue(p, icon);
+    int state = enabled ? mark_state(active, hot, down) : SHOT_DISABLED;
+    shot_face(paint, r, face, hue, state);
+    uint32_t ink = !enabled ? native_mix(p->muted, p->card, .49f)
+                   : active || hot ? 0xffffff
+                   : tile ? native_mix(hue, p->text, icon == MARK_HIGHLIGHT ? .20f : .55f)
+                   : icon == MARK_DELETE ? 0xffaba5 : p->key_text;
+    int glyph = MulDiv(side, tile ? 21 : 18, 36);
+    if (state & SHOT_DOWN) glyph = MulDiv(glyph, 9, 10);
+    RECT art = mark_square(r, glyph);
+    int relief = MulDiv(side, 1, 36);
+    if (tile) OffsetRect(&art, 0, state & SHOT_DOWN ? relief : -relief);
+    const uint8_t *mask = s->mark.buttons[icon].mask;
+    int resolution = 48;
+    if (tile && glyph > 48 && markup_large_icon) {
+        int large = glyph > 96 ? 192 : 96;
+        const uint8_t *hd = markup_large_icon(icon, large);
+        if (hd) {
+            mask = hd;
+            resolution = large;
+        }
     }
+    if (active || (hot && enabled)) {
+        RECT shade = art;
+        OffsetRect(&shade, 0, relief);
+        bp_icon(paint, shade, mask, resolution, native_color(active ? 0x1b438c : p->deep));
+    }
+    bp_icon(paint, art, mask, resolution, native_color(ink));
+}
+
+// Only blend the opaque key strip. The screen and its annotations never
+// enter the animation cache, and the Blood scene is submitted just once
+// per change, even when hovering across the entire toolbar.
+static void mark_blend_light(const ShotMarkup *m, HDC target, int x, int y) {
+    if (!m->light_start) return;
+    float remaining = 1.f - (float)(GetTickCount64() - m->light_start) / MARK_LIGHT_MS;
+    if (remaining <= 0.f) return;
+    const ShotPanel *old = &m->previous;
+    BYTE opacity = (BYTE)(255 * remaining * remaining);
+    GdiAlphaBlend(target, x, y, old->w, old->h, old->image.dc, 0, 0, old->w, old->h,
+                  (BLENDFUNCTION){AC_SRC_OVER, 0, opacity, 0});
+}
+
+static bool mark_save_light(ShotMarkup *m, const ShotPanel *panel, int inset) {
+    ShotPanel *old = &m->previous;
+    int w = panel->w - 2 * inset, h = panel->h - 2 * inset, start = panel->pad + inset;
+    if (!m->motion || !m->bar_shown || !panel->stamp || m->held || !shot_active ||
+        w < 1 || h < 1 || (size_t)w * h > 512 * 1024)
+        return false;
+    if (w != old->w || h != old->h) {
+        shot_release_surface(&old->image);
+        *old = (ShotPanel){.w = w, .h = h};
+        if (!shot_surface(&old->image, NULL, w, h)) {
+            shot_release_surface(&old->image);
+            *old = (ShotPanel){0};
+            return false;
+        }
+    } else {
+        // A rapid reversal starts at the current brightness.
+        mark_blend_light(m, panel->image.dc, start, start);
+    }
+    return BitBlt(old->image.dc, 0, 0, w, h, panel->image.dc, start, start, SRCCOPY);
 }
 
 static void mark_paint_bar(Screenshot *s) {
@@ -202,26 +278,38 @@ static void mark_paint_bar(Screenshot *s) {
     ShotPanel *panel = &s->ui.toolbar;
     RECT r = m->bar;
     if (!mark_panel(panel, &s->ui, r.right - r.left, r.bottom - r.top)) return;
-    unsigned stamp = 1u + (unsigned)m->active + ((unsigned)(m->hot + 4) << 6) + ((unsigned)(m->down + 4) << 14);
+    int hot = m->hot >= MARK_OPTIONS ? MARK_OUTSIDE : m->hot;
+    int down = m->down >= MARK_OPTIONS ? MARK_OUTSIDE : m->down;
+    unsigned stamp = 1u + (unsigned)m->active + ((unsigned)(hot + 4) << 6) + ((unsigned)(down + 4) << 14);
+    int margin = 3 * s->ui.unit / 4;
     if (panel->stamp != stamp) {
+        bool fade = mark_save_light(m, panel, margin);
+        m->light_start = 0;
         int a = panel->pad, u = s->ui.unit;
         const NativePalette *p = &s->ui.palette;
         BloodPaint paint;
-        shot_ui_begin(&paint, NULL, &s->ui, panel, a, a);
-        RECT grip = mark_square(mark_local(m->grip, r, a), 5 * u / 2);
+        mark_begin(&paint, &s->ui, panel);
+        RECT grip = mark_square(mark_local(m->grip, r, a), 9 * u / 4);
         COLORREF color = native_color(m->hot == MARK_HANDLE ? p->text : p->muted);
         bp_icon(&paint, grip, m->buttons[MARK_GRIP].mask, 48, color);
         for (int i = 0; i < MARK_UNDO; ++i) {
             RECT item = mark_local(m->tools[i], r, a);
             if (i && m->tools[i].left - m->tools[i - 1].right > u) {
                 int x = item.left - (m->tools[i].left - m->tools[i - 1].right) / 2;
-                bp_rect(&paint, (RECT){x, item.top + u, x + 1, item.bottom - u}, native_color(p->rim), 0);
+                int inset = (item.bottom - item.top) / 5;
+                bp_rect(&paint, (RECT){x - 1, item.top + inset, x, item.bottom - inset}, native_color(p->deep), 0);
+                bp_rect(&paint, (RECT){x, item.top + inset, x + 1, item.bottom - inset}, native_color(p->rim), 0);
             }
             mark_button(&paint, s, item, i, i == m->active, i == m->hot, i == m->down);
         }
-        if (shot_ui_submit(&paint, panel->image.dc, &s->ui, panel)) panel->stamp = stamp;
+        if (shot_ui_submit(&paint, panel->image.dc, &s->ui, panel)) {
+            panel->stamp = stamp;
+            if (fade && SetTimer(shot_active, MARK_LIGHT_TIMER, 16, NULL)) m->light_start = GetTickCount64();
+        }
     }
+    m->bar_shown = true;
     shot_place(s->frame.dc, panel, r.left, r.top);
+    mark_blend_light(m, s->frame.dc, r.left + margin, r.top + margin);
 }
 
 static void mark_paint_options(Screenshot *s) {
@@ -229,42 +317,66 @@ static void mark_paint_options(Screenshot *s) {
     ShotPanel *panel = &m->props;
     RECT r = m->options;
     if (IsRectEmpty(&r) || !mark_panel(panel, &s->ui, r.right - r.left, r.bottom - r.top)) return;
-    unsigned stamp = 1u + ((unsigned)(m->hot + 4) << 4) + ((unsigned)(m->down + 4) << 12);
+    unsigned hover = m->hot >= MARK_OPTIONS ? (unsigned)m->hot : 0;
+    unsigned press = m->down >= MARK_OPTIONS ? (unsigned)m->down : 0;
+    unsigned stamp = 1u + (hover << 4) + (press << 12);
     if (panel->stamp != stamp) {
         int a = panel->pad, u = s->ui.unit;
         const NativePalette *p = &s->ui.palette;
         BloodPaint paint;
-        shot_ui_begin(&paint, NULL, &s->ui, panel, a, a);
+        mark_begin(&paint, &s->ui, panel);
         for (int i = 0; i < m->count; ++i) {
             const MarkControl *c = &m->controls[i];
             RECT box = mark_local(c->rect, r, a);
             bool hot = m->hot == MARK_OPTIONS + i;
+            bool down = m->down == MARK_OPTIONS + i;
+            if (c->property >= 0 && (!i || c->property != m->controls[i - 1].property) && c->icon != MARK_CHECK) {
+                int end = i;
+                while (end + 1 < m->count && m->controls[end + 1].property == c->property) ++end;
+                RECT track = box;
+                track.right = mark_local(m->controls[end].rect, r, a).right;
+                if (c->icon == MARK_LESS) {
+                    InflateRect(&track, 0, -u / 5);
+                } else {
+                    InflateRect(&track, u / 3, -u / 5);
+                }
+                shot_face(&paint, track, SHOT_WELL, p->deep, 0);
+            }
             if (c->icon >= 0 && c->icon != MARK_CHECK) {
-                mark_button(&paint, s, box, c->icon, false, hot, m->down == MARK_OPTIONS + i);
+                if (c->property >= 0) InflateRect(&box, -u / 3, -u / 3);
+                mark_button(&paint, s, box, c->icon, false, hot, down);
                 continue;
             }
             const MarkProperty *prop = &m->info.props[c->property];
             if (prop->kind == MARK_SWITCH) {
-                int side = 2 * u;
-                RECT tick = {box.left + u, box.top + u, box.left + u + side, box.bottom - u};
-                bp_rect(&paint, tick, native_color(prop->value ? p->accent : hot ? p->muted : p->rim), u / 2);
-                if (prop->value) bp_icon(&paint, tick, m->buttons[MARK_CHECK].mask, 48, native_color(p->deep));
-                box.left += 4 * u;
-                shot_text(&paint, s->ui.body, box, prop->label, p->text, DT_LEFT);
+                int h = MulDiv(20, u, 8), y = (box.top + box.bottom - h) / 2;
+                RECT toggle = {box.left, y, box.left + MulDiv(36, u, 8), y + h};
+                shot_face(&paint, toggle, SHOT_SWITCH, p->accent, mark_state(prop->value, hot, down));
+                box.left = toggle.right + u;
+                shot_text(&paint, s->ui.body, box, prop->label, hot ? p->text : p->key_text, DT_LEFT);
             } else if (prop->kind == MARK_NUMBER) {
-                wchar_t text[70];
-                swprintf(text, ARRAYSIZE(text), L"%ls  %d", prop->label, prop->value);
-                shot_text(&paint, s->ui.body, box, text, hot ? p->tint : p->text, DT_CENTER);
+                wchar_t number[16];
+                swprintf(number, ARRAYSIZE(number), L"%d", prop->value);
+                HGDIOBJ old = SelectObject(s->frame.dc, s->ui.body);
+                int label_width = shot_width(s->frame.dc, prop->label);
+                SelectObject(s->frame.dc, s->ui.title);
+                int number_width = shot_width(s->frame.dc, number);
+                SelectObject(s->frame.dc, old);
+                int start = (box.left + box.right - label_width - u - number_width) / 2;
+                RECT label = {start, box.top, start + label_width + u / 2, box.bottom};
+                shot_text(&paint, s->ui.body, label, prop->label, hot ? p->text : p->secondary, DT_LEFT);
+                box.left = start + label_width + u;
+                shot_text(&paint, s->ui.title, box, number, hot ? p->text : p->tint, DT_LEFT);
             } else if (c->value < 0) {
-                shot_text(&paint, s->ui.body, box, prop->label, p->secondary, DT_LEFT);
+                shot_text(&paint, s->ui.body, box, prop->label, p->secondary, DT_CENTER);
             } else {
                 bool selected = prop->value == c->value;
-                if (hot || selected) {
-                    bp_rect(&paint, mark_square(box, 3 * u - 1), native_color(selected ? p->accent : p->muted),
-                            2 * u);
-                    bp_rect(&paint, mark_square(box, 5 * u / 2), native_color(p->floating), 2 * u);
+                shot_face(&paint, mark_square(box, 3 * u - 1), SHOT_SWATCH, c->value, mark_state(selected, hot, down));
+                if (selected) {
+                    int luma = 3 * (c->value >> 16) + 6 * ((c->value >> 8) & 255) + (c->value & 255);
+                    bp_icon(&paint, mark_square(box, 3 * u / 2), m->buttons[MARK_CHECK].mask, 48,
+                            native_color(luma >= 1350 ? p->deep : 0xffffff));
                 }
-                bp_rect(&paint, mark_square(box, 2 * u), native_color(c->value), u);
             }
         }
         if (shot_ui_submit(&paint, panel->image.dc, &s->ui, panel)) panel->stamp = stamp;
@@ -296,8 +408,8 @@ static void mark_tip(HWND hwnd, Screenshot *s, RECT item, const wchar_t *label, 
     shot_text(&paint, s->ui.body, (RECT){a + 3 * u / 2, a, a + w - cap - u, a + h}, label, s->ui.palette.text,
               DT_LEFT);
     if (key) {
-        ShotPanel k = {.w = cap, .h = 3 * u};
-        shot_key(&paint, &s->ui, &k, a + w - u - cap, a + u, key);
+        RECT k = {a + w - u - cap, a + u, a + w - u, a + 4 * u};
+        mark_keycap(&paint, &s->ui, k, key, m->hot, true);
     }
     if (!shot_ui_submit(&paint, panel->image.dc, &s->ui, panel)) return;
     int x = shot_clamp((item.left + item.right - w) / 2, m->monitor.left + u, m->monitor.right - w - u);

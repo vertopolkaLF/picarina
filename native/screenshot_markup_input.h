@@ -27,6 +27,9 @@ static void mark_start(Screenshot *s) {
     ShotMarkup *m = &s->mark;
     m->buttons = mark_catalog(s->ui.lang, m->swatches);
     if (!m->buttons) return; // A bare dev EXE can still take a plain screenshot.
+    BOOL animate = FALSE;
+    m->motion = !GetSystemMetrics(SM_REMOTESESSION) &&
+                SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) && animate;
     m->hot = m->down = MARK_OUTSIDE;
     m->size = 36;
     m->last = MARK_SELECT;
@@ -357,6 +360,14 @@ static bool mark_dispatch(HWND hwnd, Screenshot *s, UINT msg, WPARAM wp, LPARAM 
     }
     if (msg == WM_TIMER && wp == MARK_TIP_TIMER) {
         mark_tooltip(hwnd, s);
+        return true;
+    }
+    if (msg == WM_TIMER && wp == MARK_LIGHT_TIMER) {
+        if (!m->light_start || m->hidden || GetTickCount64() - m->light_start >= MARK_LIGHT_MS) {
+            m->light_start = 0;
+            KillTimer(hwnd, MARK_LIGHT_TIMER);
+        }
+        if (!m->hidden) InvalidateRect(hwnd, &m->bar, FALSE);
         return true;
     }
     if (msg == WM_KEYDOWN) return mark_keyboard(hwnd, s, wp, lp);

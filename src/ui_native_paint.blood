@@ -129,6 +129,8 @@ fn draw_chrome(items: Vec<ChromeItem>, mut v: ui.View<Msg>) {
                 if a.kind == 0i32 {
                     let fill = v.style(ui.Style { bg: .Some(c_rgb(a.color)), radius: a.font_size })
                     v.rect("surface", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: fill })
+                } else if a.kind == CAPTURE_FACE {
+                    draw_capture_face(mut v, a)
                 } else if a.kind == 3i32 {
                     let grad = v.style(ui.Style { gradient: .Some(ui.Gradient {
                         from: c_rgb(a.color), to: c_rgb(a.flags.to_u32()), vertical: true
@@ -153,7 +155,9 @@ fn draw_chrome(items: Vec<ChromeItem>, mut v: ui.View<Msg>) {
 }
 
 priv fn chrome_present(mut cache: ChromeCache, w: u64, h: u64, items: Vec<ChromeItem>) needs { ui.WindowHost } {
-    let scene = ui.Scene.open<Msg>(items.len() * 5u64 + 32u64, w.to_f32(), h.to_f32())
+    let budget = items.len() * 5u64 + 32u64
+    for item in items { if item.kind == CAPTURE_FACE { budget += 8u64 } }
+    let scene = ui.Scene.open<Msg>(budget, w.to_f32(), h.to_f32())
     scene.prefer(.Instant)
     let frame = scene.step_host_with(items, mut cache.windows[0], draw_chrome)
     let _ = cache.windows[0].present_offscreen(mut scene, frame, false)

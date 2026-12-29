@@ -95,6 +95,76 @@ static void shot_place(HDC dc, const ShotPanel *panel, int x, int y) {
                   (BLENDFUNCTION){AC_SRC_OVER, 0, 255, AC_SRC_ALPHA});
 }
 
+// One native display-list item per button surface. The selector keeps the
+// existing hit boxes and the Blood theme owns the lighting and geometry.
+typedef enum {
+    SHOT_TILE, SHOT_COMMAND, SHOT_DELETE, SHOT_SWATCH, SHOT_SWITCH, SHOT_KEY, SHOT_WELL
+} ShotFace;
+enum { SHOT_FACE = 7, SHOT_ON = 1, SHOT_HOT = 2, SHOT_DOWN = 4, SHOT_DISABLED = 8 };
+
+static void shot_face(BloodPaint *paint, RECT box, ShotFace face, uint32_t tint, int state) {
+    bp_add(paint, SHOT_FACE, box, native_color(tint), face, state, 0);
+}
+
+// No Blood host (or a lost device). Keep the controls legible, including
+// the position of the switch thumb and the ring around the current pigment.
+static void shot_face_fallback(HDC dc, RECT r, const BloodItem *item, const NativePalette *p) {
+    int type = item->a, h = r.bottom - r.top;
+    bool active = item->b & SHOT_ON, hot = item->b & SHOT_HOT, pressed = item->b & SHOT_DOWN;
+    uint32_t hue = item->color, rim = p->key_rim, top = p->key_top, bottom = p->key_bottom;
+    int diameter = type == SHOT_TILE || type == SHOT_KEY ? h / 2 : h;
+    int inset = 1;
+    if (type == SHOT_SWATCH) {
+        rim = active ? p->text : hot ? hue : p->deep;
+        inset = (h + 3) / 7;
+        top = native_mix(hue, p->text, .14f);
+        bottom = native_mix(hue, 0, .14f);
+    } else if (type == SHOT_SWITCH) {
+        if (active) { rim = 0x39d5a1; top = 0x17954c; bottom = 0x095d38; }
+    } else if (type == SHOT_WELL || (item->b & SHOT_DISABLED)) {
+        rim = p->card;
+        top = p->deep;
+        bottom = p->floating;
+    } else {
+        if (active) {
+            rim = p->accent;
+            top = 0x457ef1;
+            bottom = 0x2452bc;
+        } else {
+            rim = native_mix(rim, hue, hot ? .55f : .12f);
+            top = native_mix(top, hue, hot ? .21f : .08f);
+            bottom = native_mix(bottom, hue, .04f);
+        }
+        if (pressed) r.top += h / 16;
+    }
+    SetDCBrushColor(dc, native_color(rim));
+    RoundRect(dc, r.left, r.top, r.right, r.bottom, diameter, diameter);
+    RECT f = r;
+    InflateRect(&f, -inset, -inset);
+    if (IsRectEmpty(&f)) return;
+    diameter -= 2 * inset;
+    HRGN clip = CreateRoundRectRgn(f.left, f.top, f.right + 1, f.bottom + 1, diameter, diameter);
+    if (clip) {
+        int saved = SaveDC(dc);
+        if (saved) {
+            ExtSelectClipRgn(dc, clip, RGN_AND);
+            TRIVERTEX gradient[] = {
+                {f.left, f.top, (top >> 16) << 8, (top & 0xff00), (top & 0xff) << 8, 0},
+                {f.right, f.bottom, (bottom >> 16) << 8, (bottom & 0xff00), (bottom & 0xff) << 8, 0}
+            };
+            GRADIENT_RECT pair = {0, 1};
+            GdiGradientFill(dc, gradient, 2, &pair, 1, GRADIENT_FILL_RECT_V);
+            RestoreDC(dc, saved);
+        }
+        DeleteObject(clip);
+    }
+    if (type == SHOT_SWITCH) {
+        int pad = MulDiv(3, h, 20), x = active ? r.right - h : r.left;
+        SetDCBrushColor(dc, native_color(p->text));
+        Ellipse(dc, x + pad, r.top + pad, x + h - pad, r.bottom - pad);
+    }
+}
+
 // On a failed renderer submission replay the cached controls directly into
 // their DIB. Keep the same hit boxes and SVG masks, including on a CPU-only
 // test desktop. No capture should leave invisible buttons intercepting clicks.
@@ -109,7 +179,9 @@ static void shot_panel_fallback(const BloodPaint *paint, ShotPanel *panel, const
         int x = a + item->x, y = a + item->y;
         RECT r = {x, y, x + item->w, y + item->h};
         COLORREF color = native_color(item->color);
-        if (item->kind == 1) {
+        if (item->kind == SHOT_FACE) {
+            shot_face_fallback(dc, r, item, &ui->palette);
+        } else if (item->kind == 1) {
             wchar_t label[512];
             int n = MultiByteToWideChar(CP_UTF8, 0, (char *)item->data, item->length, label, ARRAYSIZE(label));
             SelectObject(dc, item->b & 4 ? ui->key : ui->body);

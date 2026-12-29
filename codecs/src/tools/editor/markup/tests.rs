@@ -20,6 +20,24 @@ fn toolbar_matches_studio_art_and_region_shortcuts() {
         for (n, i) in [0, 2, 3, 6, 4, 5, 7, 9, 16, 17].into_iter().enumerate() {
             assert_eq!(buttons[i].numpad, 96 + n as u32);
         }
+        // Both halves of the eraser are clear, with ink between them.
+        assert_eq!(buttons[15].mask[28 * 48 + 20], 0);
+        assert!(buttons[15].mask[20 * 48 + 24] > 0);
+    }
+}
+
+#[test]
+fn large_icons_use_the_same_sprite_and_a_bounded_shared_cache() {
+    assert!(catalog::pp_markup_large_icon(0, 320).is_null());
+    assert!(catalog::pp_markup_large_icon(20, 96).is_null());
+    for side in [96, 192] {
+        for slot in 0..20 {
+            let mask = catalog::pp_markup_large_icon(slot, side);
+            assert!(!mask.is_null());
+            assert_eq!(catalog::pp_markup_large_icon(slot, side), mask);
+            let pixels = unsafe { slice::from_raw_parts(mask, (side * side) as usize) };
+            assert!(pixels.iter().any(|&a| a == 255));
+        }
     }
 }
 
@@ -135,6 +153,24 @@ fn inline_text_cancels_or_commits_once_and_edits_existing_layer() {
         assert_eq!(c.out.can_redo, 1);
         c = Capture::new();
     }
+}
+
+#[test]
+fn balloon_leaves_a_gutter_and_centers_the_text_block_in_a_tall_box() {
+    let mut c = Capture::new();
+    c.tool(8);
+    c.drag((20, 20), (240, 154));
+    c.send(TEXT, 0, 0, 0, "Hello\r\nWorld");
+    c.check_pixels();
+    let painted = c.state.editor.doc().paint().unwrap();
+    let mut ink = Vec::new();
+    for (x, y, pixel) in painted.enumerate_pixels() {
+        if (24..236).contains(&x) && (24..150).contains(&y) && pixel[1] > 180 {
+            ink.push((x, y));
+        }
+    }
+    assert!(!ink.is_empty());
+    assert!(ink.iter().all(|&(x, y)| x >= 32 && (50..124).contains(&y)));
 }
 
 #[test]

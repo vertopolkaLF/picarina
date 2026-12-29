@@ -382,9 +382,16 @@ def main(exe, output, live, language="en", frames_only=False):
                 overlay = wait_for(lambda: next((h for h, _ in windows(bench)
                                    if gui.GetClassName(h) == "PicarinaScreenshot"), None), 12)
                 try:
+                    # The CLI launcher has already exited. Its workflow worker
+                    # owns --grab and can still hold the fixture EXE and DLL
+                    # after publishing the PNG. Wait for that exact process.
+                    selector = psutil.Process(win32process.GetWindowThreadProcessId(overlay)[1])
+                    worker = selector.parent()
+                    assert worker and Path(worker.exe()).resolve() == fixture.resolve()
                     mark_and_select(overlay)
+                    worker.wait(12)
                     saved = destination / "Тест 320x200.png"
-                    wait_for(lambda: saved.exists() and saved.stat().st_size, 10)
+                    assert saved.is_file() and saved.stat().st_size
                     with Image.open(saved) as picture:
                         assert picture.size == (320, 200)
                         image = picture.convert("RGB")

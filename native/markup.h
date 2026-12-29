@@ -81,9 +81,11 @@ typedef struct {
 } MarkFeedback;
 
 typedef const MarkButton *(*MarkupTools)(uint32_t, size_t, size_t, uint32_t *);
+typedef const uint8_t *(*MarkupLargeIcon)(uint32_t, uint32_t);
 // Negative blocks export, 0 means unhandled, 1 handled without painting
 // (including canceled dialogs), 2 confirms synchronization of the DIB.
 enum { MARK_SYNCED = 2 };
 typedef int32_t (*MarkupEvent)(MarkEvent *, MarkFeedback *, size_t);
 static MarkupTools markup_tools;
+static MarkupLargeIcon markup_large_icon;
 static MarkupEvent markup_event;

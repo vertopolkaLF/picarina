@@ -237,6 +237,40 @@ test "native paint reuses one headless window across resizes, sub-10px surfaces,
     }
 }
 
+test "capture controls render raised, active and pressed keys with a matching settings switch" {
+    provide { ui.WindowHost } {
+        let cache = ChromeCache { regular: "Google Sans", strong: "Google Sans" }
+        defer release_chrome_surface(mut cache)
+        let items: Vec<ChromeItem> = [make_rect_item(0.0, 0.0, 256.0, 64.0, COL_CARD_DEEP)]
+        for i in 0u64..3u64 {
+            items.push(ChromeItem {
+                kind: CAPTURE_FACE, x: 8.0 + i.to_f32() * 56.0, y: 8.0, w: 48.0, h: 48.0
+                color: COL_ACCENT, font_size: 0.0, flags: if i == 2u64 { 7i32 } else { i.to_i32() }
+            })
+        }
+        for i in 0u64..2u64 {
+            items.push(ChromeItem {
+                kind: CAPTURE_FACE, x: 182.0, y: 3.0 + i.to_f32() * 31.0, w: 45.0, h: 25.0
+                color: COL_ACCENT, font_size: CAPTURE_SWITCH.to_f32(), flags: i.to_i32()
+            })
+        }
+        assert ensure_chrome_surface(mut cache, 256u64, 64u64)
+        let n = chrome_render_items(mut cache, 256u64, 64u64, items)
+        assert n == 256u64 * 64u64 * 4u64
+        let px = cache.pixels.view_range(0u64, n)
+        let row = 32u64 * 256u64 * 4u64
+        // BGRA. Selected cobalt is brighter than either the idle or depressed face.
+        assert px[row + 88u64 * 4u64] > px[row + 32u64 * 4u64]
+        assert px[row + 88u64 * 4u64] > px[row + 144u64 * 4u64]
+        assert px[(15u64 * 256u64 + 32u64) * 4u64] > px[row + 32u64 * 4u64]
+        // The bright thumb moves from left to right. The exposed track turns green.
+        let off = (15u64 * 256u64 + 194u64) * 4u64
+        let on = (46u64 * 256u64 + 194u64) * 4u64
+        assert px[off] > px[off + 80u64] && px[on] < px[on + 80u64]
+        assert px[on + 1u64] > px[on + 2u64]
+    }
+}
+
 test "native paint reuses nearby panel sizes with identical BGRA output" {
     provide { ui.WindowHost } {
         let cache = ChromeCache { regular: "Google Sans", strong: "Google Sans" }
