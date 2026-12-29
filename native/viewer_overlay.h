@@ -9,6 +9,20 @@ static void release_overlay(Overlay *o) {
     *o = (Overlay){0};
 }
 
+static bool create_overlay(Overlay *o, int w, int h) {
+    BITMAPINFO info = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
+        .biWidth = w, .biHeight = -h, .biPlanes = 1, .biBitCount = 32}};
+    o->dc = CreateCompatibleDC(NULL);
+    o->bitmap = CreateDIBSection(o->dc, &info, DIB_RGB_COLORS, (void **)&o->bits, NULL, 0);
+    if (!o->dc || !o->bitmap || !(o->old = SelectObject(o->dc, o->bitmap))) {
+        release_overlay(o);
+        return false;
+    }
+    o->w = w;
+    o->h = h;
+    return true;
+}
+
 static void position_viewer(HWND hwnd, Picture *pic) {
     MONITORINFO m = {.cbSize = sizeof(m)};
     if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &m)) return;
@@ -53,14 +67,7 @@ static bool paint_overlay(HWND hwnd, Picture *pic, RECT dirty, bool zoom_dirty, 
     if (IsIconic(hwnd) || IsRectEmpty(&client)) return false;
     if (client.right != o->w || client.bottom != o->h) {
         release_overlay(o);
-        BITMAPINFO info = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
-            .biWidth = client.right, .biHeight = -client.bottom, .biPlanes = 1, .biBitCount = 32}};
-        o->dc = CreateCompatibleDC(NULL);
-        o->bitmap = CreateDIBSection(o->dc, &info, DIB_RGB_COLORS, (void **)&o->bits, NULL, 0);
-        if (!o->dc || !o->bitmap) goto fallback;
-        o->old = SelectObject(o->dc, o->bitmap);
-        o->w = client.right;
-        o->h = client.bottom;
+        if (!create_overlay(o, client.right, client.bottom)) goto fallback;
         dirty = client;
     }
     if (!IntersectRect(&dirty, &client, &dirty)) return false;

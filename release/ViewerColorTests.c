@@ -192,6 +192,27 @@ static int test_toolbar_layout(void) {
                     CHECK(right == width-dp(&pic, 12));
                     CHECK(!IsRectEmpty(&t->bounds[TOOL_SAMPLE]));
                     CHECK(t->bounds[TOOL_SAMPLE].right == t->bounds[TOOL_FORMAT].left);
+                    // No half steppers, missing overflow action or shifting
+                    // targets when moving between the image and its margin.
+                    CHECK(IsRectEmpty(&t->bounds[TOOL_MORE]) != IsRectEmpty(&t->bounds[TOOL_DETAILS]));
+                    HMENU hidden = overflow_menu(&pic);
+                    CHECK(hidden && GetMenuItemCount(hidden) <= 24);
+                    for (Tool i = TOOL_OUT; i <= TOOL_DETAILS; ++i) {
+                        bool in_menu = GetMenuState(hidden, i, MF_BYCOMMAND) != (UINT)-1;
+                        CHECK(in_menu == (IsRectEmpty(&t->bounds[i]) != FALSE));
+                    }
+                    DestroyMenu(hidden);
+                    for (size_t g = 0; g < ARRAYSIZE(tool_groups); ++g) {
+                        Tool first = tool_groups[g].first, last = tool_groups[g].last;
+                        for (Tool i = first; i <= last; ++i)
+                            CHECK(IsRectEmpty(&t->bounds[i]) == IsRectEmpty(&t->bounds[first]));
+                    }
+                    RECT before[TOOL_COUNT];
+                    memcpy(before, t->bounds, sizeof(before));
+                    t->sampled = !t->sampled;
+                    toolbar_layout(hwnd, &pic);
+                    CHECK(!memcmp(before, t->bounds, sizeof(before)));
+                    t->sampled = !t->sampled;
                     if (widths[k] >= 960) {
                         CHECK(!t->compact_color && !IsRectEmpty(&t->bounds[TOOL_QR]));
                         RECT title = viewer_title_box(&pic, (RECT){0, 0, width, dp(&pic, 46)});
@@ -204,6 +225,39 @@ static int test_toolbar_layout(void) {
         }
     }
     release_status_fonts(&pic.bar);
+    DestroyWindow(hwnd);
+    return 0;
+}
+
+// The shortest supported overlapped window has room for only one property.
+// Every value must still be reachable and the close button must stay separate.
+static int test_details_layout(void) {
+    HWND hwnd = CreateWindowExW(0, L"STATIC", NULL, WS_POPUP, 0, 0, 354, 220,
+                                NULL, NULL, GetModuleHandleW(NULL), NULL);
+    CHECK(hwnd && !IsWindowVisible(hwnd));
+    Picture pic = {.w = 1, .h = 1, .pixels = (BYTE[4]){0}, .details_open = true};
+    details.count = 9;
+    for (UINT dpi = 96; dpi <= 192; dpi += 24) {
+        pic.bar.dpi = dpi;
+        CHECK(SetWindowPos(hwnd, NULL, 0, 0, dp(&pic, 354), dp(&pic, 220), SWP_NOACTIVATE | SWP_NOZORDER));
+        RECT panel = details_box(hwnd, &pic), card = details_card(&pic, panel);
+        RECT close = details_close_box(&pic, panel), overlap;
+        CHECK(details_page(&pic, panel) == 1 && !IsRectEmpty(&card));
+        CHECK(!IntersectRect(&overlap, &close, &card));
+        CHECK(details_hit(hwnd, &pic, (POINT){close.left + 1, close.top + 1}) == DETAILS_CLOSE);
+        POINT row = {(card.left + card.right) / 2, (card.top + card.bottom) / 2};
+        for (int i = 0; i < details.count; ++i) {
+            details_hover(hwnd, &pic, row);
+            CHECK(details.hot == i && details_hit(hwnd, &pic, row) == i);
+            scroll_details(hwnd, &pic, -WHEEL_DELTA);
+        }
+        CHECK(details.first == details.count - 1);
+        CHECK(SetWindowPos(hwnd, NULL, 0, 0, dp(&pic, 960), dp(&pic, 900), SWP_NOACTIVATE | SWP_NOZORDER));
+        scroll_details(hwnd, &pic, 0);
+        CHECK(!details.first && details_page(&pic, details_box(hwnd, &pic)) >= details.count);
+    }
+    details.count = 0;
+    details.hot = DETAILS_NONE;
     DestroyWindow(hwnd);
     return 0;
 }
@@ -246,6 +300,200 @@ static int test_sample_update(void) {
     return 0;
 }
 
+static int test_tooltips(void) {
+    Picture pic = {0};
+    for (UINT dpi = 96; dpi <= 192; dpi += 24) {
+        status_dpi(&pic.bar, dpi);
+        for (PpLang lang = PP_LANG_EN; lang <= PP_LANG_RU; ++lang) {
+            for (Tool tool = TOOL_OUT; tool < TOOL_COUNT; ++tool) {
+                TipLayout l = tip_layout(&pic, tool, lang, dp(&pic, 800));
+                CHECK(l.title && *l.title && l.width > 0 && l.width <= dp(&pic, 464));
+                CHECK(l.height == dp(&pic, l.help ? 49 : 32));
+                if (tool == TOOL_COPY) {
+                    CHECK(!wcschr(l.title, L'(') && l.key && !wcscmp(l.key, L"Ctrl+Shift+C"));
+                    CHECK(l.width >= tip_text_width(&pic, l.title, 12) + l.key_width + dp(&pic, 26));
+                }
+                RECT work = {-1600, -100, 0, 850};
+                POINT pos = tip_position(&pic, &l, (RECT){-36, 770, 0, 825}, work);
+                CHECK(pos.x + l.width + 2*l.shadow <= work.right && pos.y + l.height + l.shadow < 770);
+                pos = tip_position(&pic, &l, (RECT){-1600, -95, -1564, -52}, work);
+                CHECK(pos.x >= work.left && pos.y > -52);
+                Overlay tip = {0};
+                CHECK(paint_tip(&pic, &l, &tip));
+                CHECK(tip.bits[0] == 0 && tip.bits[tip.w * tip.h - 1] == 0);
+                DWORD body = tip.bits[tip.h / 2 * tip.w + l.shadow + dp(&pic, 4)];
+                CHECK((body >> 24) == 255 && (body & 0xffffff) < 0x404040u);
+                int ink = 0;
+                for (int i = 0; i < tip.w * tip.h; ++i) {
+                    DWORD pixel = tip.bits[i];
+                    unsigned alpha = pixel >> 24;
+                    CHECK(GetRValue(pixel) <= alpha && GetGValue(pixel) <= alpha && GetBValue(pixel) <= alpha);
+                    if (GetGValue(pixel) > 170) ++ink;
+                }
+                CHECK(ink > 20 && ink < tip.w * tip.h / 3);
+                // The renderer fits overflowing labels with an ellipsis.
+                // Compare the actual lettering against an unconstrained card.
+                TipLayout room = l;
+                room.width += dp(&pic, 96);
+                Overlay reference = {0};
+                CHECK(paint_tip(&pic, &room, &reference));
+                int text_end = tip.w - l.shadow - dp(&pic, 8) - l.key_width;
+                int base = l.shadow + dp(&pic, 23);
+                for (int y = 0; y < tip.h; ++y) {
+                    int end = l.help && y >= base ? tip.w - l.shadow : text_end;
+                    for (int x = l.shadow; x < end; ++x) {
+                        bool actual = GetGValue(tip.bits[y*tip.w+x]) > 140;
+                        bool expected = GetGValue(reference.bits[y*reference.w+x]) > 140;
+                        if (actual != expected)
+                            fprintf(stderr, "Tooltip mismatch at %u DPI, tool %d, language %d, pixel %d,%d\n", dpi, tool, lang, x, y);
+                        CHECK(actual == expected);
+                    }
+                }
+                release_overlay(&reference);
+                release_overlay(&tip);
+            }
+        }
+        const wchar_t *path = L"C:\\Pictures\\An exceptionally long folder\\"
+                              L"portrait-of-the-same-filename-but-much-longer-than-its-row-\U0001F30D-1234567890.png";
+        pic.tools.tip.detail = path;
+        TipLayout wrapped = tip_layout(&pic, TOOL_COUNT, PP_LANG_RU, dp(&pic, 320));
+        CHECK(wrapped.rows > 1 && wrapped.width + 2*wrapped.shadow <= dp(&pic, 320));
+        const wchar_t *line = wrapped.lines;
+        for (int n = 0; n < wrapped.rows; ++n) {
+            size_t len = wcslen(line);
+            CHECK(len && !IS_HIGH_SURROGATE(line[len - 1]) && !wcsncmp(line, path, len));
+            path += len;
+            line += len + 1;
+        }
+        CHECK(!*path);
+    }
+    release_status_fonts(&pic.bar);
+    return 0;
+}
+
+static int test_image_actions(void) {
+    DWORD pixel = 0xff375b8a;
+    Picture pic = {.pixels = (BYTE *)&pixel, .w = 1, .h = 1, .path = L"frame.png",
+                   .ruler_level = 1, .bar.dpi = 96};
+    ViewerProbe probe = viewer_probe(&pic, (RECT){0,0,1,1}, (POINT){0,0});
+    CHECK(probe.valid && probe.pixel == pixel && probe.text == pixel);
+    pixel = 0xff998877; // Moving the cursor or advancing a GIF cannot change the sampled color.
+    CHECK(probe.pixel == 0xff375b8a);
+    CHECK(!viewer_probe(&pic, (RECT){0,0,1,1}, (POINT){1,0}).valid);
+    gallery.total = 3;
+    gallery.active = gallery.wanted = 1;
+    gallery.path = L"folder";
+    HMENU menu = image_actions(&pic, probe);
+    CHECK(menu && GetMenuItemCount(menu) < 32);
+    const UINT actions[] = {CMD_PREVIOUS, CMD_NEXT, TOOL_COPY, CMD_FILE, CMD_PATH, CMD_PASTE, CMD_PIXEL,
+                            CMD_TEXT_COLOR, CMD_REVEAL, CMD_RENAME, CMD_RECYCLE, CMD_REFRESH, CMD_HIDE, TOOL_DETAILS};
+    for (size_t i = 0; i < ARRAYSIZE(actions); ++i) {
+        MENUITEMINFOW item = {.cbSize = sizeof(item), .fMask = MIIM_DATA | MIIM_STATE};
+        CHECK(GetMenuItemInfoW(menu, actions[i], FALSE, &item));
+        CHECK(item.dwItemData && !(item.fState & MFS_DISABLED));
+    }
+    CHECK(GetMenuState(menu, CMD_PLAYBACK, MF_BYCOMMAND) == (UINT)-1);
+    DestroyMenu(menu);
+    pic.gif = &(Gif){.paused = true};
+    pic.inspect = (Inspector){.mode = RULER, .valid = true};
+    menu = image_actions(&pic, (ViewerProbe){0});
+    CHECK(GetMenuState(menu, CMD_PLAYBACK, MF_BYCOMMAND) == 0);
+    CHECK(GetMenuState(menu, CMD_PIXEL, MF_BYCOMMAND) == (UINT)-1);
+    CHECK(GetMenuState(menu, CMD_COPY_RESULT, MF_BYCOMMAND) == 0);
+    CHECK(GetMenuState(menu, CMD_LEAVE_TOOL, MF_BYCOMMAND) == 0);
+    CHECK(GetMenuState(menu, CMD_RULER_DOWN, MF_BYCOMMAND) & MF_GRAYED);
+    CHECK(GetMenuState(menu, CMD_RULER_UP, MF_BYCOMMAND) == 0);
+    DestroyMenu(menu);
+    pic.inspect.mode = BROWSE;
+    ocr.result = &(OcrJob){.count = 2};
+    ocr.anchor.word = 0;
+    menu = image_actions(&pic, probe);
+    CHECK(GetMenuState(menu, CMD_SELECT_TEXT, MF_BYCOMMAND) == 0);
+    CHECK(GetMenuState(menu, CMD_CLEAR_TEXT, MF_BYCOMMAND) == 0);
+    CHECK(GetMenuState(menu, CMD_COPY_RESULT, MF_BYCOMMAND) == 0);
+    DestroyMenu(menu);
+    ocr.result = NULL;
+    ocr.anchor.word = -1;
+    gallery.total = gallery.active = gallery.wanted = 0;
+    gallery.path = NULL;
+    return 0;
+}
+
+static int test_strip_motion(void) {
+    StripMotion m = {0};
+    strip_retarget(&m, 1, 0);
+    CHECK(m.offset == -1 && m.duration > .1 && m.duration < .2);
+    strip_sample(&m, .016);
+    CHECK(m.offset > -.92 && m.offset < -.5 && m.velocity > 0);
+    double position = 1 + m.offset;
+    strip_retarget(&m, 9, .016);
+    CHECK(fabs(10 + m.offset - position) < .00001 && m.velocity > 0);
+    strip_sample(&m, .032);
+    CHECK(10 + m.offset > position + .4); // No slow restart after a burst.
+    strip_sample(&m, .092);
+    position = 10 + m.offset;
+    strip_retarget(&m, -12, .092);
+    CHECK(fabs(-2 + m.offset - position) < .00001 && m.velocity < 0);
+    for (int frame = 1; frame <= 45; ++frame) {
+        double previous = m.offset;
+        strip_sample(&m, .092 + frame / 120.);
+        CHECK(m.offset >= 0 && m.offset <= previous);
+    }
+    CHECK(m.duration == 0 && m.offset == 0 && m.velocity == 0);
+    strip_retarget(&m, 5000, 2);
+    CHECK(m.duration <= .34);
+    strip_sample(&m, 2.5);
+    CHECK(m.duration == 0 && m.offset == 0);
+    return 0;
+}
+
+static int test_gallery_edges(void) {
+    Picture pic = {.bar.dpi = 96};
+    DWORD pixels[] = {0xffbb3388, 0xff2288aa};
+    gallery.total = 21;
+    gallery.wanted = 10;
+    gallery.cache[5] = (Thumbnail){.item = 6, .pixels = (BYTE *)&pixels[0], .w = 1, .h = 1};
+    gallery.cache[15] = (Thumbnail){.item = 16, .pixels = (BYTE *)&pixels[1], .w = 1, .h = 1};
+    for (UINT dpi = 96; dpi <= 192; dpi += 24) {
+        pic.bar.dpi = dpi;
+        RECT strip = {0, 0, dp(&pic, 900), dp(&pic, 82)};
+        int y = strip.bottom / 2;
+        Overlay dst;
+        CHECK(test_surface(&dst, strip.right, strip.bottom));
+        paint_gallery(dst.dc, strip, &pic);
+        CHECK(GetPixel(dst.dc, 1, y) == RGB(187,51,136));
+        CHECK(GetPixel(dst.dc, strip.right - 2, y) == RGB(34,136,170));
+        CHECK(tile_at(strip, &pic, (POINT){1, y}) == 5);
+        CHECK(tile_at(strip, &pic, (POINT){strip.right - 2, y}) == 15);
+        CHECK(tile_at(strip, &pic, (POINT){strip.right / 2, 0}) == -1);
+        gallery.motion.offset = -.67;
+        StripLayout layout = strip_layout(strip, &pic);
+        for (int slot = layout.first; slot <= layout.last; ++slot) {
+            RECT tile = strip_tile(layout, slot), visible;
+            if (!IntersectRect(&visible, &strip, &tile)) continue;
+            POINT pt = {(visible.left + visible.right) / 2, y};
+            CHECK(tile_at(strip, &pic, pt) == slot);
+            RECT hit = gallery_tile_damage(strip, &pic, slot);
+            CHECK(PtInRect(&hit, pt));
+        }
+        gallery.motion = (StripMotion){0};
+        release_overlay(&dst);
+    }
+    memset(gallery.cache, 0, sizeof(gallery.cache));
+    bool wrap = viewer_options.wrap;
+    viewer_options.wrap = true;
+    gallery.total = THUMB_SLOTS + 1;
+    gallery.wanted = 0;
+    CHECK(gallery_distance(THUMB_SLOTS) == -1 && gallery_distance(-THUMB_SLOTS) == 1);
+    gallery_thumb(0)->item = 1;
+    gallery_thumb(THUMB_SLOTS)->item = THUMB_SLOTS + 1;
+    CHECK(gallery_thumb(0)->item == 1 && gallery_thumb(THUMB_SLOTS)->item == THUMB_SLOTS + 1);
+    viewer_options.wrap = wrap;
+    memset(gallery.cache, 0, sizeof(gallery.cache));
+    gallery.total = 0;
+    return 0;
+}
+
 // New tiles arrive independently. Repainting one tile and its selection ring
 // must produce the same strip as one full paint, including the empty gaps.
 static int test_gallery_update(void) {
@@ -260,7 +508,7 @@ static int test_gallery_update(void) {
     gallery.hover = 2;
     for (int i = 0; i < 3; ++i) {
         paint_gallery(actual.dc, strip, &pic);
-        gallery.cache[i] = (Thumbnail){i + 1, (BYTE *)colors, 2, 2};
+        gallery.cache[i] = (Thumbnail){.item = i + 1, .pixels = (BYTE *)colors, .w = 2, .h = 2};
         RECT tile = gallery_tile_damage(strip, &pic, i);
         CHECK(IntersectClipRect(actual.dc, tile.left, tile.top, tile.right, tile.bottom) > NULLREGION);
         paint_gallery(actual.dc, strip, &pic);
@@ -301,7 +549,10 @@ static int test_first_frame(void) {
         for (int x = 10; x < 140; ++x)
             if (GetRValue(GetPixel(dc, x, y)) > 120) ++ink;
     CHECK(ink > 50);
-    CHECK(GetPixel(dc, 17, 623) == RGB(39, 55, 82));
+    COLORREF badge = GetPixel(dc, 17, 623);
+    CHECK(GetBValue(badge) >= GetBValue(native_color(viewer_theme.tile_bottom)) &&
+          GetBValue(badge) <= GetBValue(native_color(viewer_theme.tile_top)));
+    CHECK(GetBValue(badge) > GetRValue(badge) + 30);
     CHECK(GetPixel(dc, 480, 565) == RGB(149, 149, 149));
     CHECK(GetPixel(dc, 20, 200) == CANVAS);
     // A full paint draws the filmstrip, a drag only draws the viewport.
@@ -743,6 +994,35 @@ static int test_overlay_input(void) {
     CHECK(copied && !wcscmp(GlobalLock(copied), L"test.png"));
     GlobalUnlock(copied);
     copied = GlobalFree(copied);
+    RECT copy = pic.tools.bounds[TOOL_COPY];
+    CHECK(!IsRectEmpty(&copy));
+    LPARAM hover = MAKELPARAM(copy.left + 4, copy.top + 4);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, hover);
+    CHECK(pic.tools.tip.target == TOOL_COPY && pic.tools.tip.due && !pic.tools.tip.visible);
+    ULONGLONG due = pic.tools.tip.due;
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, hover);
+    CHECK(pic.tools.tip.due == due);
+    // Exercise the real window on this private desktop. The test owner
+    // stays hidden, so invoke the presentation step after the hover delay.
+    HWND active = GetActiveWindow();
+    CHECK(show_tip(hwnd, &pic));
+    pic.tools.tip.visible = true;
+    HWND tip = pic.tools.tip.window;
+    DWORD style = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+    CHECK(tip && GetWindow(tip, GW_OWNER) == hwnd && GetActiveWindow() == active);
+    CHECK((GetWindowLongW(tip, GWL_EXSTYLE) & style) == style);
+    CHECK(IsWindowVisible(tip));
+    SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
+    CHECK(!pic.tools.tip.target && !pic.tools.tip.due);
+    SendMessageW(hwnd, WM_TIMER, tip_timer, 0);
+    CHECK(!IsWindowVisible(tip));
+    wcscpy_s(details.rows[0].value, ARRAYSIZE(details.rows[0].value),
+             L"The long file name should still be readable when clipped by a narrow details panel.png");
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(710, panel.top + 74));
+    CHECK(details.hot == 0 && pic.tools.tip.detail == details.rows[0].value);
+    CHECK(pic.tools.tip.target == TOOL_COUNT && pic.tools.tip.due);
+    SendMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+    CHECK(details.hot == DETAILS_NONE && !pic.tools.tip.detail && !pic.tools.tip.target && !pic.tools.tip.due);
     SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(!pic.details_open && dispatch_frame(hwnd) && IsWindow(hwnd));
     CHECK(test_ocr_input(hwnd, &pic, cx, cy) == 0);
@@ -752,6 +1032,7 @@ static int test_overlay_input(void) {
     CHECK(!IsWindowVisible(hwnd));
     free(pic.source);
     DestroyWindow(hwnd);
+    CHECK(!IsWindow(tip));
     pp_win_gallery_close();
     UnregisterClassW(cls.lpszClassName, instance);
     CHECK(SetThreadDesktop(previous));
@@ -797,8 +1078,8 @@ static int test_viewer_localization(void) {
     // Menu shortcut helper preserves shortcut suffix across languages.
     HMENU menu = CreatePopupMenu();
     CHECK(menu);
-    append_menu_shortcut(menu, MF_STRING, 1, tr_viewer_pin_unpin(PP_LANG_RU), L"P");
-    append_menu_shortcut(menu, MF_STRING, 2, tr_viewer_pin_save_as(PP_LANG_RU), L"Ctrl+S");
+    append_menu_shortcut(menu, MF_STRING, 1, tr_viewer_pin_unpin(PP_LANG_RU), L"P", icon_pin_fill);
+    append_menu_shortcut(menu, MF_STRING, 2, tr_viewer_pin_save_as(PP_LANG_RU), L"Ctrl+S", icon_menu_save);
     wchar_t item[128] = {0};
     CHECK(GetMenuStringW(menu, 1, item, ARRAYSIZE(item), MF_BYCOMMAND) > 0);
     CHECK(!wcscmp(item, L"\u041e\u0442\u043a\u0440\u0435\u043f\u0438\u0442\u044c\tP"));
@@ -860,7 +1141,12 @@ int32_t pp_win_viewer_tests(int32_t gpu_only) {
 #endif
     CHECK(test_panel_pixels() == 0);
     CHECK(test_toolbar_layout() == 0);
+    CHECK(test_details_layout() == 0);
     CHECK(test_sample_update() == 0);
+    CHECK(test_tooltips() == 0);
+    CHECK(test_image_actions() == 0);
+    CHECK(test_strip_motion() == 0);
+    CHECK(test_gallery_edges() == 0);
     CHECK(test_gallery_update() == 0);
     CHECK(test_viewer_localization() == 0);
     OcrWord joined = {.text = L"e\u0301\U0001F600x", .text_len = 5};

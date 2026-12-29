@@ -5,6 +5,7 @@ enum { COLOR_HEX, COLOR_HEXA, COLOR_RGB, COLOR_RGBA, COLOR_HSL, COLOR_OKLCH, COL
 static const wchar_t *const color_names[] = {L"HEX", L"HEXA", L"RGB", L"RGBA", L"HSL", L"OKLCH"};
 static const wchar_t color_key[] = L"Software\\Picarina\\Viewer";
 static const UINT_PTR notice_timer = 1;
+static const UINT_PTR feedback_timer = 9;
 
 static DWORD read_color_format(HKEY root) {
     DWORD value, bytes = sizeof(value);
@@ -48,6 +49,51 @@ static void redraw_toolbar(HWND hwnd, Picture *pic) {
     viewer_redraw(hwnd, pic, &r);
 }
 
+static void stop_feedback(HWND hwnd, Toolbar *t) {
+    if (t->motion_time) KillTimer(hwnd, feedback_timer);
+    t->motion_time = 0;
+    t->hot = t->pressed = TOOL_NONE;
+    memset(t->hover_phase, 0, sizeof(t->hover_phase));
+    memset(t->press_phase, 0, sizeof(t->press_phase));
+}
+
+static float tool_phase(float value, bool on, float keep) {
+    float next = on ? 1 - (1 - value) * keep : value * keep;
+    return fabsf(next - (float)on) < .005f ? (float)on : next;
+}
+
+static void animate_tools(HWND hwnd, Picture *pic) {
+    Toolbar *t = &pic->tools;
+    if (!t->motion_time) return;
+    if (pic->hidden || pic->pin.active || IsIconic(hwnd)) { stop_feedback(hwnd, t); return; }
+    double now = viewer_time();
+    // Sample all transitions on one timer. Crossing several adjacent
+    // segments lets the previous highlights fade without restarting them.
+    float keep = (float)exp(-34 * (now - t->motion_time));
+    bool moving = false;
+    for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
+        bool pressed = i == t->pressed, hot = pressed || i == t->hot;
+        t->hover_phase[i] = tool_phase(t->hover_phase[i], hot, keep);
+        t->press_phase[i] = tool_phase(t->press_phase[i], pressed, keep);
+        moving |= t->hover_phase[i] != (float)hot || t->press_phase[i] != (float)pressed;
+    }
+    t->motion_time = moving ? now : 0;
+    if (!moving) KillTimer(hwnd, feedback_timer);
+    redraw_toolbar(hwnd, pic);
+}
+
+static void tool_feedback(HWND hwnd, Picture *pic, Tool hot, Tool pressed) {
+    Toolbar *t = &pic->tools;
+    t->hot = hot;
+    t->pressed = pressed;
+    if (pressed) t->press_phase[pressed] = t->hover_phase[pressed] = 1;
+    if (!t->motion_time) {
+        // Give immediate feedback on the input frame, even on a slow display.
+        t->motion_time = SetTimer(hwnd, feedback_timer, USER_TIMER_MINIMUM, NULL) ? viewer_time() - .008 : -1;
+    }
+    animate_tools(hwnd, pic);
+}
+
 // Read the decoded image, never a screen pixel or the dark canvas underneath it.
 static bool image_point(const Picture *pic, RECT area, POINT point, POINT *source) {
     if (!PtInRect(&area, point)) return false;
@@ -78,14 +124,10 @@ static bool sample_at(HWND hwnd, Picture *pic, POINT point) {
     if (pic->hidden || !sample_pixel(pic, image_area(hwnd, pic), point, &value)) return false;
     Toolbar *t = &pic->tools;
     if (!t->sampled || t->bgra != value) {
-        bool first = !t->sampled;
         t->bgra = value;
         t->sampled = true;
         t->notice = NULL;
-        if (first) {
-            toolbar_layout(hwnd, pic);
-            redraw_toolbar(hwnd, pic);
-        } else viewer_redraw(hwnd, pic, &t->bounds[TOOL_SAMPLE]);
+        viewer_redraw(hwnd, pic, &t->bounds[TOOL_SAMPLE]);
     }
     return true;
 }
@@ -192,15 +234,35 @@ static void viewer_send(HWND hwnd, Picture *pic, const wchar_t *action) {
 
 #include "blood_menu.h"
 
+static const BYTE *tool_icon(Tool tool, bool fullscreen) {
+    static const BYTE *const masks[TOOL_COUNT] = {
+        [TOOL_OUT] = icon_zoom_out_fill, [TOOL_IN] = icon_zoom_in_fill,
+        [TOOL_FIT] = icon_fullscreen_fill, [TOOL_ROTATE] = icon_clockwise_fill, [TOOL_PICK] = icon_color_picker_fill,
+        [TOOL_PIN] = icon_pin_fill, [TOOL_RULER] = icon_ruler_fill, [TOOL_QR] = icon_qrcode_fill, [TOOL_EDIT] = icon_edit_fill,
+        [TOOL_COPY] = icon_copy_fill, [TOOL_DETAILS] = icon_information_fill, [TOOL_MORE] = icon_more_fill,
+        [TOOL_SCREEN] = icon_fullscreen_2_fill, [TOOL_CLOSE] = icon_close_fill
+    };
+    return tool == TOOL_SCREEN && fullscreen ? icon_fullscreen_exit_fill : masks[tool];
+}
+
+static UINT viewer_popup(HWND hwnd, const Picture *pic, HMENU menu, POINT origin,
+                         UINT alignment, int width, UINT danger, const BYTE *glyph,
+                         const wchar_t *title, const wchar_t *detail) {
+    BloodMenuStyle style = {&viewer_theme, icon_check_fill, glyph, pic->bar.font, danger, title, detail};
+    return blood_popup_width(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | alignment,
+                             origin.x, origin.y, hwnd, width, &style);
+}
+
 static void append_menu_shortcut(HMENU menu, UINT flags, UINT_PTR id,
-                                 const wchar_t *label, const wchar_t *shortcut) {
+                                 const wchar_t *label, const wchar_t *shortcut, const BYTE *icon) {
     wchar_t text[128];
     if (shortcut && *shortcut) {
         swprintf(text, ARRAYSIZE(text), L"%ls\t%ls", label, shortcut);
-        AppendMenuW(menu, flags, id, text);
-    } else {
-        AppendMenuW(menu, flags, id, label);
+        label = text;
     }
+    MENUITEMINFOW item = {.cbSize=sizeof(item), .fMask=MIIM_STRING|MIIM_ID|MIIM_STATE|MIIM_DATA,
+        .wID=(UINT)id, .fState=flags, .dwTypeData=(wchar_t *)label, .dwItemData=(ULONG_PTR)icon};
+    InsertMenuItemW(menu, (UINT)-1, TRUE, &item);
 }
 
 static void choose_color_format(HWND hwnd, Picture *pic) {
@@ -216,33 +278,16 @@ static void choose_color_format(HWND hwnd, Picture *pic) {
         tr_viewer_menu_average_area(lang), tr_viewer_menu_contrast(lang)
     };
     const wchar_t *keys[] = {L"I", L"T", L"A", L"C"};
+    const BYTE *icons[] = {icon_color_picker_fill, icon_menu_text, icon_menu_palette, icon_menu_drop};
     for (int i = 0; i < 4; ++i)
         append_menu_shortcut(menu, MF_STRING | (pic->inspect.mode == (InspectMode)(PICK_PIXEL + i) ? MF_CHECKED : 0),
-                             100 + i, choices[i], keys[i]);
-    if (IsRectEmpty(&t->bounds[TOOL_QR])) {
-        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-        append_menu_shortcut(menu, MF_STRING, 110, tr_viewer_menu_pin_on_top(lang), L"P");
-        append_menu_shortcut(menu, MF_STRING, 111, tr_viewer_menu_measure_gaps(lang), L"L");
-        append_menu_shortcut(menu, MF_STRING, 112, tr_viewer_menu_read_qr(lang), L"Q");
-    }
-    if (IsRectEmpty(&t->bounds[TOOL_EDIT]))
-        append_menu_shortcut(menu, MF_STRING, 113, tr_viewer_menu_edit_image(lang), L"E");
-    if (IsRectEmpty(&t->bounds[TOOL_COPY]))
-        append_menu_shortcut(menu, MF_STRING, 114, tr_viewer_menu_copy_image(lang), L"Ctrl+Shift+C");
-    if (IsRectEmpty(&t->bounds[TOOL_DETAILS]))
-        append_menu_shortcut(menu, MF_STRING | (pic->details_open ? MF_CHECKED : 0), 115, tr_viewer_details_title(lang), L"M");
+                             100 + i, choices[i], keys[i], icons[i]);
     RECT box = t->bounds[TOOL_FORMAT];
     POINT p = {box.right, box.bottom};
     ClientToScreen(hwnd, &p);
-    UINT id = blood_popup(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_NONOTIFY,
-                          p.x, p.y, hwnd);
+    UINT id = viewer_popup(hwnd, pic, menu, p, TPM_RIGHTALIGN, 232, 0, icon_color_picker_fill,
+                           tr_viewer_menu_colors(lang), color_names[t->format]);
     DestroyMenu(menu);
-    if (id == 114) { copy_picture(hwnd, pic); return; }
-    if (id == 115) { toggle_details(hwnd, pic); return; }
-    if (id == 110) { toggle_pin(hwnd, pic); return; }
-    if (id == 111) inspect_mode(hwnd, pic, RULER);
-    if (id == 112) inspect_mode(hwnd, pic, SCAN_QR);
-    if (id == 113) viewer_send(hwnd, pic, L"editor");
     if (id >= 100 && id < 104) inspect_mode(hwnd, pic, PICK_PIXEL + id - 100);
     if (id && id <= COLOR_COUNT) {
         t->format = id - 1;
@@ -256,6 +301,67 @@ static void choose_color_format(HWND hwnd, Picture *pic) {
             toolbar_notice(hwnd, pic, tr_viewer_notice_format_not_saved(lang));
     }
     redraw_toolbar(hwnd, pic);
+}
+
+// Keep related actions together when the window is resized. The toolbar,
+// hit targets and overflow menu all use the same group boundaries.
+static const struct { Tool first, last; } tool_groups[] = {
+    {TOOL_OUT, TOOL_IN}, {TOOL_FIT, TOOL_ROTATE}, {TOOL_PIN, TOOL_QR}, {TOOL_EDIT, TOOL_DETAILS}
+};
+
+static bool tool_active(const Picture *pic, Tool tool) {
+    InspectMode mode = pic->inspect.mode;
+    return (tool == TOOL_PICK && mode >= PICK_PIXEL && mode <= CONTRAST) ||
+           (tool == TOOL_RULER && mode == RULER) || (tool == TOOL_QR && mode == SCAN_QR) ||
+           (tool == TOOL_DETAILS && pic->details_open);
+}
+
+static void use_tool(HWND hwnd, Picture *pic, Tool tool);
+
+static const wchar_t *tool_shortcut(Tool tool) {
+    static const wchar_t *const keys[TOOL_COUNT] = {
+        [TOOL_OUT] = L"-", [TOOL_ACTUAL] = L"1", [TOOL_IN] = L"+", [TOOL_FIT] = L"0",
+        [TOOL_ROTATE] = L"R", [TOOL_PIN] = L"P", [TOOL_RULER] = L"L", [TOOL_QR] = L"Q",
+        [TOOL_EDIT] = L"E", [TOOL_COPY] = L"Ctrl+Shift+C", [TOOL_DETAILS] = L"M",
+        [TOOL_PICK] = L"I", [TOOL_SAMPLE] = L"Ctrl+C", [TOOL_SCREEN] = L"F11", [TOOL_CLOSE] = L"Esc"
+    };
+    return tool > TOOL_NONE && tool < TOOL_COUNT ? keys[tool] : NULL;
+}
+
+static HMENU overflow_menu(const Picture *pic) {
+    const PpLang lang = pp_ui_lang();
+    const wchar_t *actions[] = {
+        [TOOL_OUT] = tr_viewer_tip_zoom_out(lang), [TOOL_ACTUAL] = tr_viewer_menu_actual_size(lang),
+        [TOOL_IN] = tr_viewer_tip_zoom_in(lang), [TOOL_FIT] = tr_viewer_menu_fit_image(lang),
+        [TOOL_ROTATE] = tr_viewer_menu_rotate_cw(lang), [TOOL_PIN] = tr_viewer_menu_pin_on_top(lang),
+        [TOOL_RULER] = tr_viewer_menu_measure_gaps(lang), [TOOL_QR] = tr_viewer_menu_read_qr(lang),
+        [TOOL_EDIT] = tr_viewer_menu_edit_image(lang), [TOOL_COPY] = tr_viewer_menu_copy_image(lang),
+        [TOOL_DETAILS] = tr_viewer_details_title(lang)
+    };
+    static_assert(ARRAYSIZE(actions) == TOOL_MORE);
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return NULL;
+    for (size_t g = 0; g < ARRAYSIZE(tool_groups); ++g) {
+        if (!IsRectEmpty(&pic->tools.bounds[tool_groups[g].first])) continue;
+        if (GetMenuItemCount(menu)) AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+        for (Tool i = tool_groups[g].first; i <= tool_groups[g].last; ++i)
+            append_menu_shortcut(menu, MF_STRING | (tool_active(pic, i) ? MF_CHECKED : 0),
+                                 i, actions[i], tool_shortcut(i),
+                                 i == TOOL_ACTUAL ? icon_menu_aspect_ratio : tool_icon(i, pic->fullscreen));
+    }
+    return menu;
+}
+
+static void more_tools(HWND hwnd, Picture *pic) {
+    HMENU menu = overflow_menu(pic);
+    if (!menu) return;
+    RECT box = pic->tools.bounds[TOOL_MORE];
+    POINT p = {box.left, box.bottom};
+    ClientToScreen(hwnd, &p);
+    UINT id = viewer_popup(hwnd, pic, menu, p, TPM_LEFTALIGN, 306, 0, icon_menu_tool,
+                           tr_viewer_menu_tools(pp_ui_lang()), NULL);
+    DestroyMenu(menu);
+    if (id >= TOOL_OUT && id <= TOOL_DETAILS) use_tool(hwnd, pic, (Tool)id);
 }
 
 static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
@@ -273,6 +379,7 @@ static void use_tool(HWND hwnd, Picture *pic, Tool tool) {
     case TOOL_COPY: copy_picture(hwnd, pic); return;
     case TOOL_DETAILS: toggle_details(hwnd, pic); return;
     case TOOL_EDIT: viewer_send(hwnd, pic, L"editor"); return;
+    case TOOL_MORE: more_tools(hwnd, pic); return;
     case TOOL_ROTATE: {
         if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
         BYTE *temp = malloc(4 * pic->w * pic->h);
@@ -318,36 +425,40 @@ static const wchar_t *sample_prompt(const Picture *pic) {
     return pic->inspect.mode ? tr_viewer_toolbar_click_to_copy(lang) : tr_viewer_toolbar_hover_over_image(lang);
 }
 
-// Measure once per format, DPI or switch between prompt and sample. Reserve
-// full digit slots so sampling different pixels never moves a click target.
-static SIZE color_widths(const Picture *pic) {
+// Keep targets in place when the first pixel replaces the prompt and when
+// the sampled color changes. The value itself is never used for layout.
+static SIZE color_widths(Picture *pic) {
     static const wchar_t *const columns[COLOR_COUNT] = {
         L"#DDDDDD", L"#DDDDDDDD", L"rgb(000, 000, 000)", L"rgba(000, 000, 000, 0.000)",
         L"hsl(000, 000%, 000%)", L"oklch(000.00% 0.0000 000.00)"
     };
-    const Toolbar *t = &pic->tools;
+    Toolbar *t = &pic->tools;
+    t->sample_indent = 0;
     HDC dc = CreateCompatibleDC(NULL);
     if (!dc) return (SIZE){dp(pic, 120), dp(pic, 76)};
     HGDIOBJ old = SelectObject(dc, pic->bar.font ? pic->bar.font : GetStockObject(DEFAULT_GUI_FONT));
-    int sample = text_width(dc, t->sampled ? columns[t->format] : sample_prompt(pic));
-    if (t->sampled) sample += dp(pic, 18) + dp(pic, 8);
+    // Leave room for fractional advances in DirectWrite relative to GDI.
+    int value = text_width(dc, columns[t->format]) + dp(pic, 18) + dp(pic, 8);
+    PpLang lang = pp_ui_lang();
+    int prompt = view_max(text_width(dc, tr_viewer_toolbar_hover_over_image(lang)),
+                          text_width(dc, tr_viewer_toolbar_click_to_copy(lang)));
+    int sample = view_max(value + dp(pic, 6), prompt);
+    t->sample_indent = (sample - value) / 2;
     if (pic->bar.strong) SelectObject(dc, pic->bar.strong);
     int format = text_width(dc, color_names[t->format]) + dp(pic, 6) + dp(pic, 16);
     SelectObject(dc, old);
     DeleteDC(dc);
-    return (SIZE){sample + 2*dp(pic, 10), format + 2*dp(pic, 10)};
+    return (SIZE){sample + 2*dp(pic, 12), format + 2*dp(pic, 10)};
 }
 
 static void toolbar_layout(HWND hwnd, Picture *pic) {
     Toolbar *t = &pic->tools;
+    dismiss_tip(hwnd, &t->tip);
     RECT area = viewer_canvas(hwnd, pic);
-    if (pic->hidden) {
-        memset(t->bounds, 0, sizeof(t->bounds));
-        return;
-    }
+    memset(t->bounds, 0, sizeof(t->bounds));
+    if (pic->hidden) return;
     int pad = dp(pic, 12), y = dp(pic, 6), bottom = area.top - y;
     int right = area.right - pad;
-    SetRectEmpty(&t->bounds[TOOL_CLOSE]);
     if (pic->fullscreen) {
         t->bounds[TOOL_CLOSE] = (RECT){right - dp(pic, 34), y, right, bottom};
         right -= dp(pic, 38);
@@ -357,23 +468,28 @@ static void toolbar_layout(HWND hwnd, Picture *pic) {
     SIZE widths = color_widths(pic);
     int split = right - widths.cy;
     int pick = split - widths.cx - dp(pic, 38);
-    t->compact_color = pick < pad;
-    if (t->compact_color) pick = pad;
+    int minimum = pad + dp(pic, 34) + pad;
+    t->compact_color = pick < minimum;
+    if (t->compact_color) pick = minimum;
     t->bounds[TOOL_PICK] = (RECT){pick, y, pick + dp(pic, 34), bottom};
     t->bounds[TOOL_FORMAT] = (RECT){split, y, right, bottom};
     t->bounds[TOOL_SAMPLE] = (RECT){pick + dp(pic, 38), y, split, bottom};
-    int x = pad;
-    for (Tool i = TOOL_OUT; i <= TOOL_DETAILS; ++i) {
-        if (i == TOOL_FIT || i == TOOL_PIN || i == TOOL_COPY) x += dp(pic, 8);
-        int end = x + dp(pic, i == TOOL_ACTUAL ? 52 : 34);
-        t->bounds[i] = end + pad <= pick ? (RECT){x, y, end, bottom} : (RECT){0};
-        x = end + dp(pic, 4);
-    }
-    if (t->tips) {
-        for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
-            TOOLINFOW info = {.cbSize = sizeof(info), .hwnd = hwnd, .uId = i, .rect = t->bounds[i]};
-            SendMessageW(t->tips, TTM_NEWTOOLRECTW, 0, (LPARAM)&info);
+    int x = pad, gap = dp(pic, 4), button = dp(pic, 34);
+    for (size_t g = 0; g < ARRAYSIZE(tool_groups); ++g) {
+        Tool first = tool_groups[g].first, last = tool_groups[g].last;
+        int end = x + (last - first) * (button + gap) + button;
+        if (first == TOOL_OUT) end += dp(pic, 52) - button;
+        int reserve = last == TOOL_DETAILS ? 0 : pad + button;
+        if (end + reserve > pick - pad) {
+            t->bounds[TOOL_MORE] = (RECT){x, y, x + button, bottom};
+            break;
         }
+        for (Tool i = first; i <= last; ++i) {
+            int width = i == TOOL_ACTUAL ? dp(pic, 52) : button;
+            t->bounds[i] = (RECT){x, y, x + width, bottom};
+            x += width + gap;
+        }
+        x = end + pad;
     }
 }
 
@@ -381,7 +497,7 @@ static RECT viewer_title_box(const Picture *pic, RECT row) {
     const Toolbar *t = &pic->tools;
     int gap = dp(pic, 12);
     row.left = gap;
-    for (Tool i = TOOL_OUT; i <= TOOL_DETAILS; ++i)
+    for (Tool i = TOOL_OUT; i <= TOOL_MORE; ++i)
         if (!IsRectEmpty(&t->bounds[i])) row.left = t->bounds[i].right + gap;
     int center = row.right / 2;
     row.right = t->bounds[TOOL_PICK].left - gap;
@@ -413,6 +529,7 @@ static const wchar_t *tool_name(Tool tool, PpLang lang) {
     case TOOL_EDIT: return tr_viewer_tip_edit_image(lang);
     case TOOL_COPY: return tr_viewer_tip_copy_image(lang);
     case TOOL_DETAILS: return tr_viewer_tip_details(lang);
+    case TOOL_MORE: return tr_viewer_tip_more(lang);
     case TOOL_PICK: return tr_viewer_tip_pick_pixel(lang);
     case TOOL_SAMPLE: return tr_viewer_tip_copy_color(lang);
     case TOOL_FORMAT: return tr_viewer_tip_color_format(lang);
@@ -422,155 +539,129 @@ static const wchar_t *tool_name(Tool tool, PpLang lang) {
     }
 }
 
-static LRESULT draw_tooltip(const Picture *pic, NMCUSTOMDRAW *draw) {
-    if (draw->dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
-    TOOLINFOW tip = {.cbSize = sizeof(tip)};
-    if (!SendMessageW(pic->tools.tips, TTM_GETCURRENTTOOLW, 0, (LPARAM)&tip) ||
-        tip.uId == TOOL_NONE || tip.uId >= TOOL_COUNT) return CDRF_DODEFAULT;
-    const wchar_t *text = tool_name((Tool)tip.uId, pp_ui_lang());
-    if (!text) return CDRF_DODEFAULT;
-    RECT box;
-    GetClientRect(pic->tools.tips, &box);
-    BloodPaint ui;
-    bp_begin(&ui, box, native_color(viewer_theme.rim));
-    InflateRect(&box, -1, -1);
-    bp_rect(&ui, box, native_color(viewer_theme.card), 0);
-    bp_text(&ui, box, text, native_color(viewer_theme.text),
-            viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
-    return bp_finish(&ui, draw->hdc) ? CDRF_SKIPDEFAULT : CDRF_DODEFAULT;
-}
-
-static void init_tooltips(HWND hwnd, Picture *pic) {
-    Toolbar *t = &pic->tools;
-    const PpLang lang = pp_ui_lang();
-    INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_WIN95_CLASSES};
-    InitCommonControlsEx(&controls);
-    t->tips = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, NULL,
-                             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0,
-                             hwnd, NULL, GetModuleHandleW(NULL), NULL);
-    if (t->tips) {
-        RECT margins = {dp(pic,10), dp(pic,5), dp(pic,10), dp(pic,5)};
-        SendMessageW(t->tips, TTM_SETMARGIN, 0, (LPARAM)&margins);
-        SendMessageW(t->tips, WM_SETFONT, (WPARAM)pic->bar.font, FALSE);
-        for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
-            TOOLINFOW info = {.cbSize = sizeof(info), .uFlags = TTF_SUBCLASS, .hwnd = hwnd,
-                              .uId = i, .rect = t->bounds[i], .lpszText = (LPWSTR)tool_name(i, lang)};
-            SendMessageW(t->tips, TTM_ADDTOOLW, 0, (LPARAM)&info);
-        }
-    }
-}
 
 static void paint_mask(BloodPaint *ui, const BYTE *mask, int cx, int cy, int size, COLORREF color) {
     RECT box = {cx - size / 2, cy - size / 2, cx - size / 2 + size, cy - size / 2 + size};
     bp_icon(ui, box, mask, 40, color);
 }
 
+static BloodButtonState tool_state(const Toolbar *t, Tool tool) {
+    return (BloodButtonState)((int)roundf(255 * t->hover_phase[tool]) |
+                             ((int)roundf(255 * t->press_phase[tool]) << 8));
+}
+
+static void paint_sample(BloodPaint *ui, RECT box, const Picture *pic) {
+    const Toolbar *t = &pic->tools;
+    const NativePalette *p = &viewer_theme;
+    wchar_t label[64];
+    const wchar_t *value = t->notice ? t->notice : sample_prompt(pic);
+    bool sampled = t->sampled && !t->notice;
+    int pad = dp(pic, t->compact_color ? 7 : 12);
+    box.left += pad;
+    box.right -= pad;
+    if (sampled) {
+        if (!t->compact_color) box.left += t->sample_indent;
+        color_text(t->bgra, t->format, label);
+        value = label;
+        // The selector still names the color space. Copy the full CSS value.
+        if (t->compact_color && t->format >= COLOR_RGB) {
+            wchar_t *open = wcschr(label, L'('), *close = wcsrchr(label, L')');
+            if (open && close && open < close) { value = open + 1; *close = 0; }
+        }
+        int side = dp(pic, t->compact_color ? 14 : 18);
+        int y = (box.top + box.bottom - side) / 2;
+        RECT dot = {box.left, y, box.left + side, y + side};
+        if (dot.right <= box.right) {
+            bp_rect(ui, dot, native_color(p->key_rim), (side + 1) / 2);
+            InflateRect(&dot, -1, -1);
+            bp_rect(ui, dot, RGB(t->bgra >> 16, t->bgra >> 8, t->bgra), side / 2);
+            box.left += side + dp(pic, 8);
+        }
+    }
+    uint32_t ink = t->notice ? p->tint : sampled ? p->text : p->secondary;
+    bp_text(ui, box, value, native_color(ink), viewer_font_px(pic->bar.dpi, false),
+            false, sampled ? DT_LEFT : DT_CENTER);
+}
+
 static void paint_toolbar(HDC target, RECT row, const Picture *pic) {
     const Toolbar *t = &pic->tools;
     const NativePalette *p = &viewer_theme;
-    const COLORREF base = native_color(p->floating), text = native_color(p->text);
-    const COLORREF face = native_color(p->key_bottom), well = native_color(p->deep);
-    const BYTE *masks[TOOL_COUNT] = {[TOOL_OUT] = icon_zoom_out_fill, [TOOL_IN] = icon_zoom_in_fill,
-        [TOOL_FIT] = icon_fullscreen_fill, [TOOL_ROTATE] = icon_clockwise_fill, [TOOL_PICK] = icon_color_picker_fill,
-        [TOOL_PIN] = icon_pin_fill, [TOOL_RULER] = icon_ruler_fill, [TOOL_QR] = icon_qrcode_fill, [TOOL_EDIT] = icon_edit_fill,
-        [TOOL_COPY] = icon_copy_fill, [TOOL_DETAILS] = icon_information_fill,
-        [TOOL_SCREEN] = pic->fullscreen ? icon_fullscreen_exit_fill : icon_fullscreen_2_fill,
-        [TOOL_CLOSE] = icon_close_fill};
-    BloodPaint ui = {0};
-    bp_begin(&ui, row, base);
-    bp_rect(&ui, (RECT){row.left, row.bottom - 1, row.right, row.bottom}, native_color(p->rim), 0);
+    BloodPaint ui;
+    bp_begin(&ui, row, native_color(p->card));
+    bp_rect(&ui, (RECT){row.left, row.bottom - 1, row.right, row.bottom}, native_color(p->shell), 0);
     int mid = (row.top + row.bottom) / 2;
-    int radius = dp(pic, 8), inner_radius = view_max(0, radius - 1);
-    int font_px = viewer_font_px(pic->bar.dpi, false), strong_px = viewer_font_px(pic->bar.dpi, true);
+    int strong = viewer_font_px(pic->bar.dpi, true);
     if (pic->fullscreen && pic->title && *pic->title) {
         RECT name = viewer_title_box(pic, row);
-        if (name.right - name.left >= dp(pic, 90) && RectVisible(target, &name)) {
-            bp_text(&ui, name, pic->title, native_color(p->secondary), strong_px, true, DT_CENTER);
-        }
+        if (name.right - name.left >= dp(pic, 90) && RectVisible(target, &name))
+            bp_text(&ui, name, pic->title, native_color(p->text), strong, true, DT_CENTER);
     }
-    // Use the hit rectangles for the group edges, even when the last few
-    // tools have collapsed into the format menu.
-    static const Tool groups[][2] = {{TOOL_OUT, TOOL_IN}, {TOOL_FIT, TOOL_ROTATE},
-                                      {TOOL_PIN, TOOL_EDIT}, {TOOL_COPY, TOOL_DETAILS}, {TOOL_SAMPLE, TOOL_FORMAT}};
-    for (unsigned g = 0; g < ARRAYSIZE(groups); ++g) {
-        RECT group = {0};
-        for (Tool j = groups[g][0]; j <= groups[g][1]; ++j)
-            UnionRect(&group, &group, &t->bounds[j]);
+
+    // Keep the group surface continuous. Only the hovered segment lights up.
+    for (size_t g = 0; g < ARRAYSIZE(tool_groups); ++g) {
+        Tool first = tool_groups[g].first, last = tool_groups[g].last;
+        RECT group = t->bounds[first];
+        group.right = t->bounds[last].right;
         if (IsRectEmpty(&group) || !RectVisible(target, &group)) continue;
-        bp_rect(&ui, group, native_color(p->rim), radius);
-        InflateRect(&group, -1, -1);
-        bp_rect(&ui, group, groups[g][0] == TOOL_SAMPLE ? well : face, inner_radius);
+        bp_button(&ui, group, BP_NEUTRAL, BP_IDLE);
     }
-    int split = t->bounds[TOOL_FORMAT].left;
-    RECT divider = {split, mid - dp(pic, 9), split + 1, mid + dp(pic, 9)};
-    if (RectVisible(target, &divider)) bp_rect(&ui, divider, native_color(p->rim), 0);
+    RECT colors = t->bounds[TOOL_SAMPLE];
+    colors.right = t->bounds[TOOL_FORMAT].right;
+    if (RectVisible(target, &colors)) {
+        bp_button(&ui, colors, BP_NEUTRAL, BP_IDLE);
+        int split = t->bounds[TOOL_FORMAT].left, half = dp(pic, 8);
+        bp_rect(&ui, (RECT){split, mid - half, split + 1, mid + half}, native_color(p->key_rim), 0);
+    }
+
+    bool collapsed_active = false;
     for (Tool i = TOOL_OUT; i < TOOL_COUNT; ++i) {
         RECT box = t->bounds[i];
-        if (IsRectEmpty(&box) || !RectVisible(target, &box)) continue;
-        COLORREF normal = i <= TOOL_DETAILS ? face : i == TOOL_SAMPLE || i == TOOL_FORMAT ? well : base;
-        COLORREF fg = text, bg = normal;
-        if (t->hot == i) bg = native_color(p->key_top);
-        if (t->pressed == i) bg = native_color(p->key_rim);
-        if ((i == TOOL_PICK && pic->inspect.mode >= PICK_PIXEL && pic->inspect.mode <= CONTRAST) ||
-            (i == TOOL_RULER && pic->inspect.mode == RULER) ||
-            (i == TOOL_DETAILS && pic->details_open) ||
-            (i == TOOL_QR && pic->inspect.mode == SCAN_QR)) {
-            fg = native_color(p->tint);
-            bg = native_color(p->tile_top);
+        bool active = tool_active(pic, i);
+        if (IsRectEmpty(&box)) {
+            if (active) collapsed_active = true;
+            continue;
         }
-        if (bg != normal) {
-            int inset = normal == base ? 0 : dp(pic, 2);
-            RECT pill = {box.left + inset, box.top + inset, box.right - inset, box.bottom - inset};
-            bp_rect(&ui, pill, bg, inset ? inner_radius : radius);
+        if (i == TOOL_MORE) active = collapsed_active;
+        BloodButtonState state = tool_state(t, i);
+        float hover = t->hover_phase[i], press = t->press_phase[i];
+        bool visible = RectVisible(target, &box);
+        if (!visible && !active && state == BP_IDLE) continue;
+        bool standalone = i == TOOL_PICK || i == TOOL_SCREEN || i == TOOL_CLOSE || i == TOOL_MORE;
+        if (standalone) {
+            // A button's shadow also contributes to a neighbouring swatch-only repaint.
+            BloodButtonTone tone = i == TOOL_CLOSE ? BP_DANGER : active ? BP_PRIMARY : BP_NEUTRAL;
+            bp_button(&ui, box, tone, state);
         }
-        if (masks[i]) {
-            paint_mask(&ui, masks[i], (box.left + box.right) / 2, mid, dp(pic, 20), fg);
+        if (!visible) continue;
+        if (!standalone && (active || state != BP_IDLE)) {
+            RECT inset = box;
+            InflateRect(&inset, -dp(pic, 3), -dp(pic, 3));
+            if (active) bp_button(&ui, inset, BP_PRIMARY, state);
+            else {
+                int shrink = (int)round((1 - hover) * dp(pic, 3));
+                InflateRect(&inset, -shrink, -shrink);
+                uint32_t face = native_mix(p->key_top, p->hover, hover);
+                bp_rect(&ui, inset, native_color(native_mix(face, p->press, press)),
+                        (inset.bottom - inset.top) / 2);
+            }
+        }
+        // Keep just two mask colors per glyph in the shared icon atlas.
+        COLORREF fg = native_color(active || hover > .4f ? p->text : p->secondary);
+        const BYTE *mask = tool_icon(i, pic->fullscreen);
+        if (mask) {
+            int size = dp(pic, i == TOOL_CLOSE ? 16 : 18) + (int)round(hover * dp(pic, 1) - press * dp(pic, 3));
+            paint_mask(&ui, mask, (box.left + box.right) / 2, mid, size, fg);
         } else if (i == TOOL_ACTUAL) {
-            bp_text(&ui, box, L"100%", fg, strong_px, true, DT_CENTER);
+            bp_label(&ui, box, L"100%", native_color(p->text), strong, BP_CAP | BP_SEMIBOLD | DT_CENTER);
         } else if (i == TOOL_FORMAT) {
             int icon = dp(pic, 16);
             box.left += dp(pic, 10);
             box.right -= dp(pic, 10);
-            paint_mask(&ui, icon_down_small_fill, box.right - icon / 2, mid, icon, native_color(p->secondary));
+            paint_mask(&ui, icon_down_small_fill, box.right - icon / 2, mid, icon, fg);
             box.right -= icon + dp(pic, 2);
-            bp_text(&ui, box, color_names[t->format], fg, strong_px, true, DT_LEFT);
-        } else {
-            wchar_t label[64];
-            const wchar_t *value = sample_prompt(pic);
-            if (t->notice) value = t->notice;
-            else if (t->sampled) {
-                color_text(t->bgra, t->format, label);
-                value = label;
-                // In tight spaces the adjacent selector already names the
-                // color space. Copying still uses the complete CSS value.
-                if (t->compact_color && t->format >= COLOR_RGB) {
-                    wchar_t *open = wcschr(label, L'('), *close = wcsrchr(label, L')');
-                    if (open && close && open < close) { value = open + 1; *close = 0; }
-                }
-            }
-            int side = dp(pic, 18), gap = dp(pic, 8), pad = dp(pic, 10);
-            int available = box.right - box.left;
-            int content = measure_text(target, pic->bar.font, value);
-            bool swatch = t->sampled && !t->notice && !t->compact_color;
-            if (swatch) content += side + gap;
-            if (available < content + 2 * pad) pad = dp(pic, 5);
-            if (swatch) {
-                box.left += view_max(pad, (available - content) / 2);
-                box.right -= pad;
-                int x = box.left, y = mid - side / 2, corner = view_max(1, dp(pic, 9) / 2);
-                bp_rect(&ui, (RECT){x - 1, y - 1, x + side + 1, y + side + 1},
-                        native_color(p->key_rim), corner);
-                bp_rect(&ui, (RECT){x, y, x + side, y + side},
-                        RGB(t->bgra >> 16, t->bgra >> 8, t->bgra), view_max(0, corner - 1));
-                box.left += side + gap;
-                bp_text(&ui, box, value, fg, font_px, false, DT_LEFT);
-            } else {
-                box.left += pad;
-                box.right -= pad;
-                COLORREF color = native_color(t->notice ? p->tint : p->muted);
-                bp_text(&ui, box, value, color, font_px, false,
-                        available >= content + 2 * pad ? DT_CENTER : DT_LEFT);
-            }
+            bp_label(&ui, box, color_names[t->format], native_color(p->text), strong, BP_CAP | BP_SEMIBOLD | DT_LEFT);
+        } else if (i == TOOL_SAMPLE) {
+            paint_sample(&ui, box, pic);
         }
     }
     (void)bp_finish(&ui, target);

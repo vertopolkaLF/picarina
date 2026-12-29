@@ -21,6 +21,8 @@ static void pin_opacity(HWND hwnd, Pin *pin, int percent) {
 static void toggle_pin(HWND hwnd, Picture *pic) {
     Pin *p = &pic->pin;
     if (!pic->pixels) return;
+    stop_strip(hwnd);
+    stop_feedback(hwnd, &pic->tools);
     if (GetCapture() == hwnd) ReleaseCapture();
     if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
     if (!p->active) {
@@ -44,7 +46,6 @@ static void toggle_pin(HWND hwnd, Picture *pic) {
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
     SetWindowLongPtrW(hwnd, GWL_STYLE, style | (p->active || pic->fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW));
     if (p->active || pic->fullscreen) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-    if (pic->tools.tips) SendMessageW(pic->tools.tips, TTM_ACTIVATE, !p->active, 0);
     if (p->active) {
         pic->scale = pic->dx = pic->dy = 0;
         pin_opacity(hwnd, p, p->opacity ? p->opacity : 100);
@@ -70,10 +71,11 @@ static void pin_menu(HWND hwnd, Picture *pic) {
     const PpLang lang = pp_ui_lang();
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
-    append_menu_shortcut(menu, MF_STRING, 1, tr_viewer_pin_unpin(lang), L"P");
-    append_menu_shortcut(menu, MF_STRING, 3, tr_viewer_menu_edit_image(lang), L"E");
-    append_menu_shortcut(menu, MF_STRING, 4, tr_viewer_pin_copy_image(lang), L"Ctrl+C");
-    append_menu_shortcut(menu, MF_STRING, 5, tr_viewer_pin_save_as(lang), L"Ctrl+S");
+    append_menu_shortcut(menu, 0, 1, tr_viewer_pin_unpin(lang), L"P", icon_pin_fill);
+    append_playback(menu, pic, lang);
+    append_menu_shortcut(menu, 0, 3, tr_viewer_menu_edit_image(lang), L"E", icon_edit_fill);
+    append_menu_shortcut(menu, 0, 4, tr_viewer_pin_copy_image(lang), L"Ctrl+C", icon_copy_fill);
+    append_menu_shortcut(menu, 0, 5, tr_viewer_pin_save_as(lang), L"Ctrl+S", icon_menu_save);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     for (int i = 100; i >= 20; i -= 20) {
         wchar_t pct[16], label[64];
@@ -82,16 +84,18 @@ static void pin_menu(HWND hwnd, Picture *pic) {
         AppendMenuW(menu, MF_STRING | (pic->pin.opacity == i ? MF_CHECKED : 0), i, label);
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    append_menu_shortcut(menu, MF_STRING, 2, tr_viewer_menu_close(lang), L"Esc");
+    append_menu_shortcut(menu, 0, 2, tr_viewer_menu_close(lang), L"Esc", icon_close_fill);
     POINT cursor;
     GetCursorPos(&cursor);
-    int cmd = blood_popup(menu, TPM_RETURNCMD | TPM_NONOTIFY, cursor.x, cursor.y, hwnd);
+    int cmd = viewer_popup(hwnd, pic, menu, cursor, TPM_LEFTALIGN, 246, 2, icon_pin_fill,
+                           tr_viewer_menu_pinned(lang), NULL);
     DestroyMenu(menu);
     if (cmd == 1) toggle_pin(hwnd, pic);
     else if (cmd == 2) DestroyWindow(hwnd);
     else if (cmd == 3) viewer_send(hwnd,pic,L"editor");
     else if (cmd == 4) copy_picture(hwnd, pic);
     else if (cmd == 5) viewer_send(hwnd,pic,L"save-as");
+    else if (cmd == CMD_PLAYBACK) viewer_command(hwnd, pic, cmd);
     else if (cmd) pin_opacity(hwnd, &pic->pin, cmd);
 }
 
@@ -150,7 +154,7 @@ static bool pin_input(HWND hwnd, Picture *pic, UINT msg, WPARAM wp, LPARAM lp) {
                 r.top+delta*((wp==VK_DOWN)-(wp==VK_UP)),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         } else if (wp == VK_ESCAPE) DestroyWindow(hwnd);
         else if ((wp == 'P' || wp == VK_F11) && !(lp & (1L << 30))) toggle_pin(hwnd, pic);
-        else if (wp == VK_SPACE && pic->gif && !(lp & (1L << 30))) toggle_gif(hwnd, pic);
+        else if (wp == VK_SPACE && pic->gif && !(lp & (1L << 30))) viewer_command(hwnd, pic, CMD_PLAYBACK);
         return true;
     }
     return false;

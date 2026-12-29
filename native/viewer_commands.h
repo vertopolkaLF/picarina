@@ -1,6 +1,10 @@
 // Viewer-only commands. Files dropped on the window and paths pasted from
 // Explorer use the same transactional folder switch as the initial image.
-enum { CMD_PASTE = 200, CMD_REVEAL, CMD_PATH, CMD_FILE, CMD_RENAME, CMD_RECYCLE, CMD_HIDE, CMD_REFRESH };
+enum {
+    CMD_PASTE = 200, CMD_REVEAL, CMD_PATH, CMD_FILE, CMD_RENAME, CMD_RECYCLE, CMD_HIDE, CMD_REFRESH,
+    CMD_PREVIOUS, CMD_NEXT, CMD_PLAYBACK, CMD_PIXEL, CMD_TEXT_COLOR, CMD_SELECT_TEXT, CMD_CLEAR_TEXT,
+    CMD_COPY_RESULT, CMD_LEAVE_TOOL, CMD_RULER_DOWN, CMD_RULER_UP
+};
 
 static void toggle_controls(HWND hwnd, Picture *pic) {
     if (pic->pin.active || !pic->pixels) return;
@@ -8,8 +12,8 @@ static void toggle_controls(HWND hwnd, Picture *pic) {
     if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
     if (pic->details_open) toggle_details(hwnd, pic);
     pic->hidden = !pic->hidden;
-    pic->tools.hot = TOOL_NONE;
-    if (pic->tools.tips) SendMessageW(pic->tools.tips, TTM_ACTIVATE, !pic->hidden, 0);
+    stop_strip(hwnd);
+    stop_feedback(hwnd, &pic->tools);
     toolbar_layout(hwnd, pic);
     clamp_pan(pic, image_area(hwnd, pic));
     refresh_strip(hwnd, pic);
@@ -165,8 +169,63 @@ static bool rename_file(HWND hwnd, const wchar_t *path) {
     return DialogBoxIndirectParamW(GetModuleHandleW(NULL), tpl, hwnd, rename_proc, (LPARAM)path) >= 0;
 }
 
+// Sample before entering the native menu loop. The pointer and even the GIF
+// frame may change while the user is choosing a command.
+typedef struct {
+    bool valid;
+    DWORD pixel, text;
+} ViewerProbe;
+
+static ViewerProbe viewer_probe(const Picture *pic, RECT area, POINT cursor) {
+    POINT at;
+    if (!image_point(pic, area, cursor, &at)) return (ViewerProbe){0};
+    return (ViewerProbe){true, source_pixel(pic, at.x, at.y), text_color(pic, at)};
+}
+
+static void copy_probe(HWND hwnd, Picture *pic, ViewerProbe probe, bool text) {
+    if (!probe.valid) return;
+    wchar_t color[64];
+    color_text(text ? probe.text : probe.pixel, pic->tools.format, color);
+    copy_text(hwnd, pic, color);
+}
+
+static void append_playback(HMENU menu, const Picture *pic, PpLang lang) {
+    if (!pic->gif || (pic->gif->ended && !pic->gif->decoder)) return;
+    bool playing = gif_playing(pic);
+    append_menu_shortcut(menu, MF_STRING, CMD_PLAYBACK,
+                         playing ? tr_viewer_menu_pause(lang) : pic->gif->ended ?
+                         tr_viewer_menu_replay(lang) : tr_viewer_menu_play(lang),
+                         tr_viewer_key_space(lang), playing ? icon_menu_pause : icon_menu_play);
+}
+
 static void viewer_command(HWND hwnd, Picture *pic, UINT cmd) {
     const PpLang lang = pp_ui_lang();
+    if (cmd == CMD_PREVIOUS || cmd == CMD_NEXT) {
+        advance_gallery(hwnd, pic, cmd == CMD_PREVIOUS ? -1 : 1);
+        return;
+    }
+    if (cmd == CMD_PLAYBACK && pic->gif) {
+        if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
+        toggle_gif(hwnd, pic);
+        return;
+    }
+    if (cmd == CMD_LEAVE_TOOL) { inspect_mode(hwnd, pic, BROWSE); return; }
+    if (cmd == CMD_SELECT_TEXT || cmd == CMD_CLEAR_TEXT) {
+        if (ocr.pressed.word >= 0) ReleaseCapture();
+        if (cmd == CMD_CLEAR_TEXT) clear_selection(hwnd, pic);
+        else if (ocr.result && ocr.result->count && !pic->inspect.mode)
+            select_text(hwnd, pic, (OcrPosition){0}, (OcrPosition){ocr.result->count - 1, 0}, true);
+        return;
+    }
+    if (cmd == CMD_COPY_RESULT) {
+        if (ocr.anchor.word >= 0 && !pic->inspect.mode) {
+            wchar_t *text = selected_text();
+            if (text) copy_text(hwnd, pic, text);
+            else toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(lang));
+            free(text);
+        } else copy_inspection(hwnd, pic);
+        return;
+    }
     if (cmd == CMD_HIDE) { toggle_controls(hwnd, pic); return; }
     if (cmd == CMD_PASTE) {
         wchar_t *path = clipboard_path();
@@ -206,32 +265,82 @@ static void viewer_command(HWND hwnd, Picture *pic, UINT cmd) {
         queue_scan(REFRESH_LIST, pic->path ? pic->path : gallery.path, false);
 }
 
-static void image_menu(HWND hwnd, Picture *pic, POINT point) {
+static HMENU image_actions(const Picture *pic, ViewerProbe probe) {
     const PpLang lang = pp_ui_lang();
     HMENU menu = CreatePopupMenu();
-    if (!menu) return;
-    append_menu_shortcut(menu, MF_STRING, TOOL_COPY, tr_viewer_menu_copy_image(lang), L"Ctrl+Shift+C");
-    if (pic->path) {
-        append_menu_shortcut(menu, MF_STRING, CMD_FILE, tr_viewer_menu_file(lang), L"Ctrl+Shift+F");
-        append_menu_shortcut(menu, MF_STRING, CMD_PATH, tr_viewer_menu_path(lang), L"Ctrl+Shift+P");
+    if (!menu) return NULL;
+    const Inspector *i = &pic->inspect;
+    bool selected = !i->mode && ocr.anchor.word >= 0;
+    bool result = i->mode == SCAN_QR ? qr.value != NULL :
+                  i->mode == RULER || i->mode == CONTRAST ? i->valid : pic->tools.sampled;
+    if (selected || (i->mode && result))
+        append_menu_shortcut(menu, 0, CMD_COPY_RESULT, selected ? tr_viewer_menu_copy_text(lang) :
+                             tr_viewer_menu_copy_result(lang), L"Ctrl+C", icon_copy_fill);
+    if (i->mode == RULER) {
+        append_menu_shortcut(menu, pic->ruler_level == RULER_LEVELS ? MF_GRAYED : 0, CMD_RULER_UP,
+                             tr_viewer_menu_ruler_up(lang), NULL, icon_menu_add);
+        append_menu_shortcut(menu, pic->ruler_level == 1 ? MF_GRAYED : 0, CMD_RULER_DOWN,
+                             tr_viewer_menu_ruler_down(lang), NULL, icon_menu_subtract);
     }
-    append_menu_shortcut(menu, MF_STRING, CMD_PASTE, tr_viewer_menu_paste(lang), L"Ctrl+V");
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    if (pic->path) {
-        append_menu_shortcut(menu, MF_STRING, CMD_REVEAL, tr_viewer_menu_reveal(lang), L"Ctrl+L");
-        append_menu_shortcut(menu, MF_STRING, CMD_RENAME, tr_viewer_menu_rename(lang), L"F2");
-        append_menu_shortcut(menu, MF_STRING, CMD_RECYCLE, tr_viewer_menu_recycle(lang), L"Del");
+    if (!i->mode && ocr.result && ocr.result->count)
+        append_menu_shortcut(menu, 0, CMD_SELECT_TEXT, tr_viewer_menu_select_all(lang), L"Ctrl+A", icon_menu_text_area);
+    if (i->mode || selected)
+        append_menu_shortcut(menu, 0, selected ? CMD_CLEAR_TEXT : CMD_LEAVE_TOOL,
+                             selected ? tr_viewer_menu_clear_selection(lang) : tr_viewer_menu_leave_tool(lang),
+                             L"Esc", icon_close_fill);
+    if (GetMenuItemCount(menu)) AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_playback(menu, pic, lang);
+    if (gallery.total > 1) {
+        append_menu_shortcut(menu, gallery_target(-1) == gallery.wanted ? MF_GRAYED : 0, CMD_PREVIOUS,
+                             tr_viewer_menu_previous(lang), NULL, icon_left_fill);
+        append_menu_shortcut(menu, gallery_target(1) == gallery.wanted ? MF_GRAYED : 0, CMD_NEXT,
+                             tr_viewer_menu_next(lang), NULL, icon_right_fill);
+    }
+    if (pic->gif || gallery.total > 1) AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_menu_shortcut(menu, 0, TOOL_COPY, tr_viewer_menu_copy_image(lang), L"Ctrl+Shift+C", icon_copy_fill);
+    // A pending decoder can swap the active file during menu tracking.
+    bool file_ready = pic->path && gallery.active == gallery.wanted && !gallery.retry;
+    if (file_ready) {
+        append_menu_shortcut(menu, 0, CMD_FILE, tr_viewer_menu_file(lang), L"Ctrl+Shift+F", icon_menu_copy_2);
+        append_menu_shortcut(menu, 0, CMD_PATH, tr_viewer_menu_path(lang), L"Ctrl+Shift+P", icon_menu_external_link);
+    }
+    append_menu_shortcut(menu, 0, CMD_PASTE, tr_viewer_menu_paste(lang), L"Ctrl+V", icon_menu_clipboard);
+    if (probe.valid) {
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+        append_menu_shortcut(menu, 0, CMD_PIXEL, tr_viewer_menu_copy_pixel(lang), L"Tab", icon_color_picker_fill);
+        append_menu_shortcut(menu, 0, CMD_TEXT_COLOR, tr_viewer_menu_copy_text_color(lang), L"Shift+Tab", icon_menu_text);
     }
-    if (gallery.path) append_menu_shortcut(menu, MF_STRING, CMD_REFRESH, tr_viewer_menu_refresh(lang), L"F5");
-    append_menu_shortcut(menu, MF_STRING | (pic->details_open ? MF_CHECKED : 0),
-                         TOOL_DETAILS, tr_viewer_details_title(lang), L"M");
-    append_menu_shortcut(menu, MF_STRING, CMD_HIDE,
-                         pic->hidden ? tr_viewer_menu_show(lang) : tr_viewer_menu_hide(lang), L"H");
-    ClientToScreen(hwnd, &point);
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_menu_shortcut(menu, pic->details_open ? MF_CHECKED : 0, TOOL_DETAILS,
+                         tr_viewer_details_title(lang), L"M", icon_information_fill);
+    append_menu_shortcut(menu, 0, CMD_HIDE, pic->hidden ? tr_viewer_menu_show(lang) : tr_viewer_menu_hide(lang),
+                         L"H", pic->hidden ? icon_menu_eye : icon_menu_eye_close);
+    if (gallery.path) append_menu_shortcut(menu, 0, CMD_REFRESH, tr_viewer_menu_refresh(lang), L"F5", icon_clockwise_fill);
+    if (file_ready) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+        append_menu_shortcut(menu, 0, CMD_REVEAL, tr_viewer_menu_reveal(lang), L"Ctrl+L", icon_menu_folder_open);
+        append_menu_shortcut(menu, 0, CMD_RENAME, tr_viewer_menu_rename(lang), L"F2", icon_edit_fill);
+        append_menu_shortcut(menu, 0, CMD_RECYCLE, tr_viewer_menu_recycle(lang), L"Del", icon_menu_delete);
+    }
+    return menu;
+}
+
+static void image_menu(HWND hwnd, Picture *pic, POINT point) {
+    ViewerProbe probe = viewer_probe(pic, image_area(hwnd, pic), point);
+    HMENU menu = image_actions(pic, probe);
+    if (!menu) return;
+    wchar_t count[48] = {0};
+    if (gallery.total > 1) swprintf(count, ARRAYSIZE(count), L"%d / %d", gallery.active + 1, gallery.total);
+    POINT screen = point;
+    ClientToScreen(hwnd, &screen);
     gallery.modal = true;
-    UINT id = blood_popup_width(menu, TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, hwnd, 316);
+    UINT id = viewer_popup(hwnd, pic, menu, screen, TPM_LEFTALIGN, 312, CMD_RECYCLE,
+                           icon_menu_pic, tr_viewer_menu_image(pp_ui_lang()), count);
     gallery.modal = false;
     DestroyMenu(menu);
-    if (id) viewer_command(hwnd, pic, id);
+    if (!id || !IsWindow(hwnd)) return;
+    if (id == CMD_PIXEL || id == CMD_TEXT_COLOR) copy_probe(hwnd, pic, probe, id == CMD_TEXT_COLOR);
+    else if (id == CMD_RULER_UP || id == CMD_RULER_DOWN) {
+        if (pic->inspect.mode == RULER) adjust_ruler(hwnd, pic, point, id == CMD_RULER_UP ? WHEEL_DELTA : -WHEEL_DELTA);
+    } else viewer_command(hwnd, pic, id);
 }

@@ -1,9 +1,11 @@
 """Headless correctness, memory, and speed A/B comparison against 2255b7f for viewer_gallery.h."""
 import ctypes
+from io import BytesIO
 import os
 import subprocess
 import tempfile
 from pathlib import Path
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "tools" / "ViewerGalleryTests.c"
@@ -100,11 +102,13 @@ def main():
         raise RuntimeError("Run without -O to enable assertions")
     with tempfile.TemporaryDirectory(prefix="picarina-gallery-") as tmp_str:
         tmp = Path(tmp_str)
-        header = tmp / "viewer_gallery.h"
-        (tmp / "viewer.c").write_bytes((ROOT / "native" / "viewer.c").read_bytes())
-        header.write_bytes(subprocess.check_output(["git", "show", f"{BASE}:native/viewer_gallery.h"], cwd=ROOT))
+        # The host and its gallery share private state and timer handlers.
+        # Build the reference with its own matching viewer and headers.
+        archive = subprocess.check_output(["git", "archive", "--format=zip", BASE, "native"], cwd=ROOT)
+        with ZipFile(BytesIO(archive)) as source:
+            source.extractall(tmp)
         old, new = tmp / "base.exe", tmp / "new.exe"
-        compile_variant(old, tmp)
+        compile_variant(old, tmp / "native")
         compile_variant(new, ROOT / "native")
         a, b = tmp / "base.bin", tmp / "new.bin"
 

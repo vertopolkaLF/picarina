@@ -759,7 +759,7 @@ priv fn draw_neon_pill_core(
 const PILL_INSET: f32 = 1.0
 
 priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: f32, cur_h: f32,
-    h: f32, p: f32, fill: f32, show_halo: bool) {
+    h: f32, p: f32, fill: f32, show_halo: bool, cast_shadow: bool = true) {
     let top_col = eval_palette_color(base_pal.bg_top_idle, base_pal.bg_top_hov, base_pal.bg_top_prs, h, p)
     let bot_col = eval_palette_color(base_pal.bg_bot_idle, base_pal.bg_bot_hov, base_pal.bg_bot_prs, h, p)
     let rim_col = eval_palette_color(base_pal.rim_idle, base_pal.rim_hov, base_pal.rim_prs, h, p)
@@ -788,7 +788,7 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
         border_w: 1.0
         corners: .Capsule
         clip_children: true
-        shadow_blur: lerpf(lerpf(5.0, 8.0, h), 2.0, p)
+        shadow_blur: if cast_shadow { lerpf(lerpf(5.0, 8.0, h), 2.0, p) } else { 0.0 }
         shadow_dy: lerpf(lerpf(1.5, 2.5, h), 0.5, p)
         shadow_alpha: lerpf(lerpf(0.36, 0.44, h), 0.24, p)
     })
@@ -849,6 +849,20 @@ priv fn draw_pill_surface(mut v: ui.View<Msg>, base_pal: NeonBtnPalette, cur_w: 
 }
 
 const BUTTON_HEIGHT: f32 = 32.0
+
+// The viewer owns its hit boxes in device pixels. Draw the same face as a
+// settings button, without installing another input handler in the paint scene.
+fn draw_native_pill(mut v: ui.View<Msg>, w: f32, h: f32, tone: i32, state: i32) {
+    let pal = if tone == 1i32 { pal_btn_primary() } else if tone == 2i32 { pal_btn_danger() } else { pal_btn_secondary() }
+    let hot = (state & 255i32).to_f32() / 255.0
+    let pressed = (state / 256i32).to_f32() / 255.0
+    v.stack("button", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        // The CPU-backed toolbar repaints during pixel sampling. Reserve
+        // the Gaussian shadow for active tools and pointer feedback.
+        draw_pill_surface(mut v, pal, w - 2.0 * PILL_INSET, h - 2.0 * PILL_INSET,
+            hot, pressed, 0.0, true, state != 0i32 || tone == 1i32)
+    }
+}
 
 fn draw_shortcut_button(mut v: ui.View<Msg>, fx: view BtnFxState, key: str, label: str, shortcut: str, primary: bool, compact: bool, move action: Msg) {
     let pal = if primary { pal_btn_primary() } else { pal_btn_secondary() }
@@ -1206,17 +1220,21 @@ fn paint_settings_inset(mut v: ui.View<Msg>, w: f32) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 2.0), fill: c_rgb(0u32, 0.24) })
 }
 
-/// Recessed graphite surface. Keep the bottom inset independent of the row contents.
-@inline
-pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style {
+fn grouped_card_style(radius: f32) -> ui.Style {
+    ui.Style {
         gradient: .Some(ui.Gradient { from: c_rgb(0x111318u32, 0.92), to: c_rgb(0x13151Bu32, 0.92), vertical: true })
         border: .Some(c_rgb(0x08090Du32))
         border_w: 1.0
-        radius: 12.0
+        radius
         clip_children: true
         transition: TRANS_UI
-    })
+    }
+}
+
+/// Recessed graphite surface. Keep the bottom inset independent of the row contents.
+@inline
+pub fn draw_grouped_card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(grouped_card_style(12.0))
     let pad = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 2.0, specified: true }
     let g: ui.Group = v.open_col(key, ui.Box { w: .Fill, h: .Hug, pad, style: st })
     defer v.end(move g)

@@ -42,18 +42,37 @@ static inline BloodItem *bp_add(BloodPaint *ui, int kind, RECT box, COLORREF col
 static inline void bp_rect(BloodPaint *ui, RECT box, COLORREF fill, int radius_px) {
     bp_add(ui, 0, box, fill, radius_px, 0, 0);
 }
+// Kinds 5 and 6 use the settings surfaces directly in draw_chrome.
+typedef enum { BP_NEUTRAL, BP_PRIMARY, BP_DANGER } BloodButtonTone;
+// Two independent normalized bytes, hover then press. The Blood face
+// interpolates these just like the settings scene, including on quick clicks.
+typedef uint16_t BloodButtonState;
+enum { BP_IDLE = 0, BP_HOT = 255, BP_PRESSED = 65535 };
+static inline void bp_button(BloodPaint *ui, RECT box, BloodButtonTone tone, BloodButtonState state) {
+    if (box.right - box.left > 2 && box.bottom - box.top > 2)
+        bp_add(ui, 5, box, 0, tone, state, 0);
+}
+static inline void bp_card(BloodPaint *ui, RECT box, int radius_px) {
+    bp_add(ui, 6, box, 0, radius_px, 0, 0);
+}
 static inline void bp_begin(BloodPaint *ui, RECT bounds, COLORREF background) {
     *ui = (BloodPaint){.bounds=bounds};
     bp_rect(ui, bounds, background, 0);
 }
-static inline void bp_text(BloodPaint *ui, RECT box, const wchar_t *text, COLORREF color, int font_size_px, bool bold, int align) {
+// The bottom two bits are the Win32 horizontal alignment. Keep the face
+// and cap-height trim independent so captions and keycaps can share a row.
+enum { BP_SEMIBOLD = 4, BP_REGULAR = 8, BP_CAP = 16 };
+static inline void bp_label(BloodPaint *ui, RECT box, const wchar_t *text, COLORREF color, int font_size_px, int flags) {
     if (!text || !*text) return;
     int n = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
     if (n <= 1) return;
-    BloodItem *item = bp_add(ui, 1, box, color, font_size_px, (align & 3) | (bold ? 4 : 0), n);
+    BloodItem *item = bp_add(ui, 1, box, color, font_size_px, flags, n);
     if (!item) return;
     if (!WideCharToMultiByte(CP_UTF8,0,text,-1,(char *)item->data,n,NULL,NULL)) ui->failed = true;
     item->length--;
+}
+static inline void bp_text(BloodPaint *ui, RECT box, const wchar_t *text, COLORREF color, int font_size_px, bool bold, int align) {
+    bp_label(ui, box, text, color, font_size_px, (align & 3) | (bold ? BP_SEMIBOLD : 0));
 }
 static inline void bp_icon(BloodPaint *ui, RECT box, const unsigned char *mask, int side, COLORREF color) {
     if (!mask || side < 1 || side > 1024) return;

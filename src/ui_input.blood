@@ -324,7 +324,15 @@ fn poll_input_menu(mut state: AppState, mut runner: ui.app.Runner<WinId, Msg>) -
     let .Some(slot) = runner.take_slot(ix) else { return false }
     defer runner.restore_slot(ix, move slot)
     let scale = ui_scale_factor(state.config.ui_scale_milli)
-    let .Some(id) = menu_input_id(slot.session.scene, point[0].to_f32() / scale, point[1].to_f32() / scale, point[2] != 0i32) else { return false }
+    let x = point[0].to_f32() / scale
+    let y = point[1].to_f32() / scale
+    let keyboard = point[2] != 0i32
+    let .Some(id) = menu_input_id(slot.session.scene, x, y, keyboard) else {
+        if wid is .Studio { id: dialog } {
+            return editor_context_request(mut state, slot.session.scene, dialog, x, y, keyboard)
+        }
+        return false
+    }
     if slot.session.scene.focused() != id {
         input_menu_event(mut state, mut slot.session.scene, wid, .Focus { id })
     }

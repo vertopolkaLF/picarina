@@ -3507,6 +3507,13 @@ pub fn tr_editor_file_analyze_colors(lang: UiLang) -> str {
     "Analyze colors"
 }
 
+pub fn tr_editor_file_capture_settings(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Настройки захвата"
+    }
+    "Capture settings"
+}
+
 pub fn tr_editor_file_close_tab(lang: UiLang) -> str {
     if lang == .Ru {
         return "Закрыть вкладку"
@@ -3514,11 +3521,25 @@ pub fn tr_editor_file_close_tab(lang: UiLang) -> str {
     "Close tab"
 }
 
+pub fn tr_editor_file_next_tab(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Следующая вкладка"
+    }
+    "Next tab"
+}
+
 pub fn tr_editor_file_open_project(lang: UiLang) -> str {
     if lang == .Ru {
         return "Открыть проект"
     }
     "Open project"
+}
+
+pub fn tr_editor_file_previous_tab(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Предыдущая вкладка"
+    }
+    "Previous tab"
 }
 
 pub fn tr_editor_file_print(lang: UiLang) -> str {
@@ -3668,6 +3689,13 @@ pub fn tr_editor_hint_select(lang: UiLang) -> str {
     "Click a layer to select it. Drag it to reposition."
 }
 
+pub fn tr_editor_layer_back(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "На задний план"
+    }
+    "Send to back"
+}
+
 pub fn tr_editor_layer_delete(lang: UiLang) -> str {
     if lang == .Ru {
         return "Удалить"
@@ -3682,11 +3710,32 @@ pub fn tr_editor_layer_duplicate(lang: UiLang) -> str {
     "Duplicate"
 }
 
+pub fn tr_editor_layer_dx(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сдвиг по горизонтали (пикс.)"
+    }
+    "Horizontal offset (px)"
+}
+
+pub fn tr_editor_layer_dy(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сдвиг по вертикали (пикс.)"
+    }
+    "Vertical offset (px)"
+}
+
 pub fn tr_editor_layer_flatten(lang: UiLang) -> str {
     if lang == .Ru {
         return "Свести слои"
     }
     "Flatten layers"
+}
+
+pub fn tr_editor_layer_front(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "На передний план"
+    }
+    "Bring to front"
 }
 
 pub fn tr_editor_layer_hidden_label(lang: UiLang, p_name: str) -> str {
@@ -3717,6 +3766,20 @@ pub fn tr_editor_layer_move_up(lang: UiLang) -> str {
     "Move up"
 }
 
+pub fn tr_editor_layer_nudge(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сдвинуть в пикселях"
+    }
+    "Move by pixels"
+}
+
+pub fn tr_editor_layer_paste(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Вставить как слой"
+    }
+    "Paste as layer"
+}
+
 pub fn tr_editor_layer_properties_title(lang: UiLang) -> str {
     if lang == .Ru {
         return "Свойства слоя"
@@ -3736,6 +3799,34 @@ pub fn tr_editor_layer_toggle_visibility(lang: UiLang) -> str {
         return "Показать / скрыть"
     }
     "Toggle visibility"
+}
+
+pub fn tr_editor_menu_all_tools(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Все инструменты"
+    }
+    "All tools"
+}
+
+pub fn tr_editor_menu_copy_image(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Копировать изображение"
+    }
+    "Copy image"
+}
+
+pub fn tr_editor_menu_layer(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Слой"
+    }
+    "Layer"
+}
+
+pub fn tr_editor_menu_reset_tool(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Сбросить выделение и инструмент"
+    }
+    "Reset selection and tool"
 }
 
 pub fn tr_editor_open_body(lang: UiLang) -> str {
@@ -11965,6 +12056,20 @@ pub fn tr_viewer_key_shift_wheel(lang: UiLang) -> str {
     "Shift + wheel"
 }
 
+pub fn tr_viewer_key_space(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Пробел"
+    }
+    "Space"
+}
+
+pub fn tr_viewer_menu_actual_size(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Исходный размер"
+    }
+    "Actual size"
+}
+
 pub fn tr_viewer_menu_average_area(lang: UiLang) -> str {
     if lang == .Ru {
         return "Средний цвет"
@@ -11979,11 +12084,25 @@ pub fn tr_viewer_menu_cancel(lang: UiLang) -> str {
     "Cancel"
 }
 
+pub fn tr_viewer_menu_clear_selection(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Снять выделение"
+    }
+    "Clear selection"
+}
+
 pub fn tr_viewer_menu_close(lang: UiLang) -> str {
     if lang == .Ru {
         return "Закрыть"
     }
     "Close"
+}
+
+pub fn tr_viewer_menu_colors(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Пипетка"
+    }
+    "Eyedropper"
 }
 
 pub fn tr_viewer_menu_contrast(lang: UiLang) -> str {
@@ -12000,6 +12119,34 @@ pub fn tr_viewer_menu_copy_image(lang: UiLang) -> str {
     "Copy image"
 }
 
+pub fn tr_viewer_menu_copy_pixel(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Копировать цвет пикселя"
+    }
+    "Copy pixel color"
+}
+
+pub fn tr_viewer_menu_copy_result(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Копировать результат"
+    }
+    "Copy result"
+}
+
+pub fn tr_viewer_menu_copy_text(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Копировать выделение"
+    }
+    "Copy selected text"
+}
+
+pub fn tr_viewer_menu_copy_text_color(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Копировать цвет текста"
+    }
+    "Copy text color"
+}
+
 pub fn tr_viewer_menu_edit_image(lang: UiLang) -> str {
     if lang == .Ru {
         return "Изменить"
@@ -12014,6 +12161,13 @@ pub fn tr_viewer_menu_file(lang: UiLang) -> str {
     "Copy file"
 }
 
+pub fn tr_viewer_menu_fit_image(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "По размеру окна"
+    }
+    "Fit image"
+}
+
 pub fn tr_viewer_menu_hide(lang: UiLang) -> str {
     if lang == .Ru {
         return "Скрыть панели"
@@ -12021,11 +12175,32 @@ pub fn tr_viewer_menu_hide(lang: UiLang) -> str {
     "Hide controls"
 }
 
+pub fn tr_viewer_menu_image(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Изображение"
+    }
+    "Image"
+}
+
+pub fn tr_viewer_menu_leave_tool(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Закрыть инструмент"
+    }
+    "Exit tool"
+}
+
 pub fn tr_viewer_menu_measure_gaps(lang: UiLang) -> str {
     if lang == .Ru {
         return "Замер отступов"
     }
     "Measure gaps"
+}
+
+pub fn tr_viewer_menu_next(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Следующее фото"
+    }
+    "Next image"
 }
 
 pub fn tr_viewer_menu_paste(lang: UiLang) -> str {
@@ -12042,6 +12217,13 @@ pub fn tr_viewer_menu_path(lang: UiLang) -> str {
     "Copy full path"
 }
 
+pub fn tr_viewer_menu_pause(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Приостановить анимацию"
+    }
+    "Pause animation"
+}
+
 pub fn tr_viewer_menu_pin_on_top(lang: UiLang) -> str {
     if lang == .Ru {
         return "Поверх окон"
@@ -12049,11 +12231,32 @@ pub fn tr_viewer_menu_pin_on_top(lang: UiLang) -> str {
     "Pin on top"
 }
 
+pub fn tr_viewer_menu_pinned(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Закреплённое фото"
+    }
+    "Pinned image"
+}
+
 pub fn tr_viewer_menu_pixel(lang: UiLang) -> str {
     if lang == .Ru {
         return "Пиксель"
     }
     "Pixel"
+}
+
+pub fn tr_viewer_menu_play(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Продолжить анимацию"
+    }
+    "Play animation"
+}
+
+pub fn tr_viewer_menu_previous(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Предыдущее фото"
+    }
+    "Previous image"
 }
 
 pub fn tr_viewer_menu_read_qr(lang: UiLang) -> str {
@@ -12084,11 +12287,46 @@ pub fn tr_viewer_menu_rename(lang: UiLang) -> str {
     "Rename"
 }
 
+pub fn tr_viewer_menu_replay(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Повторить анимацию"
+    }
+    "Replay animation"
+}
+
 pub fn tr_viewer_menu_reveal(lang: UiLang) -> str {
     if lang == .Ru {
         return "Показать в Проводнике"
     }
     "Show in File Explorer"
+}
+
+pub fn tr_viewer_menu_rotate_cw(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Повернуть по часовой"
+    }
+    "Rotate clockwise"
+}
+
+pub fn tr_viewer_menu_ruler_down(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Снизить чувствительность"
+    }
+    "Decrease sensitivity"
+}
+
+pub fn tr_viewer_menu_ruler_up(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Повысить чувствительность"
+    }
+    "Increase sensitivity"
+}
+
+pub fn tr_viewer_menu_select_all(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Выделить весь текст"
+    }
+    "Select all text"
 }
 
 pub fn tr_viewer_menu_show(lang: UiLang) -> str {
@@ -12103,6 +12341,13 @@ pub fn tr_viewer_menu_text_color(lang: UiLang) -> str {
         return "Цвет текста"
     }
     "Text color"
+}
+
+pub fn tr_viewer_menu_tools(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Инструменты"
+    }
+    "Tools"
 }
 
 pub fn tr_viewer_notice_cannot_open_image(lang: UiLang) -> str {
@@ -12268,16 +12513,16 @@ pub fn tr_viewer_status_transparency(lang: UiLang) -> str {
 
 pub fn tr_viewer_tip_actual_size(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Исходный размер (1)"
+        return "Исходный размер"
     }
-    "Actual size (1)"
+    "Actual size"
 }
 
 pub fn tr_viewer_tip_close(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Закрыть (Esc)"
+        return "Закрыть"
     }
-    "Close (Esc)"
+    "Close"
 }
 
 pub fn tr_viewer_tip_color_format(lang: UiLang) -> str {
@@ -12289,79 +12534,114 @@ pub fn tr_viewer_tip_color_format(lang: UiLang) -> str {
 
 pub fn tr_viewer_tip_copy_color(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Копировать цвет (Ctrl+C)"
+        return "Копировать цвет"
     }
-    "Copy color (Ctrl+C)"
+    "Copy color"
 }
 
 pub fn tr_viewer_tip_copy_image(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Копировать изображение (Ctrl+Shift+C)"
+        return "Копировать изображение"
     }
-    "Copy image (Ctrl+Shift+C)"
+    "Copy image"
 }
 
 pub fn tr_viewer_tip_details(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Метаданные фото (M)"
+        return "Метаданные фото"
     }
-    "Image details (M)"
+    "Image details"
 }
 
 pub fn tr_viewer_tip_edit_image(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Изменить изображение (E)"
+        return "Изменить изображение"
     }
-    "Edit image (E)"
+    "Edit image"
+}
+
+pub fn tr_viewer_tip_exit_full_screen(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Выйти из полноэкранного режима"
+    }
+    "Exit full screen"
 }
 
 pub fn tr_viewer_tip_fit_image(lang: UiLang) -> str {
     if lang == .Ru {
-        return "По размеру окна (0)"
+        return "По размеру окна"
     }
-    "Fit image (0)"
+    "Fit image"
 }
 
 pub fn tr_viewer_tip_full_screen(lang: UiLang) -> str {
     if lang == .Ru {
-        return "На весь экран (F11)"
+        return "На весь экран"
     }
-    "Toggle full screen (F11)"
+    "Full screen"
 }
 
 pub fn tr_viewer_tip_measure_gaps(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Замер отступов (L) — Shift+колесо для чувствительности"
+        return "Замер отступов"
     }
-    "Measure gaps (L) - Shift+wheel for sensitivity"
+    "Measure gaps"
+}
+
+pub fn tr_viewer_tip_more(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Ещё инструменты"
+    }
+    "More tools"
+}
+
+pub fn tr_viewer_tip_pick_help(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Другие режимы по правому клику"
+    }
+    "Right-click for more modes"
 }
 
 pub fn tr_viewer_tip_pick_pixel(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Пипетка (I) — ПКМ для других режимов"
+        return "Пипетка"
     }
-    "Pick a pixel (I) - right-click for more tools"
+    "Pick a pixel"
+}
+
+pub fn tr_viewer_tip_pin_help(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Колесо меняет размер, Ctrl+колесо — прозрачность"
+    }
+    "Wheel to resize, Ctrl+wheel for opacity"
 }
 
 pub fn tr_viewer_tip_pin_on_top(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Поверх окон (P) — колесо для размера, Ctrl+колесо для прозрачности"
+        return "Поверх окон"
     }
-    "Pin on top (P) - wheel to resize, Ctrl+wheel for opacity"
+    "Pin on top"
 }
 
 pub fn tr_viewer_tip_read_qr(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Чтение QR-кодов (Q)"
+        return "Чтение QR-кодов"
     }
-    "Read QR codes (Q)"
+    "Read QR codes"
 }
 
 pub fn tr_viewer_tip_rotate_cw(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Повернуть по часовой (R)"
+        return "Повернуть по часовой"
     }
-    "Rotate clockwise (R)"
+    "Rotate clockwise"
+}
+
+pub fn tr_viewer_tip_ruler_help(lang: UiLang) -> str {
+    if lang == .Ru {
+        return "Shift+колесо меняет чувствительность"
+    }
+    "Shift+wheel adjusts sensitivity"
 }
 
 pub fn tr_viewer_tip_zoom_in(lang: UiLang) -> str {
@@ -12380,14 +12660,14 @@ pub fn tr_viewer_tip_zoom_out(lang: UiLang) -> str {
 
 pub fn tr_viewer_toolbar_click_to_copy(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Нажмите для копирования"
+        return "Нажмите на цвет"
     }
     "Click to copy"
 }
 
 pub fn tr_viewer_toolbar_hover_over_image(lang: UiLang) -> str {
     if lang == .Ru {
-        return "Наведите на изображение"
+        return "Цвет под курсором"
     }
-    "Hover over image"
+    "Hover for color"
 }

@@ -3593,6 +3593,13 @@ static inline const wchar_t * tr_editor_file_analyze_colors(PpLang lang) {
     return L"Analyze colors";
 }
 
+static inline const wchar_t * tr_editor_file_capture_settings(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Настройки захвата";
+    }
+    return L"Capture settings";
+}
+
 static inline const wchar_t * tr_editor_file_close_tab(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Закрыть вкладку";
@@ -3600,11 +3607,25 @@ static inline const wchar_t * tr_editor_file_close_tab(PpLang lang) {
     return L"Close tab";
 }
 
+static inline const wchar_t * tr_editor_file_next_tab(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Следующая вкладка";
+    }
+    return L"Next tab";
+}
+
 static inline const wchar_t * tr_editor_file_open_project(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Открыть проект";
     }
     return L"Open project";
+}
+
+static inline const wchar_t * tr_editor_file_previous_tab(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Предыдущая вкладка";
+    }
+    return L"Previous tab";
 }
 
 static inline const wchar_t * tr_editor_file_print(PpLang lang) {
@@ -3754,6 +3775,13 @@ static inline const wchar_t * tr_editor_hint_select(PpLang lang) {
     return L"Click a layer to select it. Drag it to reposition.";
 }
 
+static inline const wchar_t * tr_editor_layer_back(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"На задний план";
+    }
+    return L"Send to back";
+}
+
 static inline const wchar_t * tr_editor_layer_delete(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Удалить";
@@ -3768,11 +3796,32 @@ static inline const wchar_t * tr_editor_layer_duplicate(PpLang lang) {
     return L"Duplicate";
 }
 
+static inline const wchar_t * tr_editor_layer_dx(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сдвиг по горизонтали (пикс.)";
+    }
+    return L"Horizontal offset (px)";
+}
+
+static inline const wchar_t * tr_editor_layer_dy(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сдвиг по вертикали (пикс.)";
+    }
+    return L"Vertical offset (px)";
+}
+
 static inline const wchar_t * tr_editor_layer_flatten(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Свести слои";
     }
     return L"Flatten layers";
+}
+
+static inline const wchar_t * tr_editor_layer_front(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"На передний план";
+    }
+    return L"Bring to front";
 }
 
 static inline int tr_editor_layer_hidden_label(PpLang lang, const wchar_t *p_name, wchar_t *out, size_t cap) {
@@ -3813,6 +3862,20 @@ static inline const wchar_t * tr_editor_layer_move_up(PpLang lang) {
     return L"Move up";
 }
 
+static inline const wchar_t * tr_editor_layer_nudge(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сдвинуть в пикселях";
+    }
+    return L"Move by pixels";
+}
+
+static inline const wchar_t * tr_editor_layer_paste(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Вставить как слой";
+    }
+    return L"Paste as layer";
+}
+
 static inline const wchar_t * tr_editor_layer_properties_title(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Свойства слоя";
@@ -3832,6 +3895,34 @@ static inline const wchar_t * tr_editor_layer_toggle_visibility(PpLang lang) {
         return L"Показать / скрыть";
     }
     return L"Toggle visibility";
+}
+
+static inline const wchar_t * tr_editor_menu_all_tools(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Все инструменты";
+    }
+    return L"All tools";
+}
+
+static inline const wchar_t * tr_editor_menu_copy_image(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать изображение";
+    }
+    return L"Copy image";
+}
+
+static inline const wchar_t * tr_editor_menu_layer(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Слой";
+    }
+    return L"Layer";
+}
+
+static inline const wchar_t * tr_editor_menu_reset_tool(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Сбросить выделение и инструмент";
+    }
+    return L"Reset selection and tool";
 }
 
 static inline const wchar_t * tr_editor_open_body(PpLang lang) {
@@ -12566,6 +12657,20 @@ static inline const wchar_t * tr_viewer_key_shift_wheel(PpLang lang) {
     return L"Shift + wheel";
 }
 
+static inline const wchar_t * tr_viewer_key_space(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Пробел";
+    }
+    return L"Space";
+}
+
+static inline const wchar_t * tr_viewer_menu_actual_size(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Исходный размер";
+    }
+    return L"Actual size";
+}
+
 static inline const wchar_t * tr_viewer_menu_average_area(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Средний цвет";
@@ -12580,11 +12685,25 @@ static inline const wchar_t * tr_viewer_menu_cancel(PpLang lang) {
     return L"Cancel";
 }
 
+static inline const wchar_t * tr_viewer_menu_clear_selection(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Снять выделение";
+    }
+    return L"Clear selection";
+}
+
 static inline const wchar_t * tr_viewer_menu_close(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Закрыть";
     }
     return L"Close";
+}
+
+static inline const wchar_t * tr_viewer_menu_colors(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Пипетка";
+    }
+    return L"Eyedropper";
 }
 
 static inline const wchar_t * tr_viewer_menu_contrast(PpLang lang) {
@@ -12601,6 +12720,34 @@ static inline const wchar_t * tr_viewer_menu_copy_image(PpLang lang) {
     return L"Copy image";
 }
 
+static inline const wchar_t * tr_viewer_menu_copy_pixel(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать цвет пикселя";
+    }
+    return L"Copy pixel color";
+}
+
+static inline const wchar_t * tr_viewer_menu_copy_result(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать результат";
+    }
+    return L"Copy result";
+}
+
+static inline const wchar_t * tr_viewer_menu_copy_text(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать выделение";
+    }
+    return L"Copy selected text";
+}
+
+static inline const wchar_t * tr_viewer_menu_copy_text_color(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Копировать цвет текста";
+    }
+    return L"Copy text color";
+}
+
 static inline const wchar_t * tr_viewer_menu_edit_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Изменить";
@@ -12615,6 +12762,13 @@ static inline const wchar_t * tr_viewer_menu_file(PpLang lang) {
     return L"Copy file";
 }
 
+static inline const wchar_t * tr_viewer_menu_fit_image(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"По размеру окна";
+    }
+    return L"Fit image";
+}
+
 static inline const wchar_t * tr_viewer_menu_hide(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Скрыть панели";
@@ -12622,11 +12776,32 @@ static inline const wchar_t * tr_viewer_menu_hide(PpLang lang) {
     return L"Hide controls";
 }
 
+static inline const wchar_t * tr_viewer_menu_image(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Изображение";
+    }
+    return L"Image";
+}
+
+static inline const wchar_t * tr_viewer_menu_leave_tool(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Закрыть инструмент";
+    }
+    return L"Exit tool";
+}
+
 static inline const wchar_t * tr_viewer_menu_measure_gaps(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Замер отступов";
     }
     return L"Measure gaps";
+}
+
+static inline const wchar_t * tr_viewer_menu_next(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Следующее фото";
+    }
+    return L"Next image";
 }
 
 static inline const wchar_t * tr_viewer_menu_paste(PpLang lang) {
@@ -12643,6 +12818,13 @@ static inline const wchar_t * tr_viewer_menu_path(PpLang lang) {
     return L"Copy full path";
 }
 
+static inline const wchar_t * tr_viewer_menu_pause(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Приостановить анимацию";
+    }
+    return L"Pause animation";
+}
+
 static inline const wchar_t * tr_viewer_menu_pin_on_top(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Поверх окон";
@@ -12650,11 +12832,32 @@ static inline const wchar_t * tr_viewer_menu_pin_on_top(PpLang lang) {
     return L"Pin on top";
 }
 
+static inline const wchar_t * tr_viewer_menu_pinned(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Закреплённое фото";
+    }
+    return L"Pinned image";
+}
+
 static inline const wchar_t * tr_viewer_menu_pixel(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Пиксель";
     }
     return L"Pixel";
+}
+
+static inline const wchar_t * tr_viewer_menu_play(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Продолжить анимацию";
+    }
+    return L"Play animation";
+}
+
+static inline const wchar_t * tr_viewer_menu_previous(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Предыдущее фото";
+    }
+    return L"Previous image";
 }
 
 static inline const wchar_t * tr_viewer_menu_read_qr(PpLang lang) {
@@ -12685,11 +12888,46 @@ static inline const wchar_t * tr_viewer_menu_rename(PpLang lang) {
     return L"Rename";
 }
 
+static inline const wchar_t * tr_viewer_menu_replay(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Повторить анимацию";
+    }
+    return L"Replay animation";
+}
+
 static inline const wchar_t * tr_viewer_menu_reveal(PpLang lang) {
     if (lang == PP_LANG_RU) {
         return L"Показать в Проводнике";
     }
     return L"Show in File Explorer";
+}
+
+static inline const wchar_t * tr_viewer_menu_rotate_cw(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Повернуть по часовой";
+    }
+    return L"Rotate clockwise";
+}
+
+static inline const wchar_t * tr_viewer_menu_ruler_down(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Снизить чувствительность";
+    }
+    return L"Decrease sensitivity";
+}
+
+static inline const wchar_t * tr_viewer_menu_ruler_up(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Повысить чувствительность";
+    }
+    return L"Increase sensitivity";
+}
+
+static inline const wchar_t * tr_viewer_menu_select_all(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Выделить весь текст";
+    }
+    return L"Select all text";
 }
 
 static inline const wchar_t * tr_viewer_menu_show(PpLang lang) {
@@ -12704,6 +12942,13 @@ static inline const wchar_t * tr_viewer_menu_text_color(PpLang lang) {
         return L"Цвет текста";
     }
     return L"Text color";
+}
+
+static inline const wchar_t * tr_viewer_menu_tools(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Инструменты";
+    }
+    return L"Tools";
 }
 
 static inline const wchar_t * tr_viewer_notice_cannot_open_image(PpLang lang) {
@@ -12899,16 +13144,16 @@ static inline const wchar_t * tr_viewer_status_transparency(PpLang lang) {
 
 static inline const wchar_t * tr_viewer_tip_actual_size(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Исходный размер (1)";
+        return L"Исходный размер";
     }
-    return L"Actual size (1)";
+    return L"Actual size";
 }
 
 static inline const wchar_t * tr_viewer_tip_close(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Закрыть (Esc)";
+        return L"Закрыть";
     }
-    return L"Close (Esc)";
+    return L"Close";
 }
 
 static inline const wchar_t * tr_viewer_tip_color_format(PpLang lang) {
@@ -12920,79 +13165,114 @@ static inline const wchar_t * tr_viewer_tip_color_format(PpLang lang) {
 
 static inline const wchar_t * tr_viewer_tip_copy_color(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Копировать цвет (Ctrl+C)";
+        return L"Копировать цвет";
     }
-    return L"Copy color (Ctrl+C)";
+    return L"Copy color";
 }
 
 static inline const wchar_t * tr_viewer_tip_copy_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Копировать изображение (Ctrl+Shift+C)";
+        return L"Копировать изображение";
     }
-    return L"Copy image (Ctrl+Shift+C)";
+    return L"Copy image";
 }
 
 static inline const wchar_t * tr_viewer_tip_details(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Метаданные фото (M)";
+        return L"Метаданные фото";
     }
-    return L"Image details (M)";
+    return L"Image details";
 }
 
 static inline const wchar_t * tr_viewer_tip_edit_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Изменить изображение (E)";
+        return L"Изменить изображение";
     }
-    return L"Edit image (E)";
+    return L"Edit image";
+}
+
+static inline const wchar_t * tr_viewer_tip_exit_full_screen(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Выйти из полноэкранного режима";
+    }
+    return L"Exit full screen";
 }
 
 static inline const wchar_t * tr_viewer_tip_fit_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"По размеру окна (0)";
+        return L"По размеру окна";
     }
-    return L"Fit image (0)";
+    return L"Fit image";
 }
 
 static inline const wchar_t * tr_viewer_tip_full_screen(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"На весь экран (F11)";
+        return L"На весь экран";
     }
-    return L"Toggle full screen (F11)";
+    return L"Full screen";
 }
 
 static inline const wchar_t * tr_viewer_tip_measure_gaps(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Замер отступов (L) — Shift+колесо для чувствительности";
+        return L"Замер отступов";
     }
-    return L"Measure gaps (L) - Shift+wheel for sensitivity";
+    return L"Measure gaps";
+}
+
+static inline const wchar_t * tr_viewer_tip_more(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Ещё инструменты";
+    }
+    return L"More tools";
+}
+
+static inline const wchar_t * tr_viewer_tip_pick_help(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Другие режимы по правому клику";
+    }
+    return L"Right-click for more modes";
 }
 
 static inline const wchar_t * tr_viewer_tip_pick_pixel(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Пипетка (I) — ПКМ для других режимов";
+        return L"Пипетка";
     }
-    return L"Pick a pixel (I) - right-click for more tools";
+    return L"Pick a pixel";
+}
+
+static inline const wchar_t * tr_viewer_tip_pin_help(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Колесо меняет размер, Ctrl+колесо — прозрачность";
+    }
+    return L"Wheel to resize, Ctrl+wheel for opacity";
 }
 
 static inline const wchar_t * tr_viewer_tip_pin_on_top(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Поверх окон (P) — колесо для размера, Ctrl+колесо для прозрачности";
+        return L"Поверх окон";
     }
-    return L"Pin on top (P) - wheel to resize, Ctrl+wheel for opacity";
+    return L"Pin on top";
 }
 
 static inline const wchar_t * tr_viewer_tip_read_qr(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Чтение QR-кодов (Q)";
+        return L"Чтение QR-кодов";
     }
-    return L"Read QR codes (Q)";
+    return L"Read QR codes";
 }
 
 static inline const wchar_t * tr_viewer_tip_rotate_cw(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Повернуть по часовой (R)";
+        return L"Повернуть по часовой";
     }
-    return L"Rotate clockwise (R)";
+    return L"Rotate clockwise";
+}
+
+static inline const wchar_t * tr_viewer_tip_ruler_help(PpLang lang) {
+    if (lang == PP_LANG_RU) {
+        return L"Shift+колесо меняет чувствительность";
+    }
+    return L"Shift+wheel adjusts sensitivity";
 }
 
 static inline const wchar_t * tr_viewer_tip_zoom_in(PpLang lang) {
@@ -13011,14 +13291,14 @@ static inline const wchar_t * tr_viewer_tip_zoom_out(PpLang lang) {
 
 static inline const wchar_t * tr_viewer_toolbar_click_to_copy(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Нажмите для копирования";
+        return L"Нажмите на цвет";
     }
     return L"Click to copy";
 }
 
 static inline const wchar_t * tr_viewer_toolbar_hover_over_image(PpLang lang) {
     if (lang == PP_LANG_RU) {
-        return L"Наведите на изображение";
+        return L"Цвет под курсором";
     }
-    return L"Hover over image";
+    return L"Hover for color";
 }

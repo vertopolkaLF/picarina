@@ -2,7 +2,8 @@
 // UiGpu, so it cannot survive device recovery or be shared across windows.
 #include "blood_paint.h"
 
-enum { PP_ICON_PAGE = 256, PP_ICON_GRID = PP_ICON_PAGE / PP_ICON_CELL };
+// Cache both neutral and highlighted tints for every viewer glyph.
+enum { PP_ICON_GRID = 7, PP_ICON_PAGE = PP_ICON_GRID * PP_ICON_CELL };
 
 typedef struct {
     int side, rgb;

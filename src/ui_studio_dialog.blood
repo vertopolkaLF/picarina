@@ -62,6 +62,8 @@ pub struct StudioDialog {
     close_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
     plus_icon: ui.ImageId = ui.ImageId { raw: 0u32 }
     layer_icons: Vec<ui.ImageId> = []
+    menu_icons: Vec<ui.ImageId> = []
+    context: EditorContext = EditorContext {}
     icons_loaded: bool = false
     viewport_w: i32 = 0i32
     viewport_h: i32 = 0i32
@@ -80,6 +82,8 @@ pub struct StudioDialog {
 @derive(Copy)
 pub enum StudioDialogAction {
     Pointer { pub kind: i32, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub button: i32, pub flags: i32, pub detail: i32 }
+    Context { pub x: f32, pub y: f32, pub local_x: i32, pub local_y: i32, pub w: i32, pub h: i32, pub layer_code: u32 }
+    MenuFocus { pub index: i32 }
     Panel { pub action: PanelAction }
     Minimize
     Commit
@@ -124,8 +128,14 @@ fn edit_studio_dialog(mut state: AppState, id: u64, action: StudioDialogAction) 
     // Do not overwrite an unsent field edit with a canvas stroke, or the
     // last mouse-up with a toolbar command. Coalesce adjacent pointer events.
     let reply = state.dialogs[i].reply
-    let pointer = action is .Pointer { .. }
-    let local = action is .Panel { .. } || action is .Minimize || action is .Back
+    if state.dialogs[i].context.open {
+        if action is .Pointer { .. } { return }
+        if action is .Invoke { .. } || action is .Answer { .. } || action is .Minimize {
+            state.dialogs[i].context = EditorContext {}
+        }
+    }
+    let pointer = action is .Pointer { .. } || action is .Context { layer_code: 0u32, .. }
+    let local = action is .Panel { .. } || action is .Minimize || action is .Back || action is .MenuFocus { .. }
     if !local && (state.dialogs[i].waiting || (reply != 0u32 && !(reply == 40u32 && pointer) &&
             !(reply == 20u32 && (action is .Slide { .. } || action is .Toggle { .. } || action is .Answer { .. })))) {
         if state.dialogs[i].deferred.len() < 512u64 || !(action is .Pointer { kind, .. } && kind == 2i32) {
@@ -145,6 +155,18 @@ fn edit_studio_dialog(mut state: AppState, id: u64, action: StudioDialogAction) 
             }
         }
         .Panel { action } => panel_action(mut state.dialogs[i], action)
+        .Context { x, y, local_x, local_y, w, h, layer_code } => {
+            // Resolve the layer on the same worker that owns the canvas.
+            // Never show actions for the previous selection while it is busy.
+            state.dialogs[i].context = EditorContext { open: true, x, y }
+            if layer_code == 0u32 {
+                state.dialogs[i].points.push([1i32, local_x, local_y, w, h, 2i32, 0i32, 1i32])
+                state.dialogs[i].reply = 40u32
+            } else {
+                state.dialogs[i].reply = layer_code
+            }
+        }
+        .MenuFocus { index } => state.dialogs[i].context.selected = index
         .Pointer { kind, x, y, w, h, button, flags, detail } => {
             if state.dialogs[i].points.len() < 512u64 || kind != 2i32 {
                 state.dialogs[i].points.push([kind, x, y, w, h, button, flags, detail])
@@ -157,7 +179,10 @@ fn edit_studio_dialog(mut state: AppState, id: u64, action: StudioDialogAction) 
         }
         .Minimize => state.dialogs[i].minimize = true
         .Answer { code } => state.dialogs[i].reply = if code == 5u32 && state.dialogs[i].form.editor { 41u32 } else { code }
-        .Back => state.dialogs[i].picker = .None
+        .Back => {
+            state.dialogs[i].picker = .None
+            state.dialogs[i].context = EditorContext {}
+        }
         .Slide { index, value } => {
             if index < state.dialogs[i].form.fields.len() {
                 state.dialogs[i].form.fields[index].value = "$value"
@@ -239,6 +264,7 @@ fn refresh_studio_form(mut d: StudioDialog) -> bool needs { Win32Sys } {
     }
     if d.form.editor && d.form.canvas.tools != form.canvas.tools { d.reload_tools = true }
     d.form = move form
+    if d.context.open { d.context.ready = true }
     if !keep { d.picker = .None }
     d.waiting = false
     d.hidden = false
@@ -275,6 +301,9 @@ fn upload_studio_icons(mut win: ui.Window, mut d: StudioDialog, pack: bool = PAC
         specs.push(icon_spec(.ArrowUp))
         specs.push(icon_spec(.ArrowDown))
         specs.push(icon_spec(.Trash))
+        for glyph in editor_menu_glyphs() {
+            specs.push(icon_spec(glyph, if glyph == .Trash { COL_ERR_TEXT } else { COL_TEXT_SECONDARY }))
+        }
     }
     let ids = upload_icon_batch(mut win, specs.view_of(), pack)
     let k = 0u64
@@ -312,6 +341,8 @@ fn upload_studio_icons(mut win: ui.Window, mut d: StudioDialog, pack: bool = PAC
         d.layer_icons.push(ids[k + 1u64])
         d.layer_icons.push(editor_tool_icon(mut win, d.form.canvas.copy_path))
         d.layer_icons.push(ids[k + 2u64])
+        d.menu_icons.clear()
+        for j in (k + 3u64)..ids.len() { d.menu_icons.push(ids[j]) }
     }
     d.icons_loaded = !has_chrome || d.close_icon.raw != 0u32
 }
@@ -369,7 +400,7 @@ fn sync_studio_dialogs(mut state: AppState, mut r: ui.app.Runner<WinId, Msg>) ->
             if r.find_slot(wid) is .Some(ix) {
                 if r.take_slot(ix) is .Some(slot) {
                     sync_input_cursor(mut slot)
-                    let rect = slot.session.scene.rect_of(ui.key("dialog_$id").child("workspace").child("canvas"))
+                    let rect = slot.session.scene.rect_of(editor_root(id).child("workspace").child("canvas"))
                     r.restore_slot(ix, move slot)
                     if rect is .Some(bounds) {
                         let w = bounds.w.to_i32()
@@ -547,9 +578,10 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
     if f.kind == "layer" || f.kind == "color" {
         let code = 100u32 + (try { std.num.parse_u64(f.value)? } catch { _ => return }).to_u32()
         let active = f.kind == "layer" && f.max == 1i32
+        let phase = if f.kind == "layer" { ui.clamp01(v.spring("selected_$index", if active { 1.0 } else { 0.0 }, TOKEN_UI)) } else { 0.0 }
         let ink = v.style(ui.Style { font: font_button(), color: .Some(c_rgb(COL_TEXT)) })
-        let surface = v.style(ui.Style { bg: .Some(c_rgb(if active { 0x2B4267u32 } else { COL_CONTROL })),
-            hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)), radius: 8.0 })
+        let surface = v.style(ui.Style { bg: .Some(mix_rgb(COL_CONTROL, 0x2B4267u32, phase)),
+            hover_bg: .Some(mix_rgb(COL_CONTROL_HOVER, 0x354F78u32, phase)), radius: 8.0 })
         v.row("item_$index", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(9.0, 0.0), style: surface }) { mut v =>
             if f.kind == "color" {
                 let chip = v.style(ui.Style { bg: .Some(c_rgb(f.min.to_u32())), radius: 5.0 })
@@ -613,9 +645,14 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
     }
     if f.kind == "slider" {
         let value = try { std.num.parse_i64(f.value)? } catch { _ => 0i64 }
-        if !f.label.is_empty() { v.text("name_$index", "${f.label}   ${f.value}", label) }
+        if d.form.editor {
+            v.row("name_$index", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                v.text_box("caption", f.label, .Fill, .Hug, label)
+                draw_tray_hotkey_badge(mut v, "value", f.value)
+            }
+        } else if !f.label.is_empty() { v.text("name_$index", "${f.label}   ${f.value}", label) }
         draw_smooth_slider(mut v, "slider_$index", value.to_f32(), ui.kit.SliderSpec {
-            min: f.min.to_f32(), max: f.max.to_f32(), step: 1.0, width: v.width() - 64.0
+            min: f.min.to_f32(), max: f.max.to_f32(), step: 1.0, width: if d.form.editor { EDITOR_FIELDS_W } else { v.width() - 64.0 }
         }) { val => .StudioDialog { id, action: .Slide { index, value: val.to_i32() } } }
         return
     }
@@ -634,7 +671,20 @@ fn draw_studio_field(mut v: ui.View<Msg>, fx: view BtnFxState, d: view StudioDia
         return
     }
     if f.kind == "label" {
-        v.text_box("label_$index", f.label, .Fill, .Hug, label)
+        let heading = d.form.editor && (index == 0u64 || f.label == tr_editor_bar_layers(lang))
+        if heading && index != 0u64 {
+            v.rect("line_$index", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c_rgb(COL_BORDER_FLOAT)) }) })
+        }
+        let ink = if heading { v.style(ui.Style { font: ui.Font.sized(13.0, FACE_SANS_SEMIBOLD), color: .Some(c_rgb(COL_TEXT)) }) } else { label }
+        v.text_box("label_$index", f.label, .Fill, .Hug, ink)
+        return
+    }
+    if d.form.editor && f.kind == "input" && !f.numeric && f.max != -1i32 {
+        let editor = d.editors[index]
+        v.col("field_$index", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            if !f.label.is_empty() { v.text_box("name", f.label, .Fill, .Hug, label) }
+            draw_text_input(mut v, "input", "", editor.target, editor.text, .Fill, 32.0, editor.focused)
+        }
         return
     }
     v.row("field_$index", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }) { mut v =>
@@ -676,6 +726,18 @@ fn draw_studio_dialog(state: view AppState, id: u64, mut v: ui.View<Msg>) {
         }
         return
     }
+    if d.form.editor {
+        v.stack("editor_root", ui.Box.fill()) { mut v =>
+            draw_studio_body(state, d, mut v)
+            draw_editor_menu(mut v, d, state.lang)
+        }
+        return
+    }
+    draw_studio_body(state, d, mut v)
+}
+
+fn draw_studio_body(state: view AppState, d: view StudioDialog, mut v: ui.View<Msg>) {
+    let id = d.id
     let bg = v.style(ui.Style { bg: .Some(c_rgb(COL_SHELL)) })
     let title = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT)), font: font_page_title() })
     let body = v.style(ui.Style { color: .Some(c_rgb(COL_TEXT_SECONDARY)), font: font_body() })

@@ -519,13 +519,25 @@
     "en": "Analyze colors",
     "ru": "Анализ цветов"
   },
+  "editor.file.capture_settings": {
+    "en": "Capture settings",
+    "ru": "Настройки захвата"
+  },
   "editor.file.close_tab": {
     "en": "Close tab",
     "ru": "Закрыть вкладку"
   },
+  "editor.file.next_tab": {
+    "en": "Next tab",
+    "ru": "Следующая вкладка"
+  },
   "editor.file.open_project": {
     "en": "Open project",
     "ru": "Открыть проект"
+  },
+  "editor.file.previous_tab": {
+    "en": "Previous tab",
+    "ru": "Предыдущая вкладка"
   },
   "editor.file.print": {
     "en": "Print",
@@ -615,6 +627,10 @@
     "en": "Click a layer to select it. Drag it to reposition.",
     "ru": "Нажмите на слой, чтобы выбрать его. Перетащите для перемещения."
   },
+  "editor.layer.back": {
+    "en": "Send to back",
+    "ru": "На задний план"
+  },
   "editor.layer.delete": {
     "en": "Delete",
     "ru": "Удалить"
@@ -623,9 +639,21 @@
     "en": "Duplicate",
     "ru": "Дублировать"
   },
+  "editor.layer.dx": {
+    "en": "Horizontal offset (px)",
+    "ru": "Сдвиг по горизонтали (пикс.)"
+  },
+  "editor.layer.dy": {
+    "en": "Vertical offset (px)",
+    "ru": "Сдвиг по вертикали (пикс.)"
+  },
   "editor.layer.flatten": {
     "en": "Flatten layers",
     "ru": "Свести слои"
+  },
+  "editor.layer.front": {
+    "en": "Bring to front",
+    "ru": "На передний план"
   },
   "editor.layer.hidden_label": {
     "en": "{name} (hidden)",
@@ -643,6 +671,14 @@
     "en": "Move up",
     "ru": "Поднять выше"
   },
+  "editor.layer.nudge": {
+    "en": "Move by pixels",
+    "ru": "Сдвинуть в пикселях"
+  },
+  "editor.layer.paste": {
+    "en": "Paste as layer",
+    "ru": "Вставить как слой"
+  },
   "editor.layer.properties_title": {
     "en": "Layer properties",
     "ru": "Свойства слоя"
@@ -654,6 +690,22 @@
   "editor.layer.toggle_visibility": {
     "en": "Toggle visibility",
     "ru": "Показать / скрыть"
+  },
+  "editor.menu.all_tools": {
+    "en": "All tools",
+    "ru": "Все инструменты"
+  },
+  "editor.menu.copy_image": {
+    "en": "Copy image",
+    "ru": "Копировать изображение"
+  },
+  "editor.menu.layer": {
+    "en": "Layer",
+    "ru": "Слой"
+  },
+  "editor.menu.reset_tool": {
+    "en": "Reset selection and tool",
+    "ru": "Сбросить выделение и инструмент"
   },
   "editor.open.body": {
     "en": "Drop an image here, open a file or take a screenshot.",

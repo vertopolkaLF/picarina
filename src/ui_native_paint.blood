@@ -13,6 +13,8 @@ struct ChromeCache {
     surf_h: u64 = 0u64
     pixels: Vec<u8> = []
     item_buf: Vec<u8> = []
+    caption: str = "Google Sans"
+    caption_loaded: bool = false
     regular: str
     strong: str
 }
@@ -52,6 +54,7 @@ priv fn compact_bgra_top_left(mut pixels: Vec<u8>, src_w: u64, dst_w: u64, dst_h
 priv fn release_chrome_surface(mut cache: ChromeCache) needs { ui.WindowHost } {
     if cache.windows.len() != 0u64 { cache.windows[0].close() }
     cache.windows = []
+    cache.caption_loaded = false
     cache.surf_w = 0u64
     cache.surf_h = 0u64
     cache.pixels = []
@@ -94,9 +97,11 @@ priv fn ensure_chrome_surface(mut cache: ChromeCache, surf_w: u64, surf_h: u64) 
 }
 
 fn start_native_paint() -> u64 needs { Win32Sys, std.sys.Fs } {
+    let caption = find_bundled_font("GoogleSans-Regular.ttf").unwrap_or("Google Sans")
     let regular = find_bundled_font("GoogleSans-Medium.ttf").unwrap_or("Google Sans")
     let strong = find_bundled_font("GoogleSans-SemiBold.ttf").unwrap_or("Google Sans")
     let id = std.hot.box_new<ChromeCache>(ChromeCache {
+        caption: move caption
         regular: move regular
         strong: move strong
     })
@@ -136,10 +141,20 @@ fn draw_chrome(items: Vec<ChromeItem>, mut v: ui.View<Msg>) {
                         from: c_rgb(a.color), to: c_rgb(a.flags.to_u32()), vertical: true
                     }), radius: a.font_size })
                     v.rect("panel", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: grad })
+                } else if a.kind == 5i32 {
+                    draw_native_pill(mut v, a.w, a.h, a.font_size.to_i32(), a.flags)
+                } else if a.kind == 6i32 {
+                    let style = v.style(grouped_card_style(a.font_size))
+                    v.stack("card", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style }) { mut v =>
+                        paint_settings_inset(mut v, a.w)
+                    }
                 } else if a.kind == 1i32 {
-                    let font = ui.Font.sized(a.font_size, if (a.flags & 4i32) == 0i32 { FACE_SANS_MEDIUM } else { FACE_SANS_SEMIBOLD })
+                    let face = if (a.flags & 4i32) != 0i32 { FACE_SANS_SEMIBOLD }
+                        else if (a.flags & 8i32) != 0i32 { FACE_SANS_REGULAR } else { FACE_SANS_MEDIUM }
+                    let font = ui.Font.sized(a.font_size, face)
                     let label = fit_label(mut v, a.text, font, a.w)
-                    let ink = v.style(ui.Style { font, color: .Some(c_rgb(a.color)) })
+                    let ink = v.style(ui.Style { font, color: .Some(c_rgb(a.color)),
+                        text_trim: if (a.flags & 16i32) != 0i32 { .Cap } else { .None } })
                     let x = a.flags & 3i32
                     v.row("label", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, align: .Center,
                         justify: if x == 1i32 { .Center } else if x == 2i32 { .End } else { .Start }
@@ -194,7 +209,15 @@ priv fn chrome_render(mut cache: ChromeCache, w: u64, h: u64) -> u64 needs { Win
         }
         let data_len = if meta[8] > 0i32 { meta[8].to_u64() } else { 0u64 }
         let data = cache.item_buf.view_range(0u64, data_len)
-        if a.kind == 1i32 { a.text = bytes_to_str_lossy(data) }
+        if a.kind == 1i32 {
+            // Only the details panel uses regular captions. Keep this face
+            // out of the first image paint and the capture overlay.
+            if (a.flags & 8i32) != 0i32 && !cache.caption_loaded {
+                let _ = cache.windows[0].font(FACE_SANS_REGULAR, cache.caption, 0u8)
+                cache.caption_loaded = true
+            }
+            a.text = bytes_to_str_lossy(data)
+        }
         if a.kind == 2i32 { a.texture = cache.windows[0].upload_image(data, meta[6].to_u64(), meta[7].to_u64()) }
         if a.kind == 4i32 { a.texture = ui.ImageId { raw: a.color } }
         items.push(move a)

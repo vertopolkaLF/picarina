@@ -10,11 +10,11 @@ pub const TRAY_SURFACE_W_PT: f32 = 304.0
 pub const TRAY_WINDOW_W_PT: f32 = TRAY_SURFACE_W_PT + 2.0 * TRAY_MENU_INSET_PT
 pub const TRAY_RADIUS_PT: f32 = 12.0
 
-priv const TRAY_ROW_H_PT: f32 = 30.0
-priv const TRAY_SEP_H_PT: f32 = 9.0
-priv const TRAY_HEADER_H_PT: f32 = 36.0
-priv const TRAY_PAD_V_PT: f32 = 6.0
-priv const TRAY_PAD_X_PT: f32 = 6.0
+const TRAY_ROW_H_PT: f32 = 30.0
+const TRAY_SEP_H_PT: f32 = 9.0
+const TRAY_HEADER_H_PT: f32 = 36.0
+const TRAY_PAD_V_PT: f32 = 6.0
+const TRAY_PAD_X_PT: f32 = 6.0
 priv const TRAY_MAX_SURFACE_H_PT: f32 = 594.0
 priv const TRAY_MIN_SURFACE_H_PT: f32 = 160.0
 
@@ -857,7 +857,7 @@ priv fn upload_tray_icons(mut win: ui.Window, app_rgba: [u8]) -> TrayMenuIcons n
     }
 }
 
-priv fn draw_tray_shadow(mut v: ui.View<Msg>, w: f32, h: f32) {
+fn draw_tray_shadow(mut v: ui.View<Msg>, w: f32, h: f32) {
     let r = TRAY_RADIUS_PT
     let zero = ui.canvas.Pt.new(0.0, 0.0)
     let black = c_rgb(0x000000u32)
@@ -906,7 +906,7 @@ priv fn draw_tray_shadow(mut v: ui.View<Msg>, w: f32, h: f32) {
     }
 }
 
-priv fn draw_tray_hotkey_badge(mut v: ui.View<Msg>, key: str, combo: str) {
+fn draw_tray_hotkey_badge(mut v: ui.View<Msg>, key: str, combo: str) {
     let font = font_keycap(10.0)
     let badge = v.style(ui.Style {
         bg: .Some(c_rgb(0xCCD9EEu32, 0.045))
@@ -1010,9 +1010,17 @@ priv fn draw_tray_edit_button(mut v: ui.View<Msg>, menu: view TrayMenuState, key
     }
 }
 
-priv fn draw_tray_item_row(mut v: ui.View<Msg>, menu: view TrayMenuState, item: view TrayMenuItem, index: u64) {
-    let selected = menu.selected == .Some(index)
-    let is_danger = item.tone == .Danger
+fn menu_surface_style() -> ui.Style {
+    ui.Style {
+        gradient: .Some(ui.Gradient { from: c_rgb(COL_CARD), to: c_rgb(COL_CARD_FLOAT), vertical: true })
+        border: .Some(c_rgb(COL_BORDER_FLOAT))
+        border_w: 1.0
+        radius: TRAY_RADIUS_PT
+        clip_children: true
+    }
+}
+
+fn menu_row_style(selected: bool, is_danger: bool) -> ui.Style {
     let row_bg = if selected {
         if is_danger { c_rgb(0x3A1E22u32) } else { c_rgb(0x253552u32) }
     } else {
@@ -1020,14 +1028,20 @@ priv fn draw_tray_item_row(mut v: ui.View<Msg>, menu: view TrayMenuState, item: 
     }
     let hover_col = if is_danger { c_rgb(0x3B1F23u32) } else { c_rgb(COL_CONTROL_HOVER) }
     let press_col = if is_danger { c_rgb(0x4C252Au32) } else { c_rgb(COL_CONTROL_PRESS) }
-    let row_st = v.style(ui.Style {
+    ui.Style {
         bg: .Some(row_bg)
         hover_bg: .Some(hover_col)
         pressed_bg: .Some(press_col)
         border: if selected { .Some(c_rgb(if is_danger { COL_ERR_TEXT } else { COL_ACCENT }, 0.45)) } else { .None }
         border_w: if selected { 1.0 } else { 0.0 }
         radius: 7.0
-    })
+    }
+}
+
+priv fn draw_tray_item_row(mut v: ui.View<Msg>, menu: view TrayMenuState, item: view TrayMenuItem, index: u64) {
+    let selected = menu.selected == .Some(index)
+    let is_danger = item.tone == .Danger
+    let row_st = v.style(menu_row_style(selected, is_danger))
     let text_col = match item.tone {
         .Danger => COL_ERR_TEXT
         .Success => COL_OK_TEXT
@@ -1111,13 +1125,7 @@ pub fn draw_tray_menu_window(state: view AppState, mut v: ui.View<Msg>) {
 
     v.stack("tray_menu", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(TRAY_MENU_INSET_PT) }) { mut v =>
         draw_tray_shadow(mut v, TRAY_SURFACE_W_PT, surface_h)
-        let surface = v.style(ui.Style {
-            gradient: .Some(ui.Gradient { from: c_rgb(COL_CARD), to: c_rgb(COL_CARD_FLOAT), vertical: true })
-            border: .Some(c_rgb(COL_BORDER_FLOAT))
-            border_w: 1.0
-            radius: TRAY_RADIUS_PT
-            clip_children: true
-        })
+        let surface = v.style(menu_surface_style())
         v.col("surface", ui.Box { w: .Fill, h: .Fill, style: surface }) { mut v =>
             bind_tray_keys(mut v, page.parent is .Some(_))
             draw_tray_header(mut v, state.btn_fx, menu, page, state.lang)

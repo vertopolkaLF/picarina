@@ -1,5 +1,9 @@
 namespace picarina
 
+const EDITOR_PANEL_W: f32 = 238.0
+const EDITOR_PANEL_PAD: f32 = 12.0
+const EDITOR_FIELDS_W: f32 = EDITOR_PANEL_W - 2.0 * EDITOR_PANEL_PAD
+
 @derive(std.Json)
 struct EditorCanvas {
     tools: Vec<str> = []
@@ -16,6 +20,9 @@ struct EditorCanvas {
     top: i32 = 0i32
     can_undo: bool = false
     can_redo: bool = false
+    has_layer: bool = false
+    has_region: bool = false
+    can_reset: bool = false
     copy_path: str = ""
     done: bool = false
 }
@@ -35,7 +42,12 @@ fn editor_command(id: u64, code: u32) -> Msg {
     .StudioDialog { id, action: .Invoke { code, hide: code == 43u32 } }
 }
 
+fn editor_root(id: u64) -> ui.Id {
+    ui.key("editor_root").child("dialog_$id")
+}
+
 fn bind_editor_keys(mut v: ui.View<Msg>, d: view StudioDialog) {
+    if d.context.open { return }
     let id = d.id
     for editor in d.editors {
         if editor.focused {
@@ -101,6 +113,13 @@ fn bind_editor_keys(mut v: ui.View<Msg>, d: view StudioDialog) {
 }
 
 fn editor_pointer(id: u64, ev: view ui.InputEvent, kind: i32, button: ui.Button, detail: i32) -> ui.Reply<Msg> {
+    if button == .Right {
+        if kind != 1i32 { return .Take }
+        return .Send(.StudioDialog { id, action: .Context {
+            x: ev.rect.x + ev.x, y: ev.rect.y + ev.y, local_x: ev.x.to_i32(), local_y: ev.y.to_i32(),
+            w: ev.rect.w.to_i32(), h: ev.rect.h.to_i32(), layer_code: 0u32
+        } })
+    }
     let key = match button { .Left => 0i32, .Middle => 1i32, .Right => 2i32 }
     let flags = 0i32
     if ev.mods.cmd || ev.mods.ctrl { flags += 1i32 }
@@ -141,11 +160,20 @@ fn draw_editor_rail(mut v: ui.View<Msg>, d: view StudioDialog, cols: u64, w: f32
                         let j = row * cols + col
                         if j >= c.tools.len() { break }
                         let active = c.selected == j.to_i32()
-                        let s = v.style(ui.Style { bg: .Some(c_rgb(if active { COL_ACCENT } else { COL_CONTROL })), hover_bg: .Some(c_rgb(COL_CONTROL_HOVER)), radius: 10.0 })
+                        let hot = v.hover_within(v.scope_id().child("tool_$j"))
+                        let phase = ui.clamp01(v.spring("active_$j", if active { 1.0 } else { 0.0 }, TOKEN_UI))
+                        let hover = ui.clamp01(v.spring("hover_$j", if hot { 1.0 } else { 0.0 }, TOKEN_UI))
+                        let face = mix_rgb(COL_CONTROL, COL_CONTROL_HOVER, hover)
+                        let s = v.style(ui.Style {
+                            bg: .Some(mix_rgba(face, c_rgb(COL_ACCENT), phase))
+                            border: .Some(c_rgb(0xCDDFFFu32, 0.08 + 0.22 * phase))
+                            border_w: 1.0
+                            radius: 10.0 + 3.0 * phase
+                        })
                         v.row("tool_$j", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: s }) { mut v =>
                             v.on_click(editor_command(id, 1000000u32 + j.to_u32()))
                             if j < d.tool_icons.len() && d.tool_icons[j].raw != 0u32 {
-                                draw_icon_tex(mut v, "glyph", d.tool_icons[j], 22.0, 19.0)
+                                draw_icon_tex(mut v, "glyph", d.tool_icons[j], 22.0, 18.0 + 1.2 * hover + 1.8 * phase)
                             } else {
                                 let text = fit_label(mut v, c.tools[j], font_caption(), 34.0)
                                 v.text("name", text, v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT)) }))
@@ -205,7 +233,7 @@ fn draw_blood_editor_lang(mut v: ui.View<Msg>, state: view AppState, d: view Stu
     let tabs = c.tabs.len() > 1u64
     let cols = if c.single { 1u64 } else { 2u64 }
     let rail = cols.to_f32() * 40.0
-    let panel = 238.0
+    let panel = EDITOR_PANEL_W
     let w = std.num.max<f32>(1.0, v.width() - 48.0 - rail - panel - 24.0)
     let h = std.num.max<f32>(1.0, v.height() - 170.0 - (if tabs { 46.0 } else { 0.0 }))
     let caption = v.style(ui.Style { font: font_caption(), color: .Some(c_rgb(COL_TEXT_SECONDARY)) })
@@ -256,9 +284,9 @@ fn draw_blood_editor_lang(mut v: ui.View<Msg>, state: view AppState, d: view Stu
     v.row("workspace", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 12.0 }) { mut v =>
         draw_editor_rail(mut v, d, cols, rail)
         draw_editor_canvas(mut v, d, w, h)
-        let style = v.style(ui.Style { bg: .Some(c_rgb(COL_CARD)), radius: 12.0 })
+        let style = v.style(grouped_card_style(12.0))
         v.scroll("inspector", ui.Box { w: .Fixed { pt: panel }, h: .Fill, style }) { mut v =>
-            v.col("fields", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(12.0), gap: 9.0 }) { mut v =>
+            v.col("fields", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(EDITOR_PANEL_PAD), gap: 9.0 }) { mut v =>
                 for j in 0u64..d.form.fields.len() { draw_studio_field(mut v, state.btn_fx, d, j, lang) }
             }
         }
@@ -325,7 +353,7 @@ test "blood editor renders in EN and RU with localized labels" {
     let _ = scene.step_with(st, mut sh, ui.OutlineText {}) { s, mut v =>
         draw_studio_dialog(s, 1u64, mut v)
     }
-    let root = ui.key("dialog_1")
+    let root = editor_root(1u64)
     let .Some(finish) = scene.rect_of(root.child("bar").child("finish")) else {
         assert false
         return

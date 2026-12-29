@@ -1,14 +1,23 @@
 #pragma once
+#include "blood_paint.h"
 
 // Packed by native_palette in win32.blood. Colors are 0xRRGGBB.
 typedef struct {
     uint32_t scale, radius, card, floating, deep, rim, accent, tint, text, secondary, muted;
     uint32_t key_top, key_bottom, key_rim, key_text;
     uint32_t tile_top, tile_bottom, tile_rim, tile_glow, glyph;
+    uint32_t shell, border, divider, hover, press, danger;
 } NativePalette;
 
 static inline COLORREF native_color(uint32_t rgb) {
     return RGB(rgb >> 16, rgb >> 8, rgb);
+}
+
+static inline void native_panel(BloodPaint *ui, RECT box, uint32_t top, uint32_t bottom,
+                                uint32_t border, int radius) {
+    bp_rect(ui, box, native_color(border), radius);
+    InflateRect(&box, -1, -1);
+    bp_add(ui, 3, box, native_color(top), radius > 0 ? radius - 1 : 0, bottom, 0);
 }
 
 static inline float native_clamp(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }

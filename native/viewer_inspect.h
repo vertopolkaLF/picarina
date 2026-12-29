@@ -65,6 +65,7 @@ static void finish_qr(HWND hwnd, Picture *pic) {
 
 static void inspect_mode(HWND hwnd, Picture *pic, InspectMode mode) {
     if (!pic->pixels) return;
+    stop_strip(hwnd);
     Inspector *i = &pic->inspect;
     if (GetCapture() == hwnd) ReleaseCapture();
     if (mode == SCAN_QR && i->mode == SCAN_QR && qr.value && qr.result->count > 1) {
@@ -311,15 +312,13 @@ static void inspector_keys(BloodPaint *ui, HDC dc, RECT row, const Picture *pic,
     int keep = count - 1;
     while (keep && total > row.right - row.left) total -= widths[--keep] + gap;
     int x = (row.left + row.right - total) / 2, mid = (row.top + row.bottom) / 2;
-    int half = dp(pic, 11), radius = dp(pic, 6), inner_radius = view_max(0, radius - 1);
-    int font_px = viewer_font_px(pic->bar.dpi, false), strong_px = viewer_font_px(pic->bar.dpi, true);
+    int half = dp(pic, 12), radius = dp(pic, 6);
+    int font_px = viewer_font_px(pic->bar.dpi, false);
     for (int k = 0; k < count; ++k) {
         if (k >= keep && k != count - 1) continue;
         RECT key = {x, mid - half, x + keys[k], mid + half};
-        RECT key_inner = {key.left + 1, key.top + 1, key.right - 1, key.bottom - 1};
-        bp_rect(ui, key, native_color(viewer_theme.key_rim), radius);
-        bp_rect(ui, key_inner, native_color(viewer_theme.key_top), inner_radius);
-        bp_text(ui, key, hints[k].key, native_color(viewer_theme.key_text), strong_px, true, DT_CENTER);
+        native_panel(ui, key, viewer_theme.key_top, viewer_theme.key_bottom, viewer_theme.key_rim, radius);
+        bp_label(ui, key, hints[k].key, native_color(viewer_theme.key_text), dp(pic, 12), BP_CAP | BP_SEMIBOLD | DT_CENTER);
         RECT action = {key.right + pad, row.top, view_min(row.right, x + widths[k] + gap), row.bottom};
         bp_text(ui, action, hints[k].action, native_color(viewer_theme.secondary), font_px, false, DT_LEFT);
         x += widths[k] + gap;
@@ -379,10 +378,12 @@ static void paint_inspector(HDC dc, RECT r, const Picture *pic) {
     BloodPaint ui = {0};
     bp_begin(&ui, r, native_color(viewer_theme.card));
     RECT inner = r;
-    InflateRect(&inner, -dp(pic, 12), -dp(pic, 13));
+    InflateRect(&inner, -dp(pic, 12), -dp(pic, 6));
+    bp_card(&ui, inner, dp(pic, 12));
+    InflateRect(&inner, -dp(pic, 10), -dp(pic, 6));
     RECT title = inner;
     title.bottom = inner.top = (inner.top + inner.bottom) / 2;
-    bp_text(&ui, title, value, native_color(viewer_theme.tint),
+    bp_text(&ui, title, value, native_color(viewer_theme.text),
             viewer_font_px(pic->bar.dpi, true), true, DT_CENTER);
     inspector_keys(&ui, dc, inner, pic, hints, count);
     (void)bp_finish(&ui, dc);

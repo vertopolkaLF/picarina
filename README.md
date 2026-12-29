@@ -80,6 +80,8 @@ Open **More actions** on a capture preview to choose a workflow or customize jus
 
 Right-click the tray icon and choose **Image editor** to open a file, project, clipboard image, new capture or blank canvas. In the editor, use **Image** for effects, backgrounds, background removal, color analysis, resizing, rotation and pinning. The most common actions also appear on the toolbar when space permits.
 
+Right-click the canvas to paste an image as a layer, access hidden tools or switch tabs. Right-click a layer on the canvas or in the inspector to duplicate it, move it by an exact number of pixels, change its stacking order or edit its properties. **File** also contains capture settings and tab navigation. Press **Esc** or click outside the menu to dismiss it.
+
 **Capture** contains screenshot and recording commands. Choose **Recognize text in area** and drag over text to copy it to the clipboard. **QR codes** contains the commands to scan and create codes. If you unpin text recognition, the submenu becomes **Text and QR**. **Workflows** lists your saved actions. **Extras** contains file, batch and system utilities and the manual update check. An available update appears directly in the tray menu.
 
 Picarina runs editing and advanced capture tasks in short-lived native workers. Ordinary clipboard captures can finish entirely in the capture window.
@@ -116,13 +118,17 @@ See the [capture guide and command reference](CAPTURE.md) for shortcuts, privacy
 
 Right-click an image, choose **Open with** and select **Picarina**. By default, the image opens full screen over a dimmed desktop. Click the dark area around the image to switch to a regular window. Press **F11** to toggle full screen.
 
+In narrow windows, open **More tools** on the top toolbar to find commands that don't fit. A blue button marks an active tool. If that tool is in **More tools**, the menu shows a checkmark beside it.
+
 Press **E** to open the displayed image in the editor. Changes are saved as a copy by default.
 
-Press **M** or click the information button to see the file details and available photo metadata. The panel follows the current image as you browse. Scroll inside it for more fields, click a value to copy it, or press **M** again to close it. Windows supplies the available fields, such as date taken, camera, lens, shutter speed, aperture and ISO.
+Press **M** or click the information button to see the file details and available photo metadata. The panel follows the current image as you browse. Scroll for more fields, hover over a shortened value to read it, or click a row to copy the full value. Press **M** again to close the panel. Windows supplies the available fields, such as date taken, camera, lens, shutter speed, aperture and ISO.
 
 Press **Ctrl+Shift+C** or click **Copy image** to copy the current frame at full resolution, including rotation and transparency. Zoom, overlays and text selections are excluded. Both commands are also available by right-clicking the image. **Ctrl+C** still copies selected text, the sampled color or the active inspection result.
 
-Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The selected thumbnail stays in the center, even at the first and last file. Press **H** to hide the toolbar, thumbnails and status bar while browsing. Press **H** or **Esc** to show them again.
+Scroll over the filmstrip to switch photos, click a thumbnail or use the left and right arrow keys. The strip glides to the latest selection, even when you reverse direction or skip several photos at once. Partly visible thumbnails at either edge are clickable. The selected thumbnail settles in the center, including the first and last file. Press **H** to hide the toolbar, thumbnails and status bar while browsing. Press **H** or **Esc** to show them again.
+
+Right-click a photo to browse adjacent images, control GIF playback, work with recognized text or copy the pixel or text color at the original click. The same menu offers measurement controls while the ruler is active. **Shift+F10** opens the menu from the keyboard.
 
 Drop an image or folder onto the viewer to open it in the same window. For a folder, the viewer opens the first image in the chosen order. **Ctrl+V** opens a copied image, a file from Explorer or a full file path. Pasted pixels stay in memory without creating a file.
 

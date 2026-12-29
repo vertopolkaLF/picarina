@@ -348,10 +348,10 @@ def check_details(bench, folder):
             assert ctypes.windll.user32.PrintWindow(hwnd, memory.GetSafeHdc(), 3)
             # First four fields are immediate. A fifth value in bold confirms
             # the background job completed, independent of the UI language.
-            y = 2 * dp(46) + 4 * dp(52) + dp(25)
+            y = dp(46) + dp(58) + dp(4) + 4 * dp(56) + dp(56) // 2
             pixels = bitmap.GetBitmapBits(True)
-            return sum(b > 200 for j in range(y, y + dp(21))
-                       for b in pixels[(j*w + w - dp(284))*4:(j*w + w - dp(30))*4:4])
+            return sum(b > 200 for j in range(y, y + dp(20))
+                       for b in pixels[(j*w + w - dp(274))*4:(j*w + w - dp(32))*4:4])
 
         try:
             wait_for(lambda: camera_ink() > 10)
@@ -534,12 +534,16 @@ def check_controls(hwnd):
     try:
         red, green = win32api.RGB(255, 0, 0), win32api.RGB(0, 255, 0)
         # F11 changes the backing surface. Wait for its initial windowed paint.
-        badge = (round(17 * dpi / 96), (bar_top + h) // 2)
+        def badge_visible():
+            # Sample the blue tile gradient in the badge's left padding.
+            color = gui.GetPixel(memory.GetSafeHdc(), dp(17), (bar_top + h) // 2)
+            r, g, b = color & 255, (color >> 8) & 255, (color >> 16) & 255
+            return 22 <= r <= 27 and 33 <= g <= 45 and 52 <= b <= 74 and b > r + 30
+
         if not gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_LAYERED:
-            wait_for(lambda: sample() and gui.GetPixel(memory.GetSafeHdc(), *badge)
-                     == win32api.RGB(39, 55, 82))
+            wait_for(lambda: sample() and badge_visible())
         start = sample()
-        assert gui.GetPixel(memory.GetSafeHdc(), *badge) == win32api.RGB(39, 55, 82)
+        assert badge_visible()
         assert any((gui.GetPixel(memory.GetSafeHdc(), x, dp(23)) & 255) > 120
                    for x in range(dp(13), dp(42)))
         bg = start[0]

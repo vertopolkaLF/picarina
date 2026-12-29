@@ -2,11 +2,14 @@ namespace picarina
 
 test "viewer and capture overlay share the popup palette, settings glyph and scale" {
     let colors = native_palette(1250u32)
-    assert colors.len() == 20u64 && colors[0] == 1250u32
+    assert colors.len() == 26u64 && colors[0] == 1250u32
     assert colors[1] == CARD_RADIUS_PT.to_u32()
     assert colors[2] == COL_CARD && colors[3] == COL_CARD_FLOAT
     assert colors[6] == COL_ACCENT && colors[11] == COL_KEY_TOP
     assert colors[19] == IconTone.rgb(.Tile, .CaptureArea)
+    assert colors[20] == COL_SHELL && colors[21] == COL_BORDER && colors[22] == COL_DIVIDER
+    assert colors[23] == COL_CONTROL_HOVER && colors[24] == COL_CONTROL_PRESS
+    assert colors[25] == COL_ERR_TEXT
     assert ICON_RASTER_PX == 48u64
 }
 

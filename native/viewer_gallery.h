@@ -10,7 +10,16 @@ typedef struct {
     int item;
     BYTE *pixels;
     int w, h;
+    BYTE *scaled;
+    UINT scaled_dpi;
+    COLORREF scaled_ring;
 } Thumbnail;
+
+static void free_thumbnail(Thumbnail *thumb) {
+    free(thumb->pixels);
+    free(thumb->scaled);
+    *thumb = (Thumbnail){0};
+}
 
 typedef struct {
     wchar_t *path;
@@ -32,7 +41,7 @@ typedef struct {
 } FolderScan;
 
 typedef struct { int index; Picture image; } Neighbor;
-static const UINT_PTR watch_timer = 6, refresh_timer = 7;
+static const UINT_PTR watch_timer = 6, refresh_timer = 7, strip_timer = 8;
 
 static void dispose_image(Picture *img) {
     free(img->pixels);
@@ -104,6 +113,8 @@ static struct {
     int retries;
     // Everything below here belongs to the UI thread.
     int total, active, wanted, hover, pressed;
+    StripMotion motion;
+    POINT pointer, press_point;
     int wheel;
     bool busy;
     Thumbnail preview, cache[THUMB_SLOTS];
@@ -127,7 +138,7 @@ static Thumbnail current_thumbnail(const Picture *pic) {
         for (int x = 0; x < w; ++x)
             memcpy(pixels + 4 * (y * w + x), row + offsets[x], 4);
     }
-    return (Thumbnail){1, pixels, w, h};
+    return (Thumbnail){.item = 1, .pixels = pixels, .w = w, .h = h};
 }
 
 int32_t pp_win_gallery_init(void) {
@@ -145,7 +156,7 @@ void pp_win_gallery_close(void) {
     free_scan(gallery.opening);
     if (gallery.watch) FindCloseChangeNotification(gallery.watch);
     for (int i = 0; i < 2; ++i) dispose_image(&gallery.warm[i].image);
-    for (int i = 0; i < THUMB_SLOTS; ++i) free(gallery.cache[i].pixels);
+    for (int i = 0; i < THUMB_SLOTS; ++i) free_thumbnail(&gallery.cache[i]);
     free_files(gallery.files, gallery.count);
     free(gallery.path);
     CloseHandle(gallery.wake);
@@ -528,23 +539,80 @@ static RECT strip_rect(HWND hwnd, const Picture *pic) {
     return r;
 }
 
-// Lay out neighbours relative to the selection, leaving unused slots
-// empty at the folder edges. Never keep a separate scroll position.
-static int strip_radius(RECT r, const Picture *pic) {
-    int slots = (r.right - dp(pic, 96)) / dp(pic, 86);
-    if (slots > THUMB_SLOTS) slots = THUMB_SLOTS;
-    return slots > 1 ? (slots - 1) / 2 : 0;
+// Slot numbers may pass either end when cycling is enabled. Each image has
+// just one visible copy, including in folders shorter than the viewport.
+static int gallery_index(int slot) {
+    if (slot >= 0 && slot < gallery.total) return slot;
+    if (!viewer_options.wrap || !gallery.total) return -1;
+    int index = slot % gallery.total;
+    return index < 0 ? index + gallery.total : index;
 }
 
-static int tile_at(RECT r, const Picture *pic, POINT point) {
-    if (pic->inspect.mode || !gallery.total || !PtInRect(&r, point)) return -1;
-    if (point.x < dp(pic, 46)) return -2;
-    if (point.x >= r.right - dp(pic, 46)) return -3;
-    int step = dp(pic, 86), radius = strip_radius(r, pic);
-    int x = point.x - (r.right / 2 - step / 2 - radius * step);
-    if (x < 0 || x / step > 2 * radius) return -1;
-    int index = gallery.wanted + (x / step - radius);
-    return index >= 0 && index < gallery.total ? index : -1;
+static int gallery_distance(int offset) {
+    if (!viewer_options.wrap || !gallery.total) return offset;
+    offset %= gallery.total;
+    if (offset > gallery.total / 2) offset -= gallery.total;
+    if (offset < -gallery.total / 2) offset += gallery.total;
+    return offset;
+}
+
+// Across a wrap, indices 0 and n-1 can hash to the same slot. Keep both
+// neighbours resident instead of repeatedly decoding one over the other.
+static Thumbnail *gallery_thumb(int index) {
+    Thumbnail *slot = &gallery.cache[index % THUMB_SLOTS];
+    if (!viewer_options.wrap || slot->item == index + 1 || gallery.total <= THUMB_SLOTS) return slot;
+    int farthest = -1;
+    for (int i = 0; i < THUMB_SLOTS; ++i) {
+        Thumbnail *t = &gallery.cache[i];
+        if (t->item == index + 1) return t;
+        int distance = t->item ? abs(gallery_distance(t->item - 1 - gallery.wanted)) : INT_MAX;
+        if (distance > farthest) { farthest = distance; slot = t; }
+    }
+    return slot;
+}
+
+typedef struct {
+    int center, first, last, step, left, top, w, h;
+} StripLayout;
+
+static int strip_radius(RECT strip, const Picture *pic) {
+    // Include partially visible neighbours. The surface clips both ends.
+    int step = view_max(1, dp(pic, 86));
+    return view_min((THUMB_SLOTS - 1) / 2, strip.right / (2 * step) + 1);
+}
+
+static StripLayout strip_layout(RECT strip, const Picture *pic) {
+    double position = gallery.wanted + gallery.motion.offset;
+    int center = (int)round(position), radius = strip_radius(strip, pic);
+    int first = center - radius, last = center + radius;
+    int step = view_max(1, dp(pic, 86)), w = dp(pic, 76), h = dp(pic, 58);
+    if (viewer_options.wrap && gallery.total) {
+        int low = (int)floor(position - gallery.total * .5) + 1;
+        first = view_max(first, low);
+        last = view_min(last, low + gallery.total - 1);
+    } else {
+        first = view_max(first, 0);
+        last = view_min(last, view_max(0, gallery.total - 1));
+    }
+    return (StripLayout){center, first, last, step,
+        (strip.right - w) / 2 - (int)round((position - center) * step),
+        (strip.top + strip.bottom) / 2 - h / 2, w, h};
+}
+
+static RECT strip_tile(StripLayout layout, int slot) {
+    int x = layout.left + (slot - layout.center) * layout.step;
+    return (RECT){x, layout.top, x + layout.w, layout.top + layout.h};
+}
+
+static int tile_at(RECT strip, const Picture *pic, POINT point) {
+    if (pic->inspect.mode || !gallery.total || !PtInRect(&strip, point)) return -1;
+    StripLayout layout = strip_layout(strip, pic);
+    int slot = layout.center + (int)round((double)(point.x - layout.left - layout.w / 2) / layout.step);
+    if (slot < layout.first || slot > layout.last) return -1;
+    RECT tile = strip_tile(layout, slot);
+    int margin = dp(pic, 2);
+    InflateRect(&tile, margin, margin);
+    return PtInRect(&tile, point) ? gallery_index(slot) : -1;
 }
 
 static void gallery_request(int job) {
@@ -553,15 +621,13 @@ static void gallery_request(int job) {
     SetEvent(gallery.wake);
 }
 
-static RECT gallery_tile(RECT strip, const Picture *pic, int index) {
-    int w = dp(pic, 76), h = dp(pic, 58);
-    int left = (strip.right - w) / 2 + (index - gallery.wanted) * dp(pic, 86);
-    int top = (strip.top + strip.bottom) / 2 - h / 2;
-    return (RECT){left, top, left + w, top + h};
-}
-
 static RECT gallery_tile_damage(RECT strip, const Picture *pic, int index) {
-    RECT tile = gallery_tile(strip, pic, index);
+    StripLayout layout = strip_layout(strip, pic);
+    int slot = index;
+    if (viewer_options.wrap && gallery.total)
+        slot = layout.first + gallery_index(index - layout.first);
+    if (slot < layout.first || slot > layout.last) return (RECT){0};
+    RECT tile = strip_tile(layout, slot);
     int margin = dp(pic, 2) + 1;
     InflateRect(&tile, margin, margin);
     IntersectRect(&tile, &strip, &tile);
@@ -569,14 +635,39 @@ static RECT gallery_tile_damage(RECT strip, const Picture *pic, int index) {
 }
 
 static void redraw_gallery_item(HWND hwnd, Picture *pic, RECT strip, int index) {
-    if (pic->inspect.mode || index == -1) return;
-    if (index == -2) strip.right = dp(pic, 46);
-    else if (index == -3) strip.left = strip.right - dp(pic, 46);
-    else {
-        if (index < 0 || index >= gallery.total || abs(index - gallery.wanted) > strip_radius(strip, pic)) return;
-        strip = gallery_tile_damage(strip, pic, index);
-        if (IsRectEmpty(&strip)) return;
+    if (pic->inspect.mode || index < 0 || index >= gallery.total) return;
+    RECT tile = gallery_tile_damage(strip, pic, index);
+    if (!IsRectEmpty(&tile)) viewer_redraw(hwnd, pic, &tile);
+}
+
+static void stop_strip(HWND hwnd) {
+    if (gallery.motion.duration > 0) KillTimer(hwnd, strip_timer);
+    gallery.motion = (StripMotion){0};
+}
+
+static void move_strip(HWND hwnd, const Picture *pic, int target) {
+    int steps = gallery_distance(target - gallery.wanted);
+    gallery.wanted = target;
+    if (pic->hidden || pic->pin.active || pic->inspect.mode || IsIconic(hwnd)) {
+        stop_strip(hwnd);
+        return;
     }
+    bool running = gallery.motion.duration > 0;
+    strip_retarget(&gallery.motion, steps, viewer_time());
+    if (!gallery.motion.duration) KillTimer(hwnd, strip_timer);
+    else if (!running && !SetTimer(hwnd, strip_timer, USER_TIMER_MINIMUM, NULL)) stop_strip(hwnd);
+}
+
+static void animate_strip(HWND hwnd, Picture *pic) {
+    if (pic->hidden || pic->pin.active || pic->inspect.mode || IsIconic(hwnd)) {
+        stop_strip(hwnd);
+        return;
+    }
+    if (!gallery.motion.duration) return;
+    strip_sample(&gallery.motion, viewer_time());
+    if (!gallery.motion.duration) KillTimer(hwnd, strip_timer);
+    RECT strip = strip_rect(hwnd, pic);
+    gallery.hover = tile_at(strip, pic, gallery.pointer);
     viewer_redraw(hwnd, pic, &strip);
 }
 
@@ -592,13 +683,14 @@ static void refresh_strip_item(HWND hwnd, Picture *pic, int changed) {
     RECT r = strip_rect(hwnd, pic);
     if (changed >= 0) redraw_gallery_item(hwnd, pic, r, changed);
     else viewer_redraw(hwnd, pic, &r);
-    if (gallery.busy || pic->hidden) return;
-    // Decode the centre first, then alternate left and right.
-    int radius = strip_radius(r, pic);
+    if (gallery.busy || pic->hidden || pic->pin.active || !gallery.total) return;
+    // Keep the destination warm while the visual position is catching up.
+    // Prefetch only after every visible thumbnail has been requested.
+    int radius = view_min((THUMB_SLOTS - 1) / 2, strip_radius(r, pic) + (viewer_options.preload ? 10 : 0));
     for (int i = 0; i <= 2 * radius; ++i) {
-        int index = gallery.wanted + (i % 2 ? -(i + 1) / 2 : i / 2);
-        if (index < 0 || index >= gallery.total) continue;
-        if (gallery.cache[index % THUMB_SLOTS].item != index + 1) {
+        int index = gallery_index(gallery.wanted + (i % 2 ? -(i + 1) / 2 : i / 2));
+        if (index < 0) continue;
+        if (gallery_thumb(index)->item != index + 1) {
             gallery_request(-index - 1);
             break;
         }
@@ -611,8 +703,8 @@ static void refresh_strip(HWND hwnd, Picture *pic) {
 
 static void select_file(HWND hwnd, Picture *pic, int index) {
     if (index < 0 || index >= gallery.total || index == gallery.wanted) return;
-    gallery.wanted = index;
-    gallery.hover = -1;
+    move_strip(hwnd, pic, index);
+    gallery.hover = tile_at(strip_rect(hwnd, pic), pic, gallery.pointer);
     if (index != gallery.active) gallery_request(index + 1);
     refresh_strip(hwnd, pic);
 }
@@ -690,9 +782,9 @@ static void seed_tile(const Picture *pic) {
     int job = gallery.active + 1;
     // Fast scrolling may outrun the thumbnail queue. Seed the
     // selected tile from the decoded image instead of reading it twice.
-    Thumbnail *selected = &gallery.cache[gallery.active % THUMB_SLOTS];
+    Thumbnail *selected = gallery_thumb(gallery.active);
     if (selected->item != job || !selected->pixels) {
-        free(selected->pixels);
+        free_thumbnail(selected);
         *selected = current_thumbnail(pic);
         selected->item = job;
     }
@@ -702,13 +794,13 @@ static void seed_tile(const Picture *pic) {
 static void gallery_result(HWND hwnd, Picture *pic, int job, Picture *next) {
     gallery.busy = gallery.request != 0;
     if (job < 0) {
-        Thumbnail *thumb = &gallery.cache[(-job - 1) % THUMB_SLOTS];
-        free(thumb->pixels);
-        *thumb = (Thumbnail){-job, next->pixels, (int)next->w, (int)next->h};
+        Thumbnail *thumb = gallery_thumb(-job - 1);
+        free_thumbnail(thumb);
+        *thumb = (Thumbnail){.item = -job, .pixels = next->pixels, .w = (int)next->w, .h = (int)next->h};
         next->pixels = NULL;
     } else if (job == gallery.wanted + 1) {
         if (!next->pixels) {
-            gallery.wanted = gallery.active;
+            move_strip(hwnd, pic, gallery.active);
             if (gallery.retry && gallery.retries++ < 3) SetTimer(hwnd, refresh_timer, 400, NULL);
             else {
                 gallery.retry = false;
@@ -783,11 +875,9 @@ static void accept_folder(HWND hwnd, Picture *pic, FolderScan *scan) {
     InterlockedExchange(&gallery.center, 0);
     clear_neighbors();
     gallery.busy = false;
+    stop_strip(hwnd);
     gallery.hover = gallery.pressed = -1;
-    for (int i = 0; i < THUMB_SLOTS; ++i) {
-        free(gallery.cache[i].pixels);
-        gallery.cache[i] = (Thumbnail){0};
-    }
+    for (int i = 0; i < THUMB_SLOTS; ++i) free_thumbnail(&gallery.cache[i]);
     GalleryFile *old = gallery.files;
     int old_count = gallery.count;
     gallery.count = gallery.total = scan->count;
@@ -826,8 +916,7 @@ static void accept_folder(HWND hwnd, Picture *pic, FolderScan *scan) {
         gallery.cache[gallery.active % THUMB_SLOTS] = gallery.preview;
         gallery.preview = (Thumbnail){0};
     }
-    free(gallery.preview.pixels);
-    gallery.preview = (Thumbnail){0};
+    free_thumbnail(&gallery.preview);
     if (!gallery.total) gallery.preview = current_thumbnail(pic);
     else if (reload) {
         gallery.retry = true;
@@ -927,8 +1016,36 @@ static void fill_thumbnail_tile(BYTE *out, int stride, const Thumbnail *thumb, i
     }
 }
 
+static COLORREF gallery_ring(int index) {
+    return native_color(index == gallery.wanted ? viewer_theme.accent :
+                        index == gallery.hover ? viewer_theme.secondary : viewer_theme.border);
+}
+
+// Resample once per DPI and ring change, then move the already rounded
+// pixels. A large wheel gesture shouldn't filter every visible image on each tick.
+static void draw_thumbnail(BYTE *dst, int stride, Thumbnail *thumb, const Picture *pic,
+                           StripLayout layout, int radius, int gap, COLORREF base, COLORREF ring) {
+    int w = layout.w, h = layout.h;
+    if (thumb->scaled_dpi != pic->bar.dpi || thumb->scaled_ring != ring) {
+        free(thumb->scaled);
+        thumb->scaled = NULL;
+    }
+    if (!thumb->scaled && gallery.motion.duration && w <= 256 && h <= 256) {
+        thumb->scaled = malloc((size_t)w * h * 4);
+        if (thumb->scaled) {
+            thumb->scaled_dpi = pic->bar.dpi;
+            thumb->scaled_ring = ring;
+            fill_thumbnail_tile(thumb->scaled, w, thumb, w, h, radius, true, gap, radius + gap, base, ring);
+        }
+    }
+    if (thumb->scaled) {
+        for (int y = 0; y < h; ++y)
+            memcpy(dst + (size_t)y * stride * 4, thumb->scaled + (size_t)y * w * 4, (size_t)w * 4);
+    } else fill_thumbnail_tile(dst, stride, thumb, w, h, radius, true, gap, radius + gap, base, ring);
+}
+
 static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
-    const COLORREF base = native_color(viewer_theme.deep);
+    const COLORREF base = native_color(viewer_theme.shell);
     // A decoded neighbour only replaces one placeholder. Keep the original
     // strip coordinates for layout and limit the scratch surface to that tile.
     RECT panel = strip, clip;
@@ -937,46 +1054,51 @@ static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
         int index = tile_at(strip, pic, center);
         if (index >= 0) {
             RECT damage = gallery_tile_damage(strip, pic, index);
-            Thumbnail *thumb = &gallery.cache[index % THUMB_SLOTS];
+            Thumbnail *thumb = gallery_thumb(index);
             if (thumb->item == index + 1 && thumb->pixels && EqualRect(&clip, &damage)) panel = clip;
         }
     }
+    // Keep whole texture coordinates even when a tile straddles either
+    // edge. The destination DC clips the overscan, never stretches a crop.
+    StripLayout layout = strip_layout(strip, pic);
+    if (panel.right - panel.left + 2 * layout.step <= 16384) {
+        if (panel.left == strip.left) panel.left -= layout.step;
+        if (panel.right == strip.right) panel.right += layout.step;
+    }
     BloodPaint ui = {0};
     bp_begin(&ui, panel, base);
+    if (panel.top == strip.top)
+        bp_rect(&ui, (RECT){strip.left, strip.top, strip.right, strip.top + 1}, native_color(viewer_theme.divider), 0);
     if (!gallery.total && !gallery.preview.pixels) {
         (void)bp_finish(&ui, dc);
         return;
     }
-    int middle = (strip.top + strip.bottom) / 2;
-    int radius = strip_radius(strip, pic);
-    int tw = dp(pic, 76), th = dp(pic, 58), gap = dp(pic, 2);
-    int ring_radius = dp(pic, 8), tile_radius = dp(pic, 6);
-    int font_px = viewer_font_px(pic->bar.dpi, false);
-    int first = gallery.wanted - radius, last = gallery.wanted + radius;
-    if (first < 0) first = 0;
-    if (last >= gallery.total) last = gallery.total ? gallery.total - 1 : 0;
+    int th = layout.h, tile_radius = dp(pic, 9);
     // Queue all rings first, then batch visible thumbnails in one upload.
     // The transparent gaps preserve the rings and placeholder labels.
     RECT span = {0};
     int loaded[THUMB_SLOTS], count = 0;
-    for (int index = first; index <= last; ++index) {
-        Thumbnail *thumb = gallery.total ? &gallery.cache[index % THUMB_SLOTS] : &gallery.preview;
-        RECT tile = gallery_tile(strip, pic, index);
+    for (int slot = layout.first; slot <= layout.last; ++slot) {
+        int index = gallery.total ? gallery_index(slot) : 0;
+        Thumbnail *thumb = gallery.total ? gallery_thumb(index) : &gallery.preview;
+        RECT tile = strip_tile(layout, slot);
+        int gap = index == gallery.wanted || index == gallery.hover ? dp(pic, 2) : 1;
         RECT outer = tile;
         InflateRect(&outer, gap, gap);
         if (!RectVisible(dc, &outer)) continue;
-        bool has_ring = index == gallery.wanted || index == gallery.hover;
-        COLORREF ring_color = native_color(index == gallery.wanted ? viewer_theme.accent : viewer_theme.muted);
-        if (has_ring) bp_rect(&ui, outer, ring_color, ring_radius);
+        bp_rect(&ui, outer, gallery_ring(index), tile_radius + gap);
         if (thumb->item == index + 1 && thumb->pixels && thumb->w > 0 && thumb->h > 0) {
             UnionRect(&span, &span, &tile);
-            loaded[count++] = index;
+            loaded[count++] = slot;
         } else {
             bp_rect(&ui, tile, native_color(viewer_theme.card), tile_radius);
             if (gallery.total && index >= 0 && index < gallery.count && gallery.files) {
                 const wchar_t *ext = wcsrchr(gallery.files[index].path, L'.');
                 if (ext && ext[1]) {
-                    bp_text(&ui, tile, ext + 1, native_color(viewer_theme.muted), font_px, false, DT_CENTER);
+                    wchar_t label[18];
+                    wcsncpy_s(label, ARRAYSIZE(label), ext + 1, _TRUNCATE);
+                    CharUpperBuffW(label, (DWORD)wcslen(label));
+                    bp_text(&ui, tile, label, native_color(viewer_theme.muted), dp(pic, 11), true, DT_CENTER);
                 }
             }
         }
@@ -987,33 +1109,21 @@ static void paint_gallery(HDC dc, RECT strip, const Picture *pic) {
         if (sheet) {
             if (count > 1) memset(sheet->data, 0, sheet->length);
             for (int i = 0; i < count; ++i) {
-                int index = loaded[i];
-                Thumbnail *thumb = gallery.total ? &gallery.cache[index % THUMB_SLOTS] : &gallery.preview;
-                int x = gallery_tile(strip, pic, index).left - span.left;
-                bool ring = index == gallery.wanted || index == gallery.hover;
-                COLORREF color = native_color(index == gallery.wanted ? viewer_theme.accent : viewer_theme.muted);
-                fill_thumbnail_tile(sheet->data + 4*x, stride, thumb, tw, th, tile_radius,
-                                    ring, gap, ring_radius, base, color);
+                int index = gallery.total ? gallery_index(loaded[i]) : 0;
+                Thumbnail *thumb = gallery.total ? gallery_thumb(index) : &gallery.preview;
+                int x = strip_tile(layout, loaded[i]).left - span.left;
+                int gap = index == gallery.wanted || index == gallery.hover ? dp(pic, 2) : 1;
+                draw_thumbnail(sheet->data + 4*x, stride, thumb, pic, layout, tile_radius,
+                               gap, base, gallery_ring(index));
             }
         }
     } else if (count) {
         // Preserve individual previews when a whole strip exceeds the
         // renderer's dimensions or the display-list payload limit.
         for (int i = 0; i < count; ++i) {
-            int index = loaded[i];
-            Thumbnail *thumb = gallery.total ? &gallery.cache[index % THUMB_SLOTS] : &gallery.preview;
-            bp_image(&ui, gallery_tile(strip, pic, index), thumb->pixels, thumb->w, thumb->h);
+            Thumbnail *thumb = gallery.total ? gallery_thumb(gallery_index(loaded[i])) : &gallery.preview;
+            bp_image(&ui, strip_tile(layout, loaded[i]), thumb->pixels, thumb->w, thumb->h);
         }
-    }
-    int arrow = dp(pic, 22);
-    for (int i = 0; i < 2; ++i) {
-        int x = i ? strip.right - dp(pic, 23) : dp(pic, 23);
-        RECT edge = {x - arrow, strip.top, x + arrow, strip.bottom};
-        if (!RectVisible(dc, &edge)) continue;
-        bool enabled = gallery_target(i ? 1 : -1) != gallery.wanted;
-        COLORREF color = native_color(!enabled ? viewer_theme.key_rim :
-                                     gallery.hover == -2 - i ? viewer_theme.tint : viewer_theme.secondary);
-        paint_mask(&ui, i ? icon_right_fill : icon_left_fill, x, middle, arrow, color);
     }
     (void)bp_finish(&ui, dc);
 }

@@ -80,7 +80,7 @@ typedef struct {
 
 typedef enum {
     TOOL_NONE, TOOL_OUT, TOOL_ACTUAL, TOOL_IN, TOOL_FIT, TOOL_ROTATE, TOOL_PIN, TOOL_RULER, TOOL_QR, TOOL_EDIT,
-    TOOL_COPY, TOOL_DETAILS, TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
+    TOOL_COPY, TOOL_DETAILS, TOOL_MORE, TOOL_PICK, TOOL_SAMPLE, TOOL_FORMAT, TOOL_SCREEN, TOOL_CLOSE, TOOL_COUNT
 } Tool;
 
 typedef enum { BROWSE, PICK_PIXEL, PICK_TEXT, PICK_MEAN, CONTRAST, RULER, SCAN_QR } InspectMode;
@@ -104,10 +104,22 @@ typedef struct {
 } Pin;
 
 typedef struct {
+    HWND window;
+    Tool target;
+    ULONGLONG due;
+    bool visible;
+    RECT detail_box;
+    const wchar_t *detail;
+} ViewerTip;
+
+typedef struct {
     RECT bounds[TOOL_COUNT];
     Tool hot, pressed;
-    HWND tips;
+    float hover_phase[TOOL_COUNT], press_phase[TOOL_COUNT];
+    double motion_time;
+    ViewerTip tip;
     DWORD format;
+    int sample_indent;
     bool sampled, tracking, compact_color;
     DWORD bgra;
     const wchar_t *notice;
@@ -229,7 +241,7 @@ static void release_status_fonts(StatusBar *bar) {
 static int viewer_font_px(UINT dpi, bool bold) {
     UINT d = dpi ? dpi : 96;
     int u = MulDiv(8, d, 96);
-    return MulDiv(bold ? 26 : 25, u, 16);
+    return MulDiv(bold ? 27 : 25, u, 16);
 }
 
 static void status_dpi(StatusBar *bar, UINT dpi) {
@@ -238,7 +250,7 @@ static void status_dpi(StatusBar *bar, UINT dpi) {
     bar->dpi = dpi;
     int u = MulDiv(8, dpi, 96);
     bar->font = native_font(u, 25, FW_MEDIUM, viewer_fonts.files[0][0] ? L"Google Sans Medium" : L"Segoe UI");
-    bar->strong = native_font(u, 26, FW_SEMIBOLD, viewer_fonts.files[1][0] ? L"Google Sans SemiBold" : L"Segoe UI");
+    bar->strong = native_font(u, 27, FW_SEMIBOLD, viewer_fonts.files[1][0] ? L"Google Sans SemiBold" : L"Segoe UI");
 }
 
 // Paint and input must use the same origin and bounds at every DPI.
@@ -256,7 +268,9 @@ static RECT viewer_canvas(HWND hwnd, const Picture *pic) {
 static RECT image_area(HWND hwnd, const Picture *pic) {
     RECT area = viewer_canvas(hwnd, pic);
     if (pic->details_open && !pic->pin.active && pic->pixels) {
-        int width = MulDiv(300, pic->bar.dpi, 96);
+        int width = MulDiv(area.right, 2, 5);
+        int narrow = MulDiv(224, pic->bar.dpi, 96), wide = MulDiv(300, pic->bar.dpi, 96);
+        width = width < narrow ? narrow : width > wide ? wide : width;
         int minimum = MulDiv(96, pic->bar.dpi, 96);
         if (area.right > minimum) area.right = area.right - width > minimum ? area.right - width : minimum;
     }
@@ -315,7 +329,7 @@ static void redraw_transform(HWND hwnd, Picture *pic) {
 
 static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     if (!RectVisible(dc, &row)) return;
-    COLORREF base = native_color(viewer_theme.floating);
+    COLORREF base = native_color(viewer_theme.card);
     COLORREF rim = native_color(viewer_theme.rim);
     COLORREF tint = native_color(viewer_theme.tint);
     int pad = MulDiv(12, bar->dpi, 96);
@@ -332,16 +346,16 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
     if (!draw_slot && !draw_line && !draw_left) return;
     BloodPaint ui = {0};
     if (draw_left || draw_line) bp_begin(&ui, row, base);
-    if (draw_line) bp_rect(&ui, top_line, rim, 0);
+    if (draw_line) bp_rect(&ui, top_line, native_color(viewer_theme.divider), 0);
     if (draw_left) {
         area.left += pad;
         int dimensions = measure_text(dc, bar->font, bar->dimensions);
-        int badge = measure_text(dc, bar->font, bar->format) + 2 * tick;
+        int badge = measure_text(dc, bar->font, bar->format) + MulDiv(16, bar->dpi, 96);
         if (*bar->format && area.right - area.left >= badge + gap + dimensions) {
             int h = MulDiv(10, bar->dpi, 96);
             RECT pill = {area.left, mid - h, area.left + badge, mid + h};
-            bp_rect(&ui, pill, RGB(39, 55, 82), tick);
-            bp_text(&ui, pill, bar->format, tint, font_px, false, DT_CENTER);
+            native_panel(&ui, pill, viewer_theme.tile_top, viewer_theme.tile_bottom, viewer_theme.tile_rim, h);
+            bp_label(&ui, pill, bar->format, tint, MulDiv(11, bar->dpi, 96), BP_CAP | BP_SEMIBOLD | DT_CENTER);
             area.left += badge + gap;
         }
         bp_text(&ui, area, bar->dimensions, native_color(viewer_theme.text), font_px, false, DT_LEFT);
@@ -373,7 +387,7 @@ static void paint_status(HDC dc, RECT row, const StatusBar *bar, double scale) {
         else swprintf(zoom, ARRAYSIZE(zoom), percent < 10 ? L"%.1f%%" : L"%.0f%%", percent);
         RECT zoom_box = {slot.left, slot.top, slot.right - pad, slot.bottom};
         if (zoom_box.right < zoom_box.left) zoom_box.right = zoom_box.left;
-        bp_text(&zoom_ui, zoom_box, zoom, tint, font_px, false, DT_RIGHT);
+        bp_text(&zoom_ui, zoom_box, zoom, tint, font_px, true, DT_RIGHT);
         bp_finish(&zoom_ui, dc);
     }
 }
@@ -457,7 +471,9 @@ static void inspect_mode(HWND hwnd, Picture *pic, InspectMode mode);
 static void toggle_pin(HWND hwnd, Picture *pic);
 static void inspect_hover(HWND hwnd, Picture *pic, POINT point);
 #include "viewer_color.h"
+#include "viewer_motion.h"
 static void toggle_details(HWND hwnd, Picture *pic);
+static void dismiss_tip(HWND hwnd, ViewerTip *tip);
 #include "viewer_toolbar.h"
 #include "viewer_details.h"
 #include "viewer_ocr.h"
@@ -506,9 +522,9 @@ static bool paint_frame(HWND hwnd, HDC dc, const Picture *pic, bool *opaque_imag
     HBRUSH bg = GetStockObject(DC_BRUSH);
     if (!pic->pixels) {
         BloodPaint ui = {0};
-        bp_begin(&ui, client, CANVAS);
-        bp_text(&ui, client, tr_viewer_error_open_image(pp_ui_lang()), RGB(225, 225, 230),
-                viewer_font_px(pic->bar.dpi, false), false, DT_CENTER);
+        bp_begin(&ui, client, native_color(viewer_theme.shell));
+        bp_text(&ui, client, tr_viewer_error_open_image(pp_ui_lang()), native_color(viewer_theme.text),
+                viewer_font_px(pic->bar.dpi, true), true, DT_CENTER);
         (void)bp_finish(&ui, dc);
         return false;
     }
@@ -564,6 +580,7 @@ static bool paint(HWND hwnd, HDC dc, const Picture *pic) {
 }
 
 #include "viewer_overlay.h"
+#include "viewer_tooltip.h"
 #include "viewer_pin.h"
 
 static void first_paint(HWND hwnd, Picture *pic, bool drawn) {
@@ -587,6 +604,17 @@ static void present_frame(HWND hwnd, Picture *pic) {
 static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     Picture *pic = (Picture *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!pic && msg != WM_NCCREATE) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (pic && pic->tools.tip.target) {
+        switch (msg) {
+        case WM_MOUSELEAVE: case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN:
+        case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: case WM_KEYDOWN: case WM_SYSKEYDOWN:
+        case WM_ENTERMENULOOP: case WM_KILLFOCUS: case WM_CANCELMODE: case WM_CAPTURECHANGED:
+        case WM_MOVE: case WM_SIZE: case WM_SHOWWINDOW: case WM_DISPLAYCHANGE: case WM_DPICHANGED:
+            dismiss_tip(hwnd, &pic->tools.tip);
+            break;
+        }
+    }
     if (pic && pic->pin.active && pin_input(hwnd, pic, msg, wp, lp)) return TRUE;
     POINT point = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
     RECT client;
@@ -664,6 +692,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         status_dpi(&pic->bar, HIWORD(wp));
         if (pic->fullscreen) {
             position_viewer(hwnd, pic);
+            toolbar_layout(hwnd, pic);
             return 0;
         }
         const RECT *r = (const RECT *)lp;
@@ -686,6 +715,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (gallery.total) refresh_strip(hwnd, pic);
             POINT cursor;
             if (pic->painted && GetCursorPos(&cursor) && ScreenToClient(hwnd, &cursor)) {
+                if (pic->details_open) details_hover(hwnd, pic, cursor);
                 sample_at(hwnd, pic, cursor);
                 inspect_hover(hwnd, pic, cursor);
             }
@@ -699,7 +729,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             client = image_area(hwnd, pic);
             if (pic->details_open && cursor.x >= client.right &&
                 cursor.y >= client.top && cursor.y < client.bottom) {
-                if (msg == WM_MOUSEWHEEL) scroll_details(hwnd, pic, GET_WHEEL_DELTA_WPARAM(wp));
+                if (msg == WM_MOUSEWHEEL) {
+                    scroll_details(hwnd, pic, GET_WHEEL_DELTA_WPARAM(wp));
+                    details_hover(hwnd, pic, cursor);
+                }
                 return 0;
             }
             if (msg == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) &&
@@ -710,6 +743,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             RECT strip = strip_rect(hwnd, pic);
             if (PtInRect(&strip, cursor)) {
                 if (pic->inspect.mode) return 0;
+                gallery.pointer = cursor;
                 scroll_gallery(hwnd, pic, GET_WHEEL_DELTA_WPARAM(wp) * (msg == WM_MOUSEWHEEL ? -1 : 1));
                 gallery.hover = tile_at(strip, pic, cursor);
                 return 0;
@@ -743,14 +777,15 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         gallery.pressed = tile_at(strip_rect(hwnd, pic), pic, point);
-        if (gallery.pressed != -1) {
+        if (gallery.pressed >= 0) {
+            gallery.press_point = gallery.pointer = point;
             SetCapture(hwnd);
             return 0;
         }
-        pic->tools.pressed = tool_at(&pic->tools, point);
-        if (pic->tools.pressed) {
+        Tool pressed = tool_at(&pic->tools, point);
+        if (pressed) {
             SetCapture(hwnd);
-            redraw_toolbar(hwnd, pic);
+            tool_feedback(hwnd, pic, pressed, pressed);
         } else if (PtInRect(&client, point)) {
             DWORD color;
             if (!pic->inspect.mode) {
@@ -812,23 +847,22 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             pic->tools.tracking = TrackMouseEvent(&tm);
         }
         Tool hot = tool_at(&pic->tools, point);
+        if (pic->details_open) details_hover(hwnd, pic, point);
+        hover_tip(hwnd, pic, hot, point);
         RECT strip = strip_rect(hwnd, pic);
+        gallery.pointer = point;
         int tile = tile_at(strip, pic, point);
         gallery_hover(hwnd, pic, strip, tile);
-        if (pic->tools.hot != hot) {
-            pic->tools.hot = hot;
-            redraw_toolbar(hwnd, pic);
-        }
+        if (pic->tools.hot != hot) tool_feedback(hwnd, pic, hot, pic->tools.pressed);
         if (pic->inspect.mode != PICK_MEAN) sample_at(hwnd, pic, point);
         inspect_hover(hwnd, pic, point);
         return 0;
     case WM_MOUSELEAVE:
+        gallery.pointer = (POINT){-1, -1};
+        if (pic->details_open) details_hover(hwnd, pic, (POINT){-1, -1});
         gallery_hover(hwnd, pic, strip_rect(hwnd, pic), -1);
         pic->tools.tracking = false;
-        if (pic->tools.hot != TOOL_NONE) {
-            pic->tools.hot = TOOL_NONE;
-            redraw_toolbar(hwnd, pic);
-        }
+        if (pic->tools.hot != TOOL_NONE) tool_feedback(hwnd, pic, TOOL_NONE, pic->tools.pressed);
         return 0;
     case WM_LBUTTONUP: {
         if (pic->inspect.measuring) { end_average(hwnd, pic, point); return 0; }
@@ -837,9 +871,14 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         int item = gallery.pressed;
         bool background = pic->background_press;
         if (GetCapture() == hwnd) ReleaseCapture();
-        if (item != -1 && item == tile_at(strip_rect(hwnd, pic), pic, point)) {
-            if (item >= 0) select_file(hwnd, pic, item);
-            else advance_gallery(hwnd, pic, item == -2 ? -1 : 1);
+        if (item >= 0) {
+            // A moving strip may have put the next tile under a stationary
+            // pointer by mouse-up. The click belongs to the pressed photo.
+            RECT strip = strip_rect(hwnd, pic);
+            bool stayed = abs(point.x - gallery.press_point.x) <= dp(pic, 4) &&
+                          abs(point.y - gallery.press_point.y) <= dp(pic, 4);
+            if (PtInRect(&strip, point) && (stayed || item == tile_at(strip, pic, point)))
+                select_file(hwnd, pic, item);
         } else if (background) {
             client = image_area(hwnd, pic);
             DWORD color;
@@ -859,13 +898,13 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         gallery.pressed = -1;
         pic->background_press = false;
         pic->dragging = false;
-        if (pic->tools.pressed) {
-            pic->tools.pressed = TOOL_NONE;
-            redraw_toolbar(hwnd, pic);
-        }
+        if (pic->tools.pressed) tool_feedback(hwnd, pic, pic->tools.hot, TOOL_NONE);
         SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
         return 0;
     case WM_TIMER:
+        if (wp == tip_timer) { tick_tip(hwnd, pic); return 0; }
+        if (wp == feedback_timer) { animate_tools(hwnd, pic); return 0; }
+        if (wp == strip_timer) { animate_strip(hwnd, pic); return 0; }
         if (wp == watch_timer || wp == refresh_timer) {
             folder_tick(hwnd, pic, wp);
             return 0;
@@ -897,10 +936,6 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         break;
-    case WM_NOTIFY:
-        if (lp && pic->tools.tips && ((NMHDR *)lp)->hwndFrom == pic->tools.tips &&
-            ((NMHDR *)lp)->code == NM_CUSTOMDRAW) return draw_tooltip(pic, (NMCUSTOMDRAW *)lp);
-        break;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
@@ -914,6 +949,13 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (pic->pixels && !(lp & (1L << 30))) {
             bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (wp == VK_APPS || (shift && wp == VK_F10)) {
+                client = image_area(hwnd, pic);
+                if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point) || !PtInRect(&client, point))
+                    point = (POINT){(client.left + client.right)/2, (client.top + client.bottom)/2};
+                image_menu(hwnd, pic, point);
+                return 0;
+            }
             if (ctrl && wp == 'V') { viewer_command(hwnd, pic, CMD_PASTE); return 0; }
             if (ctrl && wp == 'L') { viewer_command(hwnd, pic, CMD_REVEAL); return 0; }
             if (ctrl && shift && wp == 'P') { viewer_command(hwnd, pic, CMD_PATH); return 0; }
@@ -926,8 +968,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 wp == 'Q' || wp == 'T' || wp == 'A' || wp == 'C')) toggle_controls(hwnd, pic);
         }
         if (wp == VK_SPACE && pic->gif) {
-            if (pic->inspect.mode) inspect_mode(hwnd, pic, BROWSE);
-            if (!(lp & (1L << 30))) toggle_gif(hwnd, pic);
+            if (!(lp & (1L << 30))) viewer_command(hwnd, pic, CMD_PLAYBACK);
             return 0;
         }
         if (wp == VK_F11) {
@@ -935,7 +976,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == VK_LEFT || wp == VK_RIGHT) {
-            advance_gallery(hwnd, pic, wp == VK_LEFT ? -1 : 1);
+            viewer_command(hwnd, pic, wp == VK_LEFT ? CMD_PREVIOUS : CMD_NEXT);
             return 0;
         }
         if (wp == VK_ESCAPE && pic->details_open && !pic->inspect.mode && ocr.anchor.word < 0) {
@@ -944,8 +985,7 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp == VK_ESCAPE && !pic->inspect.mode) {
             if (ocr.anchor.word >= 0 || ocr.pressed.word >= 0) {
-                if (ocr.pressed.word >= 0) ReleaseCapture();
-                clear_selection(hwnd, pic);
+                viewer_command(hwnd, pic, CMD_CLEAR_TEXT);
             } else if (pic->hidden) toggle_controls(hwnd, pic);
             else DestroyWindow(hwnd);
             return 0;
@@ -958,17 +998,11 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             switch (wp) {
             case 'M': use_tool(hwnd, pic, TOOL_DETAILS); return 0;
             case 'E': use_tool(hwnd, pic, TOOL_EDIT); return 0;
-            case VK_TAB: {
-                POINT at;
-                if (GetCursorPos(&point) && ScreenToClient(hwnd,&point) &&
-                    image_point(pic,image_area(hwnd,pic),point,&at)) {
-                    DWORD c=(GetKeyState(VK_SHIFT)&0x8000)?text_color(pic,at):source_pixel(pic,at.x,at.y);
-                    wchar_t color[64];
-                    color_text(c,pic->tools.format,color);
-                    copy_text(hwnd,pic,color);
-                }
+            case VK_TAB:
+                if (GetCursorPos(&point) && ScreenToClient(hwnd, &point))
+                    copy_probe(hwnd, pic, viewer_probe(pic, image_area(hwnd, pic), point),
+                               (GetKeyState(VK_SHIFT) & 0x8000) != 0);
                 return 0;
-            }
             case 'P': use_tool(hwnd, pic, TOOL_PIN); return 0;
             case 'L': use_tool(hwnd, pic, TOOL_RULER); return 0;
             case 'Q': use_tool(hwnd, pic, TOOL_QR); return 0;
@@ -980,19 +1014,13 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (GetKeyState(VK_CONTROL) & 0x8000) {
             if (wp == 'A' && ocr.result && ocr.result->count && !pic->inspect.mode) {
-                if (ocr.pressed.word >= 0) ReleaseCapture();
-                select_text(hwnd, pic, (OcrPosition){0}, (OcrPosition){ocr.result->count - 1, 0}, true);
+                viewer_command(hwnd, pic, CMD_SELECT_TEXT);
                 return 0;
             }
             if (wp == 'C') {
                 if (GetKeyState(VK_SHIFT) & 0x8000) {
                     if (!(lp & (1L << 30))) use_tool(hwnd, pic, TOOL_COPY);
-                } else if (ocr.anchor.word >= 0 && !pic->inspect.mode) {
-                    wchar_t *text = selected_text();
-                    if (text) copy_text(hwnd, pic, text);
-                    else toolbar_notice(hwnd, pic, tr_viewer_notice_not_enough_memory(pp_ui_lang()));
-                    free(text);
-                } else copy_inspection(hwnd, pic);
+                } else viewer_command(hwnd, pic, CMD_COPY_RESULT);
                 return 0;
             }
         }
@@ -1003,6 +1031,10 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) { use_tool(hwnd, pic, TOOL_OUT); return 0; }
         break;
     case WM_DESTROY:
+        dismiss_tip(hwnd, &pic->tools.tip);
+        if (pic->tools.tip.window) DestroyWindow(pic->tools.tip.window);
+        stop_strip(hwnd);
+        stop_feedback(hwnd, &pic->tools);
         free(qr.result);
         qr.result = NULL;
         KillTimer(hwnd, gif_timer);
@@ -1066,6 +1098,10 @@ static int show_picture(const wchar_t *path, Picture *pic, const MONITORINFO *mo
     } else position_viewer(hwnd, pic);
     BOOL on = TRUE;
     DwmSetWindowAttribute(hwnd, 20 /* immersive dark mode */, &on, sizeof(on));
+    // Windows 11 can carry the toolbar surface up to the native caption.
+    COLORREF caption = native_color(viewer_theme.card), border = native_color(viewer_theme.rim);
+    DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
     DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &on, sizeof(on));
     gallery.origin = GetForegroundWindow();
     DragAcceptFiles(hwnd, TRUE);
@@ -1078,14 +1114,13 @@ static int show_picture(const wchar_t *path, Picture *pic, const MONITORINFO *mo
         schedule_ocr(hwnd, pic);
         gallery.current_id = pic->bar.file_id;
         start_gallery(hwnd, path);
-        init_tooltips(hwnd, pic);
     }
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    free(gallery.preview.pixels);
+    free_thumbnail(&gallery.preview);
     return pic->pixels ? 1 : -1;
 }
 

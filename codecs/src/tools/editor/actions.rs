@@ -114,7 +114,7 @@ pub(super) fn backdrop_ratio_labels(lang: UiLang) -> [&'static str; 6] {
     ]
 }
 
-pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 9] {
+pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 12] {
     [
         tr_editor_open_image(lang),
         tr_editor_file_open_project(lang),
@@ -125,6 +125,9 @@ pub(super) fn file_menu_options(lang: UiLang) -> [&'static str; 9] {
         tr_editor_file_save_project(lang),
         tr_editor_file_print(lang),
         tr_editor_file_close_tab(lang),
+        tr_editor_file_capture_settings(lang),
+        tr_editor_file_previous_tab(lang),
+        tr_editor_file_next_tab(lang),
     ]
 }
 
@@ -141,7 +144,7 @@ pub(super) fn image_menu_options(lang: UiLang) -> [(u32, &'static str); 8] {
     ]
 }
 
-pub(super) fn layer_menu_options(lang: UiLang) -> [&'static str; 9] {
+pub(super) fn layer_menu_options(lang: UiLang) -> [&'static str; 13] {
     [
         tr_editor_layer_move_up(lang),
         tr_editor_layer_move_down(lang),
@@ -152,6 +155,10 @@ pub(super) fn layer_menu_options(lang: UiLang) -> [&'static str; 9] {
         tr_editor_layer_flatten(lang),
         tr_editor_tool_image(lang),
         tr_editor_layer_properties_title(lang),
+        tr_editor_layer_front(lang),
+        tr_editor_layer_back(lang),
+        tr_editor_layer_nudge(lang),
+        tr_editor_layer_paste(lang),
     ]
 }
 
@@ -323,7 +330,12 @@ impl Editor<'_> {
     fn file_menu(&mut self) -> Res<()> {
         let lang = self.lang;
         let options = file_menu_options(lang);
-        match menu(lang, tr_editor_bar_file(lang), &options)? {
+        let count = if self.tabs.len() > 1 {
+            options.len()
+        } else {
+            options.len() - 2
+        };
+        match menu(lang, tr_editor_bar_file(lang), &options[..count])? {
             0 => self.open_tab(pick(&image_filter(lang))?)?,
             1 => self.open_tab(pick(&project_filter(lang))?)?,
             2 => self.add(
@@ -343,6 +355,9 @@ impl Editor<'_> {
             }
             7 => print_image(&self.doc().render()?)?,
             8 => self.close(self.active)?,
+            9 => self.shortcut(256 + 75)?,
+            10 => self.shortcut(256 + 512 + 9)?,
+            11 => self.shortcut(256 + 9)?,
             _ => (),
         }
         Ok(())
@@ -358,8 +373,16 @@ impl Editor<'_> {
         self.tab_mut().dirty = false;
         Ok(())
     }
+    pub(super) fn offset_layer(&mut self, i: usize, dx: i32, dy: i32) {
+        if (dx != 0 || dy != 0) && self.doc().layers[i].m["Style"]["Locked"] != true {
+            self.change().layers[i].translate(f64::from(dx), f64::from(dy));
+        }
+    }
     fn layer(&mut self, op: usize) -> Res<()> {
         let lang = self.lang;
+        if op == 12 {
+            return self.shortcut(256 + 86);
+        }
         if op == 6 {
             let image = self.doc().render()?;
             *self.change() = Document::new(image);
@@ -420,6 +443,25 @@ impl Editor<'_> {
                 )?;
                 let style = &mut self.change().layers[i].m["Style"];
                 apply_layer_properties(style, &v);
+            }
+            11 => {
+                let v = action_form(
+                    lang,
+                    tr_editor_layer_nudge(lang),
+                    vec![
+                        number_field(tr_editor_layer_dx(lang), 0, -65535..=65535, 1, ""),
+                        number_field(tr_editor_layer_dy(lang), 0, -65535..=65535, 1, ""),
+                    ],
+                    tr_editor_action_apply(lang),
+                )?;
+                let delta = |j: usize| {
+                    v[j].as_str()
+                        .unwrap_or("")
+                        .parse::<i32>()
+                        .unwrap_or(0)
+                        .clamp(-65535, 65535)
+                };
+                self.offset_layer(i, delta(0), delta(1));
             }
             _ => (),
         }
@@ -787,6 +829,17 @@ impl Editor<'_> {
                 self.change().src = Arc::new(img);
             }
             65 => appearance::analyze(&self.doc().render()?)?,
+            66 => self.layer(11)?,
+            67 => self.layer(8)?,
+            68 => self.select_tool(0),
+            69 => {
+                // Configurable shortcuts can still reach tools hidden on the rail.
+                let labels = TOOLS.each_ref().map(|tool| (tool.label)(lang));
+                let tool = menu(lang, tr_editor_menu_all_tools(lang), &labels)?;
+                if tool < TOOLS.len() {
+                    self.select_tool(tool);
+                }
+            }
             100..=106 => self.inspect(v, Some((code - 100) as usize))?,
             110..=113 => self.layer((code - 110) as usize)?,
             200..=999999 => {

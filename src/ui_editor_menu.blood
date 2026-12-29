@@ -1,0 +1,259 @@
+namespace picarina
+
+@derive(Copy)
+struct EditorContext {
+    open: bool = false
+    ready: bool = false
+    selected: i32 = -1i32
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+struct EditorMenuItem {
+    code: u32
+    label: str
+    glyph: UiIcon
+    key: str = ""
+    separator: bool = false
+}
+
+// The Windows shell forwards only the primary button on the pointer wire.
+// WM_CONTEXTMENU arrives via the same deferred, DPI-aware route as text fields.
+fn editor_context_request(mut state: AppState, scene: view ui.Scene<Msg>, id: u64, x: f32, y: f32, keyboard: bool) -> bool {
+    let .Some(i) = studio_dialog_index(state, id) else { return false }
+    if !state.dialogs[i].form.editor || state.dialogs[i].picker is .Some(_) { return false }
+    if state.dialogs[i].context.open {
+        edit_studio_dialog(mut state, id, .Back)
+        return true
+    }
+    let work = editor_root(id).child("workspace")
+    let .Some(rect) = scene.rect_of(work.child("canvas")) else { return false }
+    if keyboard {
+        state.dialogs[i].context = EditorContext { open: true, ready: true,
+            x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5 }
+        return true
+    }
+    if x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h {
+        edit_studio_dialog(mut state, id, .Context {
+            x, y, local_x: (x - rect.x).to_i32(), local_y: (y - rect.y).to_i32(),
+            w: rect.w.to_i32(), h: rect.h.to_i32(), layer_code: 0u32
+        })
+        return true
+    }
+    let .Some(hit) = scene.pick(.Control, x, y) else { return false }
+    let fields = work.child("inspector").child("fields")
+    for j in 0u64..state.dialogs[i].form.fields.len() {
+        if hit.target.owner.key != fields.child("item_$j").bits || state.dialogs[i].form.fields[j].kind != "layer" { continue }
+        let code = try { std.num.parse_u64(state.dialogs[i].form.fields[j].value)? } catch { _ => return false }
+        edit_studio_dialog(mut state, id, .Context { x, y, local_x: 0i32, local_y: 0i32, w: 0i32, h: 0i32, layer_code: 100u32 + code.to_u32() })
+        return true
+    }
+    false
+}
+
+fn editor_menu_glyphs() -> [UiIcon; 19] {
+    [.Clipboard, .Export, .Move, .Sliders, .Edit, .General, .Layers, .Reset, .Refresh,
+     .ArrowUp, .ArrowDown, .ChevronUp, .ChevronDown, .ChevronLeft, .ChevronRight,
+     .Trash, .Close, .Checkmark, .Photo]
+}
+
+fn editor_menu_icon(d: view StudioDialog, glyph: UiIcon, code: u32 = 0u32) -> ui.ImageId {
+    if (code == 112u32 || code == 54u32) && d.layer_icons.len() > 2u64 { return d.layer_icons[2] }
+    let glyphs = editor_menu_glyphs()
+    for j in 0u64..glyphs.len() {
+        if glyphs[j] == glyph && j < d.menu_icons.len() { return d.menu_icons[j] }
+    }
+    ui.ImageId.none()
+}
+
+// These are the same worker commands as the toolbar and the shortcut map.
+// In particular, never offer deletion of an implicit "last" layer on empty space.
+fn editor_menu_items(d: view StudioDialog, lang: UiLang) -> Vec<EditorMenuItem> {
+    let rows: Vec<EditorMenuItem> = []
+    let c = d.form.canvas
+    let layer = c.has_layer
+    if layer {
+        rows.push(EditorMenuItem { code: 67u32, label: tr_editor_layer_properties_title(lang), glyph: .Sliders })
+        rows.push(EditorMenuItem { code: 112u32, label: tr_editor_layer_duplicate(lang), glyph: .Export, key: "Ctrl+D" })
+        rows.push(EditorMenuItem { code: 66u32, label: tr_editor_layer_nudge(lang), glyph: .Move })
+        rows.push(EditorMenuItem { code: 110u32, label: tr_editor_layer_move_up(lang), glyph: .ChevronUp, key: "PgUp", separator: true })
+        rows.push(EditorMenuItem { code: 111u32, label: tr_editor_layer_move_down(lang), glyph: .ChevronDown, key: "PgDn" })
+        rows.push(EditorMenuItem { code: 3000036u32, label: tr_editor_layer_front(lang), glyph: .ArrowUp, key: "Home" })
+        rows.push(EditorMenuItem { code: 3000035u32, label: tr_editor_layer_back(lang), glyph: .ArrowDown, key: "End" })
+    } else {
+        if c.can_undo { rows.push(EditorMenuItem { code: 44u32, label: tr_editor_bar_undo(lang), glyph: .Reset, key: "Ctrl+Z" }) }
+        if c.can_redo { rows.push(EditorMenuItem { code: 45u32, label: tr_editor_bar_redo(lang), glyph: .Refresh, key: "Ctrl+Y" }) }
+        if c.has_region {
+            rows.push(EditorMenuItem { code: 120u32, label: tr_editor_action_apply_selection(lang), glyph: .Checkmark, key: "Enter" })
+        }
+    }
+    let split = !rows.is_empty()
+    rows.push(EditorMenuItem { code: 3000342u32, label: tr_editor_layer_paste(lang), glyph: .Clipboard, key: "Ctrl+V", separator: split })
+    rows.push(EditorMenuItem { code: 54u32, label: tr_editor_menu_copy_image(lang), glyph: .Export, key: "Ctrl+C" })
+    if layer {
+        rows.push(EditorMenuItem { code: 3000838u32, label: tr_editor_layer_flatten(lang), glyph: .Layers, key: "Ctrl+Shift+F" })
+    } else {
+        rows.push(EditorMenuItem { code: 69u32, label: tr_editor_menu_all_tools(lang), glyph: .Edit, separator: true })
+        rows.push(EditorMenuItem { code: 49u32, label: tr_editor_bar_layers(lang), glyph: .Layers })
+        rows.push(EditorMenuItem { code: 3000331u32, label: tr_editor_file_capture_settings(lang), glyph: .General, key: "Ctrl+K" })
+        if c.tabs.len() > 1u64 {
+            rows.push(EditorMenuItem { code: 3000777u32, label: tr_editor_file_previous_tab(lang), glyph: .ChevronLeft, key: "Ctrl+Shift+Tab", separator: true })
+            rows.push(EditorMenuItem { code: 3000265u32, label: tr_editor_file_next_tab(lang), glyph: .ChevronRight, key: "Ctrl+Tab" })
+        }
+    }
+    if c.can_reset {
+        rows.push(EditorMenuItem { code: 68u32, label: tr_editor_menu_reset_tool(lang), glyph: .Close, key: "Esc", separator: true })
+    }
+    if layer {
+        rows.push(EditorMenuItem { code: 113u32, label: tr_editor_layer_delete(lang), glyph: .Trash, key: "Del" })
+    }
+    rows
+}
+
+fn draw_editor_menu(mut v: ui.View<Msg>, d: view StudioDialog, lang: UiLang) {
+    let menu = d.context
+    let phase = ui.clamp01(v.spring("context_open", if menu.open && menu.ready { 1.0 } else { 0.0 }, TOKEN_UI))
+    if !menu.open { return }
+    let id = d.id
+    let dismiss: Msg = .StudioDialog { id, action: .Back }
+    v.key(.Escape, ui.Mods {}, dismiss.clone())
+    v.rect("dismiss", ui.Box.fill())
+    v.on_click(dismiss.clone())
+    v.on_input { move ev =>
+        match ev.kind {
+            .Down { button: .Right, .. } | .Wheel { .. } => .Send(.StudioDialog { id, action: .Back })
+            _ => .Pass
+        }
+    }
+    if !menu.ready { return }
+    let rows = editor_menu_items(d, lang)
+    let count = rows.len().to_i32()
+    let prev = if menu.selected <= 0i32 { count - 1i32 } else { menu.selected - 1i32 }
+    let next = (menu.selected + 1i32) % count
+    v.key(.Up, ui.Mods {}, .StudioDialog { id, action: .MenuFocus { index: prev } })
+    v.key(.Down, ui.Mods {}, .StudioDialog { id, action: .MenuFocus { index: next } })
+    if menu.selected >= 0i32 && menu.selected < count {
+        v.key(.Enter, ui.Mods {}, editor_command(id, rows[menu.selected.to_u64()].code))
+    }
+    let w = std.num.min<f32>(TRAY_SURFACE_W_PT, v.width() - 24.0)
+    let fixed = TRAY_HEADER_H_PT + 1.0 + 2.0 * TRAY_PAD_V_PT
+    for row in rows { if row.separator { fixed += TRAY_SEP_H_PT } }
+    // Keep the last command visible on short displays. Very short viewports
+    // can still scroll, with each item retaining a usable pointer target.
+    let row_h = std.num.clamp<f32>(std.f32.floor((v.height() - 24.0 - fixed) / rows.len().to_f32()), 26.0, TRAY_ROW_H_PT)
+    let total = fixed + rows.len().to_f32() * row_h
+    let h = std.num.min<f32>(total, v.height() - 24.0)
+    let x = std.num.clamp<f32>(menu.x, 12.0, v.width() - w - 12.0)
+    let y = std.num.clamp<f32>(menu.y, 12.0, v.height() - h - 12.0)
+    let inset = ui.Insets { left: x, top: y + (1.0 - phase) * 5.0, specified: true }
+    let fade = v.style(ui.Style { opacity: 0.35 + 0.65 * phase })
+    let line = v.style(ui.Style { bg: .Some(c_rgb(0xFFFFFFu32, 0.06)) })
+    let surface = v.style(menu_surface_style())
+    let layer = d.form.canvas.has_layer
+    v.stack("context", ui.Box { w: .Fill, h: .Fill, pad: inset, style: fade }) { mut v =>
+        draw_tray_shadow(mut v, w, h)
+        v.col("surface", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: surface }) { mut v =>
+            v.row("header", ui.Box { w: .Fill, h: .Fixed { pt: TRAY_HEADER_H_PT }, align: .Center, gap: 9.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                draw_icon_tex(mut v, "icon", editor_menu_icon(d, if layer { .Layers } else { .Photo }), 16.0, 16.0)
+                let title = if layer { tr_editor_menu_layer(lang) } else { tr_editor_bar_image(lang) }
+                v.text("title", title, v.style(ui.Style { font: ui.Font.sized(13.0, FACE_SANS_SEMIBOLD), color: .Some(c_rgb(COL_TEXT)) }))
+                v.spacer("gap", .Fill, .Fill)
+                v.row("close", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 }, justify: .Center, align: .Center, style: v.style(menu_row_style(false, false)) }) { mut v =>
+                    v.on_click(dismiss.clone())
+                    draw_icon_tex(mut v, "icon", d.close_icon, 16.0, 14.0)
+                }
+            }
+            v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
+            v.scroll("list", ui.Box.fill()) { mut v =>
+                v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(TRAY_PAD_X_PT, TRAY_PAD_V_PT) }) { mut v =>
+                    for j in 0u64..rows.len() {
+                        let item = rows[j]
+                        if item.separator {
+                            v.row("space_$j", ui.Box { w: .Fill, h: .Fixed { pt: TRAY_SEP_H_PT }, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                                v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
+                            }
+                        }
+                        let danger = item.glyph == .Trash
+                        let style = v.style(menu_row_style(menu.selected == j.to_i32(), danger))
+                        v.row("cmd_${item.code}", ui.Box { w: .Fill, h: .Fixed { pt: row_h }, align: .Center, gap: 9.0, pad: ui.Insets.xy(9.0, 0.0), style }) { mut v =>
+                            v.on_click(editor_command(id, item.code))
+                            draw_icon_tex(mut v, "icon", editor_menu_icon(d, item.glyph, item.code), 16.0, 16.0)
+                            let limit = w - 68.0 - (if item.key.is_empty() { 0.0 } else { 14.0 + v.measure_text(item.key, font_keycap(10.0)) })
+                            let label = fit_label(mut v, item.label, font_button(), limit)
+                            v.text("name", label, v.style(ui.Style { font: font_button(), color: .Some(c_rgb(if danger { COL_ERR_TEXT } else { COL_TEXT })) }))
+                            v.spacer("gap", .Fill, .Fill)
+                            if !item.key.is_empty() { draw_tray_hotkey_badge(mut v, "key", item.key) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "editor context uses the canvas coordinates, fits a short window and dispatches only the clicked layer action" {
+    for lang in [UiLang.Ru, UiLang.En] {
+        let st = AppState.new(default_config())
+        st.lang = lang
+        let fields: Vec<StudioField> = [
+            StudioField { kind: "input", label: tr_editor_field_color(lang), value: "#FF535F", choices: [] },
+            StudioField { kind: "slider", label: tr_editor_field_opacity(lang), value: "80", choices: [] },
+            StudioField { kind: "layer", label: tr_editor_tool_arrow(lang), value: "100", choices: [] }
+        ]
+        open_studio_dialog(mut st, "context", StudioForm {
+            kind: "dialog", title: tr_editor_title(lang), body: "", fields: move fields, buttons: [],
+            editor: true, width: 760u32, height: 540u32, canvas: EditorCanvas { tabs: ["A", "B"] }
+        })
+        let scene = ui.Scene.open<Msg>(8192u64, 760.0, 540.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let host = ui.FakeShell {}
+        let _ = scene.step_with(st, mut host, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+        let work = editor_root(1u64).child("workspace")
+        let side = work.child("inspector").child("fields")
+        let .Some(canvas) = scene.rect_of(work.child("canvas")) else { assert false; return }
+        let .Some(label) = scene.rect_of(side.child("field_0").child("name")) else { assert false; return }
+        let .Some(slider) = scene.rect_of(side.child("slider_1")) else { assert false; return }
+        assert label.w > 100.0 && label.h < 24.0
+        assert slider.w == EDITOR_FIELDS_W && slider.x + slider.w <= 736.0
+        assert !editor_context_request(mut st, scene, 1u64, 2.0, 2.0, false)
+        let x = canvas.x + canvas.w - 1.0
+        let y = canvas.y + canvas.h - 1.0
+        assert editor_context_request(mut st, scene, 1u64, x, y, false)
+        assert st.dialogs[0].context.open && !st.dialogs[0].context.ready && st.dialogs[0].reply == 40u32
+        assert st.dialogs[0].points[0][1] == (canvas.w - 1.0).to_i32() && st.dialogs[0].points[0][5] == 2i32
+        st.dialogs[0].reply = 0u32
+        st.dialogs[0].points.clear()
+        st.dialogs[0].context.ready = true
+        scene.invalidate()
+        let _ = scene.step_with(st, mut host, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+        let menu = ui.key("editor_root").child("context").child("surface")
+        let rows = menu.child("list").child("rows")
+        assert scene.rect_of(rows.child("cmd_113")) is .None
+        for key in ["cmd_3000342", "cmd_3000331", "cmd_69", "cmd_3000265", "cmd_3000777"] {
+            assert scene.rect_of(rows.child(key)) is .Some(_)
+        }
+        input_menu_event(mut st, mut scene, .Studio { id: 1u64 }, .Key { key: .Escape })
+        assert !st.dialogs[0].context.open && st.dialogs[0].reply == 0u32
+        scene.invalidate()
+        let _ = scene.step_with(st, mut host, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+        let .Some(layer) = scene.rect_of(side.child("item_2")) else { assert false; return }
+        assert editor_context_request(mut st, scene, 1u64, layer.x + 9.0, layer.y + 9.0, false)
+        assert st.dialogs[0].reply == 200u32
+        st.dialogs[0].reply = 0u32
+        st.dialogs[0].context.ready = true
+        st.dialogs[0].form.canvas.has_layer = true
+        st.dialogs[0].form.canvas.can_reset = true
+        scene.invalidate()
+        let _ = scene.step_with(st, mut host, ui.OutlineText {}) { s, mut v => draw_studio_dialog(s, 1u64, mut v) }
+        let .Some(panel) = scene.rect_of(menu) else { assert false; return }
+        assert panel.x + panel.w <= 749.0 && panel.y + panel.h <= 529.0
+        for key in ["cmd_3000035", "cmd_3000036", "cmd_110", "cmd_111", "cmd_113", "cmd_66", "cmd_67"] {
+            assert scene.rect_of(rows.child(key)) is .Some(_)
+        }
+        let .Some(dup) = scene.rect_of(rows.child("cmd_112")) else { assert false; return }
+        input_menu_event(mut st, mut scene, .Studio { id: 1u64 }, .Down { x: dup.x + 18.0, y: dup.y + 13.0 })
+        input_menu_event(mut st, mut scene, .Studio { id: 1u64 }, .Up { x: dup.x + 18.0, y: dup.y + 13.0 })
+        assert !st.dialogs[0].context.open && st.dialogs[0].reply == 112u32
+    }
+}

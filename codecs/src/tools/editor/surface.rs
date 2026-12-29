@@ -482,8 +482,13 @@ impl Editor<'_> {
             );
             match a(0) {
                 1 if a(5) == 2 => {
-                    self.tab_mut().selected = self.hit(x, y);
-                    self.action(49, &Value::Null)?;
+                    // The frontend opens its menu once this hit test is reflected
+                    // in the inspector. A click in the margin targets no layer.
+                    let inside = px >= ox
+                        && py >= oy
+                        && px < ox + z * f64::from(self.doc().src.width())
+                        && py < oy + z * f64::from(self.doc().src.height());
+                    self.tab_mut().selected = if inside { self.hit(x, y) } else { None };
                 }
                 1 if a(5) == 1 || self.tool == 24 || a(6) & 8 != 0 => {
                     self.drag = Some(Drag::Pan(px, py))

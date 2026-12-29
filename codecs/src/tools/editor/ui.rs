@@ -322,7 +322,15 @@ impl Editor<'_> {
             .collect();
         let dims = self.cache.as_ref().unwrap().dimensions();
         let dimensions = tr_editor_dimensions_px(lang, &dims.1.to_string(), &dims.0.to_string());
-        let canvas = json!({"tools":titles,"icons":icons,"selected":self.tools.iter().position(|k|*k==self.tool).map_or(-1,|v|v as i32),"single":self.single,"tabs":tabs,"tab":self.active,"status":self.status,"dimensions":dimensions,"zoom":format!("{:.0}%",z*100.),"done":self.finish,"copy_path":icon("copy"),"can_undo":!self.tab().undo.is_empty(),"can_redo":!self.tab().redo.is_empty()});
+        let canvas = json!({
+            "tools":titles, "icons":icons,
+            "selected":self.tools.iter().position(|k|*k==self.tool).map_or(-1,|v|v as i32),
+            "single":self.single, "tabs":tabs, "tab":self.active, "status":self.status,
+            "dimensions":dimensions, "zoom":format!("{:.0}%",z*100.), "done":self.finish,
+            "copy_path":icon("copy"), "can_undo":!self.tab().undo.is_empty(),
+            "can_redo":!self.tab().redo.is_empty(), "has_layer":self.tab().selected.is_some(),
+            "has_region":self.selection.is_some(), "can_reset":self.tool != 0 || self.tab().selected.is_some(),
+        });
         Ok((
             json!({"kind":"dialog","title":tr_editor_title(lang),"width":1260,"height":840,"fields":json_fields,"editor":true,"canvas":canvas,"allow_drop":true}),
             img,

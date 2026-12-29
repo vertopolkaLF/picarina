@@ -61,6 +61,34 @@ fn layer_shortcuts_preserve_order_and_undo_only_real_moves() {
 }
 
 #[test]
+fn context_hit_targets_only_the_clicked_layer_and_uses_one_undo_step() {
+    let prefs = json!({});
+    let mut ed = make_editor(canvas(), "menu".into(), "edit", &prefs);
+    ed.select_tool(2);
+    drag(&mut ed, [36, 36], [116, 116]);
+    let before = ed.doc().layers[0].coords();
+    let undo = ed.tab().undo.len();
+    // The right button must never block on the old modal layer dialog.
+    ed.pointer(&json!([[1, 76, 76, 160, 160, 2, 0, 1]]))
+        .unwrap();
+    assert_eq!(ed.tab().selected, Some(0));
+    assert_eq!(ed.tab().undo.len(), undo);
+    ed.offset_layer(0, 0, 0);
+    assert_eq!(ed.tab().undo.len(), undo);
+    ed.offset_layer(0, -10, 1);
+    assert_eq!(ed.tab().undo.len(), undo + 1);
+    let moved = ed.doc().layers[0].coords();
+    assert_eq!(moved[0], before[0] - 10.);
+    assert_eq!(moved[1], before[1] + 1.);
+    ed.action(44, &Value::Null).unwrap();
+    assert_eq!(ed.doc().layers[0].coords(), before);
+    ed.pointer(&json!([[1, 0, 0, 160, 160, 2, 0, 1]])).unwrap();
+    assert_eq!(ed.tab().selected, None);
+    ed.action(68, &Value::Null).unwrap();
+    assert_eq!(ed.tool, 0);
+}
+
+#[test]
 fn stroke_and_move_have_separate_undo_steps() {
     let prefs = json!({});
     let mut ed = make_editor(canvas(), "test".into(), "edit", &prefs);
@@ -425,6 +453,14 @@ fn image_commands_are_distinct_from_file_and_match_saved_shortcuts() {
     let prefs = json!({});
     for lang in [UiLang::En, UiLang::Ru] {
         let file = actions::file_menu_options(lang);
+        let layers = actions::layer_menu_options(lang);
+        assert_eq!(layers[9], tr_editor_layer_front(lang));
+        assert_eq!(layers[10], tr_editor_layer_back(lang));
+        assert_eq!(layers[11], tr_editor_layer_nudge(lang));
+        assert_eq!(layers[12], tr_editor_layer_paste(lang));
+        assert_eq!(file[9], tr_editor_file_capture_settings(lang));
+        assert_eq!(file[10], tr_editor_file_previous_tab(lang));
+        assert_eq!(file[11], tr_editor_file_next_tab(lang));
         let image = actions::image_menu_options(lang);
         assert!(image.iter().all(|(_, label)| !file.contains(label)));
         assert!(file.contains(&tr_editor_bar_save(lang)));

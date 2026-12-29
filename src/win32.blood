@@ -323,7 +323,8 @@ fn native_palette(scale: u32) -> Vec<u32> {
     [scale, CARD_RADIUS_PT.to_u32(), COL_CARD, COL_CARD_FLOAT, COL_CARD_DEEP,
         COL_BORDER_FLOAT, COL_ACCENT, COL_TINT, COL_TEXT, COL_TEXT_SECONDARY, COL_TEXT_MUTED,
         COL_KEY_TOP, COL_KEY_BOTTOM, COL_KEY_RIM, COL_KEY_TEXT,
-        tile.top, tile.bottom, tile.rim, tile.glow, tile.glyph]
+        tile.top, tile.bottom, tile.rim, tile.glow, tile.glyph,
+        COL_SHELL, COL_BORDER, COL_DIVIDER, COL_CONTROL_HOVER, COL_CONTROL_PRESS, COL_ERR_TEXT]
 }
 
 fn capture_assets(picker: bool = false) -> (Vec<u8>, Vec<u8>) needs { Win32Sys, std.sys.Fs } {
